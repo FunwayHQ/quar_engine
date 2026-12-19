@@ -963,6 +963,15 @@ headset.
 - Is it smooth (under **More**, the frames a second), and does the phone
   warm up?
 
+The figure of eight and the ghost (added later the same day): choose
+**Figure of eight** before placing. Does its outline change to the eight,
+and is it about 1.7 by 1.1 m once placed? Drive over the bridge and under
+it: does the kart climb and come down smoothly, and is the one under the
+deck hidden by it as it should be? Race it: after your first lap, does a
+see-through kart drive your best lap again in the next race, and can you
+drive through it? Is it easy to see on the floor, or too faint? Does
+**Forget it** under **More** take it away?
+
 On a Quest, in its browser: does the first trigger pull put the track down
 where the controller points? Do the thumbsticks drive it (left to go,
 right to steer, right is right) and a grip drift? Can you start the race

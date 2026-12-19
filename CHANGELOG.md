@@ -72,6 +72,28 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Skidway: a figure of eight with a bridge, and a ghost of your best
+  lap** (2026-12-19; `kart-demo.html`, `quar-kart.js`,
+  `quar-kart-race.js`). A second track, about 1.7 by 1.1 m and 3.7 m
+  round, crosses itself on a bridge 7.5 cm high (`TRACKS.eight`): the
+  road climbs and comes down on cosine ramps, a kart climbing slows and
+  one coming down speeds up, and karts, pads, gems and oil more than 3 cm
+  apart in height never meet, so one going under the deck and one going
+  over it pass. Its races are four laps. The track is chosen before it is
+  placed, with two buttons above **Place the track**, each showing its own
+  outline on the floor; the choice is kept on the device. Every lap you
+  finish in a race is noted twenty times a second, and your best on each
+  track becomes a ghost, a see-through kart that drives it again from the
+  start of each of your laps in the next races and that nothing touches;
+  it is kept on the device (`quar-kart-ghost`) and forgotten from
+  **More**. The best lap and race are kept for each track; one kept
+  before there were two is the circuit's. The circuit is as it was, to
+  the last digit (its samples and two whole races compared in Node). A
+  sixth site test: the eight chosen and placed, its size, karts over and
+  under the bridge, a race of four laps, the ghost kept, shown and
+  forgotten, the bests apart; the seven phone sizes now check the two
+  tracks' buttons and Place as well. Not tried on a phone or a headset
+  (`documentation/PHONE-CHECKS.md`, check 34).
 - **Skidway, a kart race on your floor** (2026-12-19; `kart-demo.html`,
   `quar-kart.js`, `quar-kart-race.js`). A toy race track about 2.2 by
   1.4 m put down on the floor as the railway is, and four closed toy karts

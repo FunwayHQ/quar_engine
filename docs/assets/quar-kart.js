@@ -10,10 +10,10 @@
  * (where the start line is) towards +z.
  */
 
-import { Circuit, Race, KART, HALF_WIDTH, WALL, PADDOCK, GRID, headingOf } from './quar-kart-race.js?v=09b96412bf';
+import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=55eabda8cc';
 
 export { Circuit, Race };
-export { ITEMS, DRIVERS, LAPS, KART } from './quar-kart-race.js?v=09b96412bf';
+export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=55eabda8cc';
 
 /** Placed before the engine knows sizes: as large as the set would look from this far. */
 export const VIEW_DISTANCE = 2.2;
@@ -38,6 +38,27 @@ const COLOUR = {
   roof: 0x6c4fe0,
   seats: [0xff6b57, 0xffb21e, 0x1fc8b4, 0x8d5cf6, 0xf3f1f6],
   trim: 0x16171c,
+  bank: 0xd6cdc0,
+  underside: 0xa89f96,
+  fascia: 0x261f3d,
+};
+
+/**
+ * What stands about each track, where nothing drives: trees `[x, z, size]`,
+ * tyre stacks (outside the sharpest corners, or at these shares of the way
+ * round) and the stand `[x, z]`, its front edge, facing the front.
+ */
+const SCENERY = {
+  circuit: {
+    trees: [[0.28, 0.14, 1], [0.44, 0.12, 0.85], [0.12, 0.16, 0.7], [-0.56, -0.1, 1.1], [-0.5, -0.22, 0.8], [0.56, -0.1, 1.05], [0.5, -0.22, 0.85]],
+    tyres: null,
+    stand: [0, -0.5],
+  },
+  eight: {
+    trees: [[0.352, 0, 1.15], [-0.352, 0, 1.1], [0.7, 0.4, 0.9], [-0.7, 0.4, 0.85], [0.7, -0.4, 0.8], [-0.7, -0.4, 0.95]],
+    tyres: [0.072, 0.449, 0.573, 0.95],
+    stand: [0, -0.44],
+  },
 };
 
 // ------------------------------------------------------------------ geometry
@@ -166,13 +187,15 @@ function onTrack(THREE, circuit, s, across = 0, up = 0) {
  * top at `y`, from sample `from` for `steps` samples; `colourAt(i)` the
  * colour at each. A band round the whole track closes on itself.
  */
-function band(THREE, parts, circuit, { d0, d1, y, from = 0, steps = circuit.count, colourAt, uvScale = 0.1, edge = 0 }) {
+function band(THREE, parts, circuit, { d0, d1, y: base, from = 0, steps = circuit.count, colourAt, uvScale = 0.1, edge = 0 }) {
   const c = new THREE.Color();
   let previous = null;
   for (let m = 0; m <= steps; m += 1) {
     const i = (from + m) % circuit.count;
     const x = circuit.x[i];
     const z = circuit.z[i];
+    // As high as the road is there: up on a bridge.
+    const y = base + circuit.y[i];
     const lx = circuit.tz[i];
     const lz = -circuit.tx[i];
     c.set(colourAt(i));
@@ -202,6 +225,20 @@ function band(THREE, parts, circuit, { d0, d1, y, from = 0, steps = circuit.coun
     }
     previous = { a, b, sideA, sideB };
   }
+}
+
+/**
+ * A flat face with four corners in order round it, facing `normal`: wound
+ * so that its front is on that side.
+ */
+function facing(parts, corners, normal, colour) {
+  const [a, b, c] = corners;
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const order = n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] >= 0 ? corners : [...corners].reverse();
+  const ids = order.map((p) => parts.vertex(p[0], p[1], p[2], normal[0], normal[1], normal[2], colour));
+  parts.quad(ids[0], ids[1], ids[2], ids[3]);
 }
 
 /** Paint on the flat: a rectangle `along` by `across` at a place on the track, as a matrix gives it. */
@@ -505,6 +542,7 @@ class Sparks {
     this.size = new Float32Array(SPARKS);
     this.life = new Float32Array(SPARKS);
     this.lasts = new Float32Array(SPARKS);
+    this.floor = new Float32Array(SPARKS);
     this.next = 0;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(this.position, 3).setUsage(THREE.DynamicDrawUsage));
@@ -537,8 +575,8 @@ class Sparks {
     this.points.renderOrder = 10;
   }
 
-  /** One spark: where, which way, its colour (a THREE.Color), how large and how long it lasts. */
-  emit(x, y, z, vx, vy, vz, colour, size, lasts) {
+  /** One spark: where, which way, its colour (a THREE.Color), how large, how long it lasts, and the ground it lands on. */
+  emit(x, y, z, vx, vy, vz, colour, size, lasts, floor = 0) {
     const i = this.next;
     this.next = (this.next + 1) % SPARKS;
     this.position.set([x, y, z], i * 3);
@@ -547,6 +585,7 @@ class Sparks {
     this.size[i] = size;
     this.life[i] = lasts;
     this.lasts[i] = lasts;
+    this.floor[i] = floor;
   }
 
   update(dt) {
@@ -559,8 +598,8 @@ class Sparks {
       const k = i * 3;
       this.velocity[k + 1] -= 0.9 * dt;
       for (let a = 0; a < 3; a += 1) this.position[k + a] += this.velocity[k + a] * dt;
-      if (this.position[k + 1] < 0.003) {
-        this.position[k + 1] = 0.003;
+      if (this.position[k + 1] < this.floor[i] + 0.003) {
+        this.position[k + 1] = this.floor[i] + 0.003;
         this.velocity[k + 1] *= -0.35;
       }
       const fade = Math.max(0, this.life[i] / this.lasts[i]);
@@ -586,6 +625,8 @@ export class KartSet {
     this.race = race;
     const circuit = race.circuit;
     this.circuit = circuit;
+    this.track = race.track;
+    this.scenery = SCENERY[race.track.id] || SCENERY.circuit;
     this.root = new THREE.Group();
     this.root.name = 'kart set';
     this.content = new THREE.Group();
@@ -637,6 +678,7 @@ export class KartSet {
     this.layTrack(scenery);
     this.paint(scenery);
     this.barriers(scenery);
+    this.bridge(scenery);
     this.paddock(scenery);
     this.gantry(scenery);
     this.trees(scenery);
@@ -729,15 +771,16 @@ export class KartSet {
       for (let col = 0; col < across; col += 1) {
         const colour = (row + col) % 2 ? COLOUR.check : COLOUR.line;
         const d = -HALF_WIDTH + cell * (col + 0.5);
-        flatRect(THREE, satin, onTrack(THREE, circuit, (row - 0.5) * 0.012, d), 0.012, cell, 0.0029, colour);
+        const s = (row - 0.5) * 0.012;
+        flatRect(THREE, satin, onTrack(THREE, circuit, s, d, circuit.heightAt(s)), 0.012, cell, 0.0029, colour);
       }
     }
     // The grid: a bracket in white paint ahead of each kart's place, as
     // the corners of a viewfinder.
-    for (const spot of GRID) {
+    for (const spot of this.track.grid) {
       const s = circuit.length - spot.back + KART.length / 2 + 0.008;
-      flatRect(THREE, satin, onTrack(THREE, circuit, s, spot.lane), 0.0035, 0.06, 0.0029, COLOUR.line);
-      for (const side of [-1, 1]) flatRect(THREE, satin, onTrack(THREE, circuit, s - 0.012, spot.lane + side * 0.028), 0.024, 0.0035, 0.0029, COLOUR.line);
+      flatRect(THREE, satin, onTrack(THREE, circuit, s, spot.lane, circuit.heightAt(s)), 0.0035, 0.06, 0.0029, COLOUR.line);
+      for (const side of [-1, 1]) flatRect(THREE, satin, onTrack(THREE, circuit, s - 0.012, spot.lane + side * 0.028, circuit.heightAt(s - 0.012)), 0.024, 0.0035, 0.0029, COLOUR.line);
     }
   }
 
@@ -763,7 +806,7 @@ export class KartSet {
         c.set(block % 2 ? COLOUR.barrierB : COLOUR.barrierA);
         const ring = profile.map(([out, y, nOut, nY]) => {
           const d = side * (WALL + out);
-          return glossy.vertex(circuit.x[i] + lx * d, y, circuit.z[i] + lz * d, lx * side * nOut, nY, lz * side * nOut, c);
+          return glossy.vertex(circuit.x[i] + lx * d, y + circuit.y[i], circuit.z[i] + lz * d, lx * side * nOut, nY, lz * side * nOut, c);
         });
         if (previous) {
           for (let k = 0; k < ring.length - 1; k += 1) {
@@ -776,16 +819,65 @@ export class KartSet {
     }
   }
 
+  /**
+   * Where the track goes over itself: a bank under the road up to the
+   * bridge and down again, its deck over the road below (dark at its edge,
+   * its underside in shade) and a wall at each end of the span.
+   */
+  bridge({ satin }) {
+    const { THREE, circuit } = this;
+    if (!circuit.crossing) return;
+    const n = circuit.count;
+    const edge = WALL + 0.013;
+    // The deck's thickness, and the top of the run-off above the road's height.
+    const deck = 0.012;
+    const top = 0.0021;
+    const bank = new THREE.Color(COLOUR.bank);
+    const fascia = new THREE.Color(COLOUR.fascia);
+    const underside = new THREE.Color(COLOUR.underside);
+    const point = (i, d, y) => [circuit.x[i] + circuit.tz[i] * d, y, circuit.z[i] - circuit.tx[i] * d];
+    for (let m = 1; m <= n; m += 1) {
+      const a = m - 1;
+      const b = m % n;
+      const ya = circuit.y[a];
+      const yb = circuit.y[b];
+      if (ya <= 0 && yb <= 0) continue;
+      const over = circuit.over[a] && circuit.over[b];
+      const lx = circuit.tz[a] + circuit.tz[b];
+      const lz = -(circuit.tx[a] + circuit.tx[b]);
+      const l = Math.hypot(lx, lz);
+      for (const side of [-1, 1]) {
+        const d = side * edge;
+        const normal = [(side * lx) / l, 0, (side * lz) / l];
+        // Down to the floor along the bank, to the deck's underside over the road.
+        const low = (i, y) => (over ? y + top - deck : 0);
+        facing(satin, [point(a, d, ya + top), point(b, d, yb + top), point(b, d, low(b, yb)), point(a, d, low(a, ya))], normal, over ? fascia : bank);
+      }
+      if (over) {
+        facing(satin, [point(a, -edge, ya + top - deck), point(b, -edge, yb + top - deck), point(b, edge, yb + top - deck), point(a, edge, ya + top - deck)], [0, -1, 0], underside);
+      }
+      // A wall at each end of the span, facing the road below.
+      if (Boolean(circuit.over[a]) !== Boolean(circuit.over[b])) {
+        const i = circuit.over[b] ? a : b;
+        const ahead = circuit.over[b] ? 1 : -1;
+        const y = circuit.y[i] + top - deck;
+        facing(satin, [point(i, -edge, 0), point(i, edge, 0), point(i, edge, y), point(i, -edge, y)], [ahead * circuit.tx[i], 0, ahead * circuit.tz[i]], bank);
+      }
+    }
+  }
+
   /** Where the rivals wait: a grey apron in the infield, bays marked in white. */
   paddock({ satin }) {
     const { THREE } = this;
-    const width = PADDOCK.to - PADDOCK.from;
-    const depth = PADDOCK.near - PADDOCK.far;
-    satin.add(roundedBox(THREE, width, 0.0024, depth, 0.008), COLOUR.paddock, place(THREE, (PADDOCK.from + PADDOCK.to) / 2, 0.0012, PADDOCK.z));
-    const spots = PADDOCK.spots;
+    const { paddock } = this.track;
+    const width = paddock.to - paddock.from;
+    const depth = paddock.near - paddock.far;
+    satin.add(roundedBox(THREE, width, 0.0024, depth, 0.008), COLOUR.paddock, place(THREE, (paddock.from + paddock.to) / 2, 0.0012, paddock.z));
+    const spots = paddock.spots;
+    const apart = spots.length > 1 ? spots[1] - spots[0] : 0.13;
     for (let i = 0; i <= spots.length; i += 1) {
-      const x = i === 0 ? spots[0] - 0.065 : i === spots.length ? spots[spots.length - 1] + 0.065 : (spots[i - 1] + spots[i]) / 2;
-      satin.add(new THREE.BoxGeometry(0.003, 0.0006, depth * 0.78), COLOUR.line, place(THREE, x, 0.0027, PADDOCK.z));
+      const x = i === 0 ? spots[0] - apart / 2 : i === spots.length ? spots[spots.length - 1] + apart / 2 : (spots[i - 1] + spots[i]) / 2;
+      satin.add(new THREE.BoxGeometry(0.003, 0.0006, depth * 0.78), COLOUR.line, place(THREE, x, 0.0027, paddock.z));
     }
   }
 
@@ -795,11 +887,12 @@ export class KartSet {
     const s = 0.03;
     const reach = WALL + 0.028;
     const height = 0.15;
+    const lift = circuit.heightAt(s);
     for (const side of [-1, 1]) {
-      satin.add(roundedBox(THREE, 0.011, height, 0.011, 0.003), COLOUR.post, onTrack(THREE, circuit, s, side * reach, height / 2));
-      satin.add(roundedBox(THREE, 0.028, 0.004, 0.028, 0.0015), COLOUR.post, onTrack(THREE, circuit, s, side * reach, 0.002));
+      satin.add(roundedBox(THREE, 0.011, height, 0.011, 0.003), COLOUR.post, onTrack(THREE, circuit, s, side * reach, lift + height / 2));
+      satin.add(roundedBox(THREE, 0.028, 0.004, 0.028, 0.0015), COLOUR.post, onTrack(THREE, circuit, s, side * reach, lift + 0.002));
     }
-    const beam = onTrack(THREE, circuit, s, 0, height + 0.008);
+    const beam = onTrack(THREE, circuit, s, 0, lift + height + 0.008);
     satin.add(roundedBox(THREE, 0.014, 0.02, 2 * reach + 0.016, 0.003), COLOUR.beam, beam);
     // The banner on both faces of the beam.
     const sign = new THREE.MeshStandardMaterial({ map: banner(THREE), roughness: 0.5 });
@@ -829,8 +922,7 @@ export class KartSet {
   /** Round trees in the infield, where nothing drives. */
   trees({ glossy }) {
     const { THREE } = this;
-    const spots = [[0.28, 0.14, 1], [0.44, 0.12, 0.85], [0.12, 0.16, 0.7], [-0.56, -0.1, 1.1], [-0.5, -0.22, 0.8], [0.56, -0.1, 1.05], [0.5, -0.22, 0.85]];
-    spots.forEach(([x, z, size], n) => {
+    this.scenery.trees.forEach(([x, z, size], n) => {
       glossy.add(new THREE.CylinderGeometry(0.004 * size, 0.0055 * size, 0.04 * size, 10), COLOUR.trunk, place(THREE, x, 0.02 * size, z));
       const crown = new THREE.IcosahedronGeometry(0.03 * size, 2);
       glossy.add(crown, COLOUR.leaves[n % 3], place(THREE, x, 0.052 * size, z));
@@ -838,23 +930,29 @@ export class KartSet {
     });
   }
 
-  /** Stacks of tyres outside the sharpest corners. */
+  /** Stacks of tyres outside the sharpest corners (or where the track says), on the floor. */
   tyreStacks({ glossy }) {
     const { THREE, circuit } = this;
-    const corners = [];
-    for (let i = 0; i < circuit.count; i += 1) {
-      const k = Math.abs(circuit.k[i]);
-      if (k < 3) continue;
-      let peak = true;
-      for (let m = -30; m <= 30 && peak; m += 1) if (Math.abs(circuit.k[(i + m + circuit.count) % circuit.count]) > k) peak = false;
-      if (peak) corners.push(i);
+    let corners = [];
+    if (this.scenery.tyres) {
+      corners = this.scenery.tyres.map((share) => circuit.index(share * circuit.length));
+    } else {
+      for (let i = 0; i < circuit.count; i += 1) {
+        const k = Math.abs(circuit.k[i]);
+        if (k < 3) continue;
+        let peak = true;
+        for (let m = -30; m <= 30 && peak; m += 1) if (Math.abs(circuit.k[(i + m + circuit.count) % circuit.count]) > k) peak = false;
+        if (peak) corners.push(i);
+      }
     }
     for (const i of corners) {
       const outside = -Math.sign(circuit.k[i]);
+      // Clear of a bank where the road is raised.
+      const clear = circuit.y[i] > 0 ? 0.006 : 0;
       for (const [along, out] of [[-0.04, 0], [0, 0.002], [0.04, 0]]) {
         for (let level = 0; level < 3; level += 1) {
           const tyre = new THREE.TorusGeometry(0.011, 0.006, 6, 14).rotateX(Math.PI / 2);
-          glossy.add(tyre, level === 1 ? COLOUR.tyreBand : COLOUR.tyre, onTrack(THREE, circuit, i * circuit.step + along, outside * (WALL + 0.03 + out), 0.006 + level * 0.0115));
+          glossy.add(tyre, level === 1 ? COLOUR.tyreBand : COLOUR.tyre, onTrack(THREE, circuit, i * circuit.step + along, outside * (WALL + 0.03 + out + clear), 0.006 + level * 0.0115));
         }
       }
     }
@@ -863,8 +961,7 @@ export class KartSet {
   /** A small stand behind the dip at the back, facing the front: tiers of coloured seats under a roof. */
   grandstand({ satin, glossy }) {
     const { THREE } = this;
-    const x = 0;
-    const z = -0.5;
+    const [x, z] = this.scenery.stand;
     const width = 0.17;
     for (let tier = 0; tier < 4; tier += 1) {
       satin.add(roundedBox(THREE, width, 0.012 * (tier + 1), 0.016, 0.002), COLOUR.stand, place(THREE, x, 0.006 * (tier + 1), z - tier * 0.016));
@@ -890,7 +987,7 @@ export class KartSet {
       for (let i = 0; i < uv.count; i += 1) uv.setY(i, uv.getY(i) * 1.5);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = 'boost pad';
-      mesh.position.set(pad.x, 0.0031, pad.z);
+      mesh.position.set(pad.x, pad.y + 0.0031, pad.z);
       mesh.rotation.y = pad.heading;
       mesh.receiveShadow = false;
       this.content.add(mesh);
@@ -939,6 +1036,7 @@ export class KartSet {
   karts() {
     const { THREE, race } = this;
     const shapes = kartShapes(THREE);
+    this.shapes = shapes;
     this.models = race.karts.map((kart, n) => {
       const model = new KartModel(THREE, shapes, this.materials, kart, n);
       this.content.add(model.group);
@@ -961,6 +1059,76 @@ export class KartSet {
     this.yours = new THREE.Mesh(arrow, asLight(THREE, new THREE.MeshBasicMaterial({ color: 0x9d7bff })));
     this.yours.name = 'yours';
     this.content.add(this.yours);
+    this.makeGhost();
+  }
+
+  /**
+   * Your best lap as a ghost: a see-through violet kart, its wheels
+   * turning, that nothing touches. Shown in a race from the start of each
+   * of your laps, where you were that far into your best (`setGhost`).
+   */
+  makeGhost() {
+    const { THREE, shapes } = this;
+    const material = new THREE.MeshStandardMaterial({ color: 0xa98bff, emissive: 0x3b2296, roughness: 0.4, transparent: true, opacity: 0.4, depthWrite: false });
+    const group = new THREE.Group();
+    group.name = 'ghost';
+    group.rotation.order = 'YXZ';
+    for (const shape of [shapes.paint, shapes.trim, shapes.canopy]) {
+      const mesh = new THREE.Mesh(shape, material);
+      mesh.renderOrder = 6;
+      group.add(mesh);
+    }
+    const wheels = wheelShapes(THREE);
+    this.ghostWheels = WHEELS.map((spot) => {
+      const mesh = new THREE.Mesh(wheels.tyre, material);
+      mesh.position.set(spot.x, RIDE, spot.z);
+      mesh.renderOrder = 6;
+      group.add(mesh);
+      return mesh;
+    });
+    group.visible = false;
+    this.content.add(group);
+    this.ghostModel = group;
+    this.ghostLap = null;
+    this.ghostShown = false;
+    this.ghostTurned = 0;
+    this.ghostHint = 0;
+    this.ghostLast = null;
+  }
+
+  /** The lap to race against, a `Ghost`, or null for none. */
+  setGhost(ghost) {
+    this.ghostLap = ghost || null;
+    if (!this.ghostLap) {
+      this.ghostShown = false;
+      this.ghostModel.visible = false;
+      this.ghostLast = null;
+    }
+  }
+
+  updateGhost() {
+    const { race } = this;
+    const you = race.you;
+    const ghost = this.ghostLap;
+    const at = ghost && race.phase === 'racing' && !you.finished && !you.parked ? ghost.at(race.clock - you.lapStart) : null;
+    this.ghostShown = Boolean(at);
+    this.ghostModel.visible = this.ghostShown;
+    if (!at) {
+      this.ghostLast = null;
+      return;
+    }
+    const { circuit } = this;
+    const where = circuit.locate(at.x, at.z, this.ghostHint);
+    this.ghostHint = where.i;
+    const fx = Math.cos(at.heading);
+    const fz = -Math.sin(at.heading);
+    const climb = Math.atan(circuit.slope[where.i] * (fx * circuit.tx[where.i] + fz * circuit.tz[where.i]));
+    const g = this.ghostModel;
+    g.position.set(at.x, at.y + 0.0025, at.z);
+    g.rotation.set(0, at.heading, climb, 'YXZ');
+    if (this.ghostLast) this.ghostTurned += Math.hypot(at.x - this.ghostLast.x, at.z - this.ghostLast.z) / KART.wheel;
+    this.ghostLast = at;
+    for (const wheel of this.ghostWheels) wheel.rotation.z = -this.ghostTurned;
   }
 
   /** The race says what happened: sparks for it. */
@@ -968,25 +1136,26 @@ export class KartSet {
     const { THREE, race } = this;
     const c = new THREE.Color();
     for (const event of events) {
+      const y = race.karts[event.kart]?.y ?? 0;
       if (event.type === 'bump' || event.type === 'wall') {
         c.set(0xfff1c4);
         for (let i = 0; i < 10; i += 1) {
           const a = Math.random() * Math.PI * 2;
           const v = 0.15 + Math.random() * 0.25;
-          this.sparks.emit(event.x, 0.012, event.z, Math.cos(a) * v, 0.2 + Math.random() * 0.3, Math.sin(a) * v, c, 0.0045, 0.35);
+          this.sparks.emit(event.x, y + 0.012, event.z, Math.cos(a) * v, 0.2 + Math.random() * 0.3, Math.sin(a) * v, c, 0.0045, 0.35, y);
         }
       } else if (event.type === 'gem') {
         c.set(0xb08cff);
         for (let i = 0; i < 16; i += 1) {
           const a = (i / 16) * Math.PI * 2;
-          this.sparks.emit(event.x, 0.03, event.z, Math.cos(a) * 0.25, 0.15, Math.sin(a) * 0.25, c, 0.006, 0.45);
+          this.sparks.emit(event.x, y + 0.03, event.z, Math.cos(a) * 0.25, 0.15, Math.sin(a) * 0.25, c, 0.006, 0.45, y);
         }
       } else if (event.type === 'spin' || event.type === 'shieldPop') {
         const kart = race.karts[event.kart];
         c.set(event.type === 'spin' ? 0x8a8f9f : 0xb08cff);
         for (let i = 0; i < 14; i += 1) {
           const a = Math.random() * Math.PI * 2;
-          this.sparks.emit(kart.x, 0.01, kart.z, Math.cos(a) * 0.2, 0.1, Math.sin(a) * 0.2, c, 0.007, 0.5);
+          this.sparks.emit(kart.x, y + 0.01, kart.z, Math.cos(a) * 0.2, 0.1, Math.sin(a) * 0.2, c, 0.007, 0.5, y);
         }
       }
     }
@@ -1014,10 +1183,10 @@ export class KartSet {
       const back = gem.back;
       const size = back > 0 ? (back < 0.25 ? 1 - back / 0.25 : 0) : 1;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), time * 2.2 + i);
-      v.set(gem.x, 0.028 + Math.sin(time * 3 + i) * 0.004, gem.z);
+      v.set(gem.x, gem.y + 0.028 + Math.sin(time * 3 + i) * 0.004, gem.z);
       one.setScalar(Math.max(1e-4, size));
       this.gemMesh.setMatrixAt(i, m.compose(v, q, one));
-      v.set(gem.x, 0.0032, gem.z);
+      v.set(gem.x, gem.y + 0.0032, gem.z);
       one.setScalar(Math.max(1e-4, size * (1 + 0.15 * Math.sin(time * 4 + i))));
       this.gemGlow.setMatrixAt(i, m.compose(v, q.identity(), one));
     });
@@ -1033,7 +1202,7 @@ export class KartSet {
       }
       const spread = Math.min(1, slick.age / 0.3);
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), slick.seed * 6.28);
-      v.set(slick.x, 0.0031, slick.z);
+      v.set(slick.x, slick.y + 0.0031, slick.z);
       one.set(0.034 * spread, 1, 0.034 * spread);
       this.slickMesh.setMatrixAt(i, m.compose(v, q, one));
     }
@@ -1063,8 +1232,12 @@ export class KartSet {
     race.karts.forEach((kart, n) => {
       const model = this.models[n];
       const g = model.group;
-      g.position.set(kart.x, 0.0025 + (kart.hop > 0 ? Math.sin((kart.hop / 0.12) * Math.PI) * 0.006 : 0), kart.z);
-      g.rotation.set(0, kart.heading, 0);
+      g.position.set(kart.x, kart.y + 0.0025 + (kart.hop > 0 ? Math.sin((kart.hop / 0.12) * Math.PI) * 0.006 : 0), kart.z);
+      // Nose up a ramp, down it the other way: turned about up, then pitched.
+      const fx0 = Math.cos(kart.heading);
+      const fz0 = -Math.sin(kart.heading);
+      const climb = kart.slope ? Math.atan(kart.slope * (fx0 * this.circuit.tx[kart.i] + fz0 * this.circuit.tz[kart.i])) : 0;
+      g.rotation.set(0, kart.heading, climb, 'YXZ');
       // The body leans out of a turn and back under speed, softly.
       const accel = dt > 0 ? (kart.forward - model.lastForward) / dt : 0;
       model.lastForward = kart.forward;
@@ -1110,12 +1283,12 @@ export class KartSet {
           const x = kart.x - fx * 0.035 + fz * side * 0.026;
           const z = kart.z - fz * 0.035 - fx * side * 0.026;
           if (side !== sideWheel && Math.random() < 0.5) continue;
-          this.sparks.emit(x, 0.006, z, -fx * 0.12 + (Math.random() - 0.5) * 0.15, 0.08 + Math.random() * 0.18, -fz * 0.12 + (Math.random() - 0.5) * 0.15, c, kart.stage ? 0.005 : 0.0035, 0.28);
+          this.sparks.emit(x, kart.y + 0.006, z, -fx * 0.12 + (Math.random() - 0.5) * 0.15, 0.08 + Math.random() * 0.18, -fz * 0.12 + (Math.random() - 0.5) * 0.15, c, kart.stage ? 0.005 : 0.0035, 0.28, kart.y);
         }
       }
       if (boosting && Math.random() < 0.6) {
         c.set(kart.boostKind === 'violet' ? 0x8f63ff : 0xff9a3a);
-        this.sparks.emit(kart.x - fx * 0.06, 0.012, kart.z - fz * 0.06, -fx * 0.1, 0.03, -fz * 0.1, c, 0.006, 0.22);
+        this.sparks.emit(kart.x - fx * 0.06, kart.y + 0.012, kart.z - fz * 0.06, -fx * 0.1, 0.03, -fz * 0.1, c, 0.006, 0.22, kart.y);
       }
     });
     this.tyres.instanceMatrix.needsUpdate = true;
@@ -1123,8 +1296,9 @@ export class KartSet {
     this.materials.shield.uniforms.time.value = this.time;
     const you = race.you;
     this.yours.visible = !you.parked;
-    this.yours.position.set(you.x, 0.085 + Math.sin(this.time * 3) * 0.006, you.z);
+    this.yours.position.set(you.x, you.y + 0.085 + Math.sin(this.time * 3) * 0.006, you.z);
     this.yours.rotation.y = this.time * 1.5;
+    this.updateGhost();
   }
 
   /** The shadow's reach fitted to the set at whatever size it is drawn. */

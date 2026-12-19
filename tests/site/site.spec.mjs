@@ -5313,7 +5313,7 @@ async function pushStick(page, id, dx, dy) {
 /** How far your kart has gone round, as the race measures it, and where it is on the set. */
 function yourKart(state) {
   const [you] = state.karts;
-  return { x: you.x, z: you.z, heading: you.heading, progress: you.progress, speed: you.speed, parked: you.parked };
+  return { x: you.x, z: you.z, y: you.y, s: you.s, heading: you.heading, progress: you.progress, speed: you.speed, parked: you.parked };
 }
 
 test.describe('Skidway, a kart race', () => {
@@ -5430,8 +5430,8 @@ test.describe('Skidway, a kart race', () => {
     await expect(page.locator('#card-title')).toHaveText(/^You came (1st|2nd|3rd|4th)$/);
     await expect(page.locator('#best-lap')).toHaveText(/^\d+\.\d\d s$/);
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kart-best')));
-    expect(kept.lap).toBeCloseTo(Math.min(...finished.lapTimes), 6);
-    expect(kept.race).toBeCloseTo(finished.finishTime, 6);
+    expect(kept.circuit.lap).toBeCloseTo(Math.min(...finished.lapTimes), 6);
+    expect(kept.circuit.race).toBeCloseTo(finished.finishTime, 6);
     console.log(`Skidway in the made-up room: ${finished.finishPlace} of 4 in ${finished.finishTime.toFixed(2)} s, laps ${finished.lapTimes.map((t) => t.toFixed(2)).join(', ')}`);
     // Drive round: the card goes, the rivals back to the paddock.
     await page.click('#close-btn');
@@ -5450,60 +5450,232 @@ test.describe('Skidway, a kart race', () => {
     expect(problems).toEqual([]);
   });
 
-  test('in the made-up room: the sticks and buttons clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
-    test.setTimeout(150_000);
+  test('in the made-up room: the figure of eight chosen before placing, its outline and its size; karts over the bridge and under it never meet; a race of four laps, your best lap kept as a ghost that drives it again in the next race, and forgotten from "More"; the best on each track apart, one kept before there were two the circuit\'s', async ({ page }, testInfo) => {
+    test.setTimeout(360_000);
+    // A best kept before there were two tracks.
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('kept')) {
+        localStorage.setItem('quar-kart-best', JSON.stringify({ lap: 5.5, race: 18 }));
+        sessionStorage.setItem('kept', '1');
+      }
+    });
+    const { problems } = watch(page);
+    await page.goto('/kart-demo.html?tracking=preview&seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    // The circuit first, with the best kept before as its own.
+    await expect(page.locator('#track-circuit')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#track-name')).toHaveText('Circuit');
+    await expect(page.locator('#best-lap')).toHaveText('5.50 s');
+    expect((await kartNow(page)).track).toBe('circuit');
+
+    // The figure of eight chosen: its outline to aim with, nothing of the
+    // circuit's best, and the choice kept.
+    await page.click('#track-eight');
+    await expect(page.locator('#track-eight')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#track-circuit')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#track-name')).toHaveText('Figure of eight');
+    await expect(page.locator('#best-lap')).toHaveText('None yet');
+    await expect(page.locator('#hint')).toHaveText('Put the outline where the track should go: it is about 1.7 m long.');
+    expect(await page.evaluate(() => localStorage.getItem('quar-kart-track'))).toBe('eight');
+    const aiming = await kartNow(page);
+    expect(aiming.track).toBe('eight');
+    expect(aiming.laps).toBe(4);
+    expect(aiming.ring).not.toBeNull();
+    await page.screenshot({ path: testInfo.outputPath('kart-eight-outline.png') });
+    await page.click('#place-btn');
+    await expect(page.locator('#race')).toHaveText('Free driving');
+    await expect(page.locator('#track-choice')).toBeHidden();
+    await expect(page.locator('#size')).toHaveText(/^Real size, about 16\d by 10\d cm$/);
+    const placed = await kartNow(page);
+    expect(placed.footprint.width).toBeGreaterThan(1.6);
+    expect(placed.footprint.width).toBeLessThan(1.7);
+    expect(placed.footprint.depth).toBeGreaterThan(1.0);
+    expect(placed.footprint.depth).toBeLessThan(1.1);
+    expect(Math.abs(placed.root[1] + 1.5)).toBeLessThan(0.01);
+
+    // The bridge: where the track crosses itself one pass is 7.5 cm up and
+    // the other on the floor; two karts there, one over the other, do not
+    // meet, where two on one level are pushed apart.
+    const levels = await page.evaluate(() => {
+      const { race } = window.quarDemo;
+      const { circuit } = race;
+      const fresh = new race.constructor(circuit, { seed: 1 });
+      const [a, b] = fresh.karts;
+      const put = (kart, s, aside = 0) => {
+        const p = circuit.at(s);
+        Object.assign(kart, { x: p.x + p.lx * aside, z: p.z + p.lz * aside, s, y: circuit.heightAt(s), vx: 0, vz: 0, parked: false });
+      };
+      const { top, under } = circuit.crossing;
+      put(a, top);
+      put(b, under);
+      const over = { a: a.y, b: b.y, apart: Math.hypot(a.x - b.x, a.z - b.z) };
+      fresh.bump([a, b]);
+      over.after = Math.hypot(a.x - b.x, a.z - b.z);
+      put(a, under);
+      put(b, under, 0.01);
+      fresh.bump([a, b]);
+      return { over, sameLevel: Math.hypot(a.x - b.x, a.z - b.z) };
+    });
+    expect(levels.over.a).toBeCloseTo(0.075, 6);
+    expect(levels.over.b).toBe(0);
+    expect(levels.over.apart).toBeLessThan(0.002);
+    expect(levels.over.after).toBe(levels.over.apart);
+    expect(levels.sameLevel).toBeGreaterThan(0.03);
+
+    // A race of four laps, your kart driven by the race's own driver: over
+    // the bridge, and later under it.
+    await page.click('#race-btn');
+    await expect(page.locator('#race')).toHaveText(/^(Lights|Lap 1 of 4)$/, { timeout: 15_000 });
+    await page.evaluate(() => {
+      const { race, session } = window.quarDemo;
+      race.you.autopilot = true;
+      // Your kart's height in every frame it passes where the track crosses itself.
+      const { top, under } = race.circuit.crossing;
+      window.crossings = { over: [], under: [] };
+      session.onFrame(() => {
+        const { s, y } = race.you;
+        if (Math.abs(s - top) < 0.05) window.crossings.over.push(y);
+        if (Math.abs(s - under) < 0.05) window.crossings.under.push(y);
+      });
+    });
+    expect((await kartNow(page)).ghost).toEqual({ kept: null, shown: false, at: null });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 15_000 });
+    await expect.poll(async () => yourKart(await kartNow(page)).y, { timeout: 30_000 }).toBeGreaterThan(0.07);
+    await page.screenshot({ path: testInfo.outputPath('kart-eight-bridge.png') });
+    // The first lap done: over the bridge and under it on the way, and the lap is the ghost.
+    await expect(page.locator('#race')).toHaveText('Lap 2 of 4', { timeout: 60_000 });
+    const crossed = await page.evaluate(() => window.crossings);
+    expect(crossed.over.length).toBeGreaterThan(0);
+    expect(crossed.under.length).toBeGreaterThan(0);
+    for (const y of crossed.over) expect(y).toBeCloseTo(0.075, 4);
+    for (const y of crossed.under) expect(y).toBe(0);
+    await expect.poll(async () => (await kartNow(page)).ghost.kept, { timeout: 5_000 }).not.toBeNull();
+    await expect(page.locator('#race-card')).toBeVisible({ timeout: 180_000 });
+    const finished = await kartNow(page);
+    expect(finished.lapTimes).toHaveLength(4);
+    const fastest = Math.min(...finished.lapTimes);
+    const ghost = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kart-ghost')));
+    expect(Object.keys(ghost)).toEqual(['eight']);
+    expect(ghost.eight.time).toBeCloseTo(fastest, 3);
+    // Its way round, every twentieth of a second from the line to the line.
+    expect(ghost.eight.trace.length).toBeGreaterThan(fastest * 20 - 2);
+    expect(ghost.eight.trace.length).toBeLessThan(fastest * 20 + 3);
+    const best = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kart-best')));
+    expect(best.eight.lap).toBeCloseTo(fastest, 6);
+    expect(best.circuit).toEqual({ lap: 5.5, race: 18 });
+    console.log(`Skidway's eight in the made-up room: ${finished.finishPlace} of 4 in ${finished.finishTime.toFixed(2)} s, laps ${finished.lapTimes.map((t) => t.toFixed(2)).join(', ')}`);
+
+    // Raced again: the ghost drives your best lap from the start of your
+    // lap, on the track at its height there, where nothing touches it.
+    await page.click('#again-btn');
+    await page.evaluate(() => {
+      window.quarDemo.race.you.autopilot = true;
+    });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 15_000 });
+    await expect.poll(async () => (await kartNow(page)).ghost.shown, { timeout: 5_000 }).toBe(true);
+    expect((await kartNow(page)).karts.length).toBe(4);
+    const seen = await page.evaluate(() => {
+      const { set } = window.quarDemo;
+      const at = set.ghostModel.position;
+      // Where the set follows it along the track (near where it crosses itself, both passes are under it).
+      const where = set.circuit.locate(at.x, at.z, set.ghostHint);
+      return { d: where.d, y: at.y, road: set.circuit.heightAt(where.s) };
+    });
+    expect(Math.abs(seen.d)).toBeLessThan(0.15);
+    expect(Math.abs(seen.y - seen.road)).toBeLessThan(0.01);
+    await page.screenshot({ path: testInfo.outputPath('kart-eight-ghost.png') });
+    await page.click('.readout-more');
+    await expect(page.locator('#ghost')).toHaveText(/^Your best lap, \d+\.\d\d s$/);
+    // Forgotten (read in the same task: the race goes on, and the next lap
+    // done becomes the ghost again).
+    const forgot = await page.evaluate(() => {
+      document.getElementById('ghost-btn').click();
+      return {
+        words: document.getElementById('ghost').textContent,
+        disabled: document.getElementById('ghost-btn').disabled,
+        ghost: window.quarDemo.kartNow().ghost,
+        kept: JSON.parse(localStorage.getItem('quar-kart-ghost')),
+      };
+    });
+    expect(forgot).toEqual({ words: 'None yet', disabled: true, ghost: { kept: null, shown: false, at: null }, kept: {} });
+    await expect.poll(async () => (await kartNow(page)).ghost.kept, { timeout: 30_000 }).not.toBeNull();
+    await page.click('.readout-more');
+
+    // Taken up: the choice back, and the circuit chosen again.
+    await page.click('#move-btn');
+    await expect(page.locator('#track-choice')).toBeVisible();
+    await page.click('#track-circuit');
+    await expect(page.locator('#track-name')).toHaveText('Circuit');
+    expect((await kartNow(page)).track).toBe('circuit');
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect(page.locator('#size')).toHaveText('Real size, about 217 by 141 cm');
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the two tracks and Place, then the sticks and buttons, clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
     const { problems } = watch(page);
     await page.goto('/kart-demo.html?tracking=preview&seed=4');
     await page.click('#start-btn');
     await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
     await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
-    await page.click('#place-btn');
-    await expect(page.locator('#transmitter')).toBeVisible();
-    const boxes = () => page.evaluate(() => {
+    const boxes = (ids) => page.evaluate((ids) => {
       const box = (element) => {
         if (!element || element.closest('[hidden]')) return null;
         const r = element.getBoundingClientRect();
         return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
       };
       const $ = (id) => document.getElementById(id);
-      const controls = ['go-stick', 'steer-stick', 'use-btn', 'drift-btn', 'race-btn', 'move-btn'].map((id) => {
+      const controls = ids.map((id) => {
         const at = box($(id));
         const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
         return [id, at, Boolean(pressed && pressed.closest('[id]') === $(id))];
       });
       return { controls, others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) } };
-    });
+    }, ids);
     const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
-      await page.setViewportSize({ width, height });
-      await expect.poll(async () => {
-        const { controls, others } = await boxes();
-        const clashes = [];
-        if (!others.photo || !others.record) clashes.push('photo and record not shown');
-        for (const [name, control, reached] of controls) {
-          if (!control) {
-            clashes.push(`${name} not shown`);
-            continue;
+    const clearAtEverySize = async (ids, when, axe) => {
+      for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes(ids);
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          for (const [name, control, reached] of controls) {
+            if (!control) {
+              clashes.push(`${name} not shown`);
+              continue;
+            }
+            if (control.left < 0 || control.top < 0 || control.right > width || control.bottom > height) clashes.push(`${name} off the screen`);
+            if (control.right - control.left < 44 || control.bottom - control.top < 44) clashes.push(`${name} smaller than a fingertip`);
+            if (!reached) clashes.push(`${name} not what a press on it reaches`);
+            for (const [what, other] of Object.entries(others)) if (other && meet(control, other)) clashes.push(`${name} on the ${what}`);
           }
-          if (control.left < 0 || control.top < 0 || control.right > width || control.bottom > height) clashes.push(`${name} off the screen`);
-          if (control.right - control.left < 44 || control.bottom - control.top < 44) clashes.push(`${name} smaller than a fingertip`);
-          if (!reached) clashes.push(`${name} not what a press on it reaches`);
-          for (const [what, other] of Object.entries(others)) if (other && meet(control, other)) clashes.push(`${name} on the ${what}`);
-        }
-        for (let i = 0; i < controls.length; i += 1) {
-          for (let j = i + 1; j < controls.length; j += 1) {
-            if (controls[i][1] && controls[j][1] && meet(controls[i][1], controls[j][1])) clashes.push(`${controls[i][0]} on ${controls[j][0]}`);
+          for (let i = 0; i < controls.length; i += 1) {
+            for (let j = i + 1; j < controls.length; j += 1) {
+              if (controls[i][1] && controls[j][1] && meet(controls[i][1], controls[j][1])) clashes.push(`${controls[i][0]} on ${controls[j][0]}`);
+            }
           }
+          return clashes;
+        }, { message: `${when}, at ${width} by ${height}` }).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`kart-${when}-${width}x${height}.png`) });
+        if (width === 390 && height === 844) {
+          const found = await new AxeBuilder({ page }).include(axe).include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
         }
-        return clashes;
-      }, { message: `at ${width} by ${height}` }).toEqual([]);
-      await page.screenshot({ path: testInfo.outputPath(`kart-${width}x${height}.png`) });
-      if (width === 390 && height === 844) {
-        const found = await new AxeBuilder({ page }).include('#transmitter').include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
-        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
       }
-    }
+    };
+    await clearAtEverySize(['track-circuit', 'track-eight', 'place-btn'], 'choosing', '#actions');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    await clearAtEverySize(['go-stick', 'steer-stick', 'use-btn', 'drift-btn', 'race-btn', 'move-btn'], 'driving', '#actions');
     expect(problems).toEqual([]);
   });
 
@@ -5578,11 +5750,14 @@ test.describe('Skidway, a kart race', () => {
     expect(problems).toEqual([]);
   });
 
-  test('on a headset: the trigger puts the track down where a controller points; the left thumbstick goes, the right one steers and a grip drifts; the race started from the panel, which says nothing of a phone', async ({ page }) => {
+  test('on a headset: the figure of eight chosen on the panel; the trigger puts the track down where a controller points; the left thumbstick goes, the right one steers and a grip drifts; the race started from the panel, which says nothing of a phone', async ({ page }) => {
     test.setTimeout(150_000);
     await headsetWithWebXR(page);
     const { problems } = watch(page);
     await startOnTheHeadset(page, '/kart-demo.html?seed=4');
+    await pressOnPanel(page, 'Figure of eight');
+    await expect(page.locator('#track-eight')).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+    expect((await kartNow(page)).track).toBe('eight');
     await pointController(page, 'right', { x: 0.5, z: 0.5 });
     await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
     await pullTrigger(page, 'right');
@@ -5606,7 +5781,7 @@ test.describe('Skidway, a kart race', () => {
     await expect.poll(async () => (await kartNow(page)).input, { timeout: 5_000 }).toEqual({ throttle: 0, steer: 0, drift: false, use: false });
     await speaksOfNoPhone(page);
     await pressOnPanel(page, 'Start the race');
-    await expect(page.locator('#race')).toHaveText(/^(Lights|Lap 1 of 3)$/, { timeout: 10_000 });
+    await expect(page.locator('#race')).toHaveText(/^(Lights|Lap 1 of 4)$/, { timeout: 10_000 });
     await walkTheHeadset(page);
     expect(apartBy((await kartNow(page)).root, placed.root)).toBeLessThan(0.001);
     await page.evaluate(() => window.xrSession.end());

@@ -72,9 +72,16 @@ const BODY = [{ along: 0.022, r: 0.029 }, { along: -0.022, r: 0.029 }];
 const ROULETTE_S = 0.9;
 const GEM_BACK_S = 3;
 const OIL = { r: 0.032, behind: 0.075, lasts: 15, most: 6, ownGrace: 0.6 };
+/** Two things more than this apart in height are on different levels (one on a bridge, one under it) and never meet. */
+const LEVEL = 0.03;
 
 /** A rival waiting on the grid while you drive round. */
 const WAITING = { throttle: 0, steer: 0, drift: false, brake: true, use: false };
+
+/** How hard a ramp pulls a kart back up it, or on down it, at a slope of one. */
+const SLOPE_PULL = 2;
+/** How often your lap's way round is noted for a ghost. */
+export const GHOST_EVERY_S = 1 / 20;
 
 /** The steps a frame's time is cut into. */
 const STEP = 1 / 120;
@@ -105,7 +112,76 @@ export const GRID = [{ back: 0.3, lane: -0.06 }, { back: 0.12, lane: -0.06 }, { 
  * row in the infield, beside the front straight, facing the way the race
  * goes (heading 0).
  */
-export const PADDOCK = { from: -0.56, to: -0.14, near: 0.195, far: 0.105, spots: [-0.48, -0.35, -0.22], z: 0.15 };
+export const PADDOCK = { from: -0.56, to: -0.14, near: 0.195, far: 0.105, spots: [-0.48, -0.35, -0.22], z: 0.15, heading: 0 };
+
+/**
+ * A figure of eight's middle line, as points for the spline: two round
+ * lobes `r` in radius about (±a, 0), the diagonals through the middle
+ * their inner tangents, the whole stretched `stretch` times front to back,
+ * a point every 7 cm. It begins in the middle heading for the front right.
+ */
+function eightLayout(r, a, stretch) {
+  const path = [];
+  const along = (fn, length) => {
+    const n = Math.max(1, Math.round(length / 0.07));
+    for (let m = 0; m < n; m += 1) path.push(fn(m / n));
+  };
+  const out = Math.sqrt(a * a - r * r);
+  const phi = Math.asin(r / a);
+  const p1 = [Math.cos(phi) * out, Math.sin(phi) * out];
+  const p2 = [p1[0], -p1[1]];
+  // Round a lobe from one tangent point to the other, the long way.
+  const lobe = (centre, from, to) => {
+    const a1 = Math.atan2(from[1] - centre[1], from[0] - centre[0]);
+    let sweep = Math.atan2(to[1] - centre[1], to[0] - centre[0]) - a1;
+    if (Math.abs(sweep) < Math.PI) sweep += sweep > 0 ? -2 * Math.PI : 2 * Math.PI;
+    along((u) => [centre[0] + r * Math.cos(a1 + sweep * u), centre[1] + r * Math.sin(a1 + sweep * u)], Math.abs(sweep) * r);
+  };
+  along((u) => [p1[0] * u, p1[1] * u], out);
+  lobe([a, 0], p1, p2);
+  along((u) => [p2[0] - 2 * p2[0] * u, p2[1] - 2 * p2[1] * u], 2 * out);
+  lobe([-a, 0], [-p1[0], p1[1]], [-p2[0], p2[1]]);
+  along((u) => [-p2[0] * (1 - u), p2[1] * (1 - u)], out);
+  return path.map(([x, z]) => [x, z * stretch]);
+}
+
+/**
+ * The tracks. `points` the middle line's spline; `start(x, z)` how far a
+ * point of it is from the start line (the least is taken); `laps` a
+ * race's; `grid` where the karts start; `paddock` where the rivals wait;
+ * `pads` and `gems` as shares of the way round and across; `bridge`,
+ * where the track crosses itself, which of its two passes goes over
+ * (the one through `over`), how high, how far either side it stays that
+ * high (`flat`), and the ramps down (`ramp`).
+ */
+export const TRACKS = {
+  circuit: {
+    id: 'circuit',
+    name: 'Circuit',
+    points: LAYOUT,
+    start: (x, z) => (z < 0.2 ? Infinity : Math.abs(x - START_X)),
+    laps: LAPS,
+    grid: GRID,
+    paddock: PADDOCK,
+    pads: [{ at: 0.42, d: -0.04 }, { at: 0.79, d: 0.045 }],
+    gems: [0.2, 0.62],
+    bridge: null,
+  },
+  eight: {
+    id: 'eight',
+    name: 'Figure of eight',
+    points: eightLayout(0.27, 0.352, 1.1),
+    // Before the tip of the left lobe, the karts heading away from the front.
+    start: (x, z) => Math.hypot(x + 0.62, z - 0.04),
+    laps: 4,
+    grid: GRID,
+    // In the front, between the two diagonals: side by side, facing in.
+    paddock: { from: -0.115, to: 0.115, near: 0.555, far: 0.445, spots: [-0.065, 0, 0.065], z: 0.5, heading: Math.PI / 2 },
+    pads: [{ at: 0.26, d: 0.04 }, { at: 0.55, d: -0.045 }],
+    gems: [0.48, 0.84],
+    bridge: { over: [0.1, 0.13], height: 0.075, flat: 0.3, ramp: 0.6 },
+  },
+};
 
 // ------------------------------------------------------------------ the circuit
 
@@ -132,7 +208,9 @@ export function headingOf(dx, dz) {
  * rival aims for across it (`line`). Sample 0 is on the start line.
  */
 export class Circuit {
-  constructor(points = LAYOUT) {
+  constructor(track = TRACKS.circuit) {
+    this.track = track;
+    const points = track.points;
     // The spline, finely.
     const fine = [];
     const n = points.length;
@@ -144,8 +222,8 @@ export class Circuit {
         fine.push([w[0] * a[0] + w[1] * b[0] + w[2] * c[0] + w[3] * d[0], w[0] * a[1] + w[1] * b[1] + w[2] * c[1] + w[3] * d[1]]);
       }
     }
-    // Its length at each point, and the start line: where the front
-    // straight (the points nearest the front) passes START_X.
+    // Its length at each point, and the start line: where the track's own
+    // rule puts it (on the circuit, where the front straight passes START_X).
     const along = [0];
     for (let i = 1; i <= fine.length; i += 1) {
       const p = fine[i - 1];
@@ -157,8 +235,7 @@ export class Circuit {
     let best = Infinity;
     for (let i = 0; i < fine.length; i += 1) {
       const [x, z] = fine[i];
-      if (z < 0.2) continue;
-      const off = Math.abs(x - START_X);
+      const off = track.start(x, z);
       if (off < best) {
         best = off;
         startAt = along[i];
@@ -219,6 +296,97 @@ export class Circuit {
       this.line[i] = clamp((sum / (2 * reach + 1)) * 0.018, -0.07, 0.07);
       this.ahead[i] = most;
     }
+    this.raise(track.bridge);
+  }
+
+  /**
+   * How high the road is at each sample (`y`), how steeply it climbs along
+   * the way the race goes (`slope`), and where it passes over the other
+   * pass (`over`, for drawing a thin deck there and a bank elsewhere).
+   * Flat everywhere but on a bridge: where the track crosses itself, the
+   * pass through `bridge.over` is `height` up for `flat` either side of
+   * the crossing, then comes down a cosine ramp `ramp` long.
+   */
+  raise(bridge) {
+    const { count } = this;
+    this.y = new Float64Array(count);
+    this.slope = new Float64Array(count);
+    this.over = new Uint8Array(count);
+    this.crossing = null;
+    if (!bridge) return;
+    // Where the middle line crosses itself.
+    const gap = Math.round(0.9 / this.step);
+    let found = null;
+    for (let i = 0; i < count && !found; i += 1) {
+      const i2 = (i + 1) % count;
+      for (let k = i + gap; k < count - gap + i && !found; k += 1) {
+        const k1 = k % count;
+        const k2 = (k + 1) % count;
+        const ex = this.x[i2] - this.x[i];
+        const ez = this.z[i2] - this.z[i];
+        const fx = this.x[k2] - this.x[k1];
+        const fz = this.z[k2] - this.z[k1];
+        const den = ex * fz - ez * fx;
+        if (Math.abs(den) < 1e-12) continue;
+        const gx = this.x[k1] - this.x[i];
+        const gz = this.z[k1] - this.z[i];
+        const t = (gx * fz - gz * fx) / den;
+        const u = (gx * ez - gz * ex) / den;
+        if (t >= 0 && t < 1 && u >= 0 && u < 1) found = [(i + t) * this.step, (k1 + u) * this.step];
+      }
+    }
+    if (!found) return;
+    // The pass going over: the one nearer `over` along the way round.
+    const near = this.locate(bridge.over[0], bridge.over[1]).s;
+    const apart = (s) => Math.min(Math.abs(s - near), this.length - Math.abs(s - near));
+    const [top, under] = apart(found[0]) < apart(found[1]) ? found : [found[1], found[0]];
+    this.crossing = { top, under, height: bridge.height };
+    for (let i = 0; i < count; i += 1) {
+      let u = Math.abs(i * this.step - top);
+      u = Math.min(u, this.length - u);
+      const r = (u - bridge.flat) / bridge.ramp;
+      this.y[i] = r <= 0 ? bridge.height : r >= 1 ? 0 : (bridge.height * (1 + Math.cos(Math.PI * r))) / 2;
+    }
+    for (let i = 0; i < count; i += 1) {
+      this.slope[i] = (this.y[(i + 1) % count] - this.y[(i - 1 + count) % count]) / (2 * this.step);
+    }
+    // Over the other pass: where any of the road across, out to its
+    // run-off's edge, comes within the other pass's run-off and barriers
+    // (looking only at the road on the floor, well away along the track).
+    const edge = WALL + 0.013;
+    const reach = edge + 0.03;
+    const away = Math.round(0.9 / this.step);
+    for (let i = 0; i < count; i += 1) {
+      if (this.y[i] <= 0) continue;
+      for (let a = -4; a <= 4 && !this.over[i]; a += 1) {
+        const d = (a / 4) * edge;
+        const px = this.x[i] + this.tz[i] * d;
+        const pz = this.z[i] - this.tx[i] * d;
+        for (let k = 0; k < count; k += 1) {
+          const along = Math.min(Math.abs(k - i), count - Math.abs(k - i));
+          if (along < away || this.y[k] > 0) continue;
+          if ((this.x[k] - px) ** 2 + (this.z[k] - pz) ** 2 < reach * reach) {
+            this.over[i] = 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  /** How high the road is at `s`. */
+  heightAt(s) {
+    let q = s % this.length;
+    if (q < 0) q += this.length;
+    const f = q / this.step;
+    const i = Math.floor(f) % this.count;
+    const j = (i + 1) % this.count;
+    return this.y[i] + (this.y[j] - this.y[i]) * (f - Math.floor(f));
+  }
+
+  /** How steeply the road climbs at `s`, the way the race goes. */
+  slopeAt(s) {
+    return this.slope[this.index(s)];
   }
 
   /** The sample at a distance along (wrapped). */
@@ -321,30 +489,29 @@ export function seeded(seed) {
  * `driftStage`, `driftEnd`.
  */
 export class Race {
-  constructor(circuit = new Circuit(), { seed = 1, laps = LAPS } = {}) {
+  constructor(circuit = new Circuit(), { seed = 1, laps = circuit.track.laps } = {}) {
     this.circuit = circuit;
+    this.track = circuit.track;
     this.laps = laps;
     this.seed = seed;
     this.input = { throttle: 0, steer: 0, drift: false, use: false };
     this.events = [];
     // The boost pads and the rows of gems: where along, and across.
     const L = circuit.length;
-    this.pads = [
-      { s: 0.42 * L, d: -0.04, length: 0.11, width: 0.085 },
-      { s: 0.79 * L, d: 0.045, length: 0.11, width: 0.085 },
-    ];
+    this.pads = this.track.pads.map(({ at, d }) => ({ s: at * L, d, length: 0.11, width: 0.085 }));
     this.gems = [];
-    for (const at of [0.2 * L, 0.62 * L]) {
-      for (const d of [-0.084, -0.028, 0.028, 0.084]) this.gems.push({ s: at, d, back: 0, x: 0, z: 0 });
+    for (const at of this.track.gems.map((share) => share * L)) {
+      for (const d of [-0.084, -0.028, 0.028, 0.084]) this.gems.push({ s: at, d, back: 0, x: 0, z: 0, y: 0 });
     }
     for (const gem of this.gems) {
       const p = circuit.at(gem.s);
       gem.x = p.x + p.lx * gem.d;
       gem.z = p.z + p.lz * gem.d;
+      gem.y = circuit.heightAt(gem.s);
     }
     for (const pad of this.pads) {
       const p = circuit.at(pad.s);
-      Object.assign(pad, { x: p.x + p.lx * pad.d, z: p.z + p.lz * pad.d, heading: headingOf(p.tx, p.tz) });
+      Object.assign(pad, { x: p.x + p.lx * pad.d, z: p.z + p.lz * pad.d, heading: headingOf(p.tx, p.tz), y: circuit.heightAt(pad.s), slope: circuit.slopeAt(pad.s) });
     }
     this.reset();
   }
@@ -368,7 +535,7 @@ export class Race {
     for (const gem of this.gems) gem.back = 0;
     const { circuit } = this;
     this.karts = DRIVERS.map((driver, n) => {
-      const spot = GRID[n];
+      const spot = this.track.grid[n];
       const p = circuit.at(circuit.length - spot.back);
       const kart = {
         n,
@@ -402,6 +569,9 @@ export class Race {
         s: 0,
         d: 0,
         onTrack: true,
+        y: 0,
+        slope: 0,
+        trace: null,
         progress: 0,
         lap: 0,
         lapStart: 0,
@@ -420,6 +590,8 @@ export class Race {
       kart.i = where.i;
       kart.s = where.s;
       kart.d = where.d;
+      kart.y = circuit.heightAt(where.s);
+      kart.slope = circuit.slopeAt(where.s);
       kart.progress = -spot.back;
       if (driver.ai) this.park(kart);
       return kart;
@@ -431,9 +603,12 @@ export class Race {
   /** A rival into its bay in the paddock, still. */
   park(kart) {
     kart.parked = true;
-    kart.x = PADDOCK.spots[kart.n - 1];
-    kart.z = PADDOCK.z;
-    kart.heading = 0;
+    const { paddock } = this.track;
+    kart.x = paddock.spots[kart.n - 1];
+    kart.z = paddock.z;
+    kart.heading = paddock.heading;
+    kart.y = 0;
+    kart.slope = 0;
     kart.vx = 0;
     kart.vz = 0;
     kart.speed = 0;
@@ -447,11 +622,11 @@ export class Race {
     this.reset(seed);
     const { circuit } = this;
     for (const kart of this.karts) {
-      const spot = GRID[kart.n];
+      const spot = this.track.grid[kart.n];
       const p = circuit.at(circuit.length - spot.back);
       Object.assign(kart, { parked: false, x: p.x + p.lx * spot.lane, z: p.z + p.lz * spot.lane, heading: headingOf(p.tx, p.tz), progress: -spot.back });
       const where = circuit.locate(kart.x, kart.z);
-      Object.assign(kart, { i: where.i, s: where.s, d: where.d });
+      Object.assign(kart, { i: where.i, s: where.s, d: where.d, y: circuit.heightAt(where.s), slope: circuit.slopeAt(where.s) });
     }
     this.rank();
     this.phase = 'countdown';
@@ -519,6 +694,9 @@ export class Race {
         this.phase = 'racing';
         this.clock = 0;
         for (const kart of this.karts) kart.lapStart = 0;
+        // Your lap kept as it goes, for a ghost to race against.
+        const you = this.you;
+        you.trace = [[0, you.x, you.z, you.heading, you.y]];
         this.events.push({ type: 'go' });
       }
       return;
@@ -541,10 +719,19 @@ export class Race {
       this.follow(kart);
       this.touch(kart);
     }
+    this.note(this.you);
     this.rank();
     // Everyone home: the rivals cruise on round, and you drive as you like
     // until the next race.
     if (this.phase === 'racing' && this.karts.every((kart) => kart.finished)) this.phase = 'finished';
+  }
+
+  /** Your place noted every `GHOST_EVERY_S` of a lap, while a lap is being noted. */
+  note(kart) {
+    const trace = kart.trace;
+    if (!trace || this.phase !== 'racing') return;
+    const t = this.clock - kart.lapStart;
+    if (t - trace[trace.length - 1][0] >= GHOST_EVERY_S - 1e-9) trace.push([t, kart.x, kart.z, kart.heading, kart.y]);
   }
 
   yourControl() {
@@ -574,6 +761,7 @@ export class Race {
       if (gap > 0 && gap < 0.16 && Math.abs(other.d - kart.d) < 0.065) bias += (other.d > kart.d ? -1 : 1) * 0.06;
     }
     for (const slick of this.slicks) {
+      if (Math.abs(slick.y - kart.y) > LEVEL) continue;
       const at = circuit.locate(slick.x, slick.z, kart.i);
       let gap = at.s - kart.s;
       if (gap < -circuit.length / 2) gap += circuit.length;
@@ -718,6 +906,8 @@ export class Race {
     } else {
       forward -= Math.sign(forward) * Math.min(Math.abs(forward), ROLLING * h);
     }
+    // A ramp: slower up it, a little faster down it.
+    if (kart.slope) forward -= SLOPE_PULL * kart.slope * (fx * circuit.tx[kart.i] + fz * circuit.tz[kart.i]) * h;
     // Sideways: held by the tyres, less while drifting.
     side *= Math.exp(-(kart.drift ? DRIFT_GRIP : GRIP) * h);
     // Along the new heading.
@@ -749,7 +939,10 @@ export class Race {
       const fx = Math.cos(kart.heading);
       const fz = -Math.sin(kart.heading);
       if (this.slicks.length >= OIL.most) this.slicks.shift();
-      this.slicks.push({ x: kart.x - fx * OIL.behind, z: kart.z - fz * OIL.behind, age: 0, by: kart.n, gone: false, seed: this.random() });
+      const x = kart.x - fx * OIL.behind;
+      const z = kart.z - fz * OIL.behind;
+      const at = this.circuit.locate(x, z, kart.i);
+      this.slicks.push({ x, z, s: at.s, y: this.circuit.heightAt(at.s), age: 0, by: kart.n, gone: false, seed: this.random() });
     }
   }
 
@@ -762,6 +955,8 @@ export class Race {
         const p = karts[a];
         const q = karts[b];
         if ((p.x - q.x) ** 2 + (p.z - q.z) ** 2 > 0.1 * 0.1) continue;
+        // One on the bridge, the other under it.
+        if (Math.abs(p.y - q.y) > LEVEL) continue;
         for (const one of BODY) {
           for (const two of BODY) {
             const px = p.x + Math.cos(p.heading) * one.along;
@@ -827,6 +1022,8 @@ export class Race {
     kart.i = where.i;
     kart.s = where.s;
     kart.d = where.d;
+    kart.y = circuit.heightAt(where.s);
+    kart.slope = circuit.slopeAt(where.s);
     kart.progress += moved;
     if (kart.finished || this.phase !== 'racing') return;
     const lap = Math.floor(kart.progress / circuit.length);
@@ -837,6 +1034,12 @@ export class Race {
       kart.lapStart = this.clock;
       if (kart.bestLap === null || time < kart.bestLap) kart.bestLap = time;
       kart.lap = lap;
+      if (kart.trace) {
+        // Your lap, as it went: the page may keep it as a ghost.
+        kart.trace.push([time, kart.x, kart.z, kart.heading, kart.y]);
+        this.events.push({ type: 'lapTrace', kart: kart.n, lap, time, trace: kart.trace });
+        kart.trace = lap >= this.laps ? null : [[0, kart.x, kart.z, kart.heading, kart.y]];
+      }
       if (lap >= this.laps) {
         kart.finished = true;
         kart.finishTime = this.clock;
@@ -860,7 +1063,7 @@ export class Race {
       const dz = kart.z - pad.z;
       const along = dx * Math.cos(pad.heading) - dz * Math.sin(pad.heading);
       const across = dx * Math.sin(pad.heading) + dz * Math.cos(pad.heading);
-      if (Math.abs(along) < pad.length / 2 && Math.abs(across) < pad.width / 2 + 0.01 && kart.boostKind !== 'pad') {
+      if (Math.abs(along) < pad.length / 2 && Math.abs(across) < pad.width / 2 + 0.01 && kart.boostKind !== 'pad' && Math.abs(kart.y - pad.y) < LEVEL) {
         this.boost(kart, PAD_BOOST, 'pad');
         this.events.push({ type: 'pad', kart: kart.n });
       }
@@ -868,7 +1071,7 @@ export class Race {
     if (!kart.item && kart.roulette <= 0) {
       for (const gem of this.gems) {
         if (gem.back > 0) continue;
-        if ((kart.x - gem.x) ** 2 + (kart.z - gem.z) ** 2 > 0.042 * 0.042) continue;
+        if ((kart.x - gem.x) ** 2 + (kart.z - gem.z) ** 2 > 0.042 * 0.042 || Math.abs(kart.y - gem.y) > LEVEL) continue;
         gem.back = GEM_BACK_S;
         kart.item = this.draw(kart);
         kart.roulette = ROULETTE_S;
@@ -877,7 +1080,7 @@ export class Race {
       }
     }
     for (const slick of this.slicks) {
-      if (slick.gone || (slick.by === kart.n && slick.age < OIL.ownGrace)) continue;
+      if (slick.gone || (slick.by === kart.n && slick.age < OIL.ownGrace) || Math.abs(slick.y - kart.y) > LEVEL) continue;
       if ((kart.x - slick.x) ** 2 + (kart.z - slick.z) ** 2 > (OIL.r + 0.012) ** 2) continue;
       slick.gone = true;
       if (kart.shield > 0) {
@@ -912,11 +1115,14 @@ export class Race {
   state() {
     const you = this.you;
     return {
+      track: this.track.id,
       phase: this.phase,
       lights: this.lights,
       clock: this.clock,
       laps: this.laps,
       lap: Math.min(this.laps, Math.max(1, you.lap + 1)),
+      // How far into the lap you are on.
+      lapClock: this.phase === 'racing' && !you.finished ? this.clock - you.lapStart : 0,
       place: you.place,
       finished: you.finished,
       finishTime: you.finishTime,
@@ -935,6 +1141,7 @@ export class Race {
         name: kart.name,
         x: kart.x,
         z: kart.z,
+        y: kart.y,
         heading: kart.heading,
         speed: kart.speed,
         s: kart.s,
@@ -951,5 +1158,58 @@ export class Race {
       })),
       slicks: this.slicks.length,
     };
+  }
+}
+
+// ------------------------------------------------------------------ the ghost
+
+/**
+ * A lap kept to race against: where your kart was every `GHOST_EVERY_S`
+ * from the start of the lap, `[t, x, z, heading, y]`, ending where the lap
+ * did, and the lap's time. `at(t)` is where it was `t` seconds into the
+ * lap, between the places noted; null before the lap and after it.
+ */
+export class Ghost {
+  constructor(trace, time) {
+    this.trace = trace;
+    this.time = time;
+  }
+
+  /** A ghost from what was kept (`toJSON`), or null where it is not one. */
+  static from(kept) {
+    if (!kept || !Number.isFinite(kept.time) || kept.time <= 0 || !Array.isArray(kept.trace) || kept.trace.length < 2) return null;
+    let last = -Infinity;
+    for (const row of kept.trace) {
+      if (!Array.isArray(row) || row.length !== 5 || !row.every(Number.isFinite) || row[0] < last) return null;
+      last = row[0];
+    }
+    return new Ghost(kept.trace, kept.time);
+  }
+
+  at(t) {
+    const trace = this.trace;
+    if (!(t >= 0) || t > trace[trace.length - 1][0]) return null;
+    let low = 0;
+    let high = trace.length - 1;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (trace[middle][0] <= t) low = middle;
+      else high = middle;
+    }
+    const a = trace[low];
+    const b = trace[high];
+    const f = b[0] > a[0] ? clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : 0;
+    return {
+      x: a[1] + (b[1] - a[1]) * f,
+      z: a[2] + (b[2] - a[2]) * f,
+      heading: a[3] + wrap(b[3] - a[3]) * f,
+      y: a[4] + (b[4] - a[4]) * f,
+    };
+  }
+
+  /** As it is kept: to a tenth of a millimetre, and of a millisecond. */
+  toJSON() {
+    const round = (v) => Math.round(v * 1e4) / 1e4;
+    return { time: this.time, trace: this.trace.map((row) => row.map(round)) };
   }
 }
