@@ -102,6 +102,32 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A car at its full size** (2026-12-19; `car-demo.html`, `quar-car.js`).
+  A four-door grand saloon of the demo's own design (no maker's, no badge,
+  no name), 5.19 m long, 1.94 m wide and 1.44 m high, parked on the floor
+  at its real size where an outline of its footprint lands, its near end
+  there and the car beyond it, turned 35 degrees from facing the phone so
+  that its front and its near side are seen together. A tap on a door,
+  the bonnet or the boot opens it on its hinges (a spring, 1.1 s), and a
+  second closes it; so do six buttons laid out as the car is seen from
+  above. Seven paints, the lights (lamps lit, and their light on the floor
+  ahead and behind, added to the camera's picture without darkening it),
+  and a full cabin: quilted leather seats, wood, a wheel, screens. Shrunk
+  with a pinch or **Smaller** where there is no room for it (down to a
+  twentieth), turned, dragged, and **Real size** puts it back; parked
+  again after **Move** at the size chosen. Made in the page from simple
+  shapes, nothing downloaded: 185,316 triangles in 90 meshes, none over
+  16,384 vertices (the heart's rule, for the AMD chip), built in 0.2 to
+  0.4 s in Node on a laptop; `quar-car.js` is 99 KB, 28 KB gzipped. On a
+  headset a trigger on a door opens it (the page takes the press before
+  the fingers' helper, which takes the rest of the car to drag it), and
+  the panel has the buttons. Five site tests: the made-up room (placed,
+  clicks on two doors and the bonnet, the boot's button, a drag from the
+  nose opening nothing, paint, lights, a turn, shrunk, Move and Real
+  size), seven phone sizes, the engine, IWER as a phone and as a headset.
+  The processor draws it at about three frames a second at one pixel per
+  pixel in headless Chromium. Not tried on a phone or a headset
+  (`documentation/PHONE-CHECKS.md`, check 36).
 - **Skidway: a figure of eight with a bridge, and a ghost of your best
   lap** (2026-12-19; `kart-demo.html`, `quar-kart.js`,
   `quar-kart-race.js`). A second track, about 1.7 by 1.1 m and 3.7 m

@@ -12,8 +12,9 @@ things put down on a dashed outline on the floor once it is found, check
 19 from the one that keeps the measure of distances from changing while
 the phone is aimed (the evening of 17 December), check 20 from the one
 that adds moving, turning and sizing with the fingers, check 21 from
-the one that adds the distance check, and check 35 from the one that finds
-where the accelerometer sits (19 December). Check 30 is for a computer first:
+the one that adds the distance check, check 35 from the one that finds
+where the accelerometer sits (19 December), and check 36 from the one that
+adds the car. Check 30 is for a computer first:
 the skill in the Claude app and in Codex. Headsets have a list of their
 own, for when there is one to hand: `headset.md`.
 
@@ -1000,6 +1001,43 @@ now reads within 1% either way of swaying.
   again the same way. Do the two ways of moving now read the same?
 - If you have the time: check 21's distance check with the printed sheet,
   swaying both ways. Its card says how far off the phone's distances are.
+
+### 36. A car at its full size (either phone, out of doors or in a large room, then a Quest)
+
+New on 2026-12-19 and not yet tried on a phone or a headset: a grand
+saloon of the demo's own design, 5.19 m long, parked at its real size.
+Checked in the made-up room, on the engine there, and on an emulated phone
+and headset.
+
+<https://engine.quar.pro/car-demo.html>
+
+- Find about six metres of clear floor (a garage, a car park, a large
+  room), point the phone at the floor a step or two ahead, and move it a
+  little until the outline lands, then **Park it here**. Does the car's
+  near end stand where the outline's did, the car beyond it, turned so
+  that you see its front and one side? Does it look its real size against
+  the room (a real car beside it, if there is one)?
+- Walk round it. Does it stay where it was parked, on the floor, without
+  sliding as you walk? Is it smooth (under **More**, the frames a
+  second), and does the phone warm up?
+- Tap each door, the bonnet and the boot. Does each open on its hinges
+  and close on a second tap? Does a door ever open when you meant to tap
+  another, or when you dragged? Do the six buttons in the card do the
+  same, and show which are open?
+- Go up to an open front door and look in. Can you see the seats, the
+  wheel and the screens? What happens when the phone goes inside the car?
+- Choose each paint. Does each look like a car's paint in the room's
+  light? Switch the lights on: do the lamps light, and the floor ahead and
+  behind brighten a little?
+- Where there is no room, pinch it smaller with two fingers (or press
+  **Smaller**). Does it shrink about where it stands, and **Real size**
+  put it back? **Move**, then park it again: at the size you chose?
+
+On a Quest, in its browser: does the first trigger pull park it where the
+controller points at the floor? Does a pull with the controller on a door
+open that door, and does holding the trigger on the rest of the car drag
+it? Do the panel's buttons open things, change the paint and switch the
+lights on?
 
 ## When something goes wrong
 

@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/car-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>A car in your street | QUAR Engine</title>
+  <meta name="description" content="A full-size car in augmented reality in the phone&#x27;s browser: a grand saloon of QUAR&#x27;s own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.">
+  <link rel="canonical" href="https://engine.quar.pro/car-demo.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="A car in your street | QUAR Engine">
+  <meta property="og:description" content="A full-size car in augmented reality in the phone&#x27;s browser: a grand saloon of QUAR&#x27;s own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.">
+  <meta property="og:url" content="https://engine.quar.pro/car-demo.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A car in your street", "description": "A full-size car in augmented reality in the phone's browser: a grand saloon of QUAR's own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.", "url": "https://engine.quar.pro/car-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=59fddc20ef">
+  <style>
+    /* Two readings share the bar. */
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The car's card and the buttons, one above the other at the foot of
+       the view. Between them the view is the view's: a press there may open
+       a door, or take the car. */
+    .actions {
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .car-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      max-width: min(100%, 420px);
+      padding: 8px 12px 10px;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.78);
+      color: var(--frame);
+      font-size: 0.875rem;
+      line-height: 1.3;
+      text-align: center;
+    }
+
+    .car-card p {
+      margin: 0;
+    }
+
+    .car-card b {
+      font-weight: 700;
+    }
+
+    .car-dims {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* What opens, laid out as the car is seen from above with its front to
+       the right: the boot, the rear and front doors (its left side above),
+       the bonnet. */
+    .openings {
+      display: grid;
+      grid-template-columns: 50px 74px 74px 58px;
+      grid-template-rows: 40px 40px;
+      gap: 4px;
+      padding: 5px;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 22px 34px 34px 22px;
+    }
+
+    .opening {
+      appearance: none;
+      display: grid;
+      place-items: center;
+      padding: 0 4px;
+      border: 1.5px solid rgba(238, 240, 255, 0.35);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--frame);
+      font: 600 0.75rem/1.1 var(--font);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .opening[data-part="boot"] { grid-row: 1 / 3; grid-column: 1; border-radius: 16px 8px 8px 16px; }
+    .opening[data-part="rearLeft"] { grid-row: 1; grid-column: 2; }
+    .opening[data-part="frontLeft"] { grid-row: 1; grid-column: 3; }
+    .opening[data-part="rearRight"] { grid-row: 2; grid-column: 2; }
+    .opening[data-part="frontRight"] { grid-row: 2; grid-column: 3; }
+    .opening[data-part="bonnet"] { grid-row: 1 / 3; grid-column: 4; border-radius: 8px 26px 26px 8px; }
+
+    .opening[aria-pressed="true"] {
+      border-color: var(--lilac);
+      background: var(--violet);
+      color: #fff;
+    }
+
+    .opening:focus-visible,
+    .light-btn:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .car-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+
+    /* The paints: swatches in a row, the chosen one ringed. Each is a radio
+       button laid over its swatch, named by words only a screen reader
+       says; the chosen one's name stands beside them. */
+    .paints {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+
+    .paints legend,
+    .paints .name,
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .paints label {
+      position: relative;
+      display: block;
+    }
+
+    .paints input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .swatch {
+      display: block;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55), transparent 45%), var(--swatch);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+    }
+
+    .paints input:checked + .swatch {
+      box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--frame);
+    }
+
+    .paints input:focus-visible + .swatch {
+      outline: 3px solid var(--lilac);
+      outline-offset: 4px;
+    }
+
+    .paint-name {
+      min-width: 7.5em;
+      font-weight: 600;
+      text-align: left;
+    }
+
+    .light-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 12px;
+      border: 1.5px solid rgba(238, 240, 255, 0.35);
+      border-radius: 20px;
+      background: none;
+      color: var(--frame);
+      font: 600 0.8125rem var(--font);
+      cursor: pointer;
+    }
+
+    .light-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+    }
+
+    .light-btn[aria-pressed="true"] {
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+
+    /* How large the car is, while fingers size it. */
+    .size-badge {
+      position: absolute;
+      top: calc(var(--safe-top) + 140px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 9rem;
+      margin: 0;
+      padding: 8px 18px 10px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.82);
+      color: var(--frame);
+      text-align: center;
+      z-index: 19;
+      pointer-events: none;
+    }
+
+    .size-badge b {
+      font-size: 2rem;
+      font-weight: 800;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .size-badge span {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+
+    .size-badge[data-caught="yes"] {
+      box-shadow: 0 0 0 2px var(--lilac);
+    }
+
+    .size-badge[data-caught="yes"] span {
+      color: var(--lilac);
+      font-weight: 700;
+    }
+
+    /* Turn and size with a press, for those who cannot twist or pinch. */
+    .adjust-rail {
+      position: absolute;
+      top: 50%;
+      left: calc(var(--safe-left) + 14px);
+      transform: translateY(-50%);
+      display: grid;
+      grid-template-columns: 46px;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .adjust-btn {
+      appearance: none;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      padding: 0;
+      border: 2px solid var(--frame);
+      border-radius: 50%;
+      background: rgba(19, 12, 34, 0.6);
+      color: var(--frame);
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .adjust-btn svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .adjust-btn.sizes {
+      margin-top: 8px;
+    }
+
+    .adjust-btn:active {
+      transform: scale(0.94);
+    }
+
+    .adjust-btn:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 3px;
+    }
+
+    /* On a narrow screen the chosen paint is the ringed swatch; its name
+       is under More. */
+    @media (max-width: 479px) {
+      .paint-name {
+        display: none;
+      }
+    }
+
+    /* The photo and record buttons: at the right edge, as on every demo,
+       but on a short screen held upright, where the car's card reaches up
+       to them. */
+    .dock {
+      display: contents;
+    }
+
+    /* There they stand side by side at the top right, under the hint,
+       across from the turn and size buttons. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock {
+        position: absolute;
+        top: calc(var(--safe-top) + 168px);
+        right: calc(var(--safe-right) + 12px);
+        display: flex;
+        /* A tap beside the buttons still reaches the view. */
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        flex-direction: row;
+        gap: 12px;
+      }
+    }
+
+    /* Held upright on a screen of no great height, two by two under the
+       hint, clear of the car's card. */
+    @media (orientation: portrait) and (max-height: 760px) {
+      .adjust-rail {
+        top: calc(var(--safe-top) + 168px);
+        transform: none;
+        grid-template-columns: 46px 46px;
+      }
+
+      .adjust-btn.sizes {
+        margin-top: 0;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .car-card > p:first-child {
+        display: none;
+      }
+    }
+
+    /* On its side, a short screen: the card's two parts side by side. */
+    @media (orientation: landscape) and (max-height: 500px) {
+      .car-card {
+        flex-direction: row;
+        max-width: min(100%, 640px);
+      }
+
+      .car-card > p:first-child {
+        display: none;
+      }
+
+      .openings {
+        grid-template-columns: 44px 64px 64px 50px;
+      }
+
+      .car-row {
+        flex-direction: column;
+      }
+
+      /* The paints four to a row, the chosen one's name under More. */
+      .paints {
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: 125px;
+      }
+
+      .paint-name {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Size</dt><dd id="share">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>At its real size</dt><dd id="real">5.19 m long, 1.94 m wide, 1.44 m high</dd></div>
+        <div><dt>As shown</dt><dd id="shown">Not placed</dd></div>
+        <div><dt>Its size goes by</dt><dd id="size-from">Not placed</dd></div>
+        <div><dt>Open</dt><dd id="open-now">Nothing</dd></div>
+        <div><dt>Paint</dt><dd id="paint-now">Night violet</dd></div>
+        <div><dt>Lights</dt><dd id="lights-now">Off</dd></div>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The car is of our own design, made in the page from simple shapes: a four-door grand saloon, 5.19 m long, 1.94 m wide and 1.44 m high, with a full cabin of quilted leather, wood and screens. It is no real make or model, and nothing is downloaded for it.</p>
+      <p>Tap a door, the bonnet or the boot to open or close it, or use the buttons laid out as the car is seen from above, its front to the right. Choose its paint from the swatches, and switch its lights on to see the blade across its nose, its headlamps and its tail lights, and the light they throw on the floor. Walk round it, and with its doors open, step inside.</p>
+      <p>It stands at its full size. Where there is no room for it, pinch it smaller with two fingers, or use Smaller: it shrinks down to a twentieth, a toy on the table. As a pinch passes its real size it stops there for a moment; Real size puts it back. Move it with one finger on it, turn it with two, or with Turn left and Turn right. Move takes it up, to place it somewhere else.</p>
+      <p data-backend="engine">The car goes on level ground the engine has found under the outline. Once the engine has found the floor, it is drawn at its full size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the car is its full size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The light and the shadow are the car's own, not the street's. It has not yet been tried on a phone.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor or the ground.</p>
+
+    <div class="dock" id="dock"></div>
+
+    <p class="size-badge" id="size-badge" aria-hidden="true" hidden><b id="badge-share">100%</b><span id="badge-of">Real size</span></p>
+    <p class="said" id="size-said" role="status"></p>
+    <p class="said" id="open-said" role="status"></p>
+
+    <div class="adjust-rail" id="adjust" data-xr-panel role="group" aria-label="Turn and size the car" hidden>
+      <button class="adjust-btn" type="button" id="left-btn" aria-label="Turn left" title="Turn left">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.05 8.05A7 7 0 1 0 12 6"/><path d="M15 3l-3 3 3 3"/></svg>
+      </button>
+      <button class="adjust-btn" type="button" id="right-btn" aria-label="Turn right" title="Turn right">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.95 8.05A7 7 0 1 1 12 6"/><path d="M9 3l3 3-3 3"/></svg>
+      </button>
+      <button class="adjust-btn sizes" type="button" id="smaller-btn" aria-label="Smaller" title="Smaller">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+      </button>
+      <button class="adjust-btn" type="button" id="larger-btn" aria-label="Larger" title="Larger">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
+      </button>
+    </div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="car-card" id="car-card" data-xr-ui>
+        <p><b>Grand saloon</b> <span class="car-dims" id="card-dims">5.19 × 1.94 × 1.44 m</span></p>
+        <div class="openings" id="openings" role="group" aria-label="Open or close" hidden></div>
+        <div class="car-row">
+          <fieldset class="paints" id="paints">
+            <legend>Paint</legend>
+          </fieldset>
+          <button class="light-btn" type="button" id="lights-btn" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c3-3 8-3 9 3-1 6-6 6-9 3z"/><path d="M15 8h6M15 12h6M15 16h6"/></svg>
+            Lights
+          </button>
+        </div>
+      </div>
+      <div class="buttons">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Park it here</button>
+        <button class="btn" type="button" id="real-btn" hidden>Real size</button>
+        <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      </div>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>A car at its full size</h1>
+      <p class="start-lede">Park a grand saloon of our own design at its full size, five metres long, and open each of its doors, its bonnet and its boot with a tap. Choose its paint, switch its lights on, and step inside.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start the car</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Find a clear space about six metres long, or shrink the car with two fingers.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=59fddc20ef" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn,
+    } from './assets/quar-demo.js?v=59fddc20ef';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=59fddc20ef';
+    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=59fddc20ef';
+    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=59fddc20ef';
+
+    /** How high above the floor the phone is taken to be held, in metres. */
+    const PHONE_HEIGHT = 1.4;
+    /**
+     * On the engine, before sizes are known: the car is drawn as large as it
+     * would be if the outline's near end were this far away, in metres.
+     */
+    const VIEW_DISTANCE = 2.2;
+    /** It shrinks to a twentieth (a toy on a table) and grows to half as large again. */
+    const LEAST = 0.05;
+    const MOST = 1.5;
+    /** It stands turned this far from facing the phone, so that its front and its side are seen together. */
+    const THREE_QUARTER = (35 * Math.PI) / 180;
+    /** How long the size stays shown once the fingers have let go, in milliseconds. */
+    const BADGE_MS = 1500;
+    const TURN_STEP = 15;
+    const SIZE_STEP = 1.25;
+    /** A headset's trigger on a door is taken before the fingers' helper would take it to drag the car: met this much nearer. */
+    const PRESS_AHEAD_DEG = 3;
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the car.',
+    };
+    const PLACE_WORDS = {
+      engine: 'Put the outline where the car should stand, and park it.',
+      webxr: 'Put the outline where the car should stand, and park it there, or tap the view.',
+      preview: 'Put the outline where the car should stand, and park it there, or click the view.',
+    };
+    const SIZE_FROM = {
+      metres: 'Metres',
+      height: `The phone held ${PHONE_HEIGHT.toFixed(1)} m above the floor`,
+      guess: 'A guess from how far away it is',
+    };
+
+    let THREE, session, camera, scene, car, gestures, coaching, outline;
+    let light;            // the soft room the car reflects, made when it is first placed
+    let hit = null;       // where the outline is: { position, distance, centre, turn }
+    let placed = false;
+    let kept = 1;         // the share of its real size chosen, kept for placing it again
+    let gestured = 0;     // gestures made, buttons pressed and parts opened since it was placed
+    let badgeUntil = 0;
+    let pressed = null;   // a headset's press on something that opens: { id, opening }
+    let drawn = 0;
+    let since = performance.now();
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** How large to draw it: its real size where sizes are known, else a guess from its distance. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(MOST, Math.max(LEAST, distance / VIEW_DISTANCE));
+    }
+
+    /**
+     * The level way from `at` towards the phone: seen from straight above,
+     * towards the bottom of the screen, where the person holding it stands.
+     */
+    function towardsThePhone(at) {
+      const up = new THREE.Vector3().fromArray(session.up);
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      return towards.normalize();
+    }
+
+    /**
+     * Which way it faces where it stands: its front turned a little from
+     * facing the phone, so that the front and the near side are seen
+     * together.
+     */
+    function facing(towards) {
+      const up = new THREE.Vector3().fromArray(session.up);
+      const front = towards.clone().applyAxisAngle(up, THREE_QUARTER);
+      const right = new THREE.Vector3().crossVectors(up, front);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, front));
+    }
+
+    /**
+     * Where the outline is: its near end on level ground under the middle of
+     * the view, the car beyond it, so that it stands in front of the person
+     * and never round them.
+     */
+    function aim() {
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      setText('aim', ground ? landingOn(session, ground).words : landing ? 'A wall' : 'Nothing level yet');
+      if (!ground) {
+        hit = null;
+        outline.visible = false;
+        return;
+      }
+      const at = new THREE.Vector3().fromArray(ground.position);
+      const size = sizeFor(ground.distance);
+      const towards = towardsThePhone(at);
+      const turn = facing(towards);
+      const up = new THREE.Vector3().fromArray(session.up);
+      const away = towards.clone().negate();
+      // How far the car reaches towards the phone from its middle, turned as it stands.
+      const along = new THREE.Vector3(0, 0, 1).applyQuaternion(turn);
+      const side = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
+      const [width, , length] = car.size;
+      const reach = (length / 2) * Math.abs(along.dot(away)) + (width / 2) * Math.abs(side.dot(away));
+      const centre = at.clone().addScaledVector(away, reach * size);
+      hit = { position: at, distance: ground.distance, centre, turn, size, towards };
+      outline.visible = true;
+      outline.position.copy(centre).addScaledVector(up, 0.003 * size);
+      outline.quaternion.copy(turn);
+      outline.scale.setScalar(size);
+    }
+
+    function place() {
+      if (placed || !canPlace()) return;
+      light();
+      const root = car.root;
+      root.position.copy(hit.centre);
+      root.quaternion.copy(hit.turn);
+      root.scale.setScalar(hit.size);
+      root.visible = true;
+      session.hold(root);
+      gestures.take(root, car.box);
+      placed = true;
+      gestured = 0;
+      outline.visible = false;
+      if (kept !== 1) gestures.setShare(kept);
+      showPlaced();
+    }
+
+    function takeUp() {
+      if (placed && gestures) kept = gestures.share;
+      placed = false;
+      pressed = null;
+      if (gestures) gestures.drop();
+      if (car) {
+        session.release(car.root);
+        car.root.visible = false;
+      }
+      showPlaced();
+    }
+
+    /** Open or close one part, and say so. */
+    function toggle(id) {
+      if (!placed) return;
+      car.toggle(id);
+      gestured += 1;
+      const what = OPENINGS.find((each) => each.id === id);
+      setText('open-said', `${what.name} ${car.isOpen(id) ? 'opening' : 'closing'}.`);
+      showOpenings();
+    }
+
+    function showOpenings() {
+      for (const button of $('openings').querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', car.isOpen(button.dataset.part) ? 'true' : 'false');
+      }
+      const open = OPENINGS.filter((each) => car.isOpen(each.id)).map((each) => each.short.toLowerCase());
+      setText('open-now', open.length === 0 ? 'Nothing' : open.length === OPENINGS.length ? 'Everything' : open.join(', ').replace(/^./, (c) => c.toUpperCase()));
+    }
+
+    function shareWords() {
+      const percent = `${Math.round(gestures.share * 100)}%`;
+      const from = gestures.sizeFrom;
+      if (from === 'guess') return { share: percent, of: 'of its guessed size', short: `${percent}, guessed` };
+      if (gestures.caught) return { share: '100%', of: from === 'height' ? 'Real size, by the phone\'s height' : 'Real size', short: 'Real size' };
+      return { share: percent, of: from === 'height' ? 'of its real size, by the phone\'s height' : 'of its real size', short: percent };
+    }
+
+    function lengthWords(metres) {
+      return metres >= 1 ? `${metres.toFixed(2)} m` : `${Math.round(metres * 100)} cm`;
+    }
+
+    function showSize() {
+      if (!placed) {
+        setText('share', 'Not placed');
+        setText('shown', 'Not placed');
+        setText('size-from', 'Not placed');
+      } else {
+        setText('share', shareWords().short);
+        const share = gestures.share;
+        setText('shown', gestures.sizeFrom === 'guess' ? 'Not known yet' : `${lengthWords(car.size[2] * share)} long, ${lengthWords(car.size[0] * share)} wide`);
+        setText('size-from', SIZE_FROM[gestures.sizeFrom]);
+      }
+      $('real-btn').hidden = !placed || gestures.caught;
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('move-btn').hidden = !placed;
+      $('adjust').hidden = !placed;
+      $('openings').hidden = !placed;
+      showSize();
+    }
+
+    function showBadge() {
+      const words = shareWords();
+      setText('badge-share', words.share);
+      setText('badge-of', words.of);
+      $('size-badge').dataset.caught = gestures.caught ? 'yes' : 'no';
+      $('size-badge').hidden = false;
+      badgeUntil = performance.now() + BADGE_MS;
+    }
+
+    function sayShare() {
+      const words = shareWords();
+      setText('size-said', gestures.caught && gestures.sizeFrom !== 'guess' ? words.of : `${words.share} ${words.of}`);
+    }
+
+    /** The hint while it stands: how to open it and size it, until something has been done. */
+    function placedWords() {
+      if (gestured > 0) return '';
+      if (session.can.worldSpace) return 'Point a controller at a door and pull the trigger to open it. Hold the trigger on the car to move it.';
+      return session.backend === 'preview'
+        ? 'Click a door, the bonnet or the boot to open it. Drag the car to move it; turn the wheel over it to size it.'
+        : 'Tap a door, the bonnet or the boot to open it. Pinch the car smaller with two fingers if there is no room for it.';
+    }
+
+    function forget() {
+      hit = null;
+      if (outline) outline.visible = false;
+      takeUp();
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { otherwise: placedWords() } : {
+          aim: !hit ? 'Point the camera at the floor or the ground.' : '',
+          otherwise: PLACE_WORDS[session.backend] ?? PLACE_WORDS.engine,
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+      car.update(delta);
+      if (!$('size-badge').hidden && !gestures.active && performance.now() > badgeUntil) $('size-badge').hidden = true;
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showSize();
+      drawn = 0;
+      since = now;
+    }
+
+    // The buttons for what opens, laid out as the car is seen from above.
+    for (const id of ['boot', 'rearLeft', 'frontLeft', 'bonnet', 'rearRight', 'frontRight']) {
+      const what = OPENINGS.find((each) => each.id === id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'opening';
+      button.id = `open-${id}`;
+      button.dataset.part = id;
+      button.setAttribute('aria-pressed', 'false');
+      button.setAttribute('aria-label', what.name);
+      button.textContent = what.short;
+      button.addEventListener('click', () => toggle(id));
+      $('openings').append(button);
+    }
+
+    // The paints, as swatches.
+    for (const paint of PAINTS) {
+      const label = document.createElement('label');
+      label.innerHTML = `<input type="radio" name="paint" value="${paint.id}"><span class="swatch" style="--swatch: ${paint.swatch}"></span><span class="name">${paint.name}</span>`;
+      $('paints').append(label);
+    }
+    const paintName = document.createElement('output');
+    paintName.className = 'paint-name';
+    paintName.id = 'paint-name';
+    $('paints').append(paintName);
+    $('paints').querySelector('input').checked = true;
+    paintName.textContent = PAINTS[0].name;
+
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+      ({ THREE, session, camera, scene } = prepared);
+      const { renderer } = prepared;
+      wireCapture(session, { dock: $('dock') });
+      // Soft shadows on the floor, and a soft room for the paint and the
+      // chrome to reflect, made when it is first placed.
+      light = prepareRenderer(THREE, renderer, scene);
+
+      car = new GrandSaloon(THREE);
+      car.root.visible = false;
+      scene.add(car.root);
+
+      outline = carOutline(THREE);
+      outline.visible = false;
+      scene.add(outline);
+
+      gestures = new Gestures(session, { least: LEAST, most: MOST });
+      gestures.onGesture((change) => {
+        if (change.phase === 'start') gestured += 1;
+        if (change.kind === 'pinch' || change.kind === 'size') {
+          showBadge();
+          if (change.phase === 'end' || !gestures.active) sayShare();
+        }
+        showSize();
+      });
+
+      // A tap on the car opens or closes what it lands on: a door (its
+      // window too), the bonnet, the boot. A drag or a pinch is never a tap.
+      const stage = session.stage;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        press = isThePages(event.target) ? null : { x: event.clientX, y: event.clientY, at: performance.now(), id: event.pointerId };
+      });
+      stage.addEventListener('pointerup', (event) => {
+        const was = press;
+        press = null;
+        if (!was || was.id !== event.pointerId || !placed || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), performance.now() - was.at)) return;
+        const rect = stage.getBoundingClientRect();
+        const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+        if (!sight) return;
+        const met = car.partAlong(sight.origin, sight.direction);
+        if (met && met.opening) toggle(met.opening);
+      });
+
+      // On a headset: a trigger pulled on a door, the bonnet or the boot
+      // opens or closes it when let go; anywhere else on the car, the
+      // fingers' helper takes it, to drag the car.
+      session.takePresses({
+        meets: (ray) => {
+          if (!placed || !session.running) return null;
+          const met = car.partAlong(ray.origin, ray.direction);
+          if (!met || !met.opening) return null;
+          const margin = met.distance * Math.tan((PRESS_AHEAD_DEG * Math.PI) / 180) + 0.02;
+          const entry = car.boxAlong(ray.origin, ray.direction, margin);
+          // From inside the car (sitting in it), the door itself.
+          return entry === null || entry === 0 ? met.distance : Math.min(met.distance, entry);
+        },
+        pressStart: (ray) => {
+          const met = placed ? car.partAlong(ray.origin, ray.direction) : null;
+          if (!met || !met.opening) return false;
+          pressed = { id: ray.id, opening: met.opening };
+          return true;
+        },
+        pressEnd: (id, ray, completed) => {
+          const was = pressed;
+          pressed = null;
+          if (was && was.id === id && completed) toggle(was.opening);
+        },
+      });
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // A tap on the view (a click in the made-up room, a trigger on a
+      // headset) parks the car where the outline is.
+      session.onSelect(() => {
+        if (!placed) place();
+      });
+      Object.assign(window.quarDemo, {
+        car,
+        gestures,
+        /** Where a point in the car's own axes and metres is in the world, as it stands now. */
+        carPoint: (local) => {
+          car.root.updateMatrixWorld(true);
+          return new THREE.Vector3(...local).applyMatrix4(car.root.matrixWorld).toArray();
+        },
+        /** What the line of sight from the camera through a point of the world meets on the car first: an opening's id, 'body', or null. */
+        carMetAt: (point) => {
+          camera.updateMatrixWorld();
+          const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+          const met = car.partAlong(eye.toArray(), new THREE.Vector3(...point).sub(eye).normalize().toArray());
+          return met ? met.opening ?? 'body' : null;
+        },
+        carNow: () => {
+          const root = car.root;
+          root.updateMatrixWorld(true);
+          const open = {};
+          const wanted = {};
+          for (const [id, opening] of Object.entries(car.openings)) {
+            open[id] = opening.open;
+            wanted[id] = opening.wanted;
+          }
+          return {
+            placed,
+            holds: session.holds(root),
+            located: placed ? session.located(root) : null,
+            at: root.position.toArray(),
+            turn: root.quaternion.toArray(),
+            scale: root.scale.x,
+            share: gestures.share,
+            caught: gestures.caught,
+            kept,
+            sizeFrom: gestures.sizeFrom,
+            active: gestures.active,
+            gestured,
+            open,
+            wanted,
+            paint: car.paint,
+            lights: car.lights,
+            outline: outline.visible ? { at: outline.position.toArray(), turn: outline.quaternion.toArray(), scale: outline.scale.x } : null,
+            aim: hit ? hit.position.toArray() : null,
+            towards: hit ? hit.towards.toArray() : null,
+            box: car.box,
+          };
+        },
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, {
+      started: () => {
+        kept = 1;
+        forget();
+      },
+      ended: forget,
+    });
+
+    for (const [id, act] of [
+      ['left-btn', () => gestures.turnBy(TURN_STEP)],
+      ['right-btn', () => gestures.turnBy(-TURN_STEP)],
+      ['smaller-btn', () => gestures.sizeBy(1 / SIZE_STEP)],
+      ['larger-btn', () => gestures.sizeBy(SIZE_STEP)],
+    ]) {
+      $(id).addEventListener('click', () => {
+        if (!gestures || !placed) return;
+        gestured += 1;
+        act();
+      });
+    }
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', () => {
+      if (car) takeUp();
+    });
+    $('real-btn').addEventListener('click', () => {
+      if (gestures) gestures.setShare(1);
+    });
+    $('paints').addEventListener('change', (event) => {
+      if (!car || event.target.name !== 'paint') return;
+      car.setPaint(event.target.value);
+      const name = PAINTS.find((paint) => paint.id === event.target.value).name;
+      $('paint-name').textContent = name;
+      setText('paint-now', name);
+    });
+    $('lights-btn').addEventListener('click', () => {
+      if (!car) return;
+      car.setLights(!car.lights);
+      $('lights-btn').setAttribute('aria-pressed', car.lights ? 'true' : 'false');
+      setText('lights-now', car.lights ? 'On' : 'Off');
+    });
+  </script>
+</body>
+</html>

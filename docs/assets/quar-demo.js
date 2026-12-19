@@ -24,7 +24,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=58fa97e81c';
+} from './quar-sdk.js?v=59fddc20ef';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -64,14 +64,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=58fa97e81c';
+} from './quar-sdk.js?v=59fddc20ef';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=58fa97e81c', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=58fa97e81c', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=59fddc20ef', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=59fddc20ef', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=58fa97e81c', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=59fddc20ef', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -202,7 +202,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=58fa97e81c';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=59fddc20ef';
 
 // ------------------------------------------------------ a target's size
 
@@ -481,7 +481,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=58fa97e81c');
+    face = await import('./quar-face.js?v=59fddc20ef');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -533,7 +533,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=58fa97e81c'), import('./quar-face.js?v=58fa97e81c')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=59fddc20ef'), import('./quar-face.js?v=59fddc20ef')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -590,7 +590,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=58fa97e81c');
+    module = await import('./quar-sky.js?v=59fddc20ef');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }

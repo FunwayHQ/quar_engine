@@ -101,6 +101,7 @@ down. For each one:
 | [Sticky notes](https://engine.quar.pro/sticky-notes.html) | Sticks the note you wrote before Start on the wall the ray meets | Flat on the wall, about 15 cm a side |
 | [Room planner](https://engine.quar.pro/room-planner.html) | Puts the piece chosen on the panel on the floor. On a placed piece: chooses it; held: drags it | Its real size, facing you, its shadow |
 | [Glasswell](https://engine.quar.pro/glasswell.html) | First pull: the well on a table. Then: drop the piece. On the panel: move, turn and tip it, pause, go on, a new game | The well 20 cm square; the pieces falling; the moves go the way they look from where you stand |
+| [A car at its full size](https://engine.quar.pro/car-demo.html) | First pull: the car on the floor. Then: a pull on a door, the bonnet or the boot opens it; held on the rest of the car, drags it. On the panel: what opens, the paint, the lights, Smaller | 5.19 m long, its near end where the ray met the floor; can you walk round it and look in? Smooth with two eyes to draw? |
 | [Skidway](https://engine.quar.pro/kart-demo.html) | On the panel, choose the circuit or the figure of eight. First pull: the track on the floor. Then: use the pick-up. The left thumbstick goes and brakes, the right one steers, a grip drifts; on the panel, start the race | About 2.2 by 1.4 m; your kart going the way the sticks say (right is right); the lights, the laps and the card on the panel |
 
 ## 4. What should not work yet: confirm what happens

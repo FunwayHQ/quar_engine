@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -6007,6 +6007,427 @@ test('door to the sea on the engine: on the floor the engine found, at its real 
   const taken = await portalNow(page);
   expect([taken.holds, taken.visible]).toEqual([false, false]);
   expect(problems).toEqual([]);
+});
+
+// ------------------------------------------------- a car at its full size
+
+test.describe('a car at its full size', () => {
+  // The processor draws the car (its paint, glass and shadows) at about a
+  // frame a second at two pixels each: drawn at one.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const yaw = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+  const turnedBy = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;
+  const carNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.carNow === 'function');
+    return page.evaluate(() => window.quarDemo.carNow());
+  };
+  /** The car's size as a maker gives it: width, height and length in metres, its mirrors left out. */
+  const carSize = (page) => page.evaluate(() => window.quarDemo.car.size);
+  /** Places on the car, in its own axes and metres (its front +z, its left +x): each door's outer face, the bonnet, the boot lid, the nose. */
+  const ON_THE_CAR = {
+    frontLeft: [0.93, 0.7, 0.4],
+    rearLeft: [0.93, 0.7, -0.6],
+    frontRight: [-0.93, 0.7, 0.4],
+    rearRight: [-0.93, 0.7, -0.6],
+    bonnet: [0.3, 0.82, 1.8],
+    boot: [0.3, 0.95, -2.15],
+    nose: [0, 0.5, 2.5],
+  };
+  const carPoint = (page, local) => page.evaluate((local) => window.quarDemo.carPoint(local), local);
+  /** Where the camera looks from and at, both in the car's own axes, for the made-up room's view; the eye must be where the room lets it stand. */
+  async function lookAtTheCar(page, eye, target) {
+    const [from, to] = [await carPoint(page, eye), await carPoint(page, target)];
+    expect(from[0] > -2.7 && from[0] < 2.7 && from[2] > -4.2 && from[2] < 1.2 && from[1] > -1.2 && from[1] < 0.4, `the eye at ${from.map((v) => v.toFixed(2))} is in the room`).toBe(true);
+    await setPreviewView(page, from, to);
+  }
+  /** A click on the view where a part of the car is seen, after checking that the line of sight there meets that part first and no control of the page lies over it. */
+  async function clickOn(page, part) {
+    const point = await carPoint(page, ON_THE_CAR[part]);
+    expect(await page.evaluate((point) => window.quarDemo.carMetAt(point), point)).toBe(part === 'nose' ? 'body' : part);
+    const [x, y] = await seenOnPage(page, point, 'quarDemo');
+    const over = await page.evaluate(([x, y]) => {
+      const element = document.elementFromPoint(x, y);
+      return element && element.closest('button, a, input, label, [data-xr-ui], .readout, .hint, .capture-rail') ? element.outerHTML.slice(0, 80) : null;
+    }, [x, y]);
+    expect(over).toBe(null);
+    await page.mouse.click(x, y);
+    return [x, y];
+  }
+
+  test('in the made-up room: parked on the floor at its real size, turned to show its front and its side; doors, bonnet and boot opened with a click or a button, a drag moving it and opening nothing; its paint, its lights, turned, shrunk, taken up and parked again at the size chosen', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/car-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // The wall ahead is nowhere to park.
+    await page.waitForTimeout(1000);
+    expect((await carNow(page)).outline).toBe(null);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // Looking down at the floor beside the table: the outline on it.
+    await setPreviewView(page, [1.2, 0, 1.1], [-0.2, -1.5, -0.4]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the outline where the car should stand, and park it there, or click the view.');
+    const before = await carNow(page);
+    expect(Math.abs(before.aim[1] + 1.5)).toBeLessThan(1e-6);
+    await page.click('#place-btn');
+    const placed = await carNow(page);
+    const size = await carSize(page);
+    expect([placed.placed, placed.holds, placed.located, placed.scale, placed.share, placed.caught, placed.sizeFrom]).toEqual([true, true, true, 1, 1, true, 'metres']);
+    // Where the outline showed it, on the floor, its near end where the
+    // middle of the view lands.
+    expect(Math.abs(placed.at[1] + 1.5)).toBeLessThan(1e-6);
+    expect(apart(placed.at, [before.outline.at[0], -1.5, before.outline.at[2]])).toBeLessThan(1e-6);
+    expect(apart(placed.turn, before.outline.turn)).toBeLessThan(1e-9);
+    // Its front turned 35 degrees round from facing the phone, so that its
+    // front and its near side are seen together; its middle straight on
+    // from where the view lands, as far as the car reaches that way.
+    const towards = before.towards;
+    const front = [2 * (placed.turn[0] * placed.turn[2] + placed.turn[3] * placed.turn[1]), 0, 1 - 2 * (placed.turn[0] ** 2 + placed.turn[1] ** 2)];
+    const length = Math.hypot(...front);
+    const facing = (Math.atan2(towards[0] * front[2] - towards[2] * front[0], towards[0] * front[0] + towards[2] * front[2]) * 180) / Math.PI;
+    expect(Math.abs(Math.abs(facing) - 35)).toBeLessThan(0.01);
+    const left = [front[2] / length, 0, -front[0] / length];
+    const away = towards.map((v) => -v);
+    const reach = (size[2] / 2) * Math.abs((front[0] * away[0] + front[2] * away[2]) / length) + (size[0] / 2) * Math.abs(left[0] * away[0] + left[2] * away[2]);
+    const fromAim = [placed.at[0] - before.aim[0], 0, placed.at[2] - before.aim[2]];
+    expect(Math.abs(Math.hypot(...fromAim) - reach)).toBeLessThan(1e-6);
+    expect(fromAim[0] * away[0] + fromAim[2] * away[2]).toBeCloseTo(reach, 6);
+    expect(size[2]).toBeGreaterThan(5);
+    expect(size[2]).toBeLessThan(5.3);
+    await expect(page.locator('#share')).toHaveText('Real size');
+    await expect(page.locator('#real-btn')).toBeHidden();
+    await expect(page.locator('#adjust')).toBeVisible();
+    await expect(page.locator('#openings')).toBeVisible();
+    await expect(page.locator('#hint')).toHaveText('Click a door, the bonnet or the boot to open it. Drag the car to move it; turn the wheel over it to size it.');
+    // Shrunk with Smaller, a quarter smaller at each press, to fit the room.
+    for (let i = 0; i < 4; i += 1) await page.click('#smaller-btn');
+    let now = await carNow(page);
+    expect(now.share).toBeCloseTo(0.8 ** 4, 9);
+    expect(now.scale).toBeCloseTo(0.8 ** 4, 9);
+    expect(apart(now.at, placed.at)).toBeLessThan(1e-9);
+    await expect(page.locator('#share')).toHaveText('41%');
+    await expect(page.locator('#size-said')).toHaveText('41% of its real size');
+    const metres = (v) => (v >= 1 ? `${v.toFixed(2)} m` : `${Math.round(v * 100)} cm`);
+    await expect(page.locator('#shown')).toHaveText(`${metres(size[2] * 0.8 ** 4)} long, ${metres(size[0] * 0.8 ** 4)} wide`);
+    await expect(page.locator('#real-btn')).toBeVisible();
+    // Seen from in front and to its left: a click on the rear left door
+    // opens it and a second closes it, and a click on the front left one
+    // opens it (open, it hides the rear one from here).
+    await lookAtTheCar(page, [2.8, 1.4, 1.6], [0.93, 0.6, -0.1]);
+    await clickOn(page, 'rearLeft');
+    now = await carNow(page);
+    expect(now.wanted.rearLeft).toBe(1);
+    await expect(page.locator('#open-rearLeft')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#open-said')).toHaveText('Rear left door opening.');
+    await expect(page.locator('#hint')).toBeHidden();
+    await page.waitForTimeout(300);
+    await clickOn(page, 'rearLeft');
+    await expect.poll(() => carNow(page).then((state) => state.wanted.rearLeft)).toBe(0);
+    await expect(page.locator('#open-said')).toHaveText('Rear left door closing.');
+    await expect.poll(() => carNow(page).then((state) => state.open.rearLeft), { timeout: 10_000 }).toBeLessThan(0.01);
+    await clickOn(page, 'frontLeft');
+    await expect.poll(() => carNow(page).then((state) => state.wanted.frontLeft)).toBe(1);
+    await expect(page.locator('#open-frontLeft')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#open-said')).toHaveText('Front left door opening.');
+    await expect.poll(() => carNow(page).then((state) => state.open.frontLeft), { timeout: 10_000 }).toBeGreaterThan(0.99);
+    await page.screenshot({ path: testInfo.outputPath('car-demo-door.png') });
+    // From above its nose: a click on the bonnet opens it; the boot opens
+    // from its button.
+    await lookAtTheCar(page, [0.8, 2.4, 5.2], [0, 0.6, 1.5]);
+    await clickOn(page, 'bonnet');
+    await expect.poll(() => carNow(page).then((state) => state.wanted.bonnet)).toBe(1);
+    await page.click('#open-boot');
+    now = await carNow(page);
+    expect(now.wanted).toEqual({ frontLeft: 1, frontRight: 0, rearLeft: 0, rearRight: 0, bonnet: 1, boot: 1 });
+    await expect(page.locator('#open-boot')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#open-now')).toHaveText('Front left, bonnet, boot');
+    // A drag that starts on its nose moves it along the floor and opens
+    // nothing.
+    const nose = await seenOnPage(page, await carPoint(page, ON_THE_CAR.nose), 'quarDemo');
+    expect(await page.evaluate((point) => window.quarDemo.carMetAt(point), await carPoint(page, ON_THE_CAR.nose))).toBe('body');
+    const said = await page.locator('#open-said').textContent();
+    await page.mouse.move(nose[0], nose[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(nose[0] - 6 * i, nose[1] + 3 * i);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.up();
+    await expect.poll(() => carNow(page).then((state) => state.holds && state.active === null), { timeout: 10_000 }).toBe(true);
+    const dragged = await carNow(page);
+    expect(apart(dragged.at, now.at)).toBeGreaterThan(0.05);
+    expect(Math.abs(dragged.at[1] + 1.5)).toBeLessThan(1e-6);
+    expect(dragged.wanted).toEqual(now.wanted);
+    await expect(page.locator('#open-said')).toHaveText(said);
+    // Its paint and its lights.
+    await page.click('label:has(input[value="pearl"])');
+    await expect.poll(() => carNow(page).then((state) => state.paint)).toBe('pearl');
+    await expect(page.locator('#paint-now')).toHaveText('Pearl white');
+    await expect(page.locator('#paint-name')).toHaveText('Pearl white');
+    await page.click('#lights-btn');
+    expect((await carNow(page)).lights).toBe(true);
+    expect(await page.evaluate(() => window.quarDemo.car.glow.visible)).toBe(true);
+    await expect(page.locator('#lights-btn')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#lights-now')).toHaveText('On');
+    // Turn left: 15 degrees about up, where it stands.
+    await page.click('#left-btn');
+    const turned = await carNow(page);
+    expect(Math.abs(turnedBy(yaw(dragged.turn), yaw(turned.turn)) - 15)).toBeLessThan(1e-6);
+    expect(apart(turned.at, dragged.at)).toBeLessThan(1e-9);
+    await page.screenshot({ path: testInfo.outputPath('car-demo-open.png') });
+    // Taken up with Move and parked again: at the size chosen for it, with
+    // its doors as they were.
+    await page.click('#move-btn');
+    now = await carNow(page);
+    expect([now.placed, now.holds]).toEqual([false, false]);
+    await expect(page.locator('#adjust')).toBeHidden();
+    await expect(page.locator('#openings')).toBeHidden();
+    await setPreviewView(page, [1.2, 0, 1.1], [-0.2, -1.5, -0.4]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    now = await carNow(page);
+    expect([now.placed, now.holds]).toEqual([true, true]);
+    expect(now.share).toBeCloseTo(0.8 ** 4, 9);
+    await expect(page.locator('#share')).toHaveText('41%');
+    // Real size puts it back.
+    await page.click('#real-btn');
+    now = await carNow(page);
+    expect([now.share, now.caught, now.scale]).toEqual([1, true, 1]);
+    await expect(page.locator('#real-btn')).toBeHidden();
+    console.log(`a car at its full size, in the made-up room: ${await page.locator('#fps').textContent()} frames a second drawn`);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the car\'s card, its turn and size buttons and the page\'s buttons each reachable, on the screen and clear of one another, the photo and record buttons, the readout and the hint at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/car-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#adjust')).toBeHidden();
+    await expect(page.locator('#openings')).toBeHidden();
+    await setPreviewView(page, [1.2, 0, 1.1], [-0.2, -1.5, -0.4]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#adjust')).toBeVisible();
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, label') === element));
+      };
+      const each = (elements) => elements.map((element) => {
+        const at = box(element);
+        return [element.querySelector('input')?.value ?? (element.id || element.textContent.trim()), at, reached(element, at)];
+      });
+      return {
+        rail: each(['left-btn', 'right-btn', 'smaller-btn', 'larger-btn'].map($)),
+        card: each([...document.querySelectorAll('#openings button, #lights-btn, #paints label')]),
+        // The page's buttons shown: Real size only once it is not, Place only before.
+        footer: each([...document.querySelectorAll('#actions .buttons > *')].filter((element) => !element.hidden)),
+        cardBox: box(document.querySelector('.car-card')),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { rail, card, footer, cardBox, others } = await boxes();
+        const clashes = [];
+        const onScreen = (id, at) => {
+          if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+        };
+        if (!others.photo || !others.record) clashes.push('photo and record not shown');
+        if (!others.hint) clashes.push('the hint not shown');
+        if (!cardBox) clashes.push('the card not shown');
+        else {
+          onScreen('the card', cardBox);
+          for (const [what, other] of Object.entries(others)) if (other && meet(cardBox, other)) clashes.push(`the card on the ${what}`);
+        }
+        for (const [id, at, reached] of [...rail, ...card, ...footer]) {
+          if (!at) {
+            clashes.push(`${id} not shown`);
+            continue;
+          }
+          onScreen(id, at);
+          if (!reached) clashes.push(`${id} not what a press on it reaches`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(at, other)) clashes.push(`${id} on the ${what}`);
+        }
+        for (const [id, at] of rail) {
+          if (!at) continue;
+          if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+          if (cardBox && meet(at, cardBox)) clashes.push(`${id} on the card`);
+          for (const [other, there] of footer) if (there && meet(at, there)) clashes.push(`${id} on ${other}`);
+        }
+        // What opens, and the lights: 40 px at least; the paints' swatches
+        // 24 (WCAG 2.2's least, 2.5.8).
+        for (const [id, at] of card) {
+          if (!at) continue;
+          const least = /^[a-z]+$/.test(id) ? 24 : 40;
+          if (at.right - at.left < least || at.bottom - at.top < least) clashes.push(`${id} smaller than ${least} px`);
+        }
+        for (const [id, at] of footer) if (at && cardBox && meet(at, cardBox)) clashes.push(`${id} on the card`);
+        return clashes;
+      }, { message: `at ${width} by ${height}` }).toEqual([]);
+      if (width === 390 && height === 844) {
+        await page.screenshot({ path: testInfo.outputPath('car-demo-controls.png') });
+        const found = await new AxeBuilder({ page }).include('#adjust').include('.car-card').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+    await page.click('#move-btn');
+    await expect(page.locator('#adjust')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing can be parked until the engine has found level ground, then the car stands on it at its real size by the phone\'s height, and its doors open from their buttons', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/car-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => carNow(page).then((state) => state.holds)).toBe(true);
+    await expect.poll(() => carNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
+    await expect.poll(() => carNow(page).then((state) => state.scale), { timeout: 15_000 }).toBe(1);
+    const placed = await carNow(page);
+    expect([placed.share, placed.caught]).toEqual([1, true]);
+    await expect.poll(() => carNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, car } = window.quarDemo;
+      return session.aboveFloor(car.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#open-frontRight');
+    await page.click('#open-bonnet');
+    const opened = await carNow(page);
+    expect([opened.wanted.frontRight, opened.wanted.bonnet]).toEqual([1, 1]);
+    await page.click('.readout-more');
+    await expect(page.locator('#size-from')).toHaveText('The phone held 1.4 m above the floor');
+    await expect(page.locator('#open-now')).toHaveText('Front right, bonnet');
+    await page.click('.readout-more');
+    await page.click('#move-btn');
+    expect((await carNow(page)).placed).toBe(false);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: parked on the floor at its real size, its doors opened from their buttons, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/car-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    const before = await carNow(page);
+    expect(apart(before.aim, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await carNow(page);
+    expect([placed.holds, placed.located, placed.scale, placed.sizeFrom]).toEqual([true, true, 1, 'metres']);
+    expect(Math.abs(placed.at[1] + 1.55)).toBeLessThan(0.02);
+    // Looking straight down, the car stands beyond the outline's near end
+    // the way the top of the screen points.
+    expect(placed.at[2]).toBeLessThan(before.aim[2] - 1);
+    await press(page, 'open-frontLeft');
+    await press(page, 'open-boot');
+    expect((await carNow(page)).wanted).toEqual({ frontLeft: 1, frontRight: 0, rearLeft: 0, rearRight: 0, bonnet: 0, boot: 1 });
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await carNow(page);
+    expect(apart(after.at, placed.at)).toBeLessThan(0.001);
+    expect(after.located).toBe(true);
+    await expect.poll(() => carNow(page).then((state) => state.open.frontLeft), { timeout: 10_000 }).toBeGreaterThan(0.99);
+    await press(page, 'smaller-btn');
+    expect((await carNow(page)).share).toBeCloseTo(0.8, 9);
+    await page.screenshot({ path: testInfo.outputPath('car-demo-webxr.png') });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await carNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: parked with the trigger, a door opened with the trigger on it and the rest of the car left to drag, the bonnet and the lights from the panel, held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/car-demo.html');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => carNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const placed = await carNow(page);
+    expect([placed.holds, placed.scale, placed.sizeFrom]).toEqual([true, 1, 'metres']);
+    expect(Math.abs(placed.at[1] + 1.55)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Point a controller at a door and pull the trigger to open it. Hold the trigger on the car to move it.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // The trigger pulled with the controller's ray on the front right
+    // door, the one towards the headset: it opens, and the car stays.
+    const from = [0.12, -0.3, -0.1];
+    const meets = (local) => page.evaluate(({ local, from }) => {
+      const { car, carPoint } = window.quarDemo;
+      const at = carPoint(local);
+      const met = car.partAlong(from, at.map((v, i) => v - from[i]));
+      return { at, met: met ? met.opening ?? 'body' : null };
+    }, { local, from });
+    const door = await meets(ON_THE_CAR.frontRight);
+    expect(door.met).toBe('frontRight');
+    await aimController(page, 'right', door.at, from);
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => carNow(page).then((state) => state.wanted.frontRight), { timeout: 10_000 }).toBe(1);
+    let now = await carNow(page);
+    expect(apart(now.at, placed.at)).toBeLessThan(1e-6);
+    expect(now.holds).toBe(true);
+    // On its nose, no door: the fingers' helper takes the trigger, to drag
+    // it, and a pull that does not move opens nothing and moves nothing.
+    const nose = await meets(ON_THE_CAR.nose);
+    expect(nose.met).toBe('body');
+    await aimController(page, 'right', nose.at, from);
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await page.waitForTimeout(500);
+    await expect.poll(() => carNow(page).then((state) => state.holds && state.active === null), { timeout: 10_000 }).toBe(true);
+    now = await carNow(page);
+    expect(now.wanted).toEqual({ frontLeft: 0, frontRight: 1, rearLeft: 0, rearRight: 0, bonnet: 0, boot: 0 });
+    expect(apart(now.at, placed.at)).toBeLessThan(0.01);
+    // The bonnet and the lights from the panel in the view.
+    await pressOnPanel(page, 'Bonnet');
+    await expect.poll(() => carNow(page).then((state) => state.wanted.bonnet), { timeout: 10_000 }).toBe(1);
+    await pressOnPanel(page, 'Lights');
+    await expect.poll(() => carNow(page).then((state) => state.lights), { timeout: 10_000 }).toBe(true);
+    // Held where it is while the headset walks.
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    const walked = await carNow(page);
+    expect(apart(walked.at, now.at)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await carNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
 });
 
 /**
