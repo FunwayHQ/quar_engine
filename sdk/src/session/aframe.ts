@@ -17,6 +17,11 @@
  * - `quar-pointer`, on the scene: draws the ray of the controller or hand
  *   the person aims with, on a headset (`session.pointer`); nothing on a
  *   phone.
+ * - `quar-room-occluder`, on the scene: on a headset whose browser reports
+ *   the room's meshes (a Meta Quest with its room set up), the room's real
+ *   things drawn into the depth alone, so that a real wall or couch hides
+ *   what is behind it (`RoomOccluder`; `push`, in metres, 0.04 unless
+ *   given). Nothing on a phone.
  * - `quar-panel`, on the scene: on a headset, the page's own controls on a
  *   panel in the view (`XRPanel`): `from`, a selector of the page's
  *   elements it is made from (`[data-xr-panel]` unless given), and `title`.
@@ -45,6 +50,7 @@ import { freeCamera, keepSceneSession, quietAFrame, sceneReady, type AFrameEntit
 import { ARSession } from './ARSession';
 import { ARSessionError } from './errors';
 import { PointerRay } from './PointerRay';
+import { RoomOccluder } from './RoomOccluder';
 import { XRPanel } from './panel/XRPanel';
 import { SurfaceOutlines } from './SurfaceOutlines';
 import type { ARHit, ARPreference, ARSessionOptions } from './types';
@@ -61,7 +67,7 @@ export type { AFrameEntity, AFrameLike, AFrameScene } from './aframeScene';
 export type AFrameSessionOptions = Partial<Omit<ARSessionOptions, 'renderer' | 'scene' | 'camera' | 'loop'>>;
 
 /** The components' names. */
-export const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel'] as const;
+export const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel', 'quar-room-occluder'] as const;
 
 interface Waiting {
   promise: Promise<ARSession>;
@@ -134,6 +140,12 @@ interface QuarPointer {
   el: AFrameEntity;
   data: { colour: string; opacity: number };
   ray: PointerRay | null;
+}
+
+interface QuarRoomOccluder {
+  el: AFrameEntity;
+  data: { push: number };
+  occluder: RoomOccluder | null;
 }
 
 interface QuarPanel {
@@ -391,6 +403,33 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
     },
   };
 
+  const roomOccluder: Definition<QuarRoomOccluder> = {
+    schema: {
+      push: { type: 'number', default: 0.04 },
+    },
+    after: ['quar-ar'],
+    init() {
+      this.occluder = new RoomOccluder(aframe.THREE, { push: this.data.push });
+      this.el.setObject3D('quar-room-occluder', this.occluder.object);
+    },
+    update() {
+      if (this.occluder) this.occluder.push = this.data.push;
+    },
+    tick() {
+      const occluder = this.occluder;
+      const session = sessionOf(this.el);
+      if (!occluder) return;
+      if (session) occluder.update(session);
+      else occluder.object.visible = false;
+    },
+    remove() {
+      this.el.removeObject3D('quar-room-occluder');
+      this.occluder?.dispose();
+      this.occluder = null;
+    },
+  };
+
   aframe.registerComponent('quar-pointer', pointer);
   aframe.registerComponent('quar-panel', panel);
+  aframe.registerComponent('quar-room-occluder', roomOccluder);
 }

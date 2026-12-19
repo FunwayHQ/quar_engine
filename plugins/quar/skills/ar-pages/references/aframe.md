@@ -2,7 +2,7 @@
 
 A-Frame draws with Three.js and runs the frame loop itself, so the session
 runs inside it with `loop: 'page'`, driven from A-Frame's `tick` (before the
-scene is drawn) and `tock` (after). Five components do it, registered by
+scene is drawn) and `tock` (after). Seven components do it, registered by
 `registerAFrame(AFRAME, options)` from `quar/quar-sdk.js`. Only A-Frame
 1.8.0 has been tried (`vendor/aframe.min.js` from get-quar.mjs `--aframe`):
 in QUAR's tests on both back ends, and by eye on an iPhone and an Android
@@ -44,6 +44,7 @@ sceneEl.removeAttribute('inspector');
 | `quar-reticle` | an entity, usually holding a ring | Put where the line of sight through a point of the view lands, its up along the surface's normal, hidden where nothing is hit. `x`, `y`: a point of the view, 0 to 1; without them, where the person aims (the middle of the view on a phone, a controller's ray on a headset). `on`: `any` (the default), `level` (floors and table tops) or `upright` (walls). `el.components['quar-reticle'].hit` is what it landed on this frame, or null. |
 | `quar-pointer` | `<a-scene>` | On a headset, a thin line from the aiming controller to where it lands; nothing on a phone. `colour`, `opacity`. |
 | `quar-panel` | `<a-scene>` | On a headset, the page's own controls on a panel in the view, pressed with a trigger (`XRPanel`): `from`, a selector of the page's elements (`[data-xr-panel]` unless given), and `title`. Nothing on a phone. |
+| `quar-room-occluder` | `<a-scene>` | On a headset that knows its room (a Meta Quest's room setup), its walls, floor and furniture drawn into the depth only, so that real things hide what stands behind them (`RoomOccluder`; `push`, how much further from the eye each corner is drawn, 0.04 m). Nothing on a phone. |
 | `quar-surfaces` | an entity at the origin | Outlines the floors, table tops and walls found. Colours `level`, `floor`, `upright`, and `fill` (the opacity inside, 0.14). |
 
 `aframeSession(sceneEl)` resolves to the scene's session once A-Frame has

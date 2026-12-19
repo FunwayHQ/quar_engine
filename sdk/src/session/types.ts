@@ -113,6 +113,12 @@ export interface ARSessionOptions {
    */
   engineWorker?: string | URL | (() => Worker);
   /**
+   * The name the things this page keeps for the next visit go by on the
+   * device (`keep`); the page's path unless given. Pages that share their
+   * kept things give the same name.
+   */
+  keepAs?: string;
+  /**
    * Engine: where the tracker runs. 'auto' (the default): in the worker on
    * Chromium's browsers (Chrome, Samsung Internet, Edge), on the page
    * elsewhere (Safari, where the engine has always run fast enough on the
@@ -225,6 +231,24 @@ export interface ARCapabilities {
   photo: boolean;
   /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */
   video: boolean;
+  /**
+   * Solid things in the room are reported (`meshes()`): on a Meta Quest, the
+   * furniture of its room setup, each a box, and a mesh of the whole room.
+   * WebXR's `mesh-detection`, where the browser grants it.
+   */
+  meshes: boolean;
+  /**
+   * The browser can be asked to set the room up (`setUpRoom()`): on a Meta
+   * Quest, its own room setup, started from inside the AR view, once a
+   * session.
+   */
+  roomSetup: boolean;
+  /**
+   * Things held can be kept for the person's next visit (`keep`,
+   * `bringBack`): on a Meta Quest, on its persistent anchors (eight a site at
+   * most, by Meta's own limit).
+   */
+  keep: boolean;
 }
 
 /** How a photo is taken (`photo()`). */
@@ -366,6 +390,49 @@ export interface ARSurface {
   changed: number;
   /** What the browser takes it for ('floor', 'wall', 'table', ...), where it says. */
   label: string | null;
+}
+
+/** A box in the room: a thing the browser knows by its bounds (a table, a couch). */
+export interface ARBox {
+  /** Its middle, in the session's world. */
+  centre: Vec3;
+  /** How it is turned: from its own axes into the world's. */
+  rotation: Quat;
+  /** How large it is along its own x, y and z, in the session's units. */
+  size: Vec3;
+}
+
+/**
+ * Something solid in the room, as the browser's AR knows it: on a Meta
+ * Quest, each piece of furniture of its room setup (a box with a label) and
+ * the room's own mesh (walls, floor and everything in them, `room`).
+ */
+export interface ARMesh {
+  /** Its number, which it keeps for as long as it is found. */
+  id: number;
+  /** What the browser takes it for ('table', 'couch', 'global mesh', ...), where it says. */
+  label: string | null;
+  /** The room's own mesh, rather than one thing in it. */
+  room: boolean;
+  /** Where its own axes stand in the session's world. */
+  position: Vec3;
+  /** How its own axes are turned in the session's world. */
+  rotation: Quat;
+  /** Its corners in its own axes, flat `[x1, y1, z1, x2, ...]`. */
+  vertices: Float32Array;
+  /** Its triangles: three corners each, by their number in `vertices`. */
+  indices: Uint32Array;
+  /** Where it is a box (a piece of furniture), the box; else null. */
+  box: ARBox | null;
+  /** Changes whenever it changes in shape or place: redraw it when this is another number. */
+  changed: number;
+}
+
+/** A thing kept for the next visit (`ARSession.keptThings`): its name and what the page kept with it. */
+export interface ARKeptThing {
+  name: string;
+  /** What the page gave `keep` to keep with it (its colour, its words, its size), as JSON gives it back. */
+  data: unknown;
 }
 
 /** The light in the room, as the browser's AR estimates it. */

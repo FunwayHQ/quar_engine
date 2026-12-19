@@ -1016,7 +1016,10 @@ and headset.
   little until the outline lands, then **Park it here**. Does the car's
   near end stand where the outline's did, the car beyond it, turned so
   that you see its front and one side? Does it look its real size against
-  the room (a real car beside it, if there is one)?
+  the room (a real car beside it, if there is one)? The first time, does
+  "Parking the car…" show at once, and for about how long? (Since
+  2026-12-19: before, the page stood still without a word. Parked again
+  after **Move**, it should be at once.)
 - Walk round it. Does it stay where it was parked, on the floor, without
   sliding as you walk? Is it smooth (under **More**, the frames a
   second), and does the phone warm up?
@@ -1038,6 +1041,23 @@ controller points at the floor? Does a pull with the controller on a door
 open that door, and does holding the trigger on the rest of the car drag
 it? Do the panel's buttons open things, change the paint and switch the
 lights on?
+
+### 37. Nothing changes on a phone after the Quest's own room (both phones)
+
+Phase 15 round 3 (2026-12-19) gave a headset its own room: what it knows
+of its walls and furniture hides what is placed behind them, a headset
+with no room set up is offered its room setup, and the hoop, the car and
+the sticky notes are kept between visits on the Quest's persistent
+anchors. On a phone none of it should show.
+
+- In the [AR cube](https://engine.quar.pro/ar-demo.html),
+  [hit testing](https://engine.quar.pro/hit-testing.html) and the
+  [hoop](https://engine.quar.pro/hoop-demo.html): is everything placed
+  still drawn whole, with nothing cut away by a wall or a table? Is there
+  no "Room" reading and no **Set up the room** button?
+- Hang the hoop, park the car and stick a note, then leave the AR view and
+  start again: on a phone they should not come back (the browsers on the
+  phones keep no anchors between visits; the notes stay listed as before).
 
 ## When something goes wrong
 

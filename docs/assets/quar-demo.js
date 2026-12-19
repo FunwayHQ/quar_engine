@@ -14,6 +14,7 @@ import {
   ARSessionError,
   FrameRate,
   PointerRay,
+  RoomOccluder,
   SettledAdvice,
   XRPanel,
   backdropFromAddress,
@@ -24,7 +25,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=59fddc20ef';
+} from './quar-sdk.js?v=bf9fd9c41d';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -64,14 +65,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=59fddc20ef';
+} from './quar-sdk.js?v=bf9fd9c41d';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=59fddc20ef', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=59fddc20ef', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=bf9fd9c41d', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=bf9fd9c41d', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=59fddc20ef', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=bf9fd9c41d', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -202,7 +203,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=59fddc20ef';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=bf9fd9c41d';
 
 // ------------------------------------------------------ a target's size
 
@@ -412,10 +413,16 @@ export function wireStart(start) {
  * page's hint, its readings and its buttons are drawn on a panel in the view
  * (`XRPanel`), with whatever else the page marks `data-xr-panel`; `panel`
  * gives other elements (a selector), or false for none.
+ *
+ * On a headset whose browser reports the room's meshes (a Meta Quest with
+ * its room set up), the room's real things are drawn into the depth alone
+ * (`RoomOccluder`), so that a real wall, couch or table hides what stands
+ * behind it; `room` false leaves them out (the door to the sea and the
+ * painting draw worlds that lie beyond the room's walls).
  */
 export const PANEL_FROM = '.hint, .readout-values, .actions, [data-xr-panel]';
 
-export async function prepareSession({ near = 0.01, far = 100, stencil = false, antialias = true, panel = PANEL_FROM, ...options } = {}) {
+export async function prepareSession({ near = 0.01, far = 100, stencil = false, antialias = true, panel = PANEL_FROM, room = true, ...options } = {}) {
   const THREE = await loadThree();
   const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias, stencil });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -429,7 +436,12 @@ export async function prepareSession({ near = 0.01, far = 100, stencil = false, 
   const pointer = new PointerRay(THREE);
   scene.add(pointer.object);
   session.onFrame(() => pointer.update(session));
-  const prepared = { THREE, renderer, scene, camera, session, panel: null };
+  const prepared = { THREE, renderer, scene, camera, session, panel: null, occluder: null };
+  if (room) {
+    prepared.occluder = new RoomOccluder(THREE);
+    scene.add(prepared.occluder.object);
+    session.onFrame(() => prepared.occluder.update(session));
+  }
   if (panel) {
     prepared.panel = new XRPanel(THREE, session, { from: panel });
     scene.add(prepared.panel.object);
@@ -481,7 +493,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=59fddc20ef');
+    face = await import('./quar-face.js?v=bf9fd9c41d');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -533,7 +545,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=59fddc20ef'), import('./quar-face.js?v=59fddc20ef')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=bf9fd9c41d'), import('./quar-face.js?v=bf9fd9c41d')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -590,7 +602,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=59fddc20ef');
+    module = await import('./quar-sky.js?v=bf9fd9c41d');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -1316,6 +1328,45 @@ function offerThePreview(session, button) {
   button.insertAdjacentElement('afterend', line);
 }
 
+/** The session the room setup button asks (`wireRoomSetup`). */
+let roomSession = null;
+
+/**
+ * On a headset whose room seems not to be set up (`session.roomEmpty`), and
+ * whose browser can start its room setup from the AR view
+ * (`can.roomSetup`, a Meta Quest): a "Set up the room" button among the
+ * page's own, drawn on the panel in the view. Pressed once a session, as
+ * the browser allows.
+ */
+function wireRoomSetup(session) {
+  roomSession = session;
+  let button = $('room-setup');
+  if (!button) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'room-setup';
+    button.className = 'btn';
+    button.textContent = 'Set up the room';
+    button.dataset.xrPanel = '';
+    button.hidden = true;
+    ($('actions') ?? $('stage')).append(button);
+    button.addEventListener('click', () => {
+      button.hidden = true;
+      button.dataset.asked = 'yes';
+      if (roomSession) roomSession.setUpRoom();
+    });
+  }
+  delete button.dataset.asked;
+  button.hidden = true;
+}
+
+/** The room setup button shown while it is wanted. */
+function showRoomSetup(session) {
+  const button = $('room-setup');
+  if (!button) return;
+  button.hidden = !(session.running && session.can.roomSetup && session.roomEmpty && !button.dataset.asked);
+}
+
 /**
  * The start button of a demo on the AR session. `ready` is the promise of
  * what the page prepares before the tap (`prepareSession`); the button
@@ -1407,9 +1458,11 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
       if (prepared.session instanceof ARSession) {
         // Where the browser's AR did not start after all, the engine runs.
         showBackend(prepared.session);
+        wireRoomSetup(prepared.session);
         readings = setInterval(() => {
           showEngineDetails(prepared.session);
           showBrowserDetails(prepared);
+          showRoomSetup(prepared.session);
         }, 500);
       }
       if (started) started(prepared);

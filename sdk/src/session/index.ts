@@ -6,12 +6,15 @@
  * Three.js is handed to it by the page and the engine is loaded by the page.
  */
 
-export { ARSession, preferenceFromAddress, threadFromAddress } from './ARSession';
+export { ARSession, ROOM_EMPTY_AFTER_MS, preferenceFromAddress, threadFromAddress } from './ARSession';
 export { ARSessionError } from './errors';
 export { AFRAME_COMPONENTS, aframeSession, registerAFrame } from './aframe';
 export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions } from './aframe';
 export { SurfaceOutlines } from './SurfaceOutlines';
 export { PointerRay } from './PointerRay';
+export { ROOM_OCCLUDER_ORDER, RoomOccluder } from './RoomOccluder';
+export type { RoomOccluderOptions, RoomSource } from './RoomOccluder';
+export { KEPT_KEY_PREFIX, MOST_KEPT } from './keep';
 export { FOLLOW_AFTER_DEG, XRPanel } from './panel/XRPanel';
 export type { PanelSession, XRPanelOptions } from './panel/XRPanel';
 export { activate, choose, nameOf, readPanel, shown, signatureOf, slideEnd, slideTo, wordsOf } from './panel/read';
@@ -66,7 +69,10 @@ export type {
   ARCapabilities,
   ARFrame,
   ARHit,
+  ARBox,
+  ARKeptThing,
   ARLight,
+  ARMesh,
   ARLoop,
   ARPhotoOptions,
   ARPointer,

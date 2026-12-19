@@ -34,10 +34,13 @@ import { tooFastFor } from './turning';
  *   has moved, so it takes a little travel to begin one.
  * - `surfaces`: the page places things on a kind of surface, and none of
  *   that kind has been found yet.
+ * - `room`: in its place on a headset whose room seems not to be set up
+ *   (`ARSession.roomEmpty`: nothing reported in its first four seconds),
+ *   so that it will report no floor, table or wall, however it is aimed.
  * - `metres`: the engine waits for the phone to be moved side to side, to
  *   measure distances with the accelerometer, or is measuring them.
  */
-export type CoachingTopic = 'tooFast' | 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'metres';
+export type CoachingTopic = 'tooFast' | 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'room' | 'metres';
 
 /** One piece of advice. */
 export interface CoachingAdvice {
@@ -110,6 +113,8 @@ export interface CoachingState {
    * of looking and pointing rather than of a phone. False where left out.
    */
   worldSpace?: boolean;
+  /** A headset whose room seems not to be set up (`ARSession.roomEmpty`). False where left out. */
+  roomEmpty?: boolean;
 }
 
 /** What coaching reads of a session. An `ARSession` has all of it. */
@@ -127,6 +132,8 @@ export interface CoachedSession {
   readonly turnRate?: number | null;
   /** The frames a second the engine's tracker keeps up with (`ARSession.trackingRate`); without it, too fast is 90 degrees a second. */
   readonly trackingRate?: number | null;
+  /** A headset's room seems not to be set up (`ARSession.roomEmpty`); without it, never. */
+  readonly roomEmpty?: boolean;
 }
 
 /** The usual words for each topic. */
@@ -137,6 +144,7 @@ export const COACHING_WORDS: Readonly<Record<CoachingTopic, string>> = {
   lookBack: 'Point the camera back at where you placed things.',
   depth: 'Move the phone a little to one side, keeping the same things in view.',
   surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
+  room: 'This headset has no room set up: set it up, and its floor, tables and walls are known.',
   metres: 'Move the phone side to side for a few seconds to measure distances.',
 };
 
@@ -149,6 +157,7 @@ export const HEADSET_COACHING_WORDS: Readonly<Partial<Record<CoachingTopic, stri
   detail: 'Look at something with more detail, in good light.',
   slowly: 'Look slowly round the room.',
   lookBack: 'Look back at where you placed things.',
+  room: COACHING_WORDS.room,
 };
 
 /** The usual words on a headset for the surfaces wanted, by kind. */
@@ -183,6 +192,8 @@ export const COACHING_SETTLE_MS: Readonly<Record<CoachingTopic, number>> = {
   lookBack: 800,
   depth: 2000,
   surfaces: 2500,
+  // The session has waited four seconds already (`ROOM_EMPTY_AFTER_MS`).
+  room: 0,
   metres: 1000,
 };
 
@@ -221,6 +232,7 @@ export function coachingState(session: CoachedSession): CoachingState {
     turnRate: session.turnRate ?? null,
     trackingRate: session.trackingRate ?? null,
     worldSpace: session.can.worldSpace ?? false,
+    roomEmpty: session.roomEmpty ?? false,
   };
 }
 
@@ -290,6 +302,8 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
   if (engine && options.depth !== false && state.mapPoints === 0) return advice('depth', COACHING_WORDS.depth);
 
   const kind = options.surfaces;
+  // A headset without its room set up reports none, however it is aimed.
+  if (kind && headset && state.roomEmpty) return advice('room', HEADSET_COACHING_WORDS.room!);
   if (kind && state.surfacesReported) {
     const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
     if (found === 0) return advice('surfaces', (headset ? HEADSET_SURFACE_WORDS : SURFACE_WORDS)[kind]);

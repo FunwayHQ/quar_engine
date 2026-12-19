@@ -11,13 +11,20 @@ import type {
   ARCapabilities,
   ARHit,
   ARLight,
+  ARMesh,
   ARPointer,
   ARScaleFrom,
   ARSurface,
   ARTrackingState,
   EngineDetails,
 } from './types';
-import type { Vec3 } from './world';
+import type { Quat, Vec3 } from './world';
+
+/** A held thing's anchor made lasting (`Backend.keepAnchor`): the browser's handle, and where the thing sits against the anchor. */
+export interface KeptAnchor {
+  handle: string;
+  relative: { p: Vec3; q: Quat };
+}
 
 /** What a back end tells the session. */
 export interface BackendHost {
@@ -85,6 +92,18 @@ export interface Backend {
   /** Every controller and hand that points, and every look-and-pinch going on, this frame. */
   pointers(): ARPointer[];
   surfaces(): ARSurface[];
+  /** Solid things in the room (WebXR's meshes); the others have none. */
+  meshes?(): ARMesh[];
+  /** Ask the browser to set the room up (a Meta Quest's room setup), once a session; whether it was asked. */
+  setUpRoom?(): Promise<boolean>;
+  /** Make the anchor `object` is held on last beyond the session; null where it cannot. */
+  keepAnchor?(object: Object3D): Promise<KeptAnchor | null>;
+  /** Hold `object` on an anchor kept before; whether the browser gave it back. */
+  bringBack?(object: Object3D, kept: KeptAnchor): Promise<boolean>;
+  /** Let the browser forget an anchor kept before. */
+  forgetAnchor?(handle: string): Promise<void>;
+  /** The handles of every anchor the browser keeps for this site; null where it does not say. */
+  keptHandles?(): string[] | null;
   up(): Vec3;
   hold(object: Object3D): boolean;
   release(object: Object3D): void;

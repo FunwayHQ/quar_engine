@@ -653,6 +653,8 @@ export function registerHoop(aframe) {
       this.local = new THREE.Matrix4();
       this.floorY = null;
       this.planes = [];
+      /** The furniture a headset's room setup knows, as boxes in the hoop's axes. */
+      this.boxes = [];
       this.lightBase = null;
     },
 
@@ -778,7 +780,18 @@ export function registerHoop(aframe) {
       }
       this.floorY = world.applyMatrix4(toLocal).y;
       this.planes = [];
+      this.boxes = [];
       if (!session) return;
+      // The furniture a headset's room setup knows (a Meta Quest's): each a
+      // box, in the hoop's axes and metres.
+      const hoopTurn = this.el.object3D.getWorldQuaternion(new THREE.Quaternion()).invert();
+      for (const mesh of session.meshes ? session.meshes() : []) {
+        if (!mesh.box) continue;
+        const centre = new THREE.Vector3(...mesh.box.centre).applyMatrix4(toLocal);
+        const turn = hoopTurn.clone().multiply(new THREE.Quaternion(...mesh.box.rotation));
+        const half = new THREE.Vector3(...mesh.box.size).multiplyScalar(0.5 / scale);
+        this.boxes.push({ centre, turn, back: turn.clone().invert(), half, label: mesh.label ?? 'furniture' });
+      }
       for (const surface of session.surfaces) {
         if (surface.floor || surface.id === this.wallSurface) continue;
         const point = new THREE.Vector3(...surface.centre).applyMatrix4(toLocal);
@@ -876,6 +889,23 @@ export function registerHoop(aframe) {
         this.bounce(ball, plane.normal.clone().multiplyScalar(depth), r, BOUNCE.surface, 'surface', true);
       }
 
+      // The furniture a headset's room setup knows: the nearest point of each box.
+      for (const box of this.boxes) {
+        const inBox = ball.p.clone().sub(box.centre).applyQuaternion(box.back);
+        if (Math.abs(inBox.x) > box.half.x + r || Math.abs(inBox.y) > box.half.y + r || Math.abs(inBox.z) > box.half.z + r) continue;
+        const nearest = inBox.clone().clamp(box.half.clone().negate(), box.half);
+        let apart = inBox.clone().sub(nearest);
+        let reach = r;
+        if (apart.lengthSq() < 1e-12) {
+          // Inside it: out through the nearest side.
+          const out = ['x', 'y', 'z'].map((k) => ({ k, gap: box.half[k] - Math.abs(inBox[k]) })).sort((a, b) => a.gap - b.gap)[0];
+          apart = new THREE.Vector3();
+          apart[out.k] = (Math.sign(inBox[out.k]) || 1) * 1e-6;
+          reach = r + out.gap;
+        }
+        this.bounce(ball, apart.applyQuaternion(box.turn), reach, BOUNCE.surface, 'surface', false, box.label);
+      }
+
       // The floor, found or taken to be there.
       if (this.floorY !== null && ball.p.y - r < this.floorY) {
         ball.p.y = this.floorY + r;
@@ -921,7 +951,7 @@ export function registerHoop(aframe) {
      * going into it. `flat`: `apart`'s way is the thing's own facing, and the
      * ball is pushed out to the side it faces.
      */
-    bounce(ball, apart, reach, keeps, what, flat = false) {
+    bounce(ball, apart, reach, keeps, what, flat = false, named = what) {
       const distance = apart.length();
       if (distance >= reach) return;
       const normal = distance > 1e-9 ? apart.clone().divideScalar(distance) : new THREE.Vector3(0, 0, 1);
@@ -931,12 +961,13 @@ export function registerHoop(aframe) {
       if (into >= 0) return;
       const tangent = ball.v.clone().addScaledVector(normal, -into);
       ball.v.copy(tangent.multiplyScalar(GRIP)).addScaledVector(normal, -into * keeps);
-      this.touch(ball, what, -into);
+      this.touch(ball, what, -into, named);
     },
 
-    touch(ball, what, speed) {
+    /** `what` it sounds like; `named`, what it is called in `touched` (the furniture's label). */
+    touch(ball, what, speed, named = what) {
       if (speed < 0.15) return;
-      if (ball.touched[ball.touched.length - 1] !== what) ball.touched.push(what);
+      if (ball.touched[ball.touched.length - 1] !== named) ball.touched.push(named);
       this.events.push({ kind: what, speed, at: performance.now() });
       this.el.emit('hoop-bounce', { what, speed });
     },
@@ -978,6 +1009,7 @@ export function registerHoop(aframe) {
         best: this.best,
         floorY: this.floorY,
         planes: this.planes.length,
+        furniture: this.boxes.map((box) => box.label),
         lastThrow: this.lastThrow,
         lastResult: this.lastResult,
         balls: this.flights().map((b) => ({ flying: b.flying, local: b.p.toArray(), velocity: b.v.toArray(), age: b.age, touched: b.touched.slice(), entered: b.entered })),

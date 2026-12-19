@@ -87,14 +87,14 @@ afterEach(() => {
 });
 
 describe('registerAFrame', () => {
-  it('registers the six components, once', () => {
+  it('registers the seven components, once', () => {
     const aframe = aframeStandIn();
     registerAFrame(aframe);
     expect(Object.keys(aframe.components)).toEqual([...AFRAME_COMPONENTS]);
     registerAFrame(aframe);
-    expect(aframe.registerComponent).toHaveBeenCalledTimes(6);
+    expect(aframe.registerComponent).toHaveBeenCalledTimes(7);
     // The session moves first in every frame, so the others see where things are now.
-    for (const name of ['quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel']) expect(aframe.components[name].after).toEqual(['quar-ar']);
+    for (const name of ['quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel', 'quar-room-occluder']) expect(aframe.components[name].after).toEqual(['quar-ar']);
   });
 });
 

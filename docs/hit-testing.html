@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hit testing", "description": "Web AR hit testing in the phone's browser: aim at a floor, a table top or a wall and place markers on it. Surfaces are found as you move.", "url": "https://engine.quar.pro/hit-testing.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=59fddc20ef">
+  <link rel="stylesheet" href="assets/quar.css?v=bf9fd9c41d">
 </head>
 <body class="demo">
   <script>
@@ -45,6 +45,7 @@
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
         <div><dt>Aim</dt><dd id="aim">No floor</dd></div>
         <div><dt>Placed</dt><dd id="placed">0</dd></div>
+        <div id="room-row" hidden><dt>Room</dt><dd id="room">Nothing yet</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
     </header>
@@ -59,6 +60,9 @@
         <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div><dt>Surfaces found</dt><dd id="surfaces">None yet</dd></div>
+        <div data-room hidden><dt>The headset's room</dt><dd id="room-surfaces">Nothing yet</dd></div>
+        <div data-room hidden><dt>Things in it</dt><dd id="room-things">Nothing yet</dd></div>
+        <div data-room hidden><dt>The room's mesh</dt><dd id="room-mesh">None</dd></div>
         <div><dt>The ring rests on</dt><dd id="rests-on">Nothing yet</dd></div>
         <div><dt>Known from</dt><dd id="floor-from">The distance set above</dd></div>
         <div><dt>Sizes go by</dt><dd id="sizes">The tracker's own units, taken for metres</dd></div>
@@ -75,6 +79,7 @@
       <p>Flat parts of the scene are found as you move: level ones (a floor, a table top), outlined in green, and upright ones (a wall, the front of a cupboard), outlined in amber. The ring lies on whichever the middle of the picture lands on, and markers stay there as you move. Once the floor has been found, anything level above it says how high it is, and a marker put there has a dashed line down to the floor.</p>
       <p data-backend="engine">The engine finds a surface once the phone has travelled a step or so while looking at it, and only where there is something on it to see: a bare white wall gives it nothing to hold on to. A table top with only a few things on it is taken up from those few once they are spread round where the ring would go. Until anything shows, the floor is taken to be level, the distance you set above below the phone, and the ring is drawn dashed. A marker placed on the dashed ring may stand further off or nearer than the floor it seems to stand on, and slide a little as you move; once the engine finds what is under it, it is moved onto that, staying where you see it. Which way is down comes from the phone's motion sensor.</p>
       <p data-backend="engine">One camera cannot measure distance, but the phone's motion sensor can tell how far the phone moves. Move it side to side for a few seconds with something near enough in view, and the engine compares the two and gives distances in metres from then on. Until then, once the engine has found the floor, the distance you set above says how big its world is; before that a surface it lands on is named without a distance. The engine takes the lowest level surface it has found for the floor: if that is a table top, with the real floor out of view, those metres are out until the floor has been seen too.</p>
+      <p data-room hidden>On a headset, its own room setup says what is where: the walls, the floor and the tables it knows are named on their outlines, the furniture it knows is outlined as a box, and its mesh of the room hides what you place behind a real wall or couch. With no room set up, a button on the panel starts the headset's room setup.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it measures distances in metres, finds the surfaces and keeps the markers in place. Where it does not outline surfaces, the ring still lands on them. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
 
@@ -97,19 +102,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=59fddc20ef" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=bf9fd9c41d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing, heightLine, heightWords, GuessedFloor,
-    } from './assets/quar-demo.js?v=59fddc20ef';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=59fddc20ef';
+    } from './assets/quar-demo.js?v=bf9fd9c41d';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=bf9fd9c41d';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
     let guesses; // markers placed on the floor taken to be there, until what is under them is found
     let frames = 0;
+    let roomView; // on a headset: what its room setup knows, named and outlined (`RoomView`)
     // How many of the session's units make a metre. On WebXR they are
     // metres, and on the engine once it has measured distances from the
     // phone's motion. Until then, once the engine has found the floor, the
@@ -131,9 +137,161 @@
       return session.scaleFrom === 'height' ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
     }
 
+    /** A word for what the browser takes something for. */
+    function named(label) {
+      if (!label) return null;
+      const words = { 'wall art': 'Picture', 'global mesh': 'Room', other: 'Something' };
+      const word = words[label] ?? label;
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    }
+
+    /** "2 walls, a floor and a table" from labels. */
+    function countWords(labels) {
+      const counts = new Map();
+      for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+      const words = [...counts].map(([label, n]) => {
+        const word = named(label).toLowerCase();
+        return n === 1 ? `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}` : `${n} ${word === 'shelf' ? 'shelves' : word === 'couch' ? 'couches' : `${word}s`}`;
+      });
+      if (words.length < 2) return words.join('');
+      return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+    }
+
+    /**
+     * What a headset's room setup knows (a Meta Quest's): the surfaces it
+     * names, labelled where they lie, and the furniture it knows as boxes,
+     * outlined and labelled above. Nothing on a phone, nor where the browser
+     * names nothing.
+     */
+    class RoomView {
+      constructor() {
+        this.group = new THREE.Group();
+        this.group.name = 'room-view';
+        this.labels = new Map();
+        this.boxes = new Map();
+        this.counts = { surfaces: 0, things: 0, mesh: 0 };
+      }
+
+      label(key, words, at) {
+        let sprite = this.labels.get(key);
+        if (!sprite || sprite.userData.words !== words) {
+          if (sprite) this.drop(this.labels, key);
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          const font = '700 44px "Atkinson Hyperlegible Next", system-ui, sans-serif';
+          ctx.font = font;
+          const width = Math.ceil(ctx.measureText(words).width) + 36;
+          canvas.width = width;
+          canvas.height = 64;
+          ctx.font = font;
+          ctx.fillStyle = 'rgba(22, 16, 38, 0.82)';
+          ctx.beginPath();
+          ctx.roundRect(0, 0, width, 64, 32);
+          ctx.fill();
+          ctx.fillStyle = '#f4efff';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(words, 18, 34);
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, toneMapped: false }));
+          // 6 cm tall, readable across a room.
+          sprite.scale.set(0.06 * (width / 64), 0.06, 1);
+          sprite.renderOrder = 5;
+          sprite.userData.words = words;
+          this.labels.set(key, sprite);
+          this.group.add(sprite);
+        }
+        sprite.position.copy(at);
+        sprite.userData.seen = true;
+      }
+
+      drop(map, key) {
+        const object = map.get(key);
+        object.removeFromParent();
+        object.traverse((part) => {
+          if (part.material) {
+            if (part.material.map) part.material.map.dispose();
+            part.material.dispose();
+          }
+          if (part.geometry) part.geometry.dispose();
+        });
+        map.delete(key);
+      }
+
+      update() {
+        for (const sprite of this.labels.values()) sprite.userData.seen = false;
+        for (const box of this.boxes.values()) box.userData.seen = false;
+        const surfaces = session.surfaces.filter((surface) => surface.label);
+        for (const surface of surfaces) {
+          const at = new THREE.Vector3().fromArray(surface.centre).addScaledVector(new THREE.Vector3().fromArray(surface.normal), 0.05);
+          this.label(`surface:${surface.id}`, named(surface.label), at);
+        }
+        const meshes = session.meshes();
+        const things = meshes.filter((mesh) => mesh.box);
+        for (const mesh of things) {
+          const { centre, rotation, size } = mesh.box;
+          let box = this.boxes.get(mesh.id);
+          if (!box || box.userData.changed !== mesh.changed) {
+            if (box) this.drop(this.boxes, mesh.id);
+            box = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0], size[1], size[2])),
+              new THREE.LineBasicMaterial({ color: 0xc9a8ff, transparent: true, opacity: 0.85 }),
+            );
+            box.userData.changed = mesh.changed;
+            this.boxes.set(mesh.id, box);
+            this.group.add(box);
+          }
+          box.position.fromArray(centre);
+          box.quaternion.fromArray(rotation);
+          box.userData.seen = true;
+          // Over its top, whichever of its sides is up.
+          const up = new THREE.Vector3().fromArray(session.up);
+          let reach = 0;
+          for (const [axis, side] of [[new THREE.Vector3(1, 0, 0), size[0]], [new THREE.Vector3(0, 1, 0), size[1]], [new THREE.Vector3(0, 0, 1), size[2]]]) {
+            reach += Math.abs(axis.applyQuaternion(box.quaternion).dot(up)) * side / 2;
+          }
+          this.label(`thing:${mesh.id}`, named(mesh.label) ?? 'Something', box.position.clone().addScaledVector(up, reach + 0.06));
+        }
+        for (const [key, sprite] of [...this.labels]) if (!sprite.userData.seen) this.drop(this.labels, key);
+        for (const [key, box] of [...this.boxes]) if (!box.userData.seen) this.drop(this.boxes, key);
+        const mesh = meshes.find((each) => each.room);
+        this.counts = { surfaces: surfaces.length, things: things.length, mesh: mesh ? Math.round(mesh.vertices.length / 3) : 0 };
+        this.words = {
+          surfaces: surfaces.length ? countWords(surfaces.map((each) => each.label)).replace(/^./, (c) => c.toUpperCase()) : 'Nothing named',
+          things: things.length ? countWords(things.map((each) => each.label ?? 'other')).replace(/^./, (c) => c.toUpperCase()) : 'None',
+          mesh: mesh ? `${this.counts.mesh.toLocaleString('en-GB')} corners, hiding what is behind it` : 'None',
+        };
+      }
+
+      clear() {
+        for (const key of [...this.labels.keys()]) this.drop(this.labels, key);
+        for (const key of [...this.boxes.keys()]) this.drop(this.boxes, key);
+        this.counts = { surfaces: 0, things: 0, mesh: 0 };
+      }
+    }
+
+    /** What the headset's room setup gave, on the panel and under More. */
+    function showRoom() {
+      const shown = session.running && (session.can.worldSpace || session.can.meshes);
+      $('room-row').hidden = !shown;
+      for (const el of document.querySelectorAll('[data-room]')) el.hidden = !shown;
+      if (!shown) return;
+      roomView.update();
+      const { surfaces, things, mesh } = roomView.counts;
+      const parts = [];
+      if (surfaces) parts.push(`${surfaces} ${surfaces === 1 ? 'surface' : 'surfaces'}`);
+      if (things) parts.push(`${things} ${things === 1 ? 'thing' : 'things'}`);
+      if (mesh) parts.push('a mesh');
+      setText('room', parts.length ? parts.join(', ') : session.roomEmpty ? 'Not set up' : 'Nothing yet');
+      setText('room-surfaces', roomView.words.surfaces);
+      setText('room-things', roomView.words.things);
+      setText('room-mesh', roomView.words.mesh);
+    }
+
     /** Everything found and placed belonged to the world before: a new one has begun. */
     function forget() {
       outlines.clear();
+      roomView.clear();
       clearMarkers();
       unitsPerMetre = knownMetre();
       frames = 0;
@@ -180,6 +338,7 @@
         setText('level', levelLabel(session));
         unitsPerMetre = knownMetre();
         setText('sizes', sizesWords());
+        showRoom();
       }
 
       // Where the middle of the picture lands: on a surface that has been
@@ -342,9 +501,10 @@
       cone = new THREE.ConeGeometry(0.06, 0.2, 24);
       markers = new THREE.Group();
       guesses = new GuessedFloor(THREE, session, camera);
-      Object.assign(window.quarDemo, { guesses, markers });
+      roomView = new RoomView();
+      Object.assign(window.quarDemo, { guesses, markers, roomView });
       // Lit from above.
-      prepared.scene.add(outlines.group, reticle, guess, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
+      prepared.scene.add(outlines.group, roomView.group, reticle, guess, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
 
       coaching = new Coaching(session, {
         surfaces: 'any',

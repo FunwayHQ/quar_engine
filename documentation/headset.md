@@ -27,6 +27,32 @@ points at the water, and the hints and coaching speak of looking and
 pointing a controller, never of a phone. Step 3 lists what to try in each,
 and step 8 the new things.
 
+The Quest 3 that has been tried is a friend's, and time on it is short.
+The section below is the one to ask for first; the numbered steps after it
+are for when there is more time.
+
+## If there is time for only one try (about ten minutes)
+
+In the Quest's own browser, with its room set up (Settings, Physical space,
+Space setup). A few words or a screenshot for each is enough.
+
+1. **[Hit testing](https://engine.quar.pro/hit-testing.html)**: Start, then
+   look round. What does "Room" on the panel say (so many surfaces, things,
+   a mesh)? Are the table and the walls named where they really are? If
+   nothing is named after a few seconds, does the panel offer **Set up the
+   room**?
+2. **[Your own 3D model](https://engine.quar.pro/model-demo.html)**: put
+   the armchair down on the far side of a real table or couch, then step
+   so that the real thing is between you and it. Is the armchair hidden
+   behind it? Then hold the trigger on the armchair and point elsewhere on
+   the floor: does it slide there?
+3. **[The car](https://engine.quar.pro/car-demo.html)**: park it, choose
+   another paint on the panel, leave the AR view and start again. Does it
+   come back where it was, in that paint? (Pressing **Move** afterwards
+   forgets it.)
+4. **Anything that went wrong**: which demo, what was done just before,
+   and the browser's version (in its settings, About).
+
 ## Before you start
 
 - Use the headset's own browser (the Quest Browser on a Quest).
@@ -185,3 +211,41 @@ should say so on its page rather than fail silently. Say what each one does:
   nothing new put down?
 - **The ship's waves.** Point at a spot of the water and pull the trigger:
   does a ring of waves start there?
+
+## 9. New in round 3: the Quest's own room (2026-12-19)
+
+Done in the Quest's room setup first (Settings, Physical space, Space
+setup), with the table, the couch or a cupboard marked, unless the first
+step below says otherwise.
+
+- **What the Quest knows.** In
+  [hit testing](https://engine.quar.pro/hit-testing.html), are the walls,
+  the floor and the table named where they are, and is each piece of
+  furniture outlined as a box with its name over it? Do the boxes sit on
+  the real things? What does "Room" on the panel say (so many surfaces,
+  so many things, a mesh)? Under **More**, which things are listed?
+- **Real things hide yours.** Place the
+  [AR cube](https://engine.quar.pro/ar-demo.html) or the
+  [armchair](https://engine.quar.pro/model-demo.html), then walk so that a
+  real table, couch or wall stands between you and it. Is it hidden behind
+  the real thing, cleanly at the edge? Does what stands on the table, or
+  against the wall, ever get cut where it touches? Is anything hidden that
+  should not be (by an invisible wall, or by a box larger than the thing)?
+- **No room set up.** If you can, try once with the room setup cleared
+  (or in a room never set up). After a few seconds, does the panel say
+  this headset has no room set up, and offer **Set up the room**? Does
+  pressing it open the Quest's own room setup, and does the page come
+  back afterwards, now knowing the room?
+- **Kept for next time.** Hang the
+  [hoop](https://engine.quar.pro/hoop-demo.html), park the
+  [car](https://engine.quar.pro/car-demo.html) in a colour of your choice
+  with its lights on, and stick two
+  [notes](https://engine.quar.pro/sticky-notes.html). Leave each AR view,
+  take the headset off, then come back to each page and start again. Does
+  each come back where you left it, the car in its colour with its lights
+  on? How long until it shows? Press **Move** (or take a note down), leave
+  and come back: is it gone for good? Does the Quest ask before a page
+  keeps anchors?
+- **Balls off real furniture.** In the hoop, throw at the edge of a real
+  table, or across a couch: does the ball bounce off it, and does **More**
+  name it under "Bounced off"?

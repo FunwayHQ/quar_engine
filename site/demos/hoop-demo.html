@@ -5,7 +5,7 @@ note: Not yet tried on a phone; seen working on a Meta Quest 3 headset. Uses the
 aframe: yes
 
 <stage>
-    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer quar-panel="from: .hint, .readout-values, .actions, [data-xr-panel]" shadow="type: pcf" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer quar-room-occluder quar-panel="from: .hint, .readout-values, .actions, [data-xr-panel]" shadow="type: pcf" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
       <a-assets timeout="1000">
         <canvas id="board-canvas" width="460" height="300"></canvas>
         <canvas id="ball-canvas" width="1024" height="512"></canvas>
@@ -152,6 +152,10 @@ aframe: yes
     let since = performance.now();
     /** The finger (or mouse) on the view, with where it has been lately. */
     let press = null;
+    /** On a headset that keeps things (a Meta Quest), the hoop is kept for the next visit under this name. */
+    const KEPT_AS = 'hoop';
+    /** Brought back from the last visit: shown once the headset has found where it hung. */
+    let comingBack = false;
 
     /** Whether sizes in the world are real: in metres, or by the phone's height above a floor found. */
     function sizesReal() {
@@ -161,7 +165,7 @@ aframe: yes
     /** The hoop where the ring is on a wall, facing out of it, upright. */
     function hangHoop() {
       const hit = reticle.components['quar-reticle'].hit;
-      if (!session || !session.running || !hit) return;
+      if (!session || !session.running || !hit || comingBack) return;
       const size = sizesReal() ? 1 : THREE.MathUtils.clamp(hit.distance / VIEW_DISTANCE, 0.3, 3);
       // Out of the wall, along the floor: the wall's normal without its tilt.
       const [nx, , nz] = hit.normal;
@@ -172,7 +176,10 @@ aframe: yes
       hoop.setAttribute('scale', { x: size, y: size, z: size });
       hoop.setAttribute('visible', true);
       // Kept where it is in the world while the tracking puts itself right.
+      session.hold(hoop.object3D);
       hoop.setAttribute('quar-hold', '');
+      // And for the next visit, where the headset keeps things.
+      if (session.can.keep) session.keep(hoop.object3D, KEPT_AS, { scale: size });
       game.wallSurface = hit.surface ?? null;
       game.reset();
       placed = true;
@@ -182,7 +189,30 @@ aframe: yes
       news = { words: 'Swipe up to shoot, or tap.', until: performance.now() + NEWS_MS * 2 };
     }
 
+    /** The hoop kept on the last visit, hung where it hung. */
+    async function bringBackHoop() {
+      if (!session || !session.can.keep) return;
+      const thing = session.keptThings().find((each) => each.name === KEPT_AS);
+      if (!thing) return;
+      const size = Number.isFinite(thing.data?.scale) ? THREE.MathUtils.clamp(thing.data.scale, 0.3, 3) : 1;
+      hoop.setAttribute('scale', { x: size, y: size, z: size });
+      comingBack = true;
+      const back = await session.bringBack(hoop.object3D, KEPT_AS);
+      if (!back || !session.running) {
+        comingBack = false;
+        return;
+      }
+      // Held by the session already: `quar-hold` keeps it so.
+      hoop.setAttribute('quar-hold', '');
+      game.wallSurface = null;
+      game.reset();
+      placed = true;
+      showButtons();
+      coaching.options = { words: COACHING_WORDS };
+    }
+
     function takeDown() {
+      comingBack = false;
       hoop.removeAttribute('quar-hold');
       hoop.setAttribute('visible', false);
       if (growth) growth.stop(hoop.object3D);
@@ -277,6 +307,11 @@ aframe: yes
 
     function onFrame() {
       drawn += 1;
+      if (comingBack && placed && session.located(hoop.object3D)) {
+        comingBack = false;
+        hoop.setAttribute('visible', true);
+        news = { words: 'Your hoop, where you hung it last time.', until: performance.now() + NEWS_MS * 2 };
+      }
       const hit = reticle.components['quar-reticle'].hit;
       $('place-btn').disabled = !hit;
       setText('aim', aimWords(hit));
@@ -322,6 +357,9 @@ aframe: yes
       things.push(session.floor ? 'the floor found' : 'a floor taken to be 1.4 m below');
       const others = game.planes.length;
       if (others) things.push(others === 1 ? 'one more surface found' : `${others} more surfaces found`);
+      // On a headset with its room set up: the furniture it knows.
+      const furniture = game.boxes.length;
+      if (furniture) things.push(furniture === 1 ? `the ${game.boxes[0].label}` : `${furniture} pieces of furniture`);
       return things.join(', ').replace(/^./, (c) => c.toUpperCase());
     }
 
@@ -355,6 +393,8 @@ aframe: yes
           cameraTurn: camera.getWorldQuaternion(new THREE.Quaternion()).toArray(),
           growing: growth.grows(object),
           wallSurface: game.wallSurface,
+          comingBack,
+          visible: hoop.object3D.visible,
           branded: brandedYet,
           ...game.state(),
         };
@@ -389,7 +429,13 @@ aframe: yes
       return prepared;
     });
 
-    wireSessionStart(ready, { started: takeDown, ended: takeDown });
+    wireSessionStart(ready, {
+      started: () => {
+        takeDown();
+        bringBackHoop();
+      },
+      ended: takeDown,
+    });
 
     $('place-btn').addEventListener('click', hangHoop);
     $('throw-btn').addEventListener('click', () => shoot());
@@ -401,5 +447,9 @@ aframe: yes
       setText('last', 'None yet');
       setText('streak', '0');
     });
-    $('move-btn').addEventListener('click', takeDown);
+    $('move-btn').addEventListener('click', () => {
+      // Taken down: not kept for the next visit either.
+      if (placed && session.can.keep) session.forget(KEPT_AS);
+      takeDown();
+    });
 </script>

@@ -154,7 +154,7 @@ describe('laying it out', () => {
 /** A session that stands in for one on a headset: the eyes at `eye`, looking along `look`. */
 class HeadsetStandIn implements PanelSession {
   running = true;
-  can: ARCapabilities = { surfaces: true, anchors: true, light: false, cameraPicture: false, overlay: false, worldSpace: true, photo: false, video: false };
+  can: ARCapabilities = { surfaces: true, anchors: true, light: false, cameraPicture: false, overlay: false, worldSpace: true, photo: false, video: false, meshes: false, roomSetup: false, keep: false };
   stage: HTMLElement;
   eye: [number, number, number] = [0, 1.6, 0];
   look: [number, number, number] = [0, 0, -1];

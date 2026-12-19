@@ -223,6 +223,7 @@ describe('a session as coaching reads it', () => {
       turnRate: 35,
       trackingRate: 8.5,
       worldSpace: false,
+      roomEmpty: false,
     });
     // A headset's view: says so.
     expect(coachingState({ ...session, backend: 'webxr', can: { surfaces: true, worldSpace: true } }).worldSpace).toBe(true);

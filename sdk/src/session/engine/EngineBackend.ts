@@ -295,6 +295,9 @@ export class EngineBackend implements Backend {
       worldSpace: false,
       photo: true,
       video: canRecord(),
+      meshes: false,
+      roomSetup: false,
+      keep: false,
     };
   }
 

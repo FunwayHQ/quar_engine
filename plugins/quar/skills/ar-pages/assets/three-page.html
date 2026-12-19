@@ -55,7 +55,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, Coaching, PointerRay, XRPanel, preferenceFromAddress, threadFromAddress } from './quar/quar-sdk.js';
+    import { ARSession, Coaching, PointerRay, RoomOccluder, XRPanel, preferenceFromAddress, threadFromAddress } from './quar/quar-sdk.js';
 
     const $ = (id) => document.getElementById(id);
     const UP = new THREE.Vector3(0, 1, 0);
@@ -104,9 +104,14 @@
     // the Place button on a panel in the view, pressed with a trigger.
     const panel = new XRPanel(THREE, session, { from: '#hint, #place-btn' });
     scene.add(panel.object);
+    // On a headset, the room it knows (its walls, its table) drawn into
+    // the depth only: real things hide what stands behind them.
+    const room = new RoomOccluder(THREE);
+    scene.add(room.object);
+    session.onFrame(() => room.update(session));
 
     // For a look from the browser's console.
-    window.ar = { THREE, renderer, scene, camera, session, panel };
+    window.ar = { THREE, renderer, scene, camera, session, panel, room };
 
     // What the person should do next, in the order the tracking needs it.
     const coaching = new Coaching(session, { surfaces: 'any' });

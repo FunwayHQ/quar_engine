@@ -4,7 +4,8 @@
  * where the ring lands on a wall, and kept in a list beside the view, where
  * it can be written again, taken down and stuck somewhere else. The words
  * are kept on the device; where the notes hang is not (a new session is a
- * new world). A note on a wall is chosen by a tap on it, or on its words in
+ * new world), but on a headset that keeps things (a Meta Quest) up to six
+ * stuck notes are kept where they hang for the next visit (`MOST_KEPT_NOTES`). A note on a wall is chosen by a tap on it, or on its words in
  * the list: it lifts off the wall, and its row in the list opens.
  *
  * The page (site/demos/sticky-notes.html) wires the site's own chrome (the
@@ -17,7 +18,7 @@ import { createRoot } from 'react-dom/client';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { isTap, isThePages, wallAxes, type ARHit, type ARSession } from 'quar-engine';
-import { AR, Held, Panel as HeadsetPanel, Pointer, Reticle, Surfaces, createAR, useAR, type AROptions, type ARStore } from 'quar-engine/react';
+import { AR, Held, Panel as HeadsetPanel, Pointer, Reticle, RoomOccluder, Surfaces, createAR, useAR, useARFrame, type AROptions, type ARStore } from 'quar-engine/react';
 
 /** On a headset, these of the page's elements are drawn on a panel in the view (`<Panel>`). */
 const PANEL_FROM = '.hint, .readout-values, .actions, [data-xr-panel]';
@@ -30,6 +31,12 @@ export const MOST_LETTERS = 140;
 const MOST_NOTES = 30;
 /** Where the words are kept on the device. */
 const KEPT = 'quar-sticky-notes';
+/**
+ * The most notes kept where they hang for the next visit, on a headset that
+ * keeps things: a Meta Quest keeps eight anchors for a site, and the site's
+ * hoop and car may want one each.
+ */
+export const MOST_KEPT_NOTES = 6;
 /** Each note stands this much further out from the wall than the one stuck before it, in its own sizes. */
 const LAYER = 0.012;
 /** The texture's side, pixels. */
@@ -51,10 +58,14 @@ export interface Placed {
   scale: number;
   /** Its place among the notes on the wall: later ones stand a little further out. */
   layer: number;
+  /** Brought back from the last visit: it stands where the headset says, once it says. */
+  back?: boolean;
 }
 
 export interface Note {
   id: number;
+  /** Its name for good, across visits: what its place is kept under (`note-` and this). */
+  key: string;
   text: string;
   colour: number;
   placed: Placed | null;
@@ -79,10 +90,13 @@ export class NoteBook {
     return () => this.listeners.delete(listener);
   };
 
+  /** Told when a note comes off its wall for good (taken down or thrown away): its place is no longer kept. */
+  onLetGo: ((note: Note) => void) | null = null;
+
   /** A new note, stuck where given (or not yet); its number. */
   add(text: string, colour: number, placed: Omit<Placed, 'layer'> | null): number {
     const id = this.next++;
-    const note: Note = { id, text: tidy(text), colour, placed: placed && { ...placed, layer: this.layers++ } };
+    const note: Note = { id, key: newKey(), text: tidy(text), colour, placed: placed && { ...placed, layer: this.layers++ } };
     this.set([...this.notes, note].slice(-MOST_NOTES));
     return id;
   }
@@ -96,11 +110,35 @@ export class NoteBook {
   }
 
   takeDown(id: number): void {
-    this.change(id, (note) => ({ ...note, placed: null }));
+    const note = this.notes.find((each) => each.id === id);
+    if (note?.placed) this.onLetGo?.(note);
+    this.change(id, (each) => ({ ...each, placed: null }));
   }
 
   remove(id: number): void {
-    this.set(this.notes.filter((note) => note.id !== id));
+    const note = this.notes.find((each) => each.id === id);
+    if (note) this.onLetGo?.(note);
+    this.set(this.notes.filter((each) => each.id !== id));
+  }
+
+  /**
+   * A note whose place was kept on the last visit, back on its wall: drawn
+   * where the headset says it hangs (`placed.back`), `scale` and `layer` as
+   * it was kept.
+   */
+  comeBack(key: string, kept: { scale?: unknown; layer?: unknown }): boolean {
+    const note = this.notes.find((each) => each.key === key);
+    if (!note || note.placed) return false;
+    const scale = typeof kept.scale === 'number' && Number.isFinite(kept.scale) ? Math.min(3, Math.max(0.3, kept.scale)) : 1;
+    const layer = typeof kept.layer === 'number' && Number.isInteger(kept.layer) ? kept.layer : this.layers;
+    this.layers = Math.max(this.layers, layer + 1);
+    this.change(note.id, (each) => ({ ...each, placed: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale, layer, back: true } }));
+    return true;
+  }
+
+  /** A note brought back is where the headset says: from now on as any stuck note. */
+  cameBack(id: number): void {
+    this.change(id, (note) => (note.placed?.back ? { ...note, placed: { ...note.placed, back: false } } : note));
   }
 
   /** The world is new (a new session, or the engine starting afresh): every note comes off its wall, and stays in the list. */
@@ -116,7 +154,7 @@ export class NoteBook {
   private set(notes: Note[]): void {
     this.notes = notes;
     try {
-      localStorage.setItem(KEPT, JSON.stringify(notes.map(({ text, colour }) => ({ text, colour }))));
+      localStorage.setItem(KEPT, JSON.stringify(notes.map(({ key, text, colour }) => ({ key, text, colour }))));
     } catch {
       // Private browsing: kept for this visit only.
     }
@@ -128,14 +166,28 @@ function tidy(text: string): string {
   return text.trim().slice(0, MOST_LETTERS);
 }
 
+/** A name for a note for good. */
+function newKey(): string {
+  const random = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return random.replace(/-/g, '').slice(0, 16);
+}
+
+/** What a note's place is kept under, for the next visit. */
+export function keptName(note: Pick<Note, 'key'>): string {
+  return `note-${note.key}`;
+}
+
 function keptNotes(): Note[] {
   try {
-    const kept = JSON.parse(localStorage.getItem(KEPT) ?? '[]') as Array<{ text?: unknown; colour?: unknown }>;
+    const kept = JSON.parse(localStorage.getItem(KEPT) ?? '[]') as Array<{ key?: unknown; text?: unknown; colour?: unknown }>;
     return kept
       .filter((note) => typeof note.text === 'string' && note.text.trim())
       .slice(-MOST_NOTES)
       .map((note, index) => ({
         id: index + 1,
+        key: typeof note.key === 'string' && /^[a-z0-9]{6,32}$/.test(note.key) ? note.key : newKey(),
         text: tidy(note.text as string),
         colour: Number.isInteger(note.colour) && (note.colour as number) >= 0 && (note.colour as number) < COLOURS.length ? (note.colour as number) : 0,
         placed: null,
@@ -289,13 +341,51 @@ function useNoteTexture(text: string, colour: number): THREE.CanvasTexture {
   return texture;
 }
 
+/** What is being brought back in each session, so that strict mode's second run of an effect asks once. */
+const comingBack = new WeakMap<ARSession, Map<string, Promise<boolean>>>();
+
+function bringBackOnce(session: ARSession, group: THREE.Group, name: string): Promise<boolean> {
+  let asked = comingBack.get(session);
+  if (!asked) comingBack.set(session, (asked = new Map()));
+  let promise = asked.get(name);
+  if (!promise) asked.set(name, (promise = session.bringBack(group, name)));
+  return promise;
+}
+
 /** A note on its wall. */
-function StuckNote({ note, chosen }: { note: Note; chosen: boolean }) {
+function StuckNote({ note, chosen, store, book }: { note: Note; chosen: boolean; store: ARStore; book: NoteBook }) {
   const placed = note.placed as Placed;
   const texture = useNoteTexture(note.text, note.colour);
+  const holder = useRef<THREE.Group>(null);
   const sheet = useRef<THREE.Group>(null);
   const since = useRef(0);
+  // Kept for the next visit once held (on a headset that keeps things).
+  const keptYet = useRef(false);
+  // Brought back: hidden until the headset says where it hangs.
+  const [seen, setSeen] = useState(!placed.back);
   shadow ??= shadowTexture();
+  useEffect(() => {
+    const session = store.session;
+    const group = holder.current;
+    if (!placed.back || !session || !group) return;
+    let alive = true;
+    bringBackOnce(session, group, keptName(note)).then((back) => {
+      if (!alive) return;
+      keptYet.current = true;
+      if (back) book.cameBack(note.id);
+      else book.takeDown(note.id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [store, book, note.id, placed.back]);
+  useARFrame((_frame, session) => {
+    const group = holder.current;
+    if (!group || placed.back || keptYet.current || !session.can.keep || !session.holds(group)) return;
+    keptYet.current = true;
+    if (session.keptThings().length >= MOST_KEPT_NOTES) return;
+    session.keep(group, keptName(note), { scale: placed.scale, layer: placed.layer });
+  });
   useFrame((_state, delta) => {
     const g = sheet.current;
     if (!g) return;
@@ -306,7 +396,18 @@ function StuckNote({ note, chosen }: { note: Note; chosen: boolean }) {
     g.scale.setScalar(1 + 0.05 * lift);
   });
   return (
-    <Held name={`note-${note.id}`} position={placed.position} quaternion={placed.quaternion} scale={placed.scale}>
+    <Held
+      ref={holder}
+      name={`note-${note.id}`}
+      position={placed.position}
+      quaternion={placed.quaternion}
+      scale={placed.scale}
+      visible={seen}
+      paused={Boolean(placed.back)}
+      onLocated={(located) => {
+        if (located) setSeen(true);
+      }}
+    >
       <group scale={NOTE_SIZE}>
         <mesh geometry={SQUARE} position={[0.05, -0.07, 0.002]} scale={1.25} renderOrder={1}>
           <meshBasicMaterial map={shadow} transparent opacity={0.32} depthWrite={false} toneMapped={false} />
@@ -570,9 +671,10 @@ function App({ store, book, panel }: { store: ARStore; book: NoteBook; panel: HT
         <AR store={store}>
           <Surfaces />
           <Pointer />
+          <RoomOccluder />
           <HeadsetPanel from={PANEL_FROM} />
           <NoteOutline colour={colour} store={store} />
-          {notes.map((note) => note.placed && <StuckNote key={note.id} note={note} chosen={chosen === note.id} />)}
+          {notes.map((note) => note.placed && <StuckNote key={note.id} note={note} chosen={chosen === note.id} store={store} book={book} />)}
         </AR>
       </Canvas>
       {createPortal(

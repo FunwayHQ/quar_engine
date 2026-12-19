@@ -305,7 +305,7 @@ react: yes
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
-    import { startStickyNotes, onTheWall } from './assets/quar-sticky-notes.js?v=0';
+    import { startStickyNotes, onTheWall, keptName } from './assets/quar-sticky-notes.js?v=0';
 
     // The React app: its canvas in the stage, its form and list in the
     // footer. The session is made by QUAR's React layer from the canvas's
@@ -361,6 +361,19 @@ react: yes
     }
 
     /**
+     * On a headset that keeps things (a Meta Quest): the notes kept where
+     * they hung on the last visit, back on their walls. A note no longer in
+     * the list is not kept any more.
+     */
+    function bringBackNotes() {
+      if (!session.can.keep) return;
+      for (const thing of session.keptThings()) {
+        if (!thing.name.startsWith('note-')) continue;
+        if (!book.comeBack(thing.name.slice('note-'.length), thing.data ?? {})) session.forget(thing.name);
+      }
+    }
+
+    /**
      * The notes as they stand, for the site's tests: each one's words and
      * colour, and where it is stuck, its group as the session holds it now.
      */
@@ -383,6 +396,8 @@ react: yes
             out: new THREE.Vector3(0, 0, 1).transformDirection(group.matrixWorld).toArray(),
             up: new THREE.Vector3(0, 1, 0).transformDirection(group.matrixWorld).toArray(),
             scale: group.scale.x,
+            back: Boolean(note.placed.back),
+            visible: group.visible,
             held: session.holds(group),
             located: session.located(group),
           };
@@ -407,6 +422,10 @@ react: yes
       });
       session.onFrame(onFrame);
       session.onReset(forget);
+      // A note taken down or thrown away is not kept where it hung either.
+      book.onLetGo = (note) => {
+        session.forget(keptName(note));
+      };
       // On a headset (no page over the view), the trigger sticks the first
       // note waiting in the list where the controller points.
       session.onSelect(() => {
@@ -419,5 +438,12 @@ react: yes
     });
 
     // The tap starts the session through the store, so that React hears of it.
-    wireSessionStart(ready, { start: () => store.start(), started: forget, ended: forget });
+    wireSessionStart(ready, {
+      start: () => store.start(),
+      started: () => {
+        forget();
+        bringBackNotes();
+      },
+      ended: forget,
+    });
 </script>

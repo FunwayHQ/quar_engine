@@ -48,7 +48,10 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   Vision Pro) is not followed: the middle of the view is the aim there.
   Nothing of the page is shown over a headset's AR view; the panel in the
   view (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its
-  controls there.
+  controls there. A Quest's own room (`RoomOccluder`, `roomEmpty`,
+  `setUpRoom()`, and things kept between visits with `keep` and
+  `bringBack`, since 2026-12-19) has been tried only on the emulated Quest
+  3 in its emulated office: not on a real headset.
 - **This skill itself** has been run in Claude Code, by its eval cases (in
   a sandbox that can reach GitHub, which cannot run the pages it writes).
   In the Claude app and in Codex it has not been tried yet (since

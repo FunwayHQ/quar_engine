@@ -26,6 +26,19 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **The car says it is being parked** (2026-12-19, asked for after "When
+  the car is placed, sometimes it takes quite a moment"). The first
+  "Park it here" stood the page still while the car was first drawn: the
+  soft room its paint reflects was made, its shaders compiled, its 185,316
+  triangles uploaded and its shadow drawn (217 to 267 ms on this Mac's
+  graphics chip, longer on a phone). "Parking the car…" now shows at once
+  (on a headset, on the panel in the view), with brackets closing in; the
+  soft room is made and the shaders compiled behind it, aside where the
+  browser can compile them so (`compileAsync`, WebGL's
+  `KHR_parallel_shader_compile`), the outline staying where the car will
+  stand; the car is parked, and the words go once it has been drawn. The
+  first draw itself still holds the page up (233 to 333 ms here) with the
+  words on the screen. Parked again, it is at once. Not tried on a phone.
 - **Distances no longer come out long when the phone turns as it is
   swayed** (2026-12-19). The accelerometer sits a few centimetres from the
   camera, and a phone turned as it moves swings it about the camera: its
@@ -101,6 +114,45 @@ All notable changes to QUAR Engine are documented in this file.
   then a card. `sh tests/site/video/make-glasswell.sh` makes it again.
 
 ### Added
+
+- **The headset's own room** (2026-12-19, phase 15 round 3; the user's
+  choices: real things hide what is placed, room setup and what was found,
+  kept between visits, and the hoop's balls off real furniture). On IWER's
+  Meta Quest 3 only: nothing of it tried on a real headset.
+  - The session asks every browser's AR for `mesh-detection`, and gives a
+    Quest's furniture as boxes with labels and its room's own mesh
+    (`session.meshes()`, `ARMesh`, `ARBox`; `can.meshes`).
+  - `RoomOccluder` (`quar-room-occluder` in A-Frame, `<RoomOccluder />` in
+    React) draws the room's mesh, else its furniture's boxes and its
+    surfaces, into the depth only, first, each corner 4 cm further from the
+    eye (`push`): a real wall, table or couch hides what stands behind it.
+    On every demo on the session but the door to the sea and the painting
+    (`prepareSession`'s `room`), the A-Frame scenes and the React demos.
+    Nothing on a phone. In the site tests a box 40 cm across behind the
+    office's wall is drawn not at all with it and whole without it, by the
+    room's mesh and by the planes alone.
+  - A headset with no room set up: `roomEmpty` (nothing reported 4 s in,
+    `ROOM_EMPTY_AFTER_MS`), the coaching topic `room` ("This headset has no
+    room set up: set it up, and its floor, tables and walls are known."),
+    and `setUpRoom()` (a Quest's `initiateRoomCapture`, `can.roomSetup`).
+    Every demo on the session shows "Set up the room" then
+    (`wireRoomSetup` in `quar-demo.js`), on the panel in the view.
+  - Hit testing outlines what the headset knows: each surface named where
+    it lies (Wall, Floor, Table, Window, Door, Picture), each piece of
+    furniture as a box with its name over it, and "Room" on the readout
+    ("10 surfaces, 3 things, a mesh" in the emulated office), with the
+    furniture and the mesh under More.
+  - Kept between visits (`can.keep`: a Quest's persistent anchors, eight a
+    site): `session.keep(object, name, data)`, `keptThings()`,
+    `bringBack(object, name)`, `setKeptData`, `forget(name)`, the records in
+    `localStorage` under the page's path (`keepAs`). Kept again where it is
+    held again; at the limit, anchors no page wrote down are let go first.
+    The hoop (its size), the car (its paint, lights and size) and each
+    sticky note (its size; six at most) come back where they were left on
+    the next visit, hidden until the headset finds them; Move, or taking a
+    note down, forgets them.
+  - The hoop's balls bounce off the room's furniture boxes (the table, a
+    couch, shelves), and "More" names what they bounced off.
 
 - **A car at its full size** (2026-12-19; `car-demo.html`, `quar-car.js`).
   A four-door grand saloon of the demo's own design (no maker's, no badge,

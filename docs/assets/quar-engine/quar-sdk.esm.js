@@ -365,6 +365,223 @@ function eventTaken(event) {
 }
 
 /**
+ * Things kept for the person's next visit: on a Meta Quest, the anchor a
+ * held thing stands on is made lasting (WebXR's persistent anchors), and
+ * its handle is written down on the device with what the page wants kept
+ * with it (its words, its colour, its size). On the next visit the page
+ * asks for it back (`ARSession.bringBack`) and the thing stands where it
+ * stood, in the same room.
+ *
+ * The browser keeps at most eight such anchors for a site (`MOST_KEPT`, Meta's
+ * own limit), forgets them in a private window and when the site's data is
+ * cleared, and gives back only those of the room the headset is in.
+ */
+/** Where a page's kept things are written down: this, then the page's path. */
+const KEPT_KEY_PREFIX = 'quar-kept:';
+/** How many anchors a Meta Quest keeps for one site at a time. */
+const MOST_KEPT = 8;
+const storage$1 = () => {
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage : null;
+    }
+    catch {
+        return null;
+    }
+};
+/** Whether `value` is a record as `keep` writes one. */
+function isRecord(value) {
+    if (!value || typeof value !== 'object')
+        return false;
+    const r = value;
+    const triple = (v, n) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+    return typeof r.handle === 'string' && r.handle.length > 0 && Boolean(r.relative) && triple(r.relative?.p, 3) && triple(r.relative?.q, 4);
+}
+class Keeper {
+    constructor(backend, key) {
+        this.backend = backend;
+        this.key = key;
+        /** The name each thing brought back or kept goes by, in this session. */
+        this.names = new Map();
+        /** One change at a time: a thing held again while it is being kept waits its turn. */
+        this.queue = Promise.resolve();
+    }
+    read() {
+        const store = storage$1();
+        if (!store)
+            return {};
+        try {
+            const parsed = JSON.parse(store.getItem(this.key()) ?? '{}');
+            const records = {};
+            for (const [name, value] of Object.entries(parsed ?? {}))
+                if (isRecord(value))
+                    records[name] = value;
+            return records;
+        }
+        catch {
+            return {};
+        }
+    }
+    write(records) {
+        const store = storage$1();
+        if (!store)
+            return;
+        try {
+            if (Object.keys(records).length === 0)
+                store.removeItem(this.key());
+            else
+                store.setItem(this.key(), JSON.stringify(records));
+        }
+        catch {
+            // Full, or refused: the things are not kept.
+        }
+    }
+    /** What is kept for this page, with what the page kept with each. */
+    things() {
+        return Object.entries(this.read()).map(([name, record]) => ({ name, data: record.data ?? null }));
+    }
+    serial(work) {
+        const next = this.queue.then(work, work);
+        this.queue = next.catch(() => undefined);
+        return next;
+    }
+    /** Keep `object`, held, for next time under `name`, with `data`. */
+    keep(object, name, data) {
+        for (const [other, its] of this.names)
+            if (its === name && other !== object)
+                this.names.delete(other);
+        this.names.set(object, name);
+        return this.serial(() => this.keepNow(object, name, data));
+    }
+    async keepNow(object, name, data) {
+        const backend = this.backend();
+        if (!backend.keepAnchor || !backend.holds(object) || this.names.get(object) !== name)
+            return false;
+        const old = this.read()[name] ?? null;
+        let kept = await backend.keepAnchor(object);
+        // At the browser's limit, perhaps: anchors no page wrote down make room first.
+        if (!kept && (await this.freeOrphans(backend)))
+            kept = await backend.keepAnchor(object);
+        if (!kept && old) {
+            // At the browser's limit, perhaps: the thing's old anchor makes room.
+            await backend.forgetAnchor?.(old.handle);
+            kept = await backend.keepAnchor(object);
+            if (!kept) {
+                const records = this.read();
+                delete records[name];
+                this.write(records);
+                return false;
+            }
+        }
+        if (!kept)
+            return false;
+        const records = this.read();
+        const before = records[name];
+        records[name] = { handle: kept.handle, relative: kept.relative, data: data ?? null };
+        this.write(records);
+        if (before && before.handle !== kept.handle)
+            await backend.forgetAnchor?.(before.handle);
+        return true;
+    }
+    /**
+     * Anchors the browser keeps for this site that no page of it has written
+     * down (forgotten while no session ran, or written down in a tab since
+     * closed), let go to make room. True if any were.
+     */
+    async freeOrphans(backend) {
+        const handles = backend.keptHandles?.() ?? null;
+        const store = storage$1();
+        if (!handles || handles.length === 0 || !store || !backend.forgetAnchor)
+            return false;
+        const known = new Set();
+        for (let i = 0; i < store.length; i += 1) {
+            const key = store.key(i);
+            if (!key || !key.startsWith(KEPT_KEY_PREFIX))
+                continue;
+            try {
+                const parsed = JSON.parse(store.getItem(key) ?? '{}');
+                for (const value of Object.values(parsed ?? {}))
+                    if (isRecord(value))
+                        known.add(value.handle);
+            }
+            catch {
+                // Not ours to read.
+            }
+        }
+        const orphans = handles.filter((handle) => !known.has(handle));
+        for (const handle of orphans)
+            await backend.forgetAnchor(handle);
+        return orphans.length > 0;
+    }
+    /** What the page keeps with a thing kept, changed without moving it. */
+    setData(name, data) {
+        const records = this.read();
+        const record = records[name];
+        if (!record)
+            return false;
+        record.data = data ?? null;
+        this.write(records);
+        return true;
+    }
+    /** Stand `object` where the thing kept as `name` stood, on its anchor. */
+    bringBack(object, name) {
+        return this.serial(async () => {
+            const backend = this.backend();
+            const record = this.read()[name];
+            if (!record || !backend.bringBack)
+                return false;
+            const handles = backend.keptHandles?.() ?? null;
+            const known = !handles || handles.includes(record.handle);
+            const back = known && (await backend.bringBack(object, record));
+            if (!back) {
+                // The browser no longer keeps it (another room, its data cleared).
+                if (handles) {
+                    const records = this.read();
+                    delete records[name];
+                    this.write(records);
+                }
+                return false;
+            }
+            for (const [other, its] of this.names)
+                if (its === name && other !== object)
+                    this.names.delete(other);
+            this.names.set(object, name);
+            return true;
+        });
+    }
+    /** Forget the thing kept as `name`: its anchor too. */
+    forget(name) {
+        for (const [object, its] of this.names)
+            if (its === name)
+                this.names.delete(object);
+        return this.serial(async () => {
+            const records = this.read();
+            const record = records[name];
+            if (!record)
+                return;
+            delete records[name];
+            this.write(records);
+            await this.backend().forgetAnchor?.(record.handle);
+        });
+    }
+    /** `object` was held again (moved by a gesture, placed again): what is kept of it follows. */
+    heldAgain(object) {
+        const name = this.names.get(object);
+        if (name === undefined)
+            return;
+        const data = this.read()[name]?.data ?? null;
+        void this.keep(object, name, data);
+    }
+    /** The name `object` is kept under, in this session; null if none. */
+    nameOf(object) {
+        return this.names.get(object) ?? null;
+    }
+    /** The session ended: what it held is no longer followed. */
+    ended() {
+        this.names.clear();
+    }
+}
+
+/**
  * Lines of sight through points of the stage, and where a point of the world
  * is seen on the stage, from the camera the session moves. Every back end
  * gives that camera the view's projection over the whole stage (the engine
@@ -2440,7 +2657,7 @@ function backdropFromAddress(search = typeof location === 'undefined' ? '' : loc
     const value = new URLSearchParams(search).get('backdrop');
     return value === 'frame' || value === 'video' ? value : undefined;
 }
-const VERTEX$2 = `
+const VERTEX$3 = `
 attribute vec2 corner;
 varying vec2 at;
 void main() {
@@ -2448,7 +2665,7 @@ void main() {
   at = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
   gl_Position = vec4(corner, 0.0, 1.0);
 }`;
-const FRAGMENT$2 = `
+const FRAGMENT$3 = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -2636,8 +2853,8 @@ class CameraBackdrop {
             const program = gl.createProgram();
             if (!program)
                 throw new Error('No program');
-            gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$2));
-            gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$2));
+            gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$3));
+            gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$3));
             gl.linkProgram(program);
             if (!gl.getProgramParameter(program, gl.LINK_STATUS))
                 throw new Error(gl.getProgramInfoLog(program) || 'The program did not link');
@@ -3682,6 +3899,9 @@ class EngineBackend {
             worldSpace: false,
             photo: true,
             video: canRecord(),
+            meshes: false,
+            roomSetup: false,
+            keep: false,
         };
     }
     /** 'metres' once the tracker has measured distances with the accelerometer. */
@@ -4349,7 +4569,7 @@ class EngineBackend {
  * caller has Three.js take stock again afterwards (`renderer.resetState()`)
  * and puts the frame's render target back.
  */
-const VERTEX$1 = `#version 300 es
+const VERTEX$2 = `#version 300 es
 out vec2 at;
 void main() {
   // One triangle that covers the whole drawing: corners (0, 0), (2, 0), (0, 2).
@@ -4357,7 +4577,7 @@ void main() {
   at = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
-const FRAGMENT$1 = `#version 300 es
+const FRAGMENT$2 = `#version 300 es
 precision highp float;
 uniform sampler2D picture;
 // A quarter of a pixel of the small picture, in the texture's coordinates.
@@ -4400,8 +4620,8 @@ class CameraTextureReader {
         const program = gl.createProgram();
         if (!program)
             throw new Error('No program');
-        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$1));
-        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$1));
+        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$2));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$2));
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS))
             throw new Error(gl.getProgramInfoLog(program) || 'Program did not link');
@@ -4956,6 +5176,42 @@ const NEW_SIGHT_EVERY = 4;
 const SIGHT_FORGOTTEN = 30;
 /** The middle of the view, whose line of sight is kept from the start to the end. */
 const MIDDLE = '0.500 0.500';
+/**
+ * The box a mesh is, in its own axes, where it is one: every corner lies on
+ * the bounds of all of them (within a millimetre), as a piece of furniture
+ * of a Meta Quest's room setup does; else null.
+ */
+function boxOfMesh(vertices) {
+    const count = Math.floor(vertices.length / 3);
+    if (count < 8 || count > 64)
+        return null;
+    const low = [Infinity, Infinity, Infinity];
+    const high = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count; i += 1) {
+        for (let k = 0; k < 3; k += 1) {
+            const v = vertices[3 * i + k];
+            if (v < low[k])
+                low[k] = v;
+            if (v > high[k])
+                high[k] = v;
+        }
+    }
+    for (let i = 0; i < count; i += 1) {
+        for (let k = 0; k < 3; k += 1) {
+            const v = vertices[3 * i + k];
+            if (Math.abs(v - low[k]) > BOX_WITHIN && Math.abs(v - high[k]) > BOX_WITHIN)
+                return null;
+        }
+    }
+    const size = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+    if (size.some((side) => !(side > BOX_WITHIN)))
+        return null;
+    return { centre: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2], size };
+}
+/** How far a box's corner may lie off its bounds (`boxOfMesh`), in metres. */
+const BOX_WITHIN = 0.001;
+/** How long a held thing's anchor is waited for, to be kept (`keepAnchor`), in milliseconds. */
+const KEEP_WAIT_MS = 4000;
 /** Whether this browser offers AR sessions. */
 async function webxrSupported() {
     const xr = typeof navigator !== 'undefined' ? navigator.xr : undefined;
@@ -4976,7 +5232,7 @@ class WebXRBackend {
         this.units = 'metres';
         this.scaleFrom = 'metres';
         this.levelled = true;
-        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, worldSpace: false, photo: false, video: false };
+        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, worldSpace: false, photo: false, video: false, meshes: false, roomSetup: false, keep: false };
         this.tracking = 'starting';
         this.session = null;
         this.space = null;
@@ -5007,6 +5263,13 @@ class WebXRBackend {
         this.nextPlaneId = 1;
         this.surfacesCache = [];
         this.surfacesFrame = -1;
+        /** Each mesh's number, and how it stood when it was last reported. */
+        this.meshesKnown = new WeakMap();
+        this.nextMeshId = 1;
+        this.meshesCache = [];
+        this.meshesFrame = -1;
+        /** The room setup has been asked for in this session (once a session, on a Meta Quest). */
+        this.roomAsked = false;
         this.frameCount = 0;
         this.held = new Map();
         this.lightProbe = null;
@@ -5093,7 +5356,7 @@ class WebXRBackend {
             // First thing: the browser grants AR only from inside a tap.
             session = await xr.requestSession('immersive-ar', {
                 requiredFeatures: picture === 'needed' ? ['hit-test', 'camera-access'] : ['hit-test'],
-                optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(wantsCamera ? ['camera-access'] : [])],
+                optionalFeatures: ['anchors', 'plane-detection', 'mesh-detection', 'light-estimation', 'dom-overlay', ...(wantsCamera ? ['camera-access'] : [])],
                 domOverlay: { root: stage },
             });
         }
@@ -5136,7 +5399,14 @@ class WebXRBackend {
             worldSpace: session.interactionMode === 'world-space',
             photo: readable,
             video: readable && canRecord(),
+            meshes: has('mesh-detection', false),
+            roomSetup: typeof session.initiateRoomCapture === 'function',
+            // A browser that can give a kept anchor back can keep one (each
+            // anchor's own `requestPersistentHandle` is asked for when it is
+            // kept: the page's `XRAnchor` need not be the session's class).
+            keep: has('anchors', false) && typeof session.restorePersistentAnchor === 'function',
         };
+        this.roomAsked = false;
         this.wayUp = readable && this.options.learnCameraWayUp !== false ? new WayUp() : null;
         if (picture === 'needed' && !this.can.cameraPicture) {
             // Granted, but not to be read here (no WebGL 2): the page cannot do
@@ -5198,6 +5468,7 @@ class WebXRBackend {
         for (const entry of this.held.values())
             entry.anchor?.delete();
         this.held.clear();
+        this.meshesCache = [];
         this.session = null;
         this.space = null;
         this.viewerSpace = null;
@@ -5776,6 +6047,153 @@ class WebXRBackend {
             floor.floor = true;
         this.surfacesCache = found;
         return found;
+    }
+    meshes() {
+        const frame = this.frame;
+        const space = this.space;
+        if (!frame || !space || this.meshesFrame === this.frameCount)
+            return this.meshesCache;
+        this.meshesFrame = this.frameCount;
+        let meshes;
+        try {
+            meshes = frame.detectedMeshes;
+        }
+        catch {
+            meshes = undefined;
+        }
+        if (!meshes)
+            return this.meshesCache;
+        const found = [];
+        for (const mesh of meshes) {
+            const pose = frame.getPose(mesh.meshSpace, space);
+            if (!pose)
+                continue;
+            const at = placementOf(pose.transform);
+            let known = this.meshesKnown.get(mesh);
+            if (!known || known.time !== mesh.lastChangedTime) {
+                // New, or changed in shape: what it is is worked out again.
+                const label = mesh.semanticLabel ? String(mesh.semanticLabel).toLowerCase() : null;
+                const box = label === 'global mesh' ? null : boxOfMesh(mesh.vertices);
+                known = { id: known?.id ?? this.nextMeshId++, time: mesh.lastChangedTime, at, version: (known?.version ?? -1) + 1, label, box, report: null };
+                this.meshesKnown.set(mesh, known);
+            }
+            else if (moved(known.at, at)) {
+                known.at = at;
+                known.version += 1;
+                known.report = null;
+            }
+            if (!known.report) {
+                const { box } = known;
+                const inWorld = box ? { centre: add$1(at.p, rotate$3(at.q, box.centre)), rotation: [...at.q], size: [...box.size] } : null;
+                known.report = {
+                    id: known.id,
+                    label: known.label,
+                    room: known.label === 'global mesh' || (!box && mesh.vertices.length / 3 > 64),
+                    position: [...at.p],
+                    rotation: [...at.q],
+                    vertices: mesh.vertices,
+                    indices: mesh.indices,
+                    box: inWorld,
+                    changed: known.version,
+                };
+            }
+            found.push(known.report);
+        }
+        this.meshesCache = found;
+        return found;
+    }
+    /** A Meta Quest's room setup, from inside the AR view: once a session, as its browser allows. */
+    async setUpRoom() {
+        const session = this.session;
+        if (!session || !this.can.roomSetup || this.roomAsked || typeof session.initiateRoomCapture !== 'function')
+            return false;
+        this.roomAsked = true;
+        try {
+            await session.initiateRoomCapture();
+            return true;
+        }
+        catch (err) {
+            console.warn('[QUAR] The headset did not start its room setup.', err);
+            return false;
+        }
+    }
+    /**
+     * Make the anchor `object` is held on last beyond the session (a Meta
+     * Quest's persistent anchors), once the browser has made it and placed it:
+     * its handle, and where the thing sits against it.
+     */
+    async keepAnchor(object) {
+        if (!this.can.keep)
+            return null;
+        const entry = this.held.get(object);
+        if (!entry)
+            return null;
+        const until = Date.now() + KEEP_WAIT_MS;
+        while ((!entry.anchor || !entry.relative) && !entry.unanchored && Date.now() < until && this.held.get(object) === entry) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        const anchor = entry.anchor;
+        const relative = entry.relative;
+        if (this.held.get(object) !== entry || !anchor || !relative || typeof anchor.requestPersistentHandle !== 'function')
+            return null;
+        try {
+            const handle = await anchor.requestPersistentHandle();
+            return typeof handle === 'string' && handle ? { handle, relative: { p: [...relative.p], q: [...relative.q] } } : null;
+        }
+        catch (err) {
+            console.warn('[QUAR] The browser did not keep the anchor.', err);
+            return null;
+        }
+    }
+    /** Hold `object` on an anchor kept before, where the browser gives it back. */
+    async bringBack(object, kept) {
+        const session = this.session;
+        if (!session || !this.can.keep || typeof session.restorePersistentAnchor !== 'function')
+            return false;
+        let anchor;
+        try {
+            anchor = await session.restorePersistentAnchor(kept.handle);
+        }
+        catch {
+            return false;
+        }
+        if (this.session !== session) {
+            anchor.delete();
+            return false;
+        }
+        this.release(object);
+        this.held.set(object, {
+            at: { p: [object.position.x, object.position.y, object.position.z], q: normalizeQuat([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]) },
+            anchor,
+            relative: { p: [...kept.relative.p], q: normalizeQuat([...kept.relative.q]) },
+            tracked: false,
+            unanchored: false,
+            waiting: false,
+        });
+        return true;
+    }
+    async forgetAnchor(handle) {
+        const session = this.session;
+        if (!session || typeof session.deletePersistentAnchor !== 'function')
+            return;
+        try {
+            await session.deletePersistentAnchor(handle);
+        }
+        catch {
+            // Already gone.
+        }
+    }
+    keptHandles() {
+        const session = this.session;
+        if (!session || !this.can.keep)
+            return null;
+        try {
+            const handles = session.persistentAnchors;
+            return handles ? [...handles] : null;
+        }
+        catch {
+            return null;
+        }
     }
     up() {
         return [0, 1, 0];
@@ -6382,7 +6800,7 @@ class PreviewControls {
  * a phone. Everything in it is painted here: no picture is downloaded, and
  * no copy of Three.js is needed.
  */
-const VERTEX = `
+const VERTEX$1 = `
 attribute vec3 position;
 attribute vec3 normal;
 attribute vec2 uv;
@@ -6396,7 +6814,7 @@ void main() {
   gl_Position = projection * view * vec4(position, 1.0);
 }
 `;
-const FRAGMENT = `
+const FRAGMENT$1 = `
 precision mediump float;
 uniform sampler2D map;
 uniform float lit;
@@ -6961,8 +7379,8 @@ class RoomPainter {
         const program = gl.createProgram();
         if (!program)
             return;
-        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
-        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$1));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$1));
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
             throw new ARSessionError(`The made-up room could not be drawn: ${gl.getProgramInfoLog(program) ?? 'its program did not link'}.`);
@@ -7048,6 +7466,9 @@ class PreviewBackend {
             worldSpace: false,
             photo: true,
             video: canRecord(),
+            meshes: false,
+            roomSetup: false,
+            keep: false,
         };
     }
     get ready() {
@@ -7256,6 +7677,8 @@ class PreviewBackend {
  * button.onclick = () => session.start(); // from a tap
  * ```
  */
+/** How long a headset is given to report its room before it is taken to have none set up (`roomEmpty`). */
+const ROOM_EMPTY_AFTER_MS = 4000;
 /** A set of callbacks; `add` returns the function that removes one again. */
 class Callbacks {
     constructor() {
@@ -7330,6 +7753,9 @@ class ARSession {
         /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
         this.drawing = false;
         this.capture = new SessionCapture();
+        /** When the session last started (`performance.now()`). */
+        this.startedAt = -Infinity;
+        this.keeper = new Keeper(() => this.backendInUse, () => KEPT_KEY_PREFIX + (this.options.keepAs ?? (typeof location !== 'undefined' ? location.pathname : '')));
         this.height = heightOf(options.phoneHeight);
         this.host = {
             reset: () => {
@@ -7453,6 +7879,7 @@ class ARSession {
                 await this.backendInUse.start();
             }
             this.isRunning = true;
+            this.startedAt = performance.now();
         }
         catch (err) {
             if (!this.pageLoop)
@@ -7482,6 +7909,7 @@ class ARSession {
         if (!this.pageLoop)
             this.options.renderer.setAnimationLoop(null);
         this.capture.ended();
+        this.keeper.ended();
         if (tell && wasRunning)
             this.ends.call();
     }
@@ -7750,6 +8178,68 @@ class ARSession {
     get surfaces() {
         return this.isRunning ? this.backendInUse.surfaces() : [];
     }
+    /**
+     * Solid things in the room, as the browser's AR knows them
+     * (`can.meshes`): on a Meta Quest, each piece of furniture of its room
+     * setup as a box with a label, and the room's own mesh. Empty elsewhere.
+     * Draw them into the depth only (`RoomOccluder`) and real things hide what
+     * stands behind them.
+     */
+    meshes() {
+        return this.isRunning ? (this.backendInUse.meshes?.() ?? []) : [];
+    }
+    /**
+     * Whether a headset's room seems not to be set up: the session has run
+     * for `ROOM_EMPTY_AFTER_MS` on a headset that reports surfaces or meshes,
+     * and it has reported none.
+     */
+    get roomEmpty() {
+        if (!this.isRunning || !this.can.worldSpace || !(this.can.surfaces || this.can.meshes))
+            return false;
+        if (performance.now() - this.startedAt < ROOM_EMPTY_AFTER_MS)
+            return false;
+        return this.surfaces.length === 0 && this.meshes().length === 0;
+    }
+    /**
+     * Ask the browser to set the room up (`can.roomSetup`): a Meta Quest's
+     * own room setup, from inside the AR view. Its browser allows this once a
+     * session; call it from a press. Whether it was asked.
+     */
+    setUpRoom() {
+        return this.isRunning && this.backendInUse.setUpRoom ? this.backendInUse.setUpRoom() : Promise.resolve(false);
+    }
+    /**
+     * Keep `object`, which must be held, for the person's next visit under
+     * `name` (`can.keep`: on a Meta Quest, on its persistent anchors), with
+     * `data` (anything JSON can write: its words, its colour, its size). Held
+     * again later (moved by the fingers or a controller, placed again), it is
+     * kept where it then stands. A Quest keeps eight for a site at most.
+     * Resolves to whether it was kept.
+     */
+    keep(object, name, data = null) {
+        return this.isRunning && this.can.keep ? this.keeper.keep(object, name, data) : Promise.resolve(false);
+    }
+    /** What is kept for this page, from earlier visits or this one: each thing's name and data. */
+    keptThings() {
+        return this.keeper.things();
+    }
+    /**
+     * Stand `object` where the thing kept as `name` stood, held on its
+     * anchor: it is put there once the browser finds the anchor in the room
+     * (`located`). Resolves to false where the browser no longer keeps it (in
+     * another room, or its data cleared).
+     */
+    bringBack(object, name) {
+        return this.isRunning && this.can.keep ? this.keeper.bringBack(object, name) : Promise.resolve(false);
+    }
+    /** Change what is kept with the thing kept as `name`, without moving it. */
+    setKeptData(name, data) {
+        return this.keeper.setData(name, data);
+    }
+    /** Forget the thing kept as `name`, its anchor with it. */
+    forget(name) {
+        return this.keeper.forget(name);
+    }
     /** The surface taken for the floor, if one has been found. */
     get floor() {
         return this.surfaces.find((surface) => surface.floor) ?? null;
@@ -7780,7 +8270,11 @@ class ARSession {
      * it is held.
      */
     hold(object) {
-        return this.isRunning ? this.backendInUse.hold(object) : false;
+        const held = this.isRunning ? this.backendInUse.hold(object) : false;
+        // Something kept for next time, held again where it now stands.
+        if (held)
+            this.keeper.heldAgain(object);
+        return held;
     }
     /** Stop keeping `object` in place; it stays where it is. */
     release(object) {
@@ -8028,6 +8522,168 @@ class PointerRay {
         this.object.removeFromParent();
         this.beam.geometry.dispose();
         this.beam.material.dispose();
+    }
+}
+
+/**
+ * The room's real things drawn into the depth alone, so that a real wall,
+ * a real couch or a real table hides what the page has placed behind it: on
+ * a headset whose browser reports the room's meshes (`ARSession.meshes()`,
+ * a Meta Quest with its room set up). The room's own mesh where there is
+ * one, else the boxes of its furniture and the surfaces found.
+ *
+ * Only on a headset, or where the browser reports the room's meshes: a
+ * phone's AR finds planes that reach past the real table or wall, and
+ * would hide things that are in plain view.
+ *
+ * Every corner is drawn a little further from the eye than it is (`push`,
+ * 4 cm unless given), so that what stands on a real surface, or hangs on a
+ * real wall, is not cut by the surface itself where the room's mesh is a
+ * little out.
+ */
+/** Drawn before everything else. */
+const ROOM_OCCLUDER_ORDER = -1e5;
+const VERTEX = /* glsl */ `
+uniform float push;
+void main() {
+  vec4 seen = modelViewMatrix * vec4(position, 1.0);
+  float d = length(seen.xyz);
+  seen.xyz *= (d + push) / max(d, 1e-4);
+  gl_Position = projectionMatrix * seen;
+}
+`;
+const FRAGMENT = /* glsl */ `
+void main() {
+  gl_FragColor = vec4(0.0);
+}
+`;
+/**
+ * Add `object` to the scene (at its origin, unturned) and call
+ * `update(session)` in every frame, from `onFrame`. Three.js is passed in
+ * (`new RoomOccluder(THREE)`), so that it is made by the page's copy.
+ */
+class RoomOccluder {
+    constructor(THREE, { push = 0.04, from = 'room' } = {}) {
+        /** Whether it hides anything: off, it draws nothing. */
+        this.enabled = true;
+        this.drawn = new Map();
+        this.THREE = THREE;
+        this.from = from;
+        this.material = new THREE.ShaderMaterial({
+            uniforms: { push: { value: push } },
+            vertexShader: VERTEX,
+            fragmentShader: FRAGMENT,
+            colorWrite: false,
+            depthWrite: true,
+            depthTest: true,
+            side: THREE.DoubleSide,
+        });
+        this.object = new THREE.Group();
+        this.object.name = 'quar-room-occluder';
+        this.object.renderOrder = ROOM_OCCLUDER_ORDER;
+    }
+    /** How much further from the eye each corner is drawn. */
+    get push() {
+        return this.material.uniforms.push.value;
+    }
+    set push(metres) {
+        this.material.uniforms.push.value = metres;
+    }
+    /** How many pieces of the room it draws now. */
+    get pieces() {
+        let shown = 0;
+        for (const { mesh } of this.drawn.values())
+            if (mesh.visible)
+                shown += 1;
+        return shown;
+    }
+    /** Follow the room as the session reports it. */
+    update(session) {
+        const on = this.enabled && this.from !== 'none' && session.running && (session.can.worldSpace || session.can.meshes);
+        this.object.visible = on;
+        if (!on)
+            return;
+        const meshes = session.meshes();
+        const rooms = meshes.filter((mesh) => mesh.room);
+        const useRoom = this.from === 'room' && rooms.length > 0;
+        const seen = new Set();
+        for (const mesh of useRoom ? rooms : meshes.filter((m) => !m.room)) {
+            const key = `mesh:${mesh.id}`;
+            seen.add(key);
+            this.meshPiece(key, mesh);
+        }
+        if (!useRoom) {
+            for (const surface of session.surfaces) {
+                const key = `surface:${surface.id}`;
+                seen.add(key);
+                this.surfacePiece(key, surface);
+            }
+        }
+        for (const [key, { mesh }] of this.drawn) {
+            if (seen.has(key))
+                continue;
+            mesh.removeFromParent();
+            mesh.geometry.dispose();
+            this.drawn.delete(key);
+        }
+    }
+    piece(key, changed, make) {
+        const THREE = this.THREE;
+        let drawn = this.drawn.get(key);
+        if (drawn && drawn.changed === changed)
+            return drawn.mesh;
+        const geometry = make();
+        if (drawn) {
+            drawn.mesh.geometry.dispose();
+            drawn.mesh.geometry = geometry;
+            drawn.changed = changed;
+            return drawn.mesh;
+        }
+        const mesh = new THREE.Mesh(geometry, this.material);
+        mesh.name = 'quar-room-occluder-piece';
+        mesh.renderOrder = ROOM_OCCLUDER_ORDER;
+        mesh.frustumCulled = false;
+        // Not something a page's ray should meet.
+        mesh.raycast = () => undefined;
+        this.object.add(mesh);
+        drawn = { mesh, changed };
+        this.drawn.set(key, drawn);
+        return mesh;
+    }
+    meshPiece(key, source) {
+        const THREE = this.THREE;
+        const mesh = this.piece(key, source.changed, () => {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(source.vertices), 3));
+            geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(source.indices), 1));
+            return geometry;
+        });
+        mesh.position.set(source.position[0], source.position[1], source.position[2]);
+        mesh.quaternion.set(source.rotation[0], source.rotation[1], source.rotation[2], source.rotation[3]);
+    }
+    surfacePiece(key, surface) {
+        const THREE = this.THREE;
+        this.piece(key, surface.changed, () => {
+            // A fan from the middle: an outline found is convex enough for it.
+            const corners = Math.floor(surface.outline.length / 3);
+            const positions = new Float32Array(3 * (corners + 1));
+            positions.set(surface.centre, 0);
+            positions.set(surface.outline.slice(0, 3 * corners), 3);
+            const indices = [];
+            for (let i = 0; i < corners; i += 1)
+                indices.push(0, 1 + i, 1 + ((i + 1) % corners));
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setIndex(indices);
+            return geometry;
+        });
+    }
+    dispose() {
+        this.object.removeFromParent();
+        for (const { mesh } of this.drawn.values())
+            mesh.geometry.dispose();
+        this.drawn.clear();
+        this.material.dispose();
     }
 }
 
@@ -9225,6 +9881,11 @@ class SurfaceOutlines {
  * - `quar-pointer`, on the scene: draws the ray of the controller or hand
  *   the person aims with, on a headset (`session.pointer`); nothing on a
  *   phone.
+ * - `quar-room-occluder`, on the scene: on a headset whose browser reports
+ *   the room's meshes (a Meta Quest with its room set up), the room's real
+ *   things drawn into the depth alone, so that a real wall or couch hides
+ *   what is behind it (`RoomOccluder`; `push`, in metres, 0.04 unless
+ *   given). Nothing on a phone.
  * - `quar-panel`, on the scene: on a headset, the page's own controls on a
  *   panel in the view (`XRPanel`): `from`, a selector of the page's
  *   elements it is made from (`[data-xr-panel]` unless given), and `title`.
@@ -9249,7 +9910,7 @@ class SurfaceOutlines {
  * ```
  */
 /** The components' names. */
-const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel'];
+const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel', 'quar-room-occluder'];
 /** The session of each scene, once made. */
 const made = new WeakMap();
 const waiting = new WeakMap();
@@ -9530,8 +10191,38 @@ function registerAFrame(aframe, options = {}) {
             this.panel = null;
         },
     };
+    const roomOccluder = {
+        schema: {
+            push: { type: 'number', default: 0.04 },
+        },
+        after: ['quar-ar'],
+        init() {
+            this.occluder = new RoomOccluder(aframe.THREE, { push: this.data.push });
+            this.el.setObject3D('quar-room-occluder', this.occluder.object);
+        },
+        update() {
+            if (this.occluder)
+                this.occluder.push = this.data.push;
+        },
+        tick() {
+            const occluder = this.occluder;
+            const session = sessionOf(this.el);
+            if (!occluder)
+                return;
+            if (session)
+                occluder.update(session);
+            else
+                occluder.object.visible = false;
+        },
+        remove() {
+            this.el.removeObject3D('quar-room-occluder');
+            this.occluder?.dispose();
+            this.occluder = null;
+        },
+    };
     aframe.registerComponent('quar-pointer', pointer);
     aframe.registerComponent('quar-panel', panel);
+    aframe.registerComponent('quar-room-occluder', roomOccluder);
 }
 
 /**
@@ -10591,6 +11282,7 @@ const COACHING_WORDS = {
     lookBack: 'Point the camera back at where you placed things.',
     depth: 'Move the phone a little to one side, keeping the same things in view.',
     surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
+    room: 'This headset has no room set up: set it up, and its floor, tables and walls are known.',
     metres: 'Move the phone side to side for a few seconds to measure distances.',
 };
 /**
@@ -10602,6 +11294,7 @@ const HEADSET_COACHING_WORDS = {
     detail: 'Look at something with more detail, in good light.',
     slowly: 'Look slowly round the room.',
     lookBack: 'Look back at where you placed things.',
+    room: COACHING_WORDS.room,
 };
 /** The usual words on a headset for the surfaces wanted, by kind. */
 const HEADSET_SURFACE_WORDS = {
@@ -10632,6 +11325,8 @@ const COACHING_SETTLE_MS = {
     lookBack: 800,
     depth: 2000,
     surfaces: 2500,
+    // The session has waited four seconds already (`ROOM_EMPTY_AFTER_MS`).
+    room: 0,
     metres: 1000,
 };
 /** Advice once shown stays at least this long (ms)... */
@@ -10672,6 +11367,7 @@ function coachingState(session) {
         turnRate: session.turnRate ?? null,
         trackingRate: session.trackingRate ?? null,
         worldSpace: session.can.worldSpace ?? false,
+        roomEmpty: session.roomEmpty ?? false,
     };
 }
 /**
@@ -10727,6 +11423,9 @@ function adviceFor(state, options = {}) {
     if (engine && options.depth !== false && state.mapPoints === 0)
         return advice('depth', COACHING_WORDS.depth);
     const kind = options.surfaces;
+    // A headset without its room set up reports none, however it is aimed.
+    if (kind && headset && state.roomEmpty)
+        return advice('room', HEADSET_COACHING_WORDS.room);
     if (kind && state.surfacesReported) {
         const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
         if (found === 0)
@@ -15994,4 +16693,4 @@ function checkCompatibility() {
     };
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, IMUFilter, IMUManager, IMURingBuffer, IMUState, Levelling, LightingEstimator, LightingManager, LowPassFilter, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, RingBuffer, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add, adviceFor, aframeSession, backdropFromAddress, between$1 as between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, IMUFilter, IMUManager, IMURingBuffer, IMUState, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, LowPassFilter, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RingBuffer, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add, adviceFor, aframeSession, backdropFromAddress, between$1 as between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };

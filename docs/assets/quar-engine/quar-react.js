@@ -1,4 +1,4 @@
-import { ARSessionError, ARSession, Coaching, XRPanel, PointerRay, SurfaceOutlines } from './quar-sdk.esm.js';
+import { ARSessionError, ARSession, Coaching, XRPanel, PointerRay, RoomOccluder as RoomOccluder$1, SurfaceOutlines } from './quar-sdk.esm.js';
 import { createContext, useSyncExternalStore, useRef, useEffect, useContext, useMemo, useState, useImperativeHandle } from 'react';
 import { jsx } from 'react/jsx-runtime';
 import { useThree, useFrame } from '@react-three/fiber';
@@ -488,6 +488,28 @@ function Pointer({ colour = '#ffffff', opacity = 0.65 }) {
     return jsx("primitive", { object: ray.object });
 }
 /**
+ * On a headset whose browser reports the room's meshes (a Meta Quest with
+ * its room set up), the room's real things drawn into the depth alone, so
+ * that a real wall, couch or table hides what stands behind it
+ * (`RoomOccluder`); nothing on a phone.
+ */
+function RoomOccluder({ push = 0.04 }) {
+    const store = useARStore();
+    const occluder = useMemo(() => new RoomOccluder$1(THREE), []);
+    useEffect(() => () => occluder.dispose(), [occluder]);
+    useEffect(() => {
+        occluder.push = push;
+    }, [occluder, push]);
+    useFrame(() => {
+        const session = store.session;
+        if (session)
+            occluder.update(session);
+        else
+            occluder.object.visible = false;
+    });
+    return jsx("primitive", { object: occluder.object });
+}
+/**
  * On a headset, the page's own controls on a panel in the view
  * (`XRPanel`), pressed with a controller's trigger or a hand's pinch; a
  * press on it is never a select. Nothing on a phone, where the page is
@@ -512,4 +534,4 @@ function Panel({ from = '[data-xr-panel]', title }) {
     return panel ? jsx("primitive", { object: panel.object }) : null;
 }
 
-export { AR, ARContext, ARStore, Held, Panel, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };
+export { AR, ARContext, ARStore, Held, Panel, Pointer, Reticle, RoomOccluder, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };

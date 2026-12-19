@@ -302,6 +302,8 @@ scene.add(panel.object);
 
 `from` names the elements it reads (`[data-xr-panel]` unless given). While
 the controller points at it, `hitTest()` keeps its last aim in the room.
+The starter page's `RoomOccluder` lets a Quest's room hide what stands
+behind a real wall or table (references/session.md).
 
 A hit has `position`, `normal` (a unit vector), `upright` (a wall rather than
 a floor or a table top), `distance`, `kind` and `surface`. Placing, and
@@ -362,16 +364,15 @@ engine's readings for a readout, a loop run by the page) is in
 
 ## A-Frame
 
-`aframe-page.html` runs the same session in an A-Frame scene, through six
-components: `quar-ar` on the scene, `quar-hold` on what is placed,
-`quar-reticle` on a ring, `quar-surfaces` for outlines, `quar-pointer`
-on the scene, which draws a headset controller's ray, and `quar-panel` on
-the scene, which puts the page's hint and button on a panel in the view on
-a headset.
+`aframe-page.html` runs the same session in an A-Frame scene: `quar-ar`,
+`quar-pointer` (a headset controller's ray), `quar-panel` (the hint and
+button on a panel in the view) and `quar-room-occluder` on the scene,
+`quar-hold` on what is placed, `quar-reticle` on a ring, `quar-surfaces`
+for outlines.
 
 <!-- from assets/aframe-page.html -->
 ```html
-<a-scene embedded quar-ar quar-pointer quar-panel="from: #hint, #place-btn" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+<a-scene embedded quar-ar quar-pointer quar-panel="from: #hint, #place-btn" quar-room-occluder xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
   <a-entity camera="near: 0.01; far: 100"></a-entity>
   <a-entity light="type: hemisphere; color: #ffffff; groundColor: #445566; intensity: 1.6"></a-entity>
   <a-entity light="type: directional; color: #ffffff; intensity: 0.8" position="1 3 2"></a-entity>

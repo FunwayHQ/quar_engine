@@ -429,7 +429,7 @@ three: yes
     // A stencil buffer for the canvas: the sea is drawn only where the
     // doorway has been drawn into it. A far plane far enough for the sea's
     // distance at any size the door is drawn at.
-    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
       ({ THREE, session, camera, renderer } = prepared);
       const { scene } = prepared;
       wireCapture(session, { dock: $('dock') });

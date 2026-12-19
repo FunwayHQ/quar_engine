@@ -28,5 +28,5 @@
 export { ARStore, createAR } from './store';
 export type { AROptions, ARState, CanvasParts, FrameCallback } from './store';
 export { ARContext, useAR, useARFrame, useARStore, useCoaching } from './hooks';
-export { AR, Held, Panel, Pointer, Reticle, Surfaces } from './components';
-export type { ARProps, HeldProps, PanelProps, PointerProps, ReticleProps, SurfacesProps } from './components';
+export { AR, Held, Panel, Pointer, Reticle, RoomOccluder, Surfaces } from './components';
+export type { ARProps, HeldProps, PanelProps, PointerProps, ReticleProps, RoomOccluderProps, SurfacesProps } from './components';

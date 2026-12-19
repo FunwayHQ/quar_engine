@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A car in your street", "description": "A full-size car in augmented reality in the phone's browser: a grand saloon of QUAR's own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.", "url": "https://engine.quar.pro/car-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=59fddc20ef">
+  <link rel="stylesheet" href="assets/quar.css?v=bf9fd9c41d">
   <style>
     /* Two readings share the bar. */
     .readout-values > div:not(:first-child) { flex: none; }
@@ -262,6 +262,68 @@
       font-weight: 700;
     }
 
+    /* While it is first made ready to draw: the moment after "Park it here". */
+    .parking {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: max-content;
+      max-width: min(86vw, 22rem);
+      margin: 0;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.86);
+      color: var(--frame);
+      z-index: 19;
+      pointer-events: none;
+    }
+
+    .parking p {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 0;
+    }
+
+    .parking b {
+      font-size: 1.125rem;
+      font-weight: 800;
+    }
+
+    .parking span {
+      color: var(--muted);
+      font-size: 0.875rem;
+      line-height: 1.35;
+    }
+
+    /* A viewfinder's brackets closing in on what is being made ready. */
+    .parking-mark {
+      flex: none;
+      width: 34px;
+      height: 34px;
+      fill: none;
+      stroke: var(--lilac);
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: parking-mark 1.1s ease-in-out infinite alternate;
+    }
+
+    @keyframes parking-mark {
+      from { transform: scale(1); }
+      to { transform: scale(0.62); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .parking-mark {
+        animation: none;
+      }
+    }
+
     /* Turn and size with a press, for those who cannot twist or pinch. */
     .adjust-rail {
       position: absolute;
@@ -463,6 +525,11 @@
 
     <div class="dock" id="dock"></div>
 
+    <div class="parking" id="parking" role="status" data-xr-panel hidden>
+      <svg class="parking-mark" viewBox="0 0 34 34" aria-hidden="true"><path d="M2 11V2h9M23 2h9v9M32 23v9h-9M11 32H2v-9"/></svg>
+      <p><b>Parking the car…</b><span>Getting its paint, glass and lights ready to draw. Only the first time takes a moment.</span></p>
+    </div>
+
     <p class="size-badge" id="size-badge" aria-hidden="true" hidden><b id="badge-share">100%</b><span id="badge-of">Real size</span></p>
     <p class="said" id="size-said" role="status"></p>
     <p class="said" id="open-said" role="status"></p>
@@ -515,17 +582,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=59fddc20ef" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=bf9fd9c41d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=59fddc20ef';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=59fddc20ef';
-    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=59fddc20ef';
-    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=59fddc20ef';
+    } from './assets/quar-demo.js?v=bf9fd9c41d';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=bf9fd9c41d';
+    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=bf9fd9c41d';
+    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=bf9fd9c41d';
 
     /** How high above the floor the phone is taken to be held, in metres. */
     const PHONE_HEIGHT = 1.4;
@@ -560,8 +627,12 @@
       guess: 'A guess from how far away it is',
     };
 
-    let THREE, session, camera, scene, car, gestures, coaching, outline;
+    let THREE, renderer, session, camera, scene, car, gestures, coaching, outline;
     let light;            // the soft room the car reflects, made when it is first placed
+    let readied = null;   // the promise of the car made ready to draw (`readyToDraw`)
+    let drawnOnce = false; // whether the car has been drawn: parked at once from then on
+    let parking = null;   // parked where the outline was, once it is ready to draw: { at, frames, parkedAt }
+    let frame = 0;        // frames begun, to tell when the car has been drawn
     let hit = null;       // where the outline is: { position, distance, centre, turn }
     let placed = false;
     let kept = 1;         // the share of its real size chosen, kept for placing it again
@@ -570,9 +641,13 @@
     let pressed = null;   // a headset's press on something that opens: { id, opening }
     let drawn = 0;
     let since = performance.now();
+    /** On a headset that keeps things (a Meta Quest), the car is kept for the next visit under this name. */
+    const KEPT_AS = 'car';
+    let comingBack = false; // brought back from the last visit, shown once the headset has found where it stood
+    let keptData = '';      // what was last kept with it, to keep again when it changes
 
     function canPlace() {
-      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+      return !parking && Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
     }
 
     /** How large to draw it: its real size where sizes are known, else a guess from its distance. */
@@ -643,13 +718,77 @@
       outline.scale.setScalar(size);
     }
 
+    /**
+     * The car made ready to draw, once: the soft room for its paint to
+     * reflect, and its shaders compiled while the page goes on drawing where
+     * the browser can compile them aside (WebGL's KHR_parallel_shader_compile).
+     * The first time, a phone took a moment over it, the page standing still.
+     */
+    function readyToDraw() {
+      if (!readied) {
+        light();
+        // Shown while its materials are gathered, so that its own sun counts
+        // among the scene's lights as it will when it is drawn.
+        const root = car.root;
+        const was = root.visible;
+        root.visible = true;
+        // Without the extension (Three warns of it in compileAsync), compiled
+        // all the same, the page then standing still behind the words.
+        readied = renderer.extensions.has('KHR_parallel_shader_compile')
+          ? renderer.compileAsync(root, camera, scene).catch(() => null)
+          : new Promise((resolve) => {
+            try {
+              renderer.compile(root, camera, scene);
+            } catch {
+              // Drawn as it comes, then.
+            }
+            resolve(null);
+          });
+        root.visible = was;
+      }
+      return readied;
+    }
+
+    /** "Park it here": at once once the car has been drawn; the first time, after a word that it takes a moment. */
     function place() {
-      if (placed || !canPlace()) return;
+      if (placed || comingBack || !canPlace()) return;
+      const at = { centre: hit.centre.clone(), turn: hit.turn.clone(), size: hit.size };
+      if (drawnOnce) {
+        park(at);
+        return;
+      }
+      // The words shown first: the work begins two frames on, once they are on the screen.
+      parking = { at, frames: 0, parkedAt: null };
+      $('parking').hidden = false;
+      $('place-btn').disabled = true;
+    }
+
+    /** The parking under way, a frame at a time: begun once its words show, ended once the car has been drawn. */
+    function parkingGoesOn() {
+      if (!parking) return;
+      const now = parking;
+      now.frames += 1;
+      if (now.frames === 2) {
+        readyToDraw().then(() => {
+          if (parking !== now || !session.running) return;
+          park(now.at);
+          now.parkedAt = frame;
+        });
+      }
+      // Drawn once with the car (in the frame it was parked in, or the next).
+      if (now.parkedAt !== null && frame > now.parkedAt + 1) {
+        parking = null;
+        drawnOnce = true;
+        $('parking').hidden = true;
+      }
+    }
+
+    function park(at) {
       light();
       const root = car.root;
-      root.position.copy(hit.centre);
-      root.quaternion.copy(hit.turn);
-      root.scale.setScalar(hit.size);
+      root.position.copy(at.centre);
+      root.quaternion.copy(at.turn);
+      root.scale.setScalar(at.size);
       root.visible = true;
       session.hold(root);
       gestures.take(root, car.box);
@@ -658,11 +797,80 @@
       outline.visible = false;
       if (kept !== 1) gestures.setShare(kept);
       showPlaced();
+      keepCar();
+    }
+
+    /** What is kept with the car for the next visit. */
+    function keptNow() {
+      return { paint: car.paint, lights: car.lights, share: gestures.share };
+    }
+
+    /** Kept for the next visit, where the headset keeps things. */
+    function keepCar() {
+      if (!session.can.keep || !placed) return;
+      const data = keptNow();
+      keptData = JSON.stringify(data);
+      session.keep(car.root, KEPT_AS, data);
+    }
+
+    /** What is kept with it, again, once its paint, lights or size have changed. */
+    function keepChanges() {
+      if (!placed || comingBack || !session.can.keep) return;
+      const data = keptNow();
+      const now = JSON.stringify(data);
+      if (now === keptData) return;
+      keptData = now;
+      session.setKeptData(KEPT_AS, data);
+    }
+
+    /** The car kept on the last visit, parked where it stood, in its paint, its lights and its size. */
+    async function bringBackCar() {
+      if (!session.can.keep) return;
+      const thing = session.keptThings().find((each) => each.name === KEPT_AS);
+      if (!thing) return;
+      const data = thing.data ?? {};
+      if (PAINTS.some((paint) => paint.id === data.paint)) choosePaint(data.paint);
+      setLights(Boolean(data.lights));
+      const share = Number.isFinite(data.share) ? Math.min(MOST, Math.max(LEAST, data.share)) : 1;
+      // Made ready to draw while the headset looks for where it stood.
+      readyToDraw();
+      // Sizes are metres on a headset: its real size times the share chosen.
+      car.root.scale.setScalar(share);
+      comingBack = true;
+      const back = await session.bringBack(car.root, KEPT_AS);
+      if (!back || !session.running) {
+        comingBack = false;
+        return;
+      }
+      placed = true;
+      gestured = 0;
+      hit = null;
+      outline.visible = false;
+      gestures.take(car.root, car.box);
+      keptData = JSON.stringify(keptNow());
+      showPlaced();
+    }
+
+    function choosePaint(id) {
+      car.setPaint(id);
+      const input = $('paints').querySelector(`input[value="${id}"]`);
+      if (input) input.checked = true;
+      const name = PAINTS.find((paint) => paint.id === id).name;
+      $('paint-name').textContent = name;
+      setText('paint-now', name);
+    }
+
+    function setLights(on) {
+      car.setLights(on);
+      $('lights-btn').setAttribute('aria-pressed', on ? 'true' : 'false');
+      setText('lights-now', on ? 'On' : 'Off');
     }
 
     function takeUp() {
       if (placed && gestures) kept = gestures.share;
       placed = false;
+      parking = null;
+      $('parking').hidden = true;
       pressed = null;
       if (gestures) gestures.drop();
       if (car) {
@@ -755,17 +963,26 @@
 
     function onFrame({ delta, tracked }) {
       drawn += 1;
+      frame += 1;
+      parkingGoesOn();
       if (tracked) {
         showTracking(session);
-        if (!placed) aim();
+        // While it is being parked, the outline stays where it will stand.
+        if (!placed && !parking) aim();
         coaching.options = placed
           ? { depth: false, words: COACHING_WORDS }
           : { surfaces: 'level', words: COACHING_WORDS };
-        showHint(coaching.update(), placed ? { otherwise: placedWords() } : {
+        showHint(coaching.update(), placed || parking ? { otherwise: parking ? '' : placedWords() } : {
           aim: !hit ? 'Point the camera at the floor or the ground.' : '',
           otherwise: PLACE_WORDS[session.backend] ?? PLACE_WORDS.engine,
         });
         $('place-btn').disabled = !canPlace();
+      }
+      // Brought back: shown once the headset has found where it stood.
+      if (comingBack && placed && session.located(car.root)) {
+        comingBack = false;
+        car.root.visible = true;
+        drawnOnce = true;
       }
       car.update(delta);
       if (!$('size-badge').hidden && !gestures.active && performance.now() > badgeUntil) $('size-badge').hidden = true;
@@ -775,6 +992,7 @@
       setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
       setText('level', levelLabel(session));
       showSize();
+      keepChanges();
       drawn = 0;
       since = now;
     }
@@ -808,8 +1026,7 @@
     paintName.textContent = PAINTS[0].name;
 
     const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
-      ({ THREE, session, camera, scene } = prepared);
-      const { renderer } = prepared;
+      ({ THREE, renderer, session, camera, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       // Soft shadows on the floor, and a soft room for the paint and the
       // chrome to reflect, made when it is first placed.
@@ -920,6 +1137,11 @@
             share: gestures.share,
             caught: gestures.caught,
             kept,
+            comingBack,
+            // Being parked the first time: 'readying' (its words shown, being made ready to draw), then 'drawing'.
+            parking: parking ? (parking.parkedAt === null ? 'readying' : 'drawing') : null,
+            drawnOnce,
+            visible: car.root.visible,
             sizeFrom: gestures.sizeFrom,
             active: gestures.active,
             gestured,
@@ -940,7 +1162,9 @@
     wireSessionStart(ready, {
       started: () => {
         kept = 1;
+        comingBack = false;
         forget();
+        bringBackCar();
       },
       ended: forget,
     });
@@ -960,23 +1184,22 @@
 
     $('place-btn').addEventListener('click', place);
     $('move-btn').addEventListener('click', () => {
-      if (car) takeUp();
+      if (!car) return;
+      // Taken up: not kept for the next visit either.
+      if (placed && session.can.keep) session.forget(KEPT_AS);
+      comingBack = false;
+      takeUp();
     });
     $('real-btn').addEventListener('click', () => {
       if (gestures) gestures.setShare(1);
     });
     $('paints').addEventListener('change', (event) => {
       if (!car || event.target.name !== 'paint') return;
-      car.setPaint(event.target.value);
-      const name = PAINTS.find((paint) => paint.id === event.target.value).name;
-      $('paint-name').textContent = name;
-      setText('paint-now', name);
+      choosePaint(event.target.value);
     });
     $('lights-btn').addEventListener('click', () => {
       if (!car) return;
-      car.setLights(!car.lights);
-      $('lights-btn').setAttribute('aria-pressed', car.lights ? 'true' : 'false');
-      setText('lights-now', car.lights ? 'On' : 'Off');
+      setLights(!car.lights);
     });
   </script>
 </body>

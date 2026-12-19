@@ -34,7 +34,9 @@ import type {
   ARCapabilities,
   ARFrame,
   ARHit,
+  ARKeptThing,
   ARLight,
+  ARMesh,
   ARPhotoOptions,
   ARPointer,
   ARPreference,
@@ -52,6 +54,7 @@ import type { Vec3 } from './world';
 import { SessionCapture } from './capture';
 import { ARSessionError } from './errors';
 import { selectGate } from './gate';
+import { KEPT_KEY_PREFIX, Keeper } from './keep';
 import { lineOfSight, seenAt, type ARSightLine } from './sight';
 import { EngineBackend } from './engine/EngineBackend';
 import { heightOf } from './engine/height';
@@ -59,6 +62,9 @@ import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
 import { PreviewBackend } from './preview/PreviewBackend';
 
 type Listener<T extends unknown[]> = (...args: T) => void;
+
+/** How long a headset is given to report its room before it is taken to have none set up (`roomEmpty`). */
+export const ROOM_EMPTY_AFTER_MS = 4000;
 
 /** A set of callbacks; `add` returns the function that removes one again. */
 class Callbacks<T extends unknown[]> {
@@ -115,6 +121,12 @@ export class ARSession {
   private readonly capture = new SessionCapture();
   /** How high the phone was held above the floor at the start, in metres, where the page has said (`phoneHeight`). */
   private height: number | null;
+  /** When the session last started (`performance.now()`). */
+  private startedAt = -Infinity;
+  private readonly keeper = new Keeper(
+    () => this.backendInUse,
+    () => KEPT_KEY_PREFIX + (this.options.keepAs ?? (typeof location !== 'undefined' ? location.pathname : ''))
+  );
 
   /**
    * Whether this browser has AR of its own (`immersive-ar`). Ask before the
@@ -270,6 +282,7 @@ export class ARSession {
         await this.backendInUse.start();
       }
       this.isRunning = true;
+      this.startedAt = performance.now();
     } catch (err) {
       if (!this.pageLoop) renderer.setAnimationLoop(null);
       throw err;
@@ -297,6 +310,7 @@ export class ARSession {
     this.aimBeforePanel = null;
     if (!this.pageLoop) this.options.renderer.setAnimationLoop(null);
     this.capture.ended();
+    this.keeper.ended();
     if (tell && wasRunning) this.ends.call();
   }
 
@@ -570,6 +584,74 @@ export class ARSession {
     return this.isRunning ? this.backendInUse.surfaces() : [];
   }
 
+  /**
+   * Solid things in the room, as the browser's AR knows them
+   * (`can.meshes`): on a Meta Quest, each piece of furniture of its room
+   * setup as a box with a label, and the room's own mesh. Empty elsewhere.
+   * Draw them into the depth only (`RoomOccluder`) and real things hide what
+   * stands behind them.
+   */
+  meshes(): ARMesh[] {
+    return this.isRunning ? (this.backendInUse.meshes?.() ?? []) : [];
+  }
+
+  /**
+   * Whether a headset's room seems not to be set up: the session has run
+   * for `ROOM_EMPTY_AFTER_MS` on a headset that reports surfaces or meshes,
+   * and it has reported none.
+   */
+  get roomEmpty(): boolean {
+    if (!this.isRunning || !this.can.worldSpace || !(this.can.surfaces || this.can.meshes)) return false;
+    if (performance.now() - this.startedAt < ROOM_EMPTY_AFTER_MS) return false;
+    return this.surfaces.length === 0 && this.meshes().length === 0;
+  }
+
+  /**
+   * Ask the browser to set the room up (`can.roomSetup`): a Meta Quest's
+   * own room setup, from inside the AR view. Its browser allows this once a
+   * session; call it from a press. Whether it was asked.
+   */
+  setUpRoom(): Promise<boolean> {
+    return this.isRunning && this.backendInUse.setUpRoom ? this.backendInUse.setUpRoom() : Promise.resolve(false);
+  }
+
+  /**
+   * Keep `object`, which must be held, for the person's next visit under
+   * `name` (`can.keep`: on a Meta Quest, on its persistent anchors), with
+   * `data` (anything JSON can write: its words, its colour, its size). Held
+   * again later (moved by the fingers or a controller, placed again), it is
+   * kept where it then stands. A Quest keeps eight for a site at most.
+   * Resolves to whether it was kept.
+   */
+  keep(object: Object3D, name: string, data: unknown = null): Promise<boolean> {
+    return this.isRunning && this.can.keep ? this.keeper.keep(object, name, data) : Promise.resolve(false);
+  }
+
+  /** What is kept for this page, from earlier visits or this one: each thing's name and data. */
+  keptThings(): ARKeptThing[] {
+    return this.keeper.things();
+  }
+
+  /**
+   * Stand `object` where the thing kept as `name` stood, held on its
+   * anchor: it is put there once the browser finds the anchor in the room
+   * (`located`). Resolves to false where the browser no longer keeps it (in
+   * another room, or its data cleared).
+   */
+  bringBack(object: Object3D, name: string): Promise<boolean> {
+    return this.isRunning && this.can.keep ? this.keeper.bringBack(object, name) : Promise.resolve(false);
+  }
+
+  /** Change what is kept with the thing kept as `name`, without moving it. */
+  setKeptData(name: string, data: unknown): boolean {
+    return this.keeper.setData(name, data);
+  }
+
+  /** Forget the thing kept as `name`, its anchor with it. */
+  forget(name: string): Promise<void> {
+    return this.keeper.forget(name);
+  }
+
   /** The surface taken for the floor, if one has been found. */
   get floor(): ARSurface | null {
     return this.surfaces.find((surface) => surface.floor) ?? null;
@@ -602,7 +684,10 @@ export class ARSession {
    * it is held.
    */
   hold(object: Object3D): boolean {
-    return this.isRunning ? this.backendInUse.hold(object) : false;
+    const held = this.isRunning ? this.backendInUse.hold(object) : false;
+    // Something kept for next time, held again where it now stands.
+    if (held) this.keeper.heldAgain(object);
+    return held;
   }
 
   /** Stop keeping `object` in place; it stays where it is. */

@@ -723,6 +723,12 @@ interface ARSessionOptions {
      */
     engineWorker?: string | URL | (() => Worker);
     /**
+     * The name the things this page keeps for the next visit go by on the
+     * device (`keep`); the page's path unless given. Pages that share their
+     * kept things give the same name.
+     */
+    keepAs?: string;
+    /**
      * Engine: where the tracker runs. 'auto' (the default): in the worker on
      * Chromium's browsers (Chrome, Samsung Internet, Edge), on the page
      * elsewhere (Safari, where the engine has always run fast enough on the
@@ -832,6 +838,24 @@ interface ARCapabilities {
     photo: boolean;
     /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */
     video: boolean;
+    /**
+     * Solid things in the room are reported (`meshes()`): on a Meta Quest, the
+     * furniture of its room setup, each a box, and a mesh of the whole room.
+     * WebXR's `mesh-detection`, where the browser grants it.
+     */
+    meshes: boolean;
+    /**
+     * The browser can be asked to set the room up (`setUpRoom()`): on a Meta
+     * Quest, its own room setup, started from inside the AR view, once a
+     * session.
+     */
+    roomSetup: boolean;
+    /**
+     * Things held can be kept for the person's next visit (`keep`,
+     * `bringBack`): on a Meta Quest, on its persistent anchors (eight a site at
+     * most, by Meta's own limit).
+     */
+    keep: boolean;
 }
 /** How a photo is taken (`photo()`). */
 interface ARPhotoOptions {
@@ -965,6 +989,46 @@ interface ARSurface {
     changed: number;
     /** What the browser takes it for ('floor', 'wall', 'table', ...), where it says. */
     label: string | null;
+}
+/** A box in the room: a thing the browser knows by its bounds (a table, a couch). */
+interface ARBox {
+    /** Its middle, in the session's world. */
+    centre: Vec3$1;
+    /** How it is turned: from its own axes into the world's. */
+    rotation: Quat$1;
+    /** How large it is along its own x, y and z, in the session's units. */
+    size: Vec3$1;
+}
+/**
+ * Something solid in the room, as the browser's AR knows it: on a Meta
+ * Quest, each piece of furniture of its room setup (a box with a label) and
+ * the room's own mesh (walls, floor and everything in them, `room`).
+ */
+interface ARMesh {
+    /** Its number, which it keeps for as long as it is found. */
+    id: number;
+    /** What the browser takes it for ('table', 'couch', 'global mesh', ...), where it says. */
+    label: string | null;
+    /** The room's own mesh, rather than one thing in it. */
+    room: boolean;
+    /** Where its own axes stand in the session's world. */
+    position: Vec3$1;
+    /** How its own axes are turned in the session's world. */
+    rotation: Quat$1;
+    /** Its corners in its own axes, flat `[x1, y1, z1, x2, ...]`. */
+    vertices: Float32Array;
+    /** Its triangles: three corners each, by their number in `vertices`. */
+    indices: Uint32Array;
+    /** Where it is a box (a piece of furniture), the box; else null. */
+    box: ARBox | null;
+    /** Changes whenever it changes in shape or place: redraw it when this is another number. */
+    changed: number;
+}
+/** A thing kept for the next visit (`ARSession.keptThings`): its name and what the page kept with it. */
+interface ARKeptThing {
+    name: string;
+    /** What the page gave `keep` to keep with it (its colour, its words, its size), as JSON gives it back. */
+    data: unknown;
 }
 /** The light in the room, as the browser's AR estimates it. */
 interface ARLight {
@@ -1212,6 +1276,8 @@ declare function seenAt(camera: SeeingCamera, position: ArrayLike<number>): [num
  * ```
  */
 
+/** How long a headset is given to report its room before it is taken to have none set up (`roomEmpty`). */
+declare const ROOM_EMPTY_AFTER_MS = 4000;
 /** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr` or `?tracking=preview`. */
 declare function preferenceFromAddress(search?: string): ARPreference;
 /** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
@@ -1240,6 +1306,9 @@ declare class ARSession {
     private readonly capture;
     /** How high the phone was held above the floor at the start, in metres, where the page has said (`phoneHeight`). */
     private height;
+    /** When the session last started (`performance.now()`). */
+    private startedAt;
+    private readonly keeper;
     /**
      * Whether this browser has AR of its own (`immersive-ar`). Ask before the
      * tap, to say on the start button what will run.
@@ -1433,6 +1502,48 @@ declare class ARSession {
     pointer(): ARPointer | null;
     /** The floors, table tops and walls found so far. */
     get surfaces(): ARSurface[];
+    /**
+     * Solid things in the room, as the browser's AR knows them
+     * (`can.meshes`): on a Meta Quest, each piece of furniture of its room
+     * setup as a box with a label, and the room's own mesh. Empty elsewhere.
+     * Draw them into the depth only (`RoomOccluder`) and real things hide what
+     * stands behind them.
+     */
+    meshes(): ARMesh[];
+    /**
+     * Whether a headset's room seems not to be set up: the session has run
+     * for `ROOM_EMPTY_AFTER_MS` on a headset that reports surfaces or meshes,
+     * and it has reported none.
+     */
+    get roomEmpty(): boolean;
+    /**
+     * Ask the browser to set the room up (`can.roomSetup`): a Meta Quest's
+     * own room setup, from inside the AR view. Its browser allows this once a
+     * session; call it from a press. Whether it was asked.
+     */
+    setUpRoom(): Promise<boolean>;
+    /**
+     * Keep `object`, which must be held, for the person's next visit under
+     * `name` (`can.keep`: on a Meta Quest, on its persistent anchors), with
+     * `data` (anything JSON can write: its words, its colour, its size). Held
+     * again later (moved by the fingers or a controller, placed again), it is
+     * kept where it then stands. A Quest keeps eight for a site at most.
+     * Resolves to whether it was kept.
+     */
+    keep(object: Object3D, name: string, data?: unknown): Promise<boolean>;
+    /** What is kept for this page, from earlier visits or this one: each thing's name and data. */
+    keptThings(): ARKeptThing[];
+    /**
+     * Stand `object` where the thing kept as `name` stood, held on its
+     * anchor: it is put there once the browser finds the anchor in the room
+     * (`located`). Resolves to false where the browser no longer keeps it (in
+     * another room, or its data cleared).
+     */
+    bringBack(object: Object3D, name: string): Promise<boolean>;
+    /** Change what is kept with the thing kept as `name`, without moving it. */
+    setKeptData(name: string, data: unknown): boolean;
+    /** Forget the thing kept as `name`, its anchor with it. */
+    forget(name: string): Promise<void>;
     /** The surface taken for the floor, if one has been found. */
     get floor(): ARSurface | null;
     /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
@@ -1599,6 +1710,11 @@ interface AFrameScene extends AFrameEntity {
  * - `quar-pointer`, on the scene: draws the ray of the controller or hand
  *   the person aims with, on a headset (`session.pointer`); nothing on a
  *   phone.
+ * - `quar-room-occluder`, on the scene: on a headset whose browser reports
+ *   the room's meshes (a Meta Quest with its room set up), the room's real
+ *   things drawn into the depth alone, so that a real wall or couch hides
+ *   what is behind it (`RoomOccluder`; `push`, in metres, 0.04 unless
+ *   given). Nothing on a phone.
  * - `quar-panel`, on the scene: on a headset, the page's own controls on a
  *   panel in the view (`XRPanel`): `from`, a selector of the page's
  *   elements it is made from (`[data-xr-panel]` unless given), and `title`.
@@ -1632,7 +1748,7 @@ interface AFrameScene extends AFrameEntity {
  */
 type AFrameSessionOptions = Partial<Omit<ARSessionOptions, 'renderer' | 'scene' | 'camera' | 'loop'>>;
 /** The components' names. */
-declare const AFRAME_COMPONENTS: readonly ["quar-ar", "quar-hold", "quar-reticle", "quar-surfaces", "quar-pointer", "quar-panel"];
+declare const AFRAME_COMPONENTS: readonly ["quar-ar", "quar-hold", "quar-reticle", "quar-surfaces", "quar-pointer", "quar-panel", "quar-room-occluder"];
 /**
  * The session of a scene with `quar-ar`, once it is made (A-Frame has
  * started the scene, and the session has found which back end runs). Wait
@@ -1652,7 +1768,7 @@ declare function registerAFrame(aframe: AFrameLike, options?: AFrameSessionOptio
  * fill, floors and table tops in one colour, walls in another.
  */
 
-type Three$2 = typeof ThreeModule;
+type Three$3 = typeof ThreeModule;
 interface Shape {
     line: ThreeModule.LineLoop<ThreeModule.BufferGeometry, ThreeModule.LineBasicMaterial>;
     face: ThreeModule.Mesh<ThreeModule.BufferGeometry, ThreeModule.MeshBasicMaterial>;
@@ -1697,7 +1813,7 @@ declare class SurfaceOutlines {
         centre: Vec3$1;
         normal: Vec3$1;
     } | null;
-    constructor(THREE: Three$2, { level, floor, upright, fill }?: SurfaceColours);
+    constructor(THREE: Three$3, { level, floor, upright, fill }?: SurfaceColours);
     update(surfaces: readonly ARSurface[]): void;
     /** Forget what was drawn: the world has started afresh. */
     clear(): void;
@@ -1711,7 +1827,7 @@ declare class SurfaceOutlines {
  * phone, the engine).
  */
 
-type Three$1 = typeof ThreeModule;
+type Three$2 = typeof ThreeModule;
 /** What the ray follows: an `ARSession`, as far as it is used here. */
 interface PointerSource {
     pointer(): ARPointer | null;
@@ -1742,11 +1858,93 @@ declare class PointerRay {
     private readonly reach;
     private readonly along;
     private readonly up;
-    constructor(THREE: Three$1, { colour, opacity, reach, thickness }?: PointerRayOptions);
+    constructor(THREE: Three$2, { colour, opacity, reach, thickness }?: PointerRayOptions);
     /** Follow the pointer the session aims with, to where `hitTest()` lands; hidden where there is none. */
     update(session: PointerSource): void;
     dispose(): void;
 }
+
+/**
+ * The room's real things drawn into the depth alone, so that a real wall,
+ * a real couch or a real table hides what the page has placed behind it: on
+ * a headset whose browser reports the room's meshes (`ARSession.meshes()`,
+ * a Meta Quest with its room set up). The room's own mesh where there is
+ * one, else the boxes of its furniture and the surfaces found.
+ *
+ * Only on a headset, or where the browser reports the room's meshes: a
+ * phone's AR finds planes that reach past the real table or wall, and
+ * would hide things that are in plain view.
+ *
+ * Every corner is drawn a little further from the eye than it is (`push`,
+ * 4 cm unless given), so that what stands on a real surface, or hangs on a
+ * real wall, is not cut by the surface itself where the room's mesh is a
+ * little out.
+ */
+
+type Three$1 = typeof ThreeModule;
+/** What the occluder follows: an `ARSession`, as far as it is used here. */
+interface RoomSource {
+    meshes(): ARMesh[];
+    readonly surfaces: ARSurface[];
+    readonly running: boolean;
+    readonly can: Pick<ARCapabilities, 'meshes' | 'worldSpace'>;
+}
+interface RoomOccluderOptions {
+    /** How much further from the eye each corner is drawn, in the session's units (0.04). */
+    push?: number;
+    /**
+     * What hides: the room's own mesh where there is one, else its furniture's
+     * boxes and its surfaces ('room', the default); the furniture's boxes and
+     * the surfaces alone ('boxes'); nothing ('none').
+     */
+    from?: 'room' | 'boxes' | 'none';
+}
+/** Drawn before everything else. */
+declare const ROOM_OCCLUDER_ORDER = -100000;
+/**
+ * Add `object` to the scene (at its origin, unturned) and call
+ * `update(session)` in every frame, from `onFrame`. Three.js is passed in
+ * (`new RoomOccluder(THREE)`), so that it is made by the page's copy.
+ */
+declare class RoomOccluder {
+    readonly object: ThreeModule.Group;
+    /** Whether it hides anything: off, it draws nothing. */
+    enabled: boolean;
+    private readonly THREE;
+    private readonly material;
+    private readonly drawn;
+    private readonly from;
+    constructor(THREE: Three$1, { push, from }?: RoomOccluderOptions);
+    /** How much further from the eye each corner is drawn. */
+    get push(): number;
+    set push(metres: number);
+    /** How many pieces of the room it draws now. */
+    get pieces(): number;
+    /** Follow the room as the session reports it. */
+    update(session: RoomSource): void;
+    private piece;
+    private meshPiece;
+    private surfacePiece;
+    dispose(): void;
+}
+
+/**
+ * Things kept for the person's next visit: on a Meta Quest, the anchor a
+ * held thing stands on is made lasting (WebXR's persistent anchors), and
+ * its handle is written down on the device with what the page wants kept
+ * with it (its words, its colour, its size). On the next visit the page
+ * asks for it back (`ARSession.bringBack`) and the thing stands where it
+ * stood, in the same room.
+ *
+ * The browser keeps at most eight such anchors for a site (`MOST_KEPT`, Meta's
+ * own limit), forgets them in a private window and when the site's data is
+ * cleared, and gives back only those of the room the headset is in.
+ */
+
+/** Where a page's kept things are written down: this, then the page's path. */
+declare const KEPT_KEY_PREFIX = "quar-kept:";
+/** How many anchors a Meta Quest keeps for one site at a time. */
+declare const MOST_KEPT = 8;
 
 /**
  * What a panel in the view shows: the page's own controls and words, read
@@ -2524,10 +2722,13 @@ declare class Gestures {
  *   has moved, so it takes a little travel to begin one.
  * - `surfaces`: the page places things on a kind of surface, and none of
  *   that kind has been found yet.
+ * - `room`: in its place on a headset whose room seems not to be set up
+ *   (`ARSession.roomEmpty`: nothing reported in its first four seconds),
+ *   so that it will report no floor, table or wall, however it is aimed.
  * - `metres`: the engine waits for the phone to be moved side to side, to
  *   measure distances with the accelerometer, or is measuring them.
  */
-type CoachingTopic = 'tooFast' | 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'metres';
+type CoachingTopic = 'tooFast' | 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'room' | 'metres';
 /** One piece of advice. */
 interface CoachingAdvice {
     topic: CoachingTopic;
@@ -2597,6 +2798,8 @@ interface CoachingState {
      * of looking and pointing rather than of a phone. False where left out.
      */
     worldSpace?: boolean;
+    /** A headset whose room seems not to be set up (`ARSession.roomEmpty`). False where left out. */
+    roomEmpty?: boolean;
 }
 /** What coaching reads of a session. An `ARSession` has all of it. */
 interface CoachedSession {
@@ -2613,6 +2816,8 @@ interface CoachedSession {
     readonly turnRate?: number | null;
     /** The frames a second the engine's tracker keeps up with (`ARSession.trackingRate`); without it, too fast is 90 degrees a second. */
     readonly trackingRate?: number | null;
+    /** A headset's room seems not to be set up (`ARSession.roomEmpty`); without it, never. */
+    readonly roomEmpty?: boolean;
 }
 /** The usual words for each topic. */
 declare const COACHING_WORDS: Readonly<Record<CoachingTopic, string>>;
@@ -4042,5 +4247,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, Gestures, HEADSET_COACHING_WORDS, Levelling, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, choose, coachingState, coverRect, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, sameTarget, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, LayOutOptions, Measure, MotionWatcher, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ThingBox, ToWorker, VideoFrameInfo, WorkerScope, XRPanelOptions };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, choose, coachingState, coverRect, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, sameTarget, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARBox, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARKeptThing, ARLight, ARLoop, ARMesh, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, LayOutOptions, Measure, MotionWatcher, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, RoomOccluderOptions, RoomSource, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ThingBox, ToWorker, VideoFrameInfo, WorkerScope, XRPanelOptions };

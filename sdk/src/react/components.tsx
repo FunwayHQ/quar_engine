@@ -9,7 +9,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useFrame, useThree, type ThreeElements } from '@react-three/fiber';
 import * as THREE from 'three';
-import { PointerRay, SurfaceOutlines, XRPanel } from 'quar-engine';
+import { PointerRay, RoomOccluder as Occluder, SurfaceOutlines, XRPanel } from 'quar-engine';
 import type { ARHit, ARSession } from 'quar-engine';
 import { ARContext, useAR, useARFrame, useARStore } from './hooks';
 import type { ARStore } from './store';
@@ -237,6 +237,32 @@ export function Pointer({ colour = '#ffffff', opacity = 0.65 }: PointerProps) {
     else ray.object.visible = false;
   });
   return <primitive object={ray.object} />;
+}
+
+export interface RoomOccluderProps {
+  /** How much further from the eye each corner of the room is drawn, in metres (0.04). */
+  push?: number;
+}
+
+/**
+ * On a headset whose browser reports the room's meshes (a Meta Quest with
+ * its room set up), the room's real things drawn into the depth alone, so
+ * that a real wall, couch or table hides what stands behind it
+ * (`RoomOccluder`); nothing on a phone.
+ */
+export function RoomOccluder({ push = 0.04 }: RoomOccluderProps) {
+  const store = useARStore();
+  const occluder = useMemo(() => new Occluder(THREE), []);
+  useEffect(() => () => occluder.dispose(), [occluder]);
+  useEffect(() => {
+    occluder.push = push;
+  }, [occluder, push]);
+  useFrame(() => {
+    const session = store.session;
+    if (session) occluder.update(session);
+    else occluder.object.visible = false;
+  });
+  return <primitive object={occluder.object} />;
 }
 
 export interface PanelProps {

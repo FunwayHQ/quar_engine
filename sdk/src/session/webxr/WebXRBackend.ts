@@ -25,13 +25,15 @@
  */
 
 import type { Object3D, PerspectiveCamera, WebGLRenderTarget } from 'three';
-import type { Backend, BackendHost } from '../backend';
+import type { Backend, BackendHost, KeptAnchor } from '../backend';
 import type {
   ARCameraFrame,
   ARCameraPicture,
   ARCapabilities,
   ARHit,
+  ARBox,
   ARLight,
+  ARMesh,
   ARPointer,
   ARSessionOptions,
   ARSurface,
@@ -183,6 +185,71 @@ interface HeldInXR {
   waiting: boolean;
 }
 
+/** A mesh as WebXR's mesh detection gives it (`XRFrame.detectedMeshes`). */
+interface XRMeshLike {
+  readonly meshSpace: XRSpace;
+  readonly vertices: Float32Array;
+  readonly indices: Uint32Array;
+  readonly lastChangedTime: number;
+  readonly semanticLabel?: string;
+}
+
+type FrameWithMeshes = XRFrame & { readonly detectedMeshes?: Set<XRMeshLike> };
+
+/** What a Meta Quest's browser adds to a session: its room setup and anchors kept between visits. */
+type RoomSession = XRSession & {
+  initiateRoomCapture?: () => Promise<void>;
+  restorePersistentAnchor?: (handle: string) => Promise<XRAnchor>;
+  deletePersistentAnchor?: (handle: string) => Promise<void>;
+  readonly persistentAnchors?: ReadonlyArray<string> | Set<string>;
+};
+
+type PersistentAnchor = XRAnchor & { requestPersistentHandle?: () => Promise<string> };
+
+interface KnownMesh {
+  id: number;
+  time: number;
+  at: Placement;
+  version: number;
+  label: string | null;
+  box: { centre: Vec3; size: Vec3 } | null;
+  report: ARMesh | null;
+}
+
+/**
+ * The box a mesh is, in its own axes, where it is one: every corner lies on
+ * the bounds of all of them (within a millimetre), as a piece of furniture
+ * of a Meta Quest's room setup does; else null.
+ */
+export function boxOfMesh(vertices: ArrayLike<number>): { centre: Vec3; size: Vec3 } | null {
+  const count = Math.floor(vertices.length / 3);
+  if (count < 8 || count > 64) return null;
+  const low: Vec3 = [Infinity, Infinity, Infinity];
+  const high: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < count; i += 1) {
+    for (let k = 0; k < 3; k += 1) {
+      const v = vertices[3 * i + k];
+      if (v < low[k]) low[k] = v;
+      if (v > high[k]) high[k] = v;
+    }
+  }
+  for (let i = 0; i < count; i += 1) {
+    for (let k = 0; k < 3; k += 1) {
+      const v = vertices[3 * i + k];
+      if (Math.abs(v - low[k]) > BOX_WITHIN && Math.abs(v - high[k]) > BOX_WITHIN) return null;
+    }
+  }
+  const size: Vec3 = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+  if (size.some((side) => !(side > BOX_WITHIN))) return null;
+  return { centre: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2], size };
+}
+
+/** How far a box's corner may lie off its bounds (`boxOfMesh`), in metres. */
+const BOX_WITHIN = 0.001;
+
+/** How long a held thing's anchor is waited for, to be kept (`keepAnchor`), in milliseconds. */
+const KEEP_WAIT_MS = 4000;
+
 /** Whether this browser offers AR sessions. */
 export async function webxrSupported(): Promise<boolean> {
   const xr = typeof navigator !== 'undefined' ? navigator.xr : undefined;
@@ -199,7 +266,7 @@ export class WebXRBackend implements Backend {
   readonly units = 'metres' as const;
   readonly scaleFrom = 'metres' as const;
   readonly levelled = true;
-  can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, worldSpace: false, photo: false, video: false };
+  can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, worldSpace: false, photo: false, video: false, meshes: false, roomSetup: false, keep: false };
   tracking: ARTrackingState = 'starting';
 
   private session: XRSession | null = null;
@@ -231,6 +298,13 @@ export class WebXRBackend implements Backend {
   private nextPlaneId = 1;
   private surfacesCache: ARSurface[] = [];
   private surfacesFrame = -1;
+  /** Each mesh's number, and how it stood when it was last reported. */
+  private readonly meshesKnown = new WeakMap<XRMeshLike, KnownMesh>();
+  private nextMeshId = 1;
+  private meshesCache: ARMesh[] = [];
+  private meshesFrame = -1;
+  /** The room setup has been asked for in this session (once a session, on a Meta Quest). */
+  private roomAsked = false;
   private frameCount = 0;
   private readonly held = new Map<Object3D, HeldInXR>();
   private lightProbe: XRLightProbeLike | null = null;
@@ -317,7 +391,7 @@ export class WebXRBackend implements Backend {
       // First thing: the browser grants AR only from inside a tap.
       session = await xr.requestSession('immersive-ar', {
         requiredFeatures: picture === 'needed' ? ['hit-test', 'camera-access'] : ['hit-test'],
-        optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(wantsCamera ? ['camera-access'] : [])],
+        optionalFeatures: ['anchors', 'plane-detection', 'mesh-detection', 'light-estimation', 'dom-overlay', ...(wantsCamera ? ['camera-access'] : [])],
         domOverlay: { root: stage },
       });
     } catch (err) {
@@ -360,7 +434,14 @@ export class WebXRBackend implements Backend {
       worldSpace: (session as XRSession & { interactionMode?: string }).interactionMode === 'world-space',
       photo: readable,
       video: readable && canRecord(),
+      meshes: has('mesh-detection', false),
+      roomSetup: typeof (session as RoomSession).initiateRoomCapture === 'function',
+      // A browser that can give a kept anchor back can keep one (each
+      // anchor's own `requestPersistentHandle` is asked for when it is
+      // kept: the page's `XRAnchor` need not be the session's class).
+      keep: has('anchors', false) && typeof (session as RoomSession).restorePersistentAnchor === 'function',
     };
+    this.roomAsked = false;
     this.wayUp = readable && this.options.learnCameraWayUp !== false ? new WayUp() : null;
     if (picture === 'needed' && !this.can.cameraPicture) {
       // Granted, but not to be read here (no WebGL 2): the page cannot do
@@ -417,6 +498,7 @@ export class WebXRBackend implements Backend {
     this.taken.clear();
     for (const entry of this.held.values()) entry.anchor?.delete();
     this.held.clear();
+    this.meshesCache = [];
     this.session = null;
     this.space = null;
     this.viewerSpace = null;
@@ -972,6 +1054,142 @@ export class WebXRBackend implements Backend {
     if (floor) floor.floor = true;
     this.surfacesCache = found;
     return found;
+  }
+
+  meshes(): ARMesh[] {
+    const frame = this.frame as FrameWithMeshes | null;
+    const space = this.space;
+    if (!frame || !space || this.meshesFrame === this.frameCount) return this.meshesCache;
+    this.meshesFrame = this.frameCount;
+    let meshes: Set<XRMeshLike> | undefined;
+    try {
+      meshes = frame.detectedMeshes;
+    } catch {
+      meshes = undefined;
+    }
+    if (!meshes) return this.meshesCache;
+    const found: ARMesh[] = [];
+    for (const mesh of meshes) {
+      const pose = frame.getPose(mesh.meshSpace, space);
+      if (!pose) continue;
+      const at = placementOf(pose.transform);
+      let known = this.meshesKnown.get(mesh);
+      if (!known || known.time !== mesh.lastChangedTime) {
+        // New, or changed in shape: what it is is worked out again.
+        const label = mesh.semanticLabel ? String(mesh.semanticLabel).toLowerCase() : null;
+        const box = label === 'global mesh' ? null : boxOfMesh(mesh.vertices);
+        known = { id: known?.id ?? this.nextMeshId++, time: mesh.lastChangedTime, at, version: (known?.version ?? -1) + 1, label, box, report: null };
+        this.meshesKnown.set(mesh, known);
+      } else if (moved(known.at, at)) {
+        known.at = at;
+        known.version += 1;
+        known.report = null;
+      }
+      if (!known.report) {
+        const { box } = known;
+        const inWorld: ARBox | null = box ? { centre: add(at.p, rotate(at.q, box.centre)), rotation: [...at.q] as Quat, size: [...box.size] as Vec3 } : null;
+        known.report = {
+          id: known.id,
+          label: known.label,
+          room: known.label === 'global mesh' || (!box && mesh.vertices.length / 3 > 64),
+          position: [...at.p] as Vec3,
+          rotation: [...at.q] as Quat,
+          vertices: mesh.vertices,
+          indices: mesh.indices,
+          box: inWorld,
+          changed: known.version,
+        };
+      }
+      found.push(known.report);
+    }
+    this.meshesCache = found;
+    return found;
+  }
+
+  /** A Meta Quest's room setup, from inside the AR view: once a session, as its browser allows. */
+  async setUpRoom(): Promise<boolean> {
+    const session = this.session as RoomSession | null;
+    if (!session || !this.can.roomSetup || this.roomAsked || typeof session.initiateRoomCapture !== 'function') return false;
+    this.roomAsked = true;
+    try {
+      await session.initiateRoomCapture();
+      return true;
+    } catch (err) {
+      console.warn('[QUAR] The headset did not start its room setup.', err);
+      return false;
+    }
+  }
+
+  /**
+   * Make the anchor `object` is held on last beyond the session (a Meta
+   * Quest's persistent anchors), once the browser has made it and placed it:
+   * its handle, and where the thing sits against it.
+   */
+  async keepAnchor(object: Object3D): Promise<KeptAnchor | null> {
+    if (!this.can.keep) return null;
+    const entry = this.held.get(object);
+    if (!entry) return null;
+    const until = Date.now() + KEEP_WAIT_MS;
+    while ((!entry.anchor || !entry.relative) && !entry.unanchored && Date.now() < until && this.held.get(object) === entry) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const anchor = entry.anchor as PersistentAnchor | null;
+    const relative = entry.relative;
+    if (this.held.get(object) !== entry || !anchor || !relative || typeof anchor.requestPersistentHandle !== 'function') return null;
+    try {
+      const handle = await anchor.requestPersistentHandle();
+      return typeof handle === 'string' && handle ? { handle, relative: { p: [...relative.p] as Vec3, q: [...relative.q] as Quat } } : null;
+    } catch (err) {
+      console.warn('[QUAR] The browser did not keep the anchor.', err);
+      return null;
+    }
+  }
+
+  /** Hold `object` on an anchor kept before, where the browser gives it back. */
+  async bringBack(object: Object3D, kept: KeptAnchor): Promise<boolean> {
+    const session = this.session as RoomSession | null;
+    if (!session || !this.can.keep || typeof session.restorePersistentAnchor !== 'function') return false;
+    let anchor: XRAnchor;
+    try {
+      anchor = await session.restorePersistentAnchor(kept.handle);
+    } catch {
+      return false;
+    }
+    if (this.session !== session) {
+      anchor.delete();
+      return false;
+    }
+    this.release(object);
+    this.held.set(object, {
+      at: { p: [object.position.x, object.position.y, object.position.z], q: normalizeQuat([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]) },
+      anchor,
+      relative: { p: [...kept.relative.p] as Vec3, q: normalizeQuat([...kept.relative.q] as Quat) },
+      tracked: false,
+      unanchored: false,
+      waiting: false,
+    });
+    return true;
+  }
+
+  async forgetAnchor(handle: string): Promise<void> {
+    const session = this.session as RoomSession | null;
+    if (!session || typeof session.deletePersistentAnchor !== 'function') return;
+    try {
+      await session.deletePersistentAnchor(handle);
+    } catch {
+      // Already gone.
+    }
+  }
+
+  keptHandles(): string[] | null {
+    const session = this.session as RoomSession | null;
+    if (!session || !this.can.keep) return null;
+    try {
+      const handles = session.persistentAnchors;
+      return handles ? [...handles] : null;
+    } catch {
+      return null;
+    }
   }
 
   up(): Vec3 {

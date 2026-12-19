@@ -234,6 +234,17 @@ interface PointerProps {
  * where it lands (`session.pointer`); nothing on a phone.
  */
 declare function Pointer({ colour, opacity }: PointerProps): react.JSX.Element;
+interface RoomOccluderProps {
+    /** How much further from the eye each corner of the room is drawn, in metres (0.04). */
+    push?: number;
+}
+/**
+ * On a headset whose browser reports the room's meshes (a Meta Quest with
+ * its room set up), the room's real things drawn into the depth alone, so
+ * that a real wall, couch or table hides what stands behind it
+ * (`RoomOccluder`); nothing on a phone.
+ */
+declare function RoomOccluder({ push }: RoomOccluderProps): react.JSX.Element;
 interface PanelProps {
     /**
      * A selector of the page's elements the panel is made from: its controls,
@@ -251,5 +262,5 @@ interface PanelProps {
  */
 declare function Panel({ from, title }: PanelProps): react.JSX.Element | null;
 
-export { AR, ARContext, ARStore, Held, Panel, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };
-export type { AROptions, ARProps, ARState, CanvasParts, FrameCallback, HeldProps, PanelProps, PointerProps, ReticleProps, SurfacesProps };
+export { AR, ARContext, ARStore, Held, Panel, Pointer, Reticle, RoomOccluder, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };
+export type { AROptions, ARProps, ARState, CanvasParts, FrameCallback, HeldProps, PanelProps, PointerProps, ReticleProps, RoomOccluderProps, SurfacesProps };

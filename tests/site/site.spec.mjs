@@ -4170,7 +4170,8 @@ test.describe('sticky notes on walls (React)', () => {
     expect(walked.located).toBe(true);
 
     // Its words, not where it was, are kept on the device for the next visit.
-    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('quar-sticky-notes')))).toEqual([{ text: 'Call the plumber at nine', colour: 0 }]);
+    // (each with a key of its own, which names what a headset keeps of it)
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('quar-sticky-notes')))).toEqual([{ text: 'Call the plumber at nine', colour: 0, key: expect.stringMatching(/^[a-z0-9]{16}$/) }]);
     await page.reload();
     await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
     await page.click('#start-btn');
@@ -4308,7 +4309,9 @@ async function lookAtTheFloor(page, heading, ahead) {
 
 test.describe('the room planner (React)', () => {
   test('in the made-up room: the furniture all loaded before the start, a sofa on the floor at its real size facing the phone, turned, a coffee table and its clearance, the plan, held while walking, and taken away', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(180_000);
+    // Eight models of 13 MB in all, drawn on the processor: 2.8 minutes on
+    // a quiet machine.
+    test.setTimeout(300_000);
     const { problems, requests } = watch(page);
     await page.goto('/room-planner.html?tracking=preview');
     // Start waits for every model, and the start screen counts them in.
@@ -6024,6 +6027,12 @@ test.describe('a car at its full size', () => {
   };
   /** The car's size as a maker gives it: width, height and length in metres, its mirrors left out. */
   const carSize = (page) => page.evaluate(() => window.quarDemo.car.size);
+  /**
+   * Until the car stands parked: the first time, it is made ready to draw
+   * behind words that say so ("Parking the car…"), which go once it has been
+   * drawn; the processor takes seconds over it.
+   */
+  const parked = (page) => expect.poll(() => carNow(page).then((state) => state.placed && state.parking === null), { timeout: 60_000 }).toBe(true);
   /** Places on the car, in its own axes and metres (its front +z, its left +x): each door's outer face, the bonnet, the boot lid, the nose. */
   const ON_THE_CAR = {
     frontLeft: [0.93, 0.7, 0.4],
@@ -6073,8 +6082,21 @@ test.describe('a car at its full size', () => {
     await expect(page.locator('#hint')).toHaveText('Put the outline where the car should stand, and park it there, or click the view.');
     const before = await carNow(page);
     expect(Math.abs(before.aim[1] + 1.5)).toBeLessThan(1e-6);
-    await page.click('#place-btn');
+    // Parked the first time: its words at once, while it is made ready to
+    // draw, the outline left where it will stand and nothing more to press
+    // (read in the press's own task: on a fast machine it is soon over).
+    const readying = await page.evaluate(() => {
+      document.getElementById('place-btn').click();
+      const words = document.getElementById('parking');
+      return { ...window.quarDemo.carNow(), shown: !words.hidden, role: words.getAttribute('role'), words: words.textContent, disabled: document.getElementById('place-btn').disabled };
+    });
+    expect([readying.placed, readying.parking, readying.drawnOnce, readying.shown, readying.role, readying.disabled]).toEqual([false, 'readying', false, true, 'status', true]);
+    expect(readying.words).toContain('Parking the car…');
+    expect(readying.outline).toEqual(before.outline);
+    await parked(page);
+    await expect(page.locator('#parking')).toBeHidden();
     const placed = await carNow(page);
+    expect(placed.drawnOnce).toBe(true);
     const size = await carSize(page);
     expect([placed.placed, placed.holds, placed.located, placed.scale, placed.share, placed.caught, placed.sizeFrom]).toEqual([true, true, true, 1, 1, true, 'metres']);
     // Where the outline showed it, on the floor, its near end where the
@@ -6189,8 +6211,10 @@ test.describe('a car at its full size', () => {
     await setPreviewView(page, [1.2, 0, 1.1], [-0.2, -1.5, -0.4]);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
     await page.click('#place-btn');
+    // Drawn once already: parked at once, with no words.
     now = await carNow(page);
-    expect([now.placed, now.holds]).toEqual([true, true]);
+    expect([now.placed, now.holds, now.parking]).toEqual([true, true, null]);
+    await expect(page.locator('#parking')).toBeHidden();
     expect(now.share).toBeCloseTo(0.8 ** 4, 9);
     await expect(page.locator('#share')).toHaveText('41%');
     // Real size puts it back.
@@ -6216,6 +6240,7 @@ test.describe('a car at its full size', () => {
     await setPreviewView(page, [1.2, 0, 1.1], [-0.2, -1.5, -0.4]);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
     await page.click('#place-btn');
+    await parked(page);
     await expect(page.locator('#adjust')).toBeVisible();
     const boxes = () => page.evaluate(() => {
       const box = (element) => {
@@ -6304,6 +6329,7 @@ test.describe('a car at its full size', () => {
     await expect(page.locator('#place-btn')).toBeDisabled();
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
     await page.click('#place-btn');
+    await parked(page);
     await expect.poll(() => carNow(page).then((state) => state.holds)).toBe(true);
     await expect.poll(() => carNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
     await expect.poll(() => carNow(page).then((state) => state.scale), { timeout: 15_000 }).toBe(1);
@@ -6343,6 +6369,7 @@ test.describe('a car at its full size', () => {
     const before = await carNow(page);
     expect(apart(before.aim, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
     await press(page, 'place-btn');
+    await parked(page);
     const placed = await carNow(page);
     expect([placed.holds, placed.located, placed.scale, placed.sizeFrom]).toEqual([true, true, 1, 'metres']);
     expect(Math.abs(placed.at[1] + 1.55)).toBeLessThan(0.02);
@@ -6376,7 +6403,9 @@ test.describe('a car at its full size', () => {
     await pointController(page, 'right', { x: 0.5, z: 0.5 });
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
     await pullTrigger(page, 'right');
-    await expect.poll(() => carNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    // Its words on the panel in the view while it is made ready to draw.
+    await expect.poll(() => panelWords(page).then((words) => words.some((said) => said.includes('Parking the car…'))), { timeout: 10_000 }).toBe(true);
+    await parked(page);
     const placed = await carNow(page);
     expect([placed.holds, placed.scale, placed.sizeFrom]).toEqual([true, 1, 'metres']);
     expect(Math.abs(placed.at[1] + 1.55)).toBeLessThan(0.02);
@@ -10505,18 +10534,34 @@ test('the engine runs when the browser\'s AR is refused', async ({ page }) => {
  * A Meta Quest 3 as IWER emulates it, in the same room as the phone: a view
  * for each eye, a controller in each hand, and no page shown over the AR
  * view (the headset's browser has none). `window.xrDevice` is the headset.
+ * The room is `office_small` (`capture`: another of `@iwer/sem`'s rooms, or
+ * null for a room never set up), its planes and its meshes (the furniture
+ * as boxes, and the room's own mesh) reported as a Quest's are; without
+ * `meshes`, its planes alone. With `roomSetup`, the session can start the
+ * headset's room setup (`initiateRoomCapture`, which IWER has not: each
+ * call is counted in `window.roomSetups`).
  */
-async function headsetWithWebXR(page) {
+async function headsetWithWebXR(page, { capture = 'office_small', roomSetup = false, meshes = true } = {}) {
   EMULATED.add(page);
   await page.addInitScript({ path: path.join(IWER_FILES, 'iwer', 'build', 'iwer.min.js') });
   await page.addInitScript({ path: path.join(IWER_FILES, '@iwer', 'sem', 'build', 'iwer-sem.min.js') });
-  const room = JSON.parse(fs.readFileSync(path.join(IWER_FILES, '@iwer', 'sem', 'captures', 'office_small.json'), 'utf8'));
-  await page.addInitScript(({ room }) => {
-    const device = new IWER.XRDevice(IWER.metaQuest3, { stereoEnabled: true });
+  const room = capture ? JSON.parse(fs.readFileSync(path.join(IWER_FILES, '@iwer', 'sem', 'captures', `${capture}.json`), 'utf8')) : null;
+  await page.addInitScript(({ room, roomSetup, meshes }) => {
+    const quest = meshes
+      ? IWER.metaQuest3
+      : { ...IWER.metaQuest3, supportedFeatures: IWER.metaQuest3.supportedFeatures.filter((feature) => feature !== 'mesh-detection') };
+    const device = new IWER.XRDevice(quest, { stereoEnabled: true });
     device.installRuntime({ forceInstall: true });
     device.installSEM(IWER_SEM.SyntheticEnvironmentModule);
-    device.sem.loadEnvironment(room);
+    if (room) device.sem.loadEnvironment(room);
     window.xrDevice = device;
+    if (roomSetup) {
+      window.roomSetups = 0;
+      XRSession.prototype.initiateRoomCapture = function initiateRoomCapture() {
+        window.roomSetups += 1;
+        return Promise.resolve();
+      };
+    }
     // The panel in the view, wherever the page made it: the demo's own
     // (`quarDemo.panel`), A-Frame's `quar-panel`, or React's `<Panel>`.
     window.panelInView = () => {
@@ -10538,7 +10583,7 @@ async function headsetWithWebXR(page) {
       window.xrSession = session;
       return session;
     };
-  }, { room });
+  }, { room, roomSetup, meshes });
 }
 
 /**
@@ -11212,6 +11257,338 @@ test.describe('every demo on a headset', () => {
     expect(walked.located).toBe(true);
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * How much of a magenta box 40 cm across, standing `at` in the session's
+ * world, a camera at the headset's first place sees: with the room's real
+ * things drawn into the depth (the page's `RoomOccluder`, `occluder`) and
+ * without. Drawn by the test into a target of its own, in a frame the
+ * session draws, with nothing else of the scene shown.
+ */
+function boxBehindTheRoom(page, at, which = 'quarDemo') {
+  return page.evaluate(({ at, which }) => new Promise((resolve) => {
+    const demo = which === 'aframe' ? null : window.quarDemo;
+    const { THREE, renderer, scene, session, occluder } = demo;
+    const stop = session.onFrame(() => {
+      stop();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial({ color: 0xff00ff, toneMapped: false }));
+      box.position.fromArray(at);
+      scene.add(box);
+      const shown = scene.children.filter((child) => child !== box && child !== occluder.object && child.visible);
+      for (const child of shown) child.visible = false;
+      const eye = new THREE.PerspectiveCamera(30, 1, 0.05, 30);
+      eye.lookAt(new THREE.Vector3().fromArray(at));
+      eye.updateMatrixWorld();
+      const target = new THREE.WebGLRenderTarget(64, 64);
+      const xr = renderer.xr.enabled;
+      const before = renderer.getRenderTarget();
+      const draw = () => {
+        renderer.setRenderTarget(target);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear(true, true, true);
+        renderer.render(scene, eye);
+        const pixels = new Uint8Array(64 * 64 * 4);
+        renderer.readRenderTargetPixels(target, 0, 0, 64, 64, pixels);
+        let magenta = 0;
+        for (let y = 26; y < 38; y += 1) {
+          for (let x = 26; x < 38; x += 1) {
+            const i = (y * 64 + x) * 4;
+            if (pixels[i] > 150 && pixels[i + 2] > 150 && pixels[i + 1] < 90 && pixels[i + 3] > 200) magenta += 1;
+          }
+        }
+        return magenta / 144;
+      };
+      renderer.xr.enabled = false;
+      const hidden = draw();
+      occluder.enabled = false;
+      occluder.update(session);
+      const open = draw();
+      occluder.enabled = true;
+      occluder.update(session);
+      renderer.xr.enabled = xr;
+      renderer.setRenderTarget(before);
+      for (const child of shown) child.visible = true;
+      scene.remove(box);
+      box.geometry.dispose();
+      box.material.dispose();
+      target.dispose();
+      resolve({ withTheRoom: hidden, without: open, pieces: occluder.pieces });
+    });
+  }), { at, which });
+}
+
+/** How many surfaces the session reports, read in a frame it draws (outside one, a page that never asks has none read). */
+function surfacesInAFrame(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const { session } = window.quarDemo;
+    const stop = session.onFrame(() => {
+      stop();
+      resolve(session.surfaces.length);
+    });
+  }));
+}
+
+test.describe('the Quest\'s own room', () => {
+  test('hit testing with the room set up: its surfaces and furniture named where they are, the room\'s mesh hiding what stands behind a wall, and what the headset gave on the panel', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/hit-testing.html');
+    // The meshes the headset gave: the table, the screen and the plant as
+    // boxes, and the room's own mesh.
+    const room = () => page.evaluate(() => {
+      const { session, roomView } = window.quarDemo;
+      return {
+        can: { meshes: session.can.meshes, keep: session.can.keep, roomSetup: session.can.roomSetup },
+        meshes: session.meshes().map((mesh) => ({ label: mesh.label, room: mesh.room, box: mesh.box, corners: mesh.vertices.length / 3 })),
+        counts: roomView.counts,
+        labels: [...roomView.labels.values()].map((label) => ({ words: label.userData.words, at: label.position.toArray() })),
+        boxes: roomView.boxes.size,
+        empty: session.roomEmpty,
+      };
+    });
+    await expect.poll(async () => (await room()).counts.things, { timeout: 15_000 }).toBe(3);
+    const known = await room();
+    console.log(`the Quest's room: ${JSON.stringify({ counts: known.counts, labels: known.labels.map((label) => label.words) })}`);
+    expect(known.can).toEqual({ meshes: true, keep: true, roomSetup: false });
+    expect(known.empty).toBe(false);
+    expect(known.meshes.filter((mesh) => mesh.box).map((mesh) => mesh.label).sort()).toEqual(['plant', 'screen', 'table']);
+    expect(known.meshes.filter((mesh) => mesh.room)).toHaveLength(1);
+    expect(known.counts.mesh).toBeGreaterThan(100);
+    expect(known.counts.surfaces).toBeGreaterThanOrEqual(6);
+    expect(known.boxes).toBe(3);
+    const words = known.labels.map((label) => label.words);
+    for (const named of ['Table', 'Screen', 'Plant', 'Floor', 'Wall']) expect(words).toContain(named);
+    // The table's name stands over its box's top.
+    const table = known.meshes.find((mesh) => mesh.label === 'table').box;
+    const tableLabels = known.labels.filter((label) => label.words === 'Table').map((label) => label.at[1]);
+    expect(Math.max(...tableLabels)).toBeGreaterThan(table.centre[1]);
+    // On the panel and under More: what the headset gave.
+    await expect(page.locator('#room')).toHaveText(`${known.counts.surfaces} surfaces, 3 things, a mesh`);
+    expect(await panelWords(page)).toContain(`${known.counts.surfaces} surfaces, 3 things, a mesh`);
+    await expect(page.locator('#room-things')).toHaveText(/table/);
+    await expect(page.locator('#room-mesh')).toHaveText(/corners, hiding what is behind it/);
+    // Nothing asks for the room to be set up.
+    await expect(page.locator('#room-setup')).toBeHidden();
+    // A box behind the wall ahead: hidden by the room's mesh, seen without it.
+    const behind = await boxBehindTheRoom(page, [0, 0, -2.4]);
+    console.log(`behind the wall: ${JSON.stringify(behind)}`);
+    expect(behind.pieces).toBe(1);
+    expect(behind.withTheRoom).toBeLessThan(0.05);
+    expect(behind.without).toBeGreaterThan(0.9);
+    // One in front of the wall stays in sight.
+    const before = await boxBehindTheRoom(page, [0, 0, -0.6]);
+    expect(before.withTheRoom).toBeGreaterThan(0.9);
+    expect(problems).toEqual([]);
+  });
+
+  test('without meshes the walls and the floor the headset reports hide what is behind them', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page, { meshes: false });
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/ar-demo.html');
+    await expect.poll(() => surfacesInAFrame(page), { timeout: 15_000 }).toBeGreaterThan(4);
+    const behind = await boxBehindTheRoom(page, [0, 0, -2.4]);
+    console.log(`behind the wall, from its plane: ${JSON.stringify(behind)}`);
+    expect(behind.pieces).toBeGreaterThan(4);
+    expect(behind.withTheRoom).toBeLessThan(0.05);
+    expect(behind.without).toBeGreaterThan(0.9);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a phone\'s AR the room is not drawn into the depth', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/ar-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => surfacesInAFrame(page), { timeout: 15_000 }).toBeGreaterThan(4);
+    const behind = await boxBehindTheRoom(page, [0, 0, -2.4]);
+    expect(behind.pieces).toBe(0);
+    expect(behind.withTheRoom).toBeGreaterThan(0.9);
+    expect(problems).toEqual([]);
+  });
+
+  test('with no room set up: the advice to set it up, and Set up the room on the panel starts the headset\'s room setup, once', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page, { capture: null, roomSetup: true });
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/hit-testing.html');
+    await expect(page.locator('#hint')).toHaveText('This headset has no room set up: set it up, and its floor, tables and walls are known.', { timeout: 15_000 });
+    await expect(page.locator('#room-setup')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('#room')).toHaveText('Not set up');
+    expect(await page.evaluate(() => window.quarDemo.session.roomEmpty)).toBe(true);
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Set up the room');
+    await expect.poll(() => page.evaluate(() => window.roomSetups), { timeout: 10_000 }).toBe(1);
+    await expect(page.locator('#room-setup')).toBeHidden();
+    await page.waitForTimeout(1500);
+    // Asked once a session: the browser allows no more.
+    await expect(page.locator('#room-setup')).toBeHidden();
+    expect(await page.evaluate(() => window.roomSetups)).toBe(1);
+    expect(problems).toEqual([]);
+  });
+
+  test('the hoop: its ball off the room\'s table, and the hoop kept for the next visit where it hung, until it is moved', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/hoop-demo.html');
+    await pointController(page, 'right', { x: 0, z: 0, below: 0.05, down: 0 });
+    await expect.poll(() => page.evaluate(() => {
+      const hit = document.getElementById('reticle').components['quar-reticle'].hit;
+      return hit && hit.upright ? Number(hit.position[1].toFixed(2)) : null;
+    }), { timeout: 10_000 }).toBeCloseTo(-0.05, 2);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await hoopNow(page)).placed, { timeout: 10_000 }).toBe(true);
+    const hung = await hoopNow(page);
+    await expect.poll(async () => (await hoopNow(page)).furniture.sort(), { timeout: 10_000 }).toEqual(['plant', 'screen', 'table']);
+    await expect(page.locator('#bounces')).toHaveText(/3 pieces of furniture/);
+
+    // A ball sent level at the side of the table's box, below its top: it
+    // bounces off the table.
+    const sent = await page.evaluate(() => {
+      const { session } = window.quarDemo;
+      const { THREE } = AFRAME;
+      const game = document.getElementById('hoop').components['hoop-game'];
+      const table = session.meshes().find((mesh) => mesh.label === 'table').box;
+      const centre = new THREE.Vector3(...table.centre);
+      const towards = new THREE.Vector3(0, 0, 0).sub(centre).setY(0).normalize();
+      const from = centre.clone().addScaledVector(towards, 1.2).add(new THREE.Vector3(0, -0.1, 0));
+      const toLocal = game.toLocal();
+      const ball = game.flights()[0];
+      Object.assign(ball, { flying: true, age: 0, still: 0, touched: [], entered: false, counted: false });
+      ball.p.copy(from).applyMatrix4(toLocal);
+      ball.v.copy(towards).negate().transformDirection(toLocal).multiplyScalar(4);
+      ball.spin.set(0, 0, 0);
+      ball.el.object3D.visible = true;
+      return { from: from.toArray() };
+    });
+    await expect.poll(() => page.evaluate(() => document.getElementById('hoop').components['hoop-game'].flights()[0].touched.slice()), { timeout: 10_000 }).toContain('table');
+    const touched = await page.evaluate(() => document.getElementById('hoop').components['hoop-game'].flights()[0].touched.slice());
+    console.log(`a ball at the table from ${JSON.stringify(sent.from)}: ${JSON.stringify(touched)}`);
+    expect(touched[0]).toBe('table');
+
+    // Kept: the browser's anchor written down under the page's name.
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.keptThings()), { timeout: 10_000 }).toEqual([{ name: 'hoop', data: { scale: 1 } }]);
+    // The next visit: the AR view left and begun again; the hoop hangs where it hung.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await hoopNow(page)).placed).toBe(false);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => {
+      const now = await hoopNow(page);
+      return now.placed && now.visible && !now.comingBack;
+    }, { timeout: 10_000 }).toBe(true);
+    const back = await hoopNow(page);
+    expect(apartBy(back.position, hung.position)).toBeLessThan(0.001);
+    expect(apartBy(back.rotation, hung.rotation)).toBeLessThan(0.001);
+    expect([back.held, back.located, back.scale]).toEqual([true, true, 1]);
+    await expect(page.locator('#hint')).toHaveText(/where you hung it last time/);
+    // Moved from the panel: not kept any more.
+    await pressOnPanel(page, 'Move');
+    await expect.poll(async () => (await hoopNow(page)).placed, { timeout: 10_000 }).toBe(false);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.keptThings()), { timeout: 10_000 }).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('the car: kept for the next visit where it was parked, in its paint, with its lights and at its size', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    const carNow = () => page.evaluate(() => window.quarDemo.carNow());
+    await startOnTheHeadset(page, '/car-demo.html');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => carNow().then((state) => state.placed && state.parking === null), { timeout: 60_000 }).toBe(true);
+    await pressOnPanel(page, 'Smaller');
+    await expect.poll(() => carNow().then((state) => Number(state.share.toFixed(3))), { timeout: 10_000 }).toBe(0.8);
+    await page.evaluate(() => document.querySelector('input[name="paint"][value="pearl"]').click());
+    await pressOnPanel(page, 'Lights');
+    await expect.poll(() => carNow().then((state) => state.lights), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.keptThings()), { timeout: 10_000 })
+      .toEqual([{ name: 'car', data: { paint: 'pearl', lights: true, share: 0.8 } }]);
+    const parked = await carNow();
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    // Begun afresh in the page as left: another paint and no lights, which
+    // the car kept puts right.
+    await page.evaluate(() => {
+      document.querySelector('input[name="paint"][value="violet"]').click();
+      if (window.quarDemo.car.lights) document.getElementById('lights-btn').click();
+    });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => carNow().then((state) => state.placed && state.visible && !state.comingBack), { timeout: 10_000 }).toBe(true);
+    const back = await carNow();
+    expect(apartBy(back.at, parked.at)).toBeLessThan(0.001);
+    expect(apartBy(back.turn, parked.turn)).toBeLessThan(0.001);
+    expect([back.paint, back.lights, back.holds, back.located]).toEqual(['pearl', true, true, true]);
+    expect(Math.abs(back.share - 0.8)).toBeLessThan(1e-6);
+    expect(Math.abs(back.scale - 0.8)).toBeLessThan(1e-6);
+    await expect(page.locator('#lights-btn')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('input[name="paint"][value="pearl"]')).toBeChecked();
+    // Its doors still open from the panel.
+    await pressOnPanel(page, 'Bonnet');
+    await expect.poll(() => carNow().then((state) => state.wanted.bonnet), { timeout: 10_000 }).toBe(1);
+    await pressOnPanel(page, 'Move');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.keptThings()), { timeout: 10_000 }).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('sticky notes: each note stuck kept where it hangs for the next visit; one taken down is not', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('quar-sticky-notes')) {
+        localStorage.setItem('quar-sticky-notes', JSON.stringify([{ text: 'Water the plant', colour: 1 }, { text: 'Call home', colour: 3 }]));
+      }
+    });
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/sticky-notes.html');
+    // Both stuck on the wall ahead, a little apart.
+    for (const x of [-0.25, 0.25]) {
+      await pointController(page, 'right', { x, z: 0, below: 0.05, down: 0 });
+      await expect.poll(() => page.evaluate(() => window.quarDemo.store.aim?.upright ?? null), { timeout: 10_000 }).toBe(true);
+      await page.waitForTimeout(300);
+      await pullTrigger(page, 'right');
+      await page.waitForTimeout(500);
+    }
+    await expect.poll(async () => (await notesNow(page)).notes.filter((note) => note.held).length, { timeout: 10_000 }).toBe(2);
+    const stuck = (await notesNow(page)).notes;
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.keptThings().length), { timeout: 10_000 }).toBe(2);
+    const kept = await page.evaluate(() => window.quarDemo.session.keptThings());
+    expect(kept.every((thing) => /^note-[a-z0-9]+$/.test(thing.name) && thing.data.scale === 1)).toBe(true);
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await notesNow(page)).notes.filter((note) => note.held && note.visible && !note.back).length, { timeout: 10_000 }).toBe(2);
+    const back = (await notesNow(page)).notes;
+    for (const note of stuck) {
+      const again = back.find((each) => each.text === note.text);
+      expect(apartBy(again.position, note.position)).toBeLessThan(0.001);
+      expect(again.located).toBe(true);
+    }
+    // One taken down: not kept any more; the other still is.
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('#panel li')].find((item) => item.textContent.includes('Call home'));
+      [...row.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Take down').click();
+    });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.keptThings().length), { timeout: 10_000 }).toBe(1);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await notesNow(page)).notes.filter((note) => note.held && note.visible).map((note) => note.text), { timeout: 10_000 }).toEqual(['Water the plant']);
     expect(problems).toEqual([]);
   });
 });

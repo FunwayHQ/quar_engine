@@ -291,7 +291,7 @@ three: yes
 
     const ready = Promise.all([
       // The far plane well past the harbour's sky; the stencil for the frame's opening.
-      prepareSession({ near: 0.005, far: 1000, stencil: true, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE, capture: true }),
+      prepareSession({ near: 0.005, far: 1000, stencil: true, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE, capture: true, room: false }),
       loadEngine(),
       loadPainting(),
     ]).then(([prepared, loaded, image]) => {

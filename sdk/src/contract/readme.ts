@@ -37,7 +37,8 @@ import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
 import type { AFrameLike, EngineModule } from '../index';
-import { PointerRay, XRPanel } from '../index';
+import { PointerRay, RoomOccluder, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, XRPanel } from '../index';
+import type { ARBox, ARKeptThing, ARMesh } from '../index';
 import { Gestures, GESTURE_QUIET_MS, GRAB_MARGIN_PX, SIZE_CATCH, SIZE_LEAST, SIZE_MOST } from '../index';
 import type { ARSightLine, GestureChange, GestureKind, GestureSizeFrom } from '../index';
 import { PictureWay, TargetAnchor } from '../index';
@@ -145,7 +146,7 @@ export function coaching(session: ARSession): void {
     const progress: number | null = advice.progress;
     void [topic, progress];
   }
-  const topics: CoachingTopic[] = ['tooFast', 'detail', 'slowly', 'lookBack', 'depth', 'surfaces', 'metres'];
+  const topics: CoachingTopic[] = ['tooFast', 'detail', 'slowly', 'lookBack', 'depth', 'surfaces', 'room', 'metres'];
   const settle: number = COACHING_SETTLE_MS.lookBack;
   const turning: number | null = session.turnRate;
   const framesTracked: number | null = session.trackingRate;
@@ -375,6 +376,54 @@ export function panelInTheView(session: ARSession, scene: THREE.Scene): void {
   const shown: boolean = panel.shown;
   panel.dispose();
   void [worldSpace, id, met, shown];
+}
+
+/** "The headset's own room". */
+export function theHeadsetsOwnRoom(session: ARSession, scene: THREE.Scene, setUpButton: HTMLButtonElement): void {
+  const room = new RoomOccluder(THREE); // real things hide yours
+  scene.add(room.object);
+  session.onFrame(() => room.update(session));
+
+  setUpButton.onclick = () => session.setUpRoom();
+  session.onFrame(() => {
+    setUpButton.hidden = !(session.can.roomSetup && session.roomEmpty);
+  });
+
+  // What the text says.
+  const meshes: ARMesh[] = session.meshes();
+  const first = meshes[0];
+  const box: ARBox | null = first ? first.box : null;
+  const label: string | null = first ? first.label : null;
+  const fields = first ? [first.id, first.room, first.position, first.rotation, first.vertices, first.indices, first.changed] : [];
+  const can: boolean[] = [session.can.meshes, session.can.roomSetup, session.can.keep];
+  room.push = 0.04;
+  const order: number = ROOM_OCCLUDER_ORDER;
+  const after: number = ROOM_EMPTY_AFTER_MS;
+  void [box?.centre, box?.rotation, box?.size, label, fields, can, order, after, room.pieces];
+}
+
+/** "Kept between visits". */
+export async function keptBetweenVisits(session: ARSession, chair: THREE.Object3D): Promise<void> {
+  // Placed: kept for next time, with its colour.
+  session.hold(chair);
+  if (session.can.keep) session.keep(chair, 'chair', { colour: 'teal' });
+
+  // The next visit, once the session runs.
+  const kept = session.keptThings().find((thing) => thing.name === 'chair');
+  if (kept && (await session.bringBack(chair, 'chair'))) {
+    chair.visible = false; // until the browser finds it in the room
+    session.onFrame(() => {
+      chair.visible = session.located(chair);
+    });
+  }
+
+  // Moved away for good.
+  await session.forget('chair');
+
+  // What the text says.
+  const things: ARKeptThing[] = session.keptThings();
+  const changed: boolean = session.setKeptData('chair', { colour: 'sage' });
+  void [things, changed];
 }
 
 /** "At a desk: the made-up room". */
