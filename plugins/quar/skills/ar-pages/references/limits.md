@@ -160,7 +160,11 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   PLY or SPZ stood on the floor, moved, turned and sized with `Gestures`
   (`take(object, box)`, given the box its splats give). This skill does not
   set up splat pages: `get-quar.mjs` fetches neither Spark nor a splat.
-  Not tried on a phone.
+  Seen on an iPhone and an Android phone, by eye (2026-12-18). Splats of
+  about 800,000 splats were drawn 13 times a second on an iPhone 13 Pro;
+  on a phone the demo and the tutorial now draw one of more than 500,000
+  lighter (Spark's level of detail, `createLodSplats` and `lodSplatCount`
+  500,000, at 1.5 pixels to the page's), not yet tried on a phone.
 - Faces and hands are optional modules, apart from the AR session, on
   Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has
   a session of its own for the front camera (`FaceSession`) and A-Frame

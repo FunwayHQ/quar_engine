@@ -13,8 +13,9 @@ things put down on a dashed outline on the floor once it is found, check
 the phone is aimed (the evening of 17 December), check 20 from the one
 that adds moving, turning and sizing with the fingers, check 21 from
 the one that adds the distance check, check 35 from the one that finds
-where the accelerometer sits (19 December), and check 36 from the one that
-adds the car. Check 30 is for a computer first:
+where the accelerometer sits (19 December), check 36 from the one that
+adds the car, and check 38 from the one that draws large splats lighter.
+Check 30 is for a computer first:
 the skill in the Claude app and in Codex. Headsets have a list of their
 own, for when there is one to hand: `headset.md`.
 
@@ -1058,6 +1059,39 @@ anchors. On a phone none of it should show.
 - Hang the hoop, park the car and stick a note, then leave the AR view and
   start again: on a phone they should not come back (the browsers on the
   phones keep no anchors between visits; the notes stay listed as before).
+
+### 38. A large splat drawn lighter (the iPhone 13 Pro first, then the A51)
+
+New on 2026-12-19, after the office lounge and the statue splats you were
+sent (about 800,000 splats each) were drawn 13 times a second on the
+iPhone 13 Pro. On a phone, a splat of more than 500,000 splats is now
+drawn lighter: a few seconds after it loads, Spark makes a version in
+which neighbouring small splats are merged, and draws no more than
+500,000 of them. Every splat is also drawn at 1.5 pixels to the page's
+(it was 2) and without its faint rim. On this Mac at the iPhone's screen
+size, the two went from 63 to 71 ms a frame to 25 to 30 with the splat
+filling the view. Not tried on a phone.
+
+<https://engine.quar.pro/splat-demo.html>
+
+- Start, choose **Your splat** and one of the two, and set **Up is** to
+  Y down. Place it, then open **More**. Does **Full detail** say "being
+  made lighter" at first, then "lighter: 499,9… of its … drawn" a few
+  seconds later? How many seconds?
+- Walk round it with **More** open. How many frames a second does it say
+  now (13 before)? Is it smooth to the eye?
+- Go close to the armchair's fabric and the statue's carving. Does
+  anything sparkle or shimmer as you move, and is it bothersome?
+- Press **Full detail** (On), walk round again: the frames a second, and
+  does it look better? Press it again (Off): lighter again at once? Reload
+  the page: is your choice still there?
+- The plant (128,411 splats) is never drawn lighter: is it as smooth as
+  before?
+- The tutorial's page, [A splat of your own](https://engine.quar.pro/tutorials/splat.html):
+  the same splat, its frames a second by eye.
+
+On the A51 (Chrome, the browser's AR): the same, if it holds a splat that
+large at all.
 
 ## When something goes wrong
 

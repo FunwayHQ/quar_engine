@@ -26,6 +26,39 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Large splats are drawn lighter on a phone** (2026-12-19, after two
+  splats of 788,946 and 850,939 splats, a statue and a corner of an
+  office lounge, were drawn 13 times a second on an iPhone 13 Pro; the
+  user's choice, "Level-of-detail at 500k", in the demo and the tutorial).
+  In the splat demo and the tutorial "A splat of your own":
+  - The renderer draws at most 1.5 device pixels to each of the page's (2
+    before; `prepareSession` takes `pixelRatio`), and Spark draws each
+    splat out to √5 of its spread (`maxStdDev`; √8 unless told), where it
+    is 8% as opaque as at its middle: three eighths of the pixels each
+    splat covered are left out, and no difference can be seen.
+  - On a phone (a screen without a mouse), a splat of more than 500,000
+    splats is drawn lighter: once it has loaded, Spark makes a version of
+    it in a worker in which neighbouring small splats are merged into
+    larger ones (`createLodSplats`), drawing every splat meanwhile, and
+    then draws no more than 500,000 (`lodSplatCount`), none under 2
+    pixels across (`lodRenderScale`). Spark's own default on an iPhone is
+    1.5 million, so these splats were never drawn lighter before.
+  - The demo's "Full detail" switch under More draws every splat again,
+    and the choice is kept on the device (`quar-splat-detail`;
+    `?detail=full` or `?detail=lite` in the address); More says how many
+    of its splats are drawn. A computer draws every splat unless told.
+
+  On this Mac's Intel UHD 630, at an iPhone 13 Pro's screen size with the
+  splat filling the view, a frame of the two took 63 to 71 ms before, 40
+  to 41 ms with the first change and 25 to 30 ms with both; at half the
+  view, 36 to 39 before and 21 to 22 after. Close up, a woven fabric
+  sparkles a little as the view moves. Their lighter versions took 3.5 to
+  5.6 s to make once the file had been read. Making it while the file is
+  read (`lod: true`) kept the splat off the screen 2.7 s longer, and Spark's
+  `'quality'` version took 54 s. Leaving out the faintest or smallest
+  splats instead streaked the fabric, and less colour detail (`maxSh`)
+  changed nothing. `tests/site/splat/draw-cost.mjs` measures it
+  (`--light --fill --up y-down --scale 3`). Not tried on a phone.
 - **The car says it is being parked** (2026-12-19, asked for after "When
   the car is placed, sometimes it takes quite a moment"). The first
   "Park it here" stood the page still while the car was first drawn: the

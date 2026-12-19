@@ -25,7 +25,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=bf9fd9c41d';
+} from './quar-sdk.js?v=4f8f6984b8';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -65,14 +65,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=bf9fd9c41d';
+} from './quar-sdk.js?v=4f8f6984b8';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=bf9fd9c41d', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=bf9fd9c41d', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=4f8f6984b8', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=4f8f6984b8', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=bf9fd9c41d', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=4f8f6984b8', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -203,7 +203,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=bf9fd9c41d';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=4f8f6984b8';
 
 // ------------------------------------------------------ a target's size
 
@@ -408,6 +408,9 @@ export function wireStart(start) {
  * has been drawn. With `antialias` false, its edges are not smoothed: the
  * splat demo's splats, blended many deep, took two to five times as long to draw
  * smoothed on a laptop's Intel chip (tests/site/splat/draw-cost.mjs).
+ * `pixelRatio` is the most device pixels it draws to a CSS pixel (2 unless
+ * given): the splat demo draws 1.5, since a splat that fills the view costs
+ * by the pixel.
  *
  * On a headset, where nothing of the page is shown over the AR view, the
  * page's hint, its readings and its buttons are drawn on a panel in the view
@@ -422,10 +425,10 @@ export function wireStart(start) {
  */
 export const PANEL_FROM = '.hint, .readout-values, .actions, [data-xr-panel]';
 
-export async function prepareSession({ near = 0.01, far = 100, stencil = false, antialias = true, panel = PANEL_FROM, room = true, ...options } = {}) {
+export async function prepareSession({ near = 0.01, far = 100, stencil = false, antialias = true, pixelRatio = 2, panel = PANEL_FROM, room = true, ...options } = {}) {
   const THREE = await loadThree();
   const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias, stencil });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatio));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, near, far);
   // `options`: the session's own (`cameraPicture`, `pictureSize`, ...).
@@ -493,7 +496,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=bf9fd9c41d');
+    face = await import('./quar-face.js?v=4f8f6984b8');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -545,7 +548,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=bf9fd9c41d'), import('./quar-face.js?v=bf9fd9c41d')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=4f8f6984b8'), import('./quar-face.js?v=4f8f6984b8')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -602,7 +605,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=bf9fd9c41d');
+    module = await import('./quar-sky.js?v=4f8f6984b8');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }

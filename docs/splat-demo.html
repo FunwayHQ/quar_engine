@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Gaussian splats", "description": "A Gaussian splat in your room in the phone's browser, drawn by World Labs' Spark: a potted plant at its real size, or your own PLY or SPZ, moved, turned and sized with your fingers.", "url": "https://engine.quar.pro/splat-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=bf9fd9c41d">
+  <link rel="stylesheet" href="assets/quar.css?v=4f8f6984b8">
   <style>
     /* Two readings share the bar (the splat's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -270,6 +270,7 @@
       <dl>
         <div><dt>The splat</dt><dd id="name">Potted plant</dd></div>
         <div><dt>Splats</dt><dd id="count">Loading</dd></div>
+        <div><dt>Full detail</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">On</button> <span id="detail">Loading</span></dd></div>
         <div><dt>At its real size</dt><dd id="real">Loading</dd></div>
         <div><dt>As shown</dt><dd id="shown">Not placed</dd></div>
         <div><dt>Its size goes by</dt><dd id="size-from">Not placed</dd></div>
@@ -288,8 +289,9 @@
       <p>The light it was drawn in is in its colours, so it does not take the room's light, and it casts no shadow of its own: the shadow under it is painted.</p>
       <p>Move it with one finger on it: it slides along the floor or table under your finger, and onto another. Turn it with two fingers anywhere on the view, and pinch them together or apart to make it smaller or larger, from a tenth of its real size to ten times. As the pinch passes its real size it stops there for a moment; Real size puts it back. With a mouse, in the made-up room: drag it to move it, hold Shift and drag to turn it, and turn the wheel over it to size it.</p>
       <p>The turn and size buttons do what two fingers do, a press at a time: Turn left and Turn right turn it 15 degrees, and Smaller and Larger make it a fifth smaller or a quarter larger, stopping at its real size on the way. Move takes it up, to place it somewhere else: placed again, it keeps the size you chose.</p>
-      <p>Your splat: a .ply or .spz file, as trainers and capture apps write them. It is read on this device and goes nowhere: nothing is uploaded. Apps do not agree on which way is up, nor on units: if your splat stands on its head or lies on its side, change Up is; one with no units is shown 1 m across its longest side, to be sized by hand. It stands on the lowest of its splats, faint strays left out. A splat of millions of splats can be too much for a phone.</p>
-      <p>It has been seen on an iPhone and on an Android phone (on the browser's own AR), by eye; how smoothly a splat is drawn on a phone has not been measured.</p>
+      <p>Your splat: a .ply or .spz file, as trainers and capture apps write them. It is read on this device and goes nowhere: nothing is uploaded. Apps do not agree on which way is up, nor on units: if your splat stands on its head or lies on its side, change Up is; one with no units is shown 1 m across its longest side, to be sized by hand. It stands on the lowest of its splats, faint strays left out.</p>
+      <p>On a phone, a splat of more than 500,000 splats is drawn lighter: once it has loaded, Spark makes a version of it in which neighbouring small splats are merged into larger ones, and draws no more than 500,000 of them, merging more of them where they are far off or tiny on the screen. Until that is made, a few seconds after it loads, every splat is drawn. Fine textures can sparkle a little close up; Full detail draws every splat again, and this device remembers which you chose. Every splat is drawn at most 1.5 pixels to each of the page's, and without its faintest rim.</p>
+      <p>It has been seen on an iPhone and on an Android phone (on the browser's own AR), by eye. Two splats of about 800,000 splats each were drawn 13 times a second on an iPhone 13 Pro before they were drawn lighter; how smoothly they are drawn now has not been measured on a phone.</p>
       <p data-backend="engine">The splat goes on level ground the engine has found under the ring: a floor or a table top. Once the engine has found the floor, it is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is, and the size you give it with your fingers is kept as a share of that guess.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the splat is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -345,8 +347,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=bf9fd9c41d",
-      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=bf9fd9c41d",
+      "three": "./assets/vendor/three.module.min.js?v=4f8f6984b8",
+      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=4f8f6984b8",
       "@sparkjsdev/spark": "./assets/vendor/spark/2.4.0/spark.module.min.js"
     }
   }
@@ -356,11 +358,11 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=bf9fd9c41d';
-    import { Gestures } from './assets/quar-sdk.js?v=bf9fd9c41d';
+    } from './assets/quar-demo.js?v=4f8f6984b8';
+    import { Gestures } from './assets/quar-sdk.js?v=4f8f6984b8';
     import {
       PLANT, UPRIGHT, UNITS, UNSIZED, SplatPiece, readSplat, lengthWords, sizeWords,
-    } from './assets/quar-splat.js?v=bf9fd9c41d';
+    } from './assets/quar-splat.js?v=4f8f6984b8';
     import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
     /**
@@ -398,7 +400,34 @@
       guess: 'A guess from how far away it is',
     };
 
-    let THREE, session, camera, scene, piece, gestures, coaching, ring;
+    /**
+     * A splat of more than this many splats is drawn lighter (on a phone,
+     * unless Full detail is chosen): Spark merges neighbouring small splats
+     * into larger ones and draws no more than this many, the merged ones
+     * where they are far off or tiny on the screen. Two splats of 788,946
+     * and 850,939 splats (2026-12-19) were drawn 13 times a second on an
+     * iPhone 13 Pro; on this Mac's Intel chip, at that phone's size and
+     * filling the view, a frame took 63 to 71 ms as they were drawn then,
+     * 25 to 30 ms as they are drawn here, lighter (`draw-cost.mjs` in
+     * tests/site/splat/). `above` may be changed from the console, or by the
+     * tests: `applyDetail()` then.
+     */
+    const LIGHTER = { above: 500_000 };
+    /** Drawn lighter, Spark leaves out splats under this many pixels across, merged into larger ones. */
+    const LIGHTER_LEAST_PX = 2;
+    /**
+     * How far out each splat is drawn, in standard deviations: Spark draws
+     * to √8 unless told, where a splat is 1.8% as opaque as at its middle;
+     * at √5, 8%. The rim left out is three eighths of the pixels each
+     * splat covers, and no difference could be seen.
+     */
+    const SPLAT_REACH = Math.sqrt(5);
+    /** Full detail or lighter, as last chosen on this device. */
+    const DETAIL_KEY = 'quar-splat-detail';
+    /** As the address asks (?detail=full or ?detail=lite), if it does. */
+    const askedDetail = ['full', 'lite'].find((d) => d === new URLSearchParams(window.location.search).get('detail')) || null;
+
+    let THREE, session, camera, scene, piece, gestures, coaching, ring, spark;
     let plant = null;     // the plant as loaded, kept to be shown again
     let hit = null;       // where the ring is: { position, distance }
     let placed = false;   // the splat is in the room
@@ -409,6 +438,78 @@
     let frames = 0;
     let drawn = 0;
     let since = performance.now();
+    let detail = firstDetail(); // 'full', or 'lighter' for a splat of more than LIGHTER.above splats
+    const making = new Set();     // splats whose lighter version Spark is making
+    const unmade = new Set();     // splats Spark could not make lighter
+
+    /** Full detail where the address asks or it was chosen on this device; otherwise lighter on a phone. */
+    function firstDetail() {
+      if (askedDetail) return askedDetail === 'full' ? 'full' : 'lighter';
+      let chosen = null;
+      try {
+        chosen = window.localStorage.getItem(DETAIL_KEY);
+      } catch {
+        // Storage refused: as for a first visit.
+      }
+      if (chosen === 'full' || chosen === 'lighter') return chosen;
+      return window.matchMedia('(hover: hover) and (pointer: fine)').matches ? 'full' : 'lighter';
+    }
+
+    /** Whether Spark has made a lighter version of `mesh`. */
+    function madeLighter(mesh) {
+      return Boolean(mesh.packedSplats && mesh.packedSplats.lodSplats);
+    }
+
+    /**
+     * The splat shown drawn as `detail` says: lighter only where it has more
+     * than LIGHTER.above splats, once Spark has made its lighter version
+     * (made once for each splat, in a worker, while it is drawn in full).
+     */
+    function applyDetail() {
+      if (spark) spark.lodSplatCount = LIGHTER.above;
+      const mesh = piece && piece.mesh;
+      if (mesh) {
+        const lighter = detail === 'lighter' && piece.count > LIGHTER.above;
+        if (lighter && !madeLighter(mesh) && !making.has(mesh) && !unmade.has(mesh)) {
+          making.add(mesh);
+          mesh.createLodSplats()
+            .catch(() => unmade.add(mesh))
+            .finally(() => {
+              making.delete(mesh);
+              applyDetail();
+            });
+        }
+        mesh.enableLod = lighter && madeLighter(mesh);
+      }
+      showDetail();
+    }
+
+    /** How it is drawn, in words, and the switch. */
+    function showDetail() {
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      setText('detail-btn', detail === 'full' ? 'On' : 'Off');
+      const mesh = piece && piece.mesh;
+      const count = piece ? piece.count.toLocaleString('en-GB') : '';
+      let words;
+      if (!mesh) words = '';
+      else if (piece.count <= LIGHTER.above) words = `every splat: under ${LIGHTER.above.toLocaleString('en-GB')}`;
+      else if (detail === 'full') words = `all ${count} splats`;
+      else if (unmade.has(mesh)) words = `all ${count} splats: it could not be made lighter`;
+      else if (!mesh.enableLod) words = `being made lighter; all ${count} drawn meanwhile`;
+      else words = `lighter: ${mesh.numSplats.toLocaleString('en-GB')} of its ${count} drawn`;
+      setText('detail', words);
+    }
+
+    /** Full detail, or lighter: kept on this device. */
+    function chooseDetail(chosen) {
+      detail = chosen;
+      try {
+        window.localStorage.setItem(DETAIL_KEY, chosen);
+      } catch {
+        // Not kept: chosen for this visit.
+      }
+      applyDetail();
+    }
 
     /** Whether the session knows where the phone is well enough to put something in the room. */
     function canPlace() {
@@ -492,6 +593,7 @@
       reading = '';
       $('upright').value = piece.upright;
       $('units').value = piece.units;
+      applyDetail();
       // Another splat: at its own real size.
       kept = 1;
       if (placed) {
@@ -655,6 +757,7 @@
       setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
       setText('level', levelLabel(session));
       showSize();
+      showDetail();
       drawn = 0;
       since = now;
     }
@@ -670,12 +773,21 @@
     // Splats are blended many deep: smoothing the canvas's edges took two to
     // five times as long to draw them on a laptop's Intel chip.
     const antialias = asked.get('antialias') === 'on';
-    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias }).then((prepared) => {
+    // A splat that fills the view costs by the pixel: 1.5 to each of the
+    // page's took 49 ms a frame for one of 788,946 splats on this Mac's
+    // Intel chip, where 2 took 70.
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias, pixelRatio: 1.5 }).then((prepared) => {
       ({ THREE, session, camera, scene } = prepared);
       const { renderer } = prepared;
       wireCapture(session);
-      // Spark draws every splat in the scene, sorted for the camera.
-      const spark = withSpark ? new SparkRenderer({ renderer }) : null;
+      // Spark draws every splat in the scene, sorted for the camera; drawn
+      // lighter, no more than LIGHTER.above of a splat's.
+      spark = withSpark ? new SparkRenderer({
+        renderer,
+        maxStdDev: SPLAT_REACH,
+        lodSplatCount: LIGHTER.above,
+        lodRenderScale: LIGHTER_LEAST_PX,
+      }) : null;
       if (spark) scene.add(spark);
 
       piece = new SplatPiece(THREE, SplatMesh);
@@ -720,6 +832,8 @@
         gestures,
         spark,
         SplatMesh,
+        LIGHTER,
+        applyDetail,
         splatNow: () => {
           const root = piece.root;
           root.updateMatrixWorld(true);
@@ -755,6 +869,10 @@
             units: piece.units,
             ring: ring.visible ? ring.position.toArray() : null,
             lowest,
+            detail,
+            lighter: piece.mesh ? piece.mesh.enableLod === true : false,
+            making: piece.mesh ? making.has(piece.mesh) : false,
+            drawn: piece.mesh ? piece.mesh.numSplats : 0,
           };
         },
       });
@@ -802,6 +920,7 @@
         showSplat();
       });
     }
+    $('detail-btn').addEventListener('click', () => chooseDetail(detail === 'full' ? 'lighter' : 'full'));
     $('plant-btn').addEventListener('click', () => {
       if (piece) showPlant();
     });

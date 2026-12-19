@@ -13527,6 +13527,93 @@ test.describe('Gaussian splats', () => {
       expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
       expect(problems).toEqual([]);
     });
+
+    // On a phone a splat of more than 500,000 splats is drawn lighter: the
+    // plant has 128,411, so the test lowers the threshold and Spark's
+    // budget to 60,000 to see it done.
+    test('drawn lighter on a phone: a large splat made lighter once it has loaded, drawn within the budget with its pot still there, Full detail every splat again, the choice kept on the device and the address heard', async ({ page, baseURL, browser }) => {
+      test.setTimeout(300_000);
+      const { problems, requests } = watch(page);
+      // At three device pixels to the page's, as an iPhone 13 Pro's screen
+      // is: drawn at 1.5. Nothing is drawn before the start.
+      const phone = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+      const tall = await phone.newPage();
+      await tall.goto('/splat-demo.html?tracking=preview');
+      await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
+      expect(await tall.evaluate(() => window.quarDemo.renderer.getPixelRatio())).toBe(1.5);
+      await phone.close();
+
+      await page.goto('/splat-demo.html?tracking=preview');
+      await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+      expect(await page.evaluate(() => {
+        const { spark, renderer } = window.quarDemo;
+        return { reach: spark.maxStdDev, budget: spark.lodSplatCount, least: spark.lodRenderScale, pixels: renderer.getPixelRatio() };
+      })).toEqual({ reach: Math.sqrt(5), budget: 500_000, least: 2, pixels: 1 });
+      // A phone (no mouse): lighter, but the plant is under the threshold.
+      let state = await splatNow(page);
+      expect([state.detail, state.lighter, state.making, state.drawn]).toEqual(['lighter', false, false, state.count]);
+      // Under More, which shows once started.
+      await expect(page.locator('#detail')).toHaveText('every splat: under 500,000');
+      await expect(page.locator('#detail-btn')).toHaveAttribute('aria-checked', 'false');
+      // Over a threshold of 60,000: made lighter in Spark's worker, then
+      // drawn within a budget of as many.
+      await page.evaluate(() => {
+        window.quarDemo.LIGHTER.above = 60_000;
+        window.quarDemo.applyDetail();
+      });
+      expect(await page.evaluate(() => window.quarDemo.spark.lodSplatCount)).toBe(60_000);
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+      await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+      await expect.poll(() => splatNow(page).then((now) => now.ring && now.ring[1]), { timeout: 20_000 }).toBeCloseTo(-1.5, 2);
+      await page.click('#place-btn');
+      await expect.poll(async () => {
+        const now = await splatNow(page);
+        return now.lighter && now.drawn > 1000 && now.drawn <= 60_000;
+      }, { timeout: 120_000 }).toBe(true);
+      state = await splatNow(page);
+      console.log(`the plant drawn lighter: ${state.drawn} of ${state.count}`);
+      // Its count is still its own.
+      expect(state.count).toBeGreaterThan(100_000);
+      await page.click('.readout-more');
+      await expect(page.locator('#detail')).toHaveText(`lighter: ${state.drawn.toLocaleString('en-GB')} of its ${state.count.toLocaleString('en-GB')} drawn`);
+      await page.click('.readout-more');
+      const pot = await page.evaluate(() => {
+        const { inner } = window.quarDemo.piece;
+        return [inner.position.x, inner.position.z];
+      });
+      const areas = {
+        pot: [[pot[0] - 0.08, 0.1, pot[1] + 0.2], [pot[0] + 0.08, 0.1, pot[1] + 0.2], [pot[0] - 0.08, 0.2, pot[1] + 0.2], [pot[0] + 0.08, 0.2, pot[1] + 0.2]],
+      };
+      await expect.poll(async () => {
+        const drawn = await splatDrawn(page, areas);
+        return drawn.pot && drawn.pot.alpha > 0.9 && drawn.pot.r - drawn.pot.b > 40 && drawn.pot.r > drawn.pot.g;
+      }, { timeout: 120_000 }).toBe(true);
+      // Full detail: every splat, at once (its lighter version is kept).
+      await page.click('.readout-more');
+      await page.click('#detail-btn');
+      await expect(page.locator('#detail-btn')).toHaveAttribute('aria-checked', 'true');
+      await expect(page.locator('#detail-btn')).toHaveText('On');
+      await expect.poll(() => splatNow(page).then((now) => [now.detail, now.lighter, now.drawn === now.count]), { timeout: 30_000 }).toEqual(['full', false, true]);
+      await expect(page.locator('#detail')).toHaveText(`all ${state.count.toLocaleString('en-GB')} splats`);
+      expect(await page.evaluate(() => window.localStorage.getItem('quar-splat-detail'))).toBe('full');
+      // Lighter again, without making it again.
+      await page.click('#detail-btn');
+      await expect.poll(() => splatNow(page).then((now) => [now.detail, now.lighter, now.making]), { timeout: 30_000 }).toEqual(['lighter', true, false]);
+      await page.click('#detail-btn');
+      // Kept on the device: full after a reload, on a phone.
+      await page.reload();
+      await expect.poll(() => splatNow(page).then((now) => now.plant), { timeout: 60_000 }).toBe(true);
+      expect((await splatNow(page)).detail).toBe('full');
+      // The address over what was kept.
+      await page.goto('/splat-demo.html?tracking=preview&detail=lite');
+      await expect.poll(() => splatNow(page).then((now) => now.plant), { timeout: 60_000 }).toBe(true);
+      expect((await splatNow(page)).detail).toBe('lighter');
+      expect(await page.evaluate(() => window.localStorage.getItem('quar-splat-detail'))).toBe('full');
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
   });
 
   test('in the made-up room: splats of the visitor\'s own, a PLY and an SPZ, read on the device, stood on their base at their real size, drawn in the right order, sized with the wheel and the buttons, turned upright and their units said', async ({ page, baseURL }, testInfo) => {
@@ -16632,6 +16719,27 @@ test.describe('the tutorials', () => {
       await expect.poll(() => page.evaluate(() => document.getElementById('taken').naturalWidth), { timeout: 10_000 }).toBeGreaterThan(100);
       await page.click('#close-btn');
       await expect(page.locator('#sheet')).toBeHidden();
+
+      // Spark told how to draw large splats lightly, and the plant drawn
+      // lighter as a splat of more than 500,000 splats is on a phone: its
+      // threshold and Spark's budget lowered to 60,000 for the test.
+      expect(await page.evaluate(() => {
+        const { spark, renderer } = window.ar;
+        return { reach: spark.maxStdDev, budget: spark.lodSplatCount, least: spark.lodRenderScale, pixels: renderer.getPixelRatio() };
+      })).toEqual({ reach: Math.sqrt(5), budget: 500_000, least: 2, pixels: 1 });
+      expect(await page.evaluate(() => Boolean(window.ar.splat.packedSplats.lodSplats))).toBe(false);
+      await page.evaluate(() => {
+        window.ar.spark.lodSplatCount = 60_000;
+        return window.ar.lighten(window.ar.splat, 60_000);
+      });
+      await expect.poll(() => splatPageNow(page).then((state) => state.count > 1000 && state.count <= 60_000), { timeout: 120_000 }).toBe(true);
+      await expect.poll(async () => {
+        const lighter = await splatDrawn(page, { pot: areas.pot }, { tutorial: true });
+        return lighter.pot && lighter.pot.alpha > 0.9 && lighter.pot.r - lighter.pot.b > 40;
+      }, { timeout: 120_000 }).toBe(true);
+      await page.evaluate(() => {
+        window.ar.spark.lodSplatCount = 500_000;
+      });
 
       // A PLY of the test's own, read on this device: placed afresh, its
       // strays left out of its size, on its base.

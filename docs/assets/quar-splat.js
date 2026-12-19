@@ -161,7 +161,8 @@ export class SplatPiece {
     if (!mesh.userData.quarMiddles) mesh.userData.quarMiddles = middlesOf(mesh);
     this.mesh = mesh;
     this.name = name;
-    this.count = mesh.numSplats;
+    // Its own splats: once Spark draws it lighter, `numSplats` is how many it draws.
+    this.count = mesh.packedSplats?.numSplats ?? mesh.numSplats;
     this.middles = mesh.userData.quarMiddles;
     if (keep) this.kept.add(mesh);
     this.inner.add(mesh);

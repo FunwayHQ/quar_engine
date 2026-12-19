@@ -25,9 +25,13 @@ Spark imports Three.js itself, by the name `three`, and one file of Three.js's e
 
 ## A renderer for splats
 
-A `SparkRenderer` in the scene draws every splat in it. Make Three.js's renderer without smoothing the edges of what it draws (`antialias: false`): splats lie many deep, one over another, and on a laptop's Intel graphics chip, smoothing made them two to five times as long to draw.
+A `SparkRenderer` in the scene draws every splat in it. Make Three.js's renderer without smoothing the edges of what it draws (`antialias: false`): splats lie many deep, one over another, and on a laptop's Intel graphics chip, smoothing made them two to five times as long to draw. And draw at most one and a half of the screen's pixels to each of the page's, where the other pages of this site draw two: a splat that fills the view costs by the pixel.
 
 <!-- code: splat.html#renderer -->
+
+Then the `SparkRenderer`, told how to draw large splats lightly. Each splat is a soft blob whose colour fades from its middle outwards; Spark draws it out to √8 times its spread unless told, where it is under 2% as opaque as at its middle. Out to √5 it stops at 8%: no difference can be seen, and three eighths of the pixels each splat covers are left out. The other two settings are for a splat drawn lighter, below.
+
+<!-- code: splat.html#spark -->
 
 ## Loading a splat
 
@@ -99,7 +103,17 @@ Drawing costs most where splats lie many deep across much of the screen. On a la
 
 - Crop what you do not need before you put a splat on a page: the floor it was scanned on, the room behind it, the haze round it. Most splat apps and trainers can.
 - Keep the number of splats down: a few hundred thousand is plenty for one thing on a floor. Scans of whole rooms run to millions.
-- Draw without smoothed edges, as this page does (`antialias: false`, above).
+- Draw without smoothed edges, at most one and a half pixels to the page's, and without each splat's faint rim, as this page does (above).
+
+### Drawing a large splat lighter
+
+Two splats captured from real things, a statue and a corner of an office lounge, of 788,946 and 850,939 splats, were drawn 13 times a second on an iPhone 13 Pro, where 30 is smooth. Spark can draw such a splat lighter: it makes a second version of it, a tree in which neighbouring small splats are merged into larger ones, and draws no more than `lodSplatCount` of them for each view, choosing finer ones near the camera and coarser ones far off or where they are tiny on the screen, none under `lodRenderScale` pixels across. Spark calls this level of detail.
+
+On a phone, this page draws a splat of more than 500,000 splats that way. The lighter version is made after the splat has loaded, in a worker, while every splat is drawn; once it is made, a few seconds later, Spark draws it by itself:
+
+<!-- code: splat.html#lighter -->
+
+On a laptop's Intel graphics chip, at an iPhone 13 Pro's screen size and with the splat filling the view, a frame of those two splats took 63 to 71 ms at two pixels to the page's and in full, 40 to 41 ms at one and a half without the faint rims, and 25 to 30 ms drawn lighter as well. Close up, fine texture such as a woven fabric can sparkle a little as you move, where merged splats change from one view to the next. On a computer the page draws every splat; to draw lighter there too, leave out `onAPhone`. `SplatMesh`'s option `lod: true` makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.
 
 ## Try it
 
@@ -107,7 +121,7 @@ In the made-up room (`?tracking=preview`) the world is in metres from the start.
 
 On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. On the QUAR engine its size is a guess until the floor is found, and the words at the top say so.
 
-> The demo "Gaussian splats", which shows the same plant, has been seen on an iPhone and an Android phone, by eye; this page has not yet been tried on a phone, and how fast a phone draws a splat has not been measured.
+> The demo "Gaussian splats", which shows the same plant, has been seen on an iPhone and an Android phone, by eye; this page has not yet been tried on a phone, and how fast a phone draws a splat drawn lighter has not been measured.
 
 <!-- page: splat.html -->
 

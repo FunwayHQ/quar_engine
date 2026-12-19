@@ -9,9 +9,9 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "../../assets/vendor/three.module.min.js?v=bf9fd9c41d",
+        "three": "../../assets/vendor/three.module.min.js?v=4f8f6984b8",
         "three/addons/loaders/GLTFLoader.js":
-          "../../assets/vendor/GLTFLoader.min.js?v=bf9fd9c41d"
+          "../../assets/vendor/GLTFLoader.min.js?v=4f8f6984b8"
       }
     }
   </script>
@@ -78,7 +78,7 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=bf9fd9c41d';
+    } from '../../assets/quar-sdk.js?v=4f8f6984b8';
 
     const $ = (id) => document.getElementById(id);
 
@@ -192,13 +192,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=bf9fd9c41d');
+        const engine = await import('../../pkg/quar_engine.js?v=4f8f6984b8');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=bf9fd9c41d',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=4f8f6984b8',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=bf9fd9c41d',
+      engineWorker: '../../assets/quar-engine-worker.js?v=4f8f6984b8',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the engine, sizes by the phone held 1.4 m above the floor.

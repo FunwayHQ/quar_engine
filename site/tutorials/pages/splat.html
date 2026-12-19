@@ -188,12 +188,30 @@
     const renderer = new THREE.WebGLRenderer({
       canvas: $('scene'), alpha: true, antialias: false,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // A splat that fills the view costs by the pixel: at most 1.5
+    // of the screen's pixels to each of the page's.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
-    // Spark draws every splat in the scene, sorted for the camera.
-    scene.add(new SparkRenderer({ renderer }));
     // [/renderer]
+
+    // [spark]
+    // On a phone, a splat of more than this many splats is drawn
+    // lighter: no more than this many, small ones merged.
+    const LIGHTER_ABOVE = 500_000;
+    const onAPhone =
+      !matchMedia('(hover: hover) and (pointer: fine)').matches;
+    // Spark draws every splat in the scene, sorted for the camera:
+    // each out to √5 of its spread, not √8, its faint rim left out;
+    // drawn lighter, no splat under 2 pixels across.
+    const spark = new SparkRenderer({
+      renderer,
+      maxStdDev: Math.sqrt(5),
+      lodSplatCount: LIGHTER_ABOVE,
+      lodRenderScale: 2,
+    });
+    scene.add(spark);
+    // [/spark]
 
     // The ring that shows where the splat would stand.
     const ring = new THREE.Mesh(
@@ -267,10 +285,22 @@
       upright.add(splat);
       stand();
       say('');
+      // Drawn in full if it cannot be made lighter.
+      lighten(mesh).catch(() => {});
     }
 
     load({ url: './splat.spz' });
     // [/load]
+
+    // [lighter]
+    // A large splat on a phone: Spark makes a lighter version of it
+    // in a worker, neighbouring small splats merged into larger
+    // ones, and draws that once it is made; every splat meanwhile.
+    async function lighten(mesh, above = LIGHTER_ABOVE) {
+      if (!onAPhone || mesh.numSplats <= above) return;
+      await mesh.createLodSplats();
+    }
+    // [/lighter]
 
     // [measure]
     // Where a splat stands and how large it is, from the middles of
@@ -532,6 +562,7 @@
 
     window.ar = {
       THREE, renderer, scene, camera, session, gestures, holder,
+      spark, lighten,
       get splat() { return splat; },
       get box() { return box; },
       get placed() { return placed; },
