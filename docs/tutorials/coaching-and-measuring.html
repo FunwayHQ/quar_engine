@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Coaching, and real sizes", "description": "A measuring tape. QUAR's coaching tells the person how to move the phone, the page learns when its world is in metres, and it says what each end landed on.", "url": "https://engine.quar.pro/tutorials/coaching-and-measuring.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 8, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=55eabda8cc">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=55eabda8cc">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=55eabda8cc">
+  <link rel="stylesheet" href="../assets/quar.css?v=58fa97e81c">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=58fa97e81c">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=58fa97e81c">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -58,7 +58,7 @@ const coaching = new Coaching(session, {
       + 'to measure distances.',
   },
 });</code></pre></figure>
-<p>The words ask for a slide, the phone kept facing the same way. The phone's accelerometer sits a few centimetres from its camera, and a phone turned as it moves carries the one further or less than the other. In simulation, a phone that turned to keep looking at the same place as it swayed made distances about 11% long, and one that slid without turning, within 1%.</p>
+<p>The words ask for a slide, the phone kept facing the same way. The phone's accelerometer sits a few centimetres from its camera, and a phone turned as it moves carries the one further or less than the other. The engine works out where the accelerometer sits from how its readings and the phone's turning go together, and takes that out. In simulation, a phone that turned to keep looking at the same place as it swayed made distances about 11% long before it did (2026-12-19), and comes within 1% since, as one that slides without turning does. A slide is still the surer way: with no turning, there is nothing to take out.</p>
 <p><code>coaching.update()</code> gives the advice for this moment, <code>{ topic, words, progress }</code>, or <code>null</code> when there is nothing to say. It is settled in time: a topic must be wanted for a moment (a second, for most; the advice to slow down comes at once) before it is shown, and stays at least two seconds, so it does not flicker as the tracking's state wavers. <code>progress</code> runs from 0 to 1 while distances are being measured, and is <code>null</code> otherwise.</p>
 <p>The page's own hint comes after coaching's: only when the tracking needs nothing does the page say what to aim at. Words of its own for a moment (<code>told</code>, below) come before the aiming:</p>
 <figure class="cut"><figcaption>coaching-and-measuring.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Words the page has to say for a moment, and until when.</span>

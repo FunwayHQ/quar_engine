@@ -458,8 +458,10 @@ Say so plainly when a request runs into these; do not promise them:
   something of known size three times on an iPhone: a bank card and an A4
   sheet came out 6 to 7% short, and once the way it is worked out was
   changed (2026-12-17), the sheet 11 to 13% long. A phone turned as it is
-  swayed throws the measure out (11% long in simulation, turned to keep one
-  place in view): coach a slide that keeps the phone facing the same way.
+  swayed threw the measure out (11% long in simulation, turned to keep one
+  place in view); since 2026-12-19 the engine finds where the accelerometer
+  sits and takes that out (within 1% in simulation, not yet tried on a
+  phone). Still coach a slide that keeps the phone facing the same way.
   Measuring again as the map grows has been tried only in simulation. Phones that hand the page few sensor readings (seen on a
   slow Android phone) never measure.
 - A surface is found only where there is something on it to see, and only

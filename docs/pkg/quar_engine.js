@@ -1938,6 +1938,20 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
+     * Where the accelerometer has been found to sit from the camera,
+     * `[x, y, z]` in metres in the camera's axes (X right, Y down, Z
+     * ahead), with the sign the readings come with (reversed in WebKit):
+     * the measure of metres takes out its swing about the camera as the
+     * phone turns. `[0, 0, 0]` until a stretch has been compared.
+     * @returns {Float64Array}
+     */
+    metres_lever() {
+        const ret = wasm.tracker6dofhandle_metres_lever(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
      * Ask for a place of the world to be kept where it is: `x`, `y`, `z`
      * in world coordinates, as `hit_test` gives a landing's `position`.
      * Returns the anchor's number (undefined for a position that is not

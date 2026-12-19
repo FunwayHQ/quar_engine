@@ -223,6 +223,16 @@ impl Tracker6DoFHandle {
         self.tracker.metres_per_unit().unwrap_or(f64::NAN)
     }
 
+    /// Where the accelerometer has been found to sit from the camera,
+    /// `[x, y, z]` in metres in the camera's axes (X right, Y down, Z
+    /// ahead), with the sign the readings come with (reversed in WebKit):
+    /// the measure of metres takes out its swing about the camera as the
+    /// phone turns. `[0, 0, 0]` until a stretch has been compared.
+    #[wasm_bindgen]
+    pub fn metres_lever(&self) -> Vec<f64> {
+        self.tracker.metres_lever().to_array().to_vec()
+    }
+
     /// How many times, since the world was put in metres, the part of the
     /// map the camera was on had come away from metres and was measured
     /// again (see `frame_report().metres_again`).

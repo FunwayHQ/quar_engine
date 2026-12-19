@@ -80,8 +80,11 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   on 2026-12-17, and the same sheet then read 11 to 13% long. A phone
   turned as it is swayed moves its accelerometer more or less than its
   camera: in simulation, turned to keep one place in view, distances came
-  out 11% long, and slid without turning, right. Coach a slide that keeps
-  the phone facing the same way (the tape tutorial's words do), and have
+  out 11% long, and slid without turning, right. Since 2026-12-19 the
+  engine finds where the accelerometer sits and takes its swing out
+  (within 1% in that simulation; not yet tried on a phone). Coach a slide
+  that keeps the phone facing the same way (the tape tutorial's words do),
+  and have
   lengths marked from above each end. Since the evening of 2026-12-17,
   turning the phone to aim at things no longer makes the engine measure
   again; not yet tried on a phone. On one recording it gave a scale that

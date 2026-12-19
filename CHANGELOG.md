@@ -26,6 +26,36 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Distances no longer come out long when the phone turns as it is
+  swayed** (2026-12-19). The accelerometer sits a few centimetres from the
+  camera, and a phone turned as it moves swings it about the camera: its
+  readings hold that swing, the tracker's positions do not, and the measure
+  of metres put the difference down to the tracker's errors. Turned to keep
+  a sheet on the table in view while it swayed, as on the iPhone when the
+  tape read an A4 sheet 33.0 cm, a simulated phone measured 10 to 11% long.
+  The engine now finds where the accelerometer sits, from how its readings
+  and the tracker's turning go together over every stretch it compares,
+  and works each stretch out with the swing taken out; the accelerometer is
+  held within a few millimetres of the camera along the line of sight (a
+  phone is thin), which is what tells a lever from a change of scale when
+  the camera travels only by turning about a pivot. In simulation the
+  tape now reads 0.992 of the truth (1.101 before). On the iPhone
+  recordings the accelerometer is found 2.4 to 7.3 cm to one side of the
+  camera, the same side each time, and round the shelf the first measure
+  and the stretch after it now agree within 1.6% (6% apart before).
+  `metres_lever()` says where it was found, and `tools/replay.mjs` prints
+  it. Not yet tried on a phone.
+
+  Fitting floors and table tops exactly level, the other half of this
+  round, was tried and left out: the recordings' maps really do slope by
+  5 to 9 degrees along the view, and a surface made level stood off its
+  own points (in one recording the middle of the picture landed on a
+  surface in 2 frames where it had in 76).
+- **The distance check measures again the moment distances change.** On
+  the engine in a worker the news that the world was put in metres comes
+  between frames, and until the next frame the page reported the last
+  measure, of sightings it had just set aside, as if in metres. Found by
+  its site test.
 - **Glasswell: a drag slides the piece along the side it runs along as
   seen** (2026-12-18, found while filming the game's video). A drag chose
   the side along which it covered the most cells, and a side seen end on

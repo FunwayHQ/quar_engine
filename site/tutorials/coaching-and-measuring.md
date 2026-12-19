@@ -24,7 +24,7 @@ The page says which surfaces it wants and that it wants metres, and gives words 
 
 <!-- code: coaching-and-measuring.html#coaching -->
 
-The words ask for a slide, the phone kept facing the same way. The phone's accelerometer sits a few centimetres from its camera, and a phone turned as it moves carries the one further or less than the other. In simulation, a phone that turned to keep looking at the same place as it swayed made distances about 11% long, and one that slid without turning, within 1%.
+The words ask for a slide, the phone kept facing the same way. The phone's accelerometer sits a few centimetres from its camera, and a phone turned as it moves carries the one further or less than the other. The engine works out where the accelerometer sits from how its readings and the phone's turning go together, and takes that out. In simulation, a phone that turned to keep looking at the same place as it swayed made distances about 11% long before it did (2026-12-19), and comes within 1% since, as one that slides without turning does. A slide is still the surer way: with no turning, there is nothing to take out.
 
 `coaching.update()` gives the advice for this moment, `{ topic, words, progress }`, or `null` when there is nothing to say. It is settled in time: a topic must be wanted for a moment (a second, for most; the advice to slow down comes at once) before it is shown, and stays at least two seconds, so it does not flicker as the tracking's state wavers. `progress` runs from 0 to 1 while distances are being measured, and is `null` otherwise.
 

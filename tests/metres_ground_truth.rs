@@ -186,10 +186,23 @@ struct Take {
 
 impl Take {
     fn swaying() -> Self {
+        // `QUAR_LEVER=x,y,z`: the accelerometer elsewhere (camera's axes, metres).
+        let lever: Vec<f64> = std::env::var("QUAR_LEVER")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .collect();
         Take {
             hand: Hand::Swaying,
             seconds: 10.0,
-            accel: AccelModel::iphone(),
+            accel: AccelModel {
+                lever: if lever.len() == 3 {
+                    Vec3::new(lever[0], lever[1], lever[2])
+                } else {
+                    AccelModel::iphone().lever
+                },
+                ..AccelModel::iphone()
+            },
             every_ms: 1000.0 / 60.0,
             anchor_at: Some(1.5),
             covered: None,
@@ -481,6 +494,20 @@ fn report() {
             after
                 .map(|after| format!(", after {after:.3}"))
                 .unwrap_or_default(),
+        );
+        let lever = session.tracker.metres_lever();
+        println!(
+            "{:34} the accelerometer found at ({:.4}, {:.4}, {:.4}), truly at {:?}{}",
+            "",
+            lever.x,
+            lever.y,
+            lever.z,
+            take.accel.lever,
+            if take.accel.reversed {
+                " (read reversed)"
+            } else {
+                ""
+            }
         );
         if std::env::var("QUAR_STRETCHES").is_ok() {
             for (at, per_unit, agreement) in &session.stretches {

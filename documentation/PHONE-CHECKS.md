@@ -11,8 +11,9 @@ one that adds the tutorial on models, check 18 from the one that sets
 things put down on a dashed outline on the floor once it is found, check
 19 from the one that keeps the measure of distances from changing while
 the phone is aimed (the evening of 17 December), check 20 from the one
-that adds moving, turning and sizing with the fingers, and check 21 from
-the one that adds the distance check. Check 30 is for a computer first:
+that adds moving, turning and sizing with the fingers, check 21 from
+the one that adds the distance check, and check 35 from the one that finds
+where the accelerometer sits (19 December). Check 30 is for a computer first:
 the skill in the Claude app and in Codex. Headsets have a list of their
 own, for when there is one to hand: `headset.md`.
 
@@ -976,6 +977,29 @@ On a Quest, in its browser: does the first trigger pull put the track down
 where the controller points? Do the thumbsticks drive it (left to go,
 right to steer, right is right) and a grip drift? Can you start the race
 from the panel in the view?
+
+### 35. Distances with the phone turned as it sways (the iPhone)
+
+New on 2026-12-19 and not yet tried on a phone: the engine works out where
+the phone's accelerometer sits from its camera, and takes its swing out of
+the measure of distances. Until now a phone turned as it was swayed (to
+keep the sheet in view, say) measured long; in simulation 10 to 11%, and on
+the iPhone the A4 sheet read 33.0 cm for 29.7 (check 19). In simulation it
+now reads within 1% either way of swaying.
+
+<https://engine.quar.pro/tutorials/try/coaching-and-measuring.html>
+
+- Reload the page first, so that the new engine is the one that runs.
+- Lay the A4 sheet on the table, as before. Start, and this time sway the
+  phone as comes naturally, turning it to keep the sheet in view, until
+  the page says it measures in metres.
+- Mark the sheet's long side from above each end, as in check 19, three
+  or four times. What does it read each time (29.7 cm is right), and does
+  "Times measured again" stay at 0?
+- Then reload, slide the phone without turning it, and mark the sheet
+  again the same way. Do the two ways of moving now read the same?
+- If you have the time: check 21's distance check with the printed sheet,
+  swaying both ways. Its card says how far off the phone's distances are.
 
 ## When something goes wrong
 

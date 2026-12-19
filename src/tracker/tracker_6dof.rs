@@ -946,6 +946,15 @@ impl Tracker6DoF {
         self.metres.reversed()
     }
 
+    /// Where the accelerometer has been found to sit from the camera, in
+    /// the camera's axes (X right, Y down, Z ahead), in metres, with the
+    /// sign the readings come with (reversed where they are, as WebKit's):
+    /// its swing about the camera as the phone turns is taken out of the
+    /// measure of metres.
+    pub fn metres_lever(&self) -> Vec3 {
+        self.metres.lever()
+    }
+
     /// How many times, since the world was put in metres, the part of the
     /// map the tracker stood on was measured again and made larger or
     /// smaller (`FrameReport::metres_again`).

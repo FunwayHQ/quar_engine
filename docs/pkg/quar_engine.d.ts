@@ -658,6 +658,14 @@ export class Tracker6DoFHandle {
    */
   hit_test_ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): any;
   /**
+   * Where the accelerometer has been found to sit from the camera,
+   * `[x, y, z]` in metres in the camera's axes (X right, Y down, Z
+   * ahead), with the sign the readings come with (reversed in WebKit):
+   * the measure of metres takes out its swing about the camera as the
+   * phone turns. `[0, 0, 0]` until a stretch has been compared.
+   */
+  metres_lever(): Float64Array;
+  /**
    * Ask for a place of the world to be kept where it is: `x`, `y`, `z`
    * in world coordinates, as `hit_test` gives a landing's `position`.
    * Returns the anchor's number (undefined for a position that is not
@@ -1246,6 +1254,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_hit_test: (a: number, b: number, c: number) => any;
   readonly tracker6dofhandle_hit_test_ray: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => any;
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
+  readonly tracker6dofhandle_metres_lever: (a: number) => [number, number];
   readonly tracker6dofhandle_metres_measured_again: (a: number) => number;
   readonly tracker6dofhandle_metres_per_unit: (a: number) => number;
   readonly tracker6dofhandle_metres_progress: (a: number) => number;

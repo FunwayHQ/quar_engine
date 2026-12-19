@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Distance check", "description": "Checks a phone's AR distances in its browser against a printed QR code of known size: how wide the code comes out by the phone's metres, and how far off distances to it are.", "url": "https://engine.quar.pro/distance-check.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=55eabda8cc">
+  <link rel="stylesheet" href="assets/quar.css?v=58fa97e81c">
   <style>
     /* The sheet is taller than it is wide: shown whole, on its own white. */
     .start-target img {
@@ -157,14 +157,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=55eabda8cc" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=58fa97e81c" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
-    } from './assets/quar-demo.js?v=55eabda8cc';
-    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=55eabda8cc';
+    } from './assets/quar-demo.js?v=58fa97e81c';
+    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=58fa97e81c';
 
     // The browser's AR has a picture with every frame; reading it back costs
     // a few milliseconds, so it is looked at ten times a second, as the QR
@@ -545,7 +545,6 @@
       // and the outline goes with the world until the code is placed again.
       session.onRescale((factor) => {
         check.rescaled();
-        measuredAt = -Infinity;
         const at = outline.geometry.attributes.position;
         for (let i = 0; i < at.array.length; i += 1) at.array[i] *= factor;
         at.needsUpdate = true;
@@ -560,6 +559,16 @@
         }
         toldUntil = performance.now() + TOLD_MS;
         wasInMetres = inMetres;
+        // Measured again at once: on the engine in a worker this comes with
+        // the worker's answer, between frames, and until the next frame the
+        // last measure, of the sightings set aside, stood beside the new
+        // sizes (in the site test, 780 sightings in the engine's own units
+        // reported as metres).
+        const now = performance.now();
+        measuredAt = now;
+        measure = check.measure(codeWidth());
+        showCheck(now);
+        showDetails(now);
       });
       $('restart').addEventListener('click', startAfresh);
       // For the site's tests, and a look from the browser's console.

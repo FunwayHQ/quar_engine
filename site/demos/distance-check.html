@@ -504,7 +504,6 @@ three: yes
       // and the outline goes with the world until the code is placed again.
       session.onRescale((factor) => {
         check.rescaled();
-        measuredAt = -Infinity;
         const at = outline.geometry.attributes.position;
         for (let i = 0; i < at.array.length; i += 1) at.array[i] *= factor;
         at.needsUpdate = true;
@@ -519,6 +518,16 @@ three: yes
         }
         toldUntil = performance.now() + TOLD_MS;
         wasInMetres = inMetres;
+        // Measured again at once: on the engine in a worker this comes with
+        // the worker's answer, between frames, and until the next frame the
+        // last measure, of the sightings set aside, stood beside the new
+        // sizes (in the site test, 780 sightings in the engine's own units
+        // reported as metres).
+        const now = performance.now();
+        measuredAt = now;
+        measure = check.measure(codeWidth());
+        showCheck(now);
+        showDetails(now);
       });
       $('restart').addEventListener('click', startAfresh);
       // For the site's tests, and a look from the browser's console.

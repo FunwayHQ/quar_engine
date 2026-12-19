@@ -360,6 +360,9 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     waiting: tracker.metres_waiting_for(),
     progress: tracker.metres_progress(),
     perUnit: tracker.metres_per_unit(),
+    // Where the accelerometer was found to sit from the camera (an engine
+    // from before 2026-12-19 does not say).
+    lever: typeof tracker.metres_lever === 'function' ? Array.from(tracker.metres_lever()) : null,
   } : null;
   const gyroUse = plan && gyro ? {
     status: tracker.gyro_status(),
@@ -1233,6 +1236,10 @@ function reportMetres(shown, frames, log) {
     log(`  Measured again at frame ${i} (${seconds(i)} s): the part of the map the camera was on, with the camera, made ${shown.results[i].report.metres_applied.toFixed(3)} times as large.`);
   }
   log(`  ${stretches.length} stretches of two seconds compared with the accelerometer, ${agreed.length} agreeing (correlation 0.9 or more).`);
+  if (m.lever && m.lever.some((v) => v !== 0)) {
+    const [x, y, z] = m.lever.map((v) => (v * 100).toFixed(1));
+    log(`  The accelerometer was found at ${x} cm across, ${y} cm down and ${z} cm ahead of the camera, in the camera's axes, with the sign the readings came with (reversed in WebKit).`);
+  }
   if (process.env.QUAR_STRETCHES) {
     for (const s of stretches) log(`    frame ${String(s.i).padStart(3)} (${seconds(s.i).padStart(5)} s): ${s.perUnit.toFixed(3).padStart(7)} m per unit, agreement ${s.agreement.toFixed(3)}${s.lag === undefined ? '' : `, the readings ${s.lag.toFixed(1)} ms later`}`);
   }

@@ -158,6 +158,7 @@ export const tracker6dofhandle_gyro_waiting_for: (a: number) => [number, number]
 export const tracker6dofhandle_hit_test: (a: number, b: number, c: number) => any;
 export const tracker6dofhandle_hit_test_ray: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => any;
 export const tracker6dofhandle_map_point_count: (a: number) => number;
+export const tracker6dofhandle_metres_lever: (a: number) => [number, number];
 export const tracker6dofhandle_metres_measured_again: (a: number) => number;
 export const tracker6dofhandle_metres_per_unit: (a: number) => number;
 export const tracker6dofhandle_metres_progress: (a: number) => number;

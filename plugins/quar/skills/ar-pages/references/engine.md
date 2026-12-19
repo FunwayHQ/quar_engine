@@ -285,7 +285,10 @@ field of view let go of all of them.
   anchors (`frame_report().metres_applied` gives the factor, as when the
   world was put in metres, and `metres_again` is true;
   `metres_measured_again()` counts). `set_scale` afterwards takes the
-  world out of metres.
+  world out of metres. `metres_lever()` is where the engine has found the
+  accelerometer to sit from the camera (`[x, y, z]`, metres, the camera's
+  axes, with the sign the readings come with), whose swing as the phone
+  turns it takes out of the measure.
 - `get_map_points()`, `get_settled_map_points()`: the map's points, flat.
 
 ## When something misbehaves

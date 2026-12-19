@@ -2133,6 +2133,9 @@ test.describe('the distance check', () => {
     // 25, 96 and 158 s in (the last two with other work on the machine, the
     // motion readings coming 7 to 12 a second). What varies is the engine's
     // metres, not the check: its two measures agree within a thousandth.
+    // With the accelerometer's place found (2026-12-19), 0.993 by both, put
+    // in metres 47 s in; two runs at once on this Mac had the motion readings
+    // 110 to 140 ms apart and never measured in the four minutes allowed.
     expect(now.byWidth).toBeGreaterThan(0.9);
     expect(now.byWidth).toBeLessThan(1.1);
     expect(now.byDistance).toBeGreaterThan(0.9);
