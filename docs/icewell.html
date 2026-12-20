@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Icewell", "description": "Icewell, ice fishing in AR in the phone's browser: a hole in the ice on your floor, a lake under it, and twelve kinds of fish to catch with a swipe, a strike and a reel you wind with a finger.", "url": "https://engine.quar.pro/icewell.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=f66976eec5">
+  <link rel="stylesheet" href="assets/quar.css?v=25061707a2">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -524,20 +524,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f66976eec5" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=25061707a2" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth,
-    } from './assets/quar-demo.js?v=f66976eec5';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=f66976eec5';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=f66976eec5';
+    } from './assets/quar-demo.js?v=25061707a2';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=25061707a2';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=25061707a2';
     import {
       Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
       REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
-    } from './assets/quar-icewell.js?v=f66976eec5';
+    } from './assets/quar-icewell.js?v=25061707a2';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;

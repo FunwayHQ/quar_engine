@@ -50,6 +50,10 @@ import type { MediaPipeFiles } from '../modules/face';
 import { Hands, HandOccluder, HAND_JOINT_NAMES, HAND_SIZE, registerHandsAFrame, aframeHands, HANDS_AFRAME_COMPONENTS } from '../modules/hands';
 import type { Hand, HandJointName, HandsCamera } from '../modules/hands';
 import { Sky, SkyLayer, SkyMask, SKY_GLSL, registerSkyAFrame, aframeSky, aframeSkyMask, SKY_AFRAME_COMPONENTS } from '../modules/sky';
+import {
+  Geo, ASSUMED_PHONE_HEIGHT, distanceBetween, bearingBetween, placeAlong, declination, magneticField, sunPosition,
+} from '../modules/geo';
+import type { GeoDetails, GeoHere, GeoPlacing, GeoState, GeoHeadingFrom } from '../modules/geo';
 import type { SkyDetails, SkyFrame } from '../modules/sky';
 import type { ARCameraFrame, BackdropMode, WasmTracker6DoF } from '../index';
 
@@ -1023,4 +1027,74 @@ export function theCameraPictureInStep(
   const shown: BackdropMode | undefined = session.details?.backdrop;
   void ARSession.create({ renderer, scene, camera, stage, engine: loadEngine, backdrop: mode ?? 'frame' });
   void shown;
+}
+
+/** "Places on a map: an optional module". */
+export async function placesOnAMap(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+  const session = await ARSession.create({
+    renderer, scene, camera, stage, engine: loadEngine,
+    phoneHeight: 1.4,
+  });
+
+  const geo = await Geo.create({
+    session,
+    standIn: { latitude: 51.47787, longitude: -0.00147, heading: 25 },
+  });
+
+  const flag = new THREE.Mesh(
+    new THREE.ConeGeometry(0.1, 0.4),
+    new THREE.MeshStandardMaterial({ color: '#9a4fd8' }),
+  );
+  scene.add(flag);
+  geo.place(flag, { latitude: 51.4779, longitude: -0.0015, above: 0.2 });
+
+  startButton.onclick = () => {
+    const started = session.start();
+    geo.start();
+    return started;
+  };
+
+  session.onFrame(() => {
+    if (!geo.ready) return;
+    const north = geo.north;
+    const far = geo.distanceTo({ latitude: 51.4779, longitude: -0.0015 });
+    console.log(north, far);
+  });
+
+  // What the paragraphs after it say.
+  const state: GeoState = geo.state;
+  const stopChanges = geo.onChange(() => undefined);
+  const here: GeoHere | null = geo.here;
+  const turn = geo.northTurn;
+  if (turn) flag.quaternion.fromArray(turn);
+  const facing: number | null = geo.worldHeading ?? geo.heading;
+  const east = geo.directionOf(90);
+  const bearing: number | null = geo.bearingOf([1, 0, 0]);
+  const spreads = [geo.headingSpread, geo.placeSpread, geo.metresPerUnit];
+  const from: GeoHeadingFrom = geo.headingFrom;
+  const there = geo.toWorld({ latitude: 51.4779, longitude: -0.0015 }, { above: 1 });
+  const back = geo.toPlace([0, -1.4, -2]);
+  const way = [geo.bearingTo({ latitude: 40.7128, longitude: -74.006 }), geo.directionTo({ latitude: 40.7128, longitude: -74.006 })];
+  const placing: GeoPlacing = geo.place(new THREE.Group(), { latitude: 51.478, longitude: -0.0014, whenUnknown: 'stay' });
+  placing.moveTo({ latitude: 51.4781, longitude: -0.0014 }, 0.5);
+  placing.remove();
+  const { compassOverruled, walked, fixesKept }: GeoDetails = geo.details;
+  const eased = await Geo.create({ session, ease: 0.3 });
+  eased.stop();
+  eased.close();
+  stopChanges();
+  const greatCircle = [
+    distanceBetween({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 1 }),
+    bearingBetween({ latitude: 0, longitude: 0 }, { latitude: 1, longitude: 0 }),
+    placeAlong({ latitude: 0, longitude: 0 }, 90, 1000).latitude,
+    declination(51.5, 0, new Date()),
+    magneticField(51.5, 0).declination,
+    sunPosition(51.5, 0, new Date()).elevation,
+    ASSUMED_PHONE_HEIGHT,
+  ];
+  void [state, here, facing, east, bearing, spreads, from, there, back, way, compassOverruled, walked, fixesKept, greatCircle];
 }

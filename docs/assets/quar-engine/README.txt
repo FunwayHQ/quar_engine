@@ -1677,6 +1677,118 @@ scene's mask for materials of the page's own. The site's sky demo
 headless Chromium, with a real park's panorama as the camera's picture and
 MediaPipe on the processor. Neither has been tried on a phone.
 
+## Places on a map: an optional module
+
+`quar-geo.js` is a fourth file of its own, built from `src/modules/geo/` by
+`npm run build:site` into `docs/assets/`, with its declarations
+(`quar-geo.d.ts`). It lays the AR session's world on the map, so that a
+thing given a latitude and longitude stands at that place on the ground
+the session has found, and stays there as the person walks. It needs no
+model and nothing from another server: the phone's GPS and compass, and the
+World Magnetic Model (2025 to 2030) for the difference between magnetic and
+true north, written into the module. A page that does not load it never
+asks for the person's location.
+
+```typescript
+import * as THREE from 'three';
+import { ARSession } from './quar-sdk.js';
+import { Geo } from './quar-geo.js';
+
+const session = await ARSession.create({
+  renderer, scene, camera, stage, engine: loadEngine,
+  phoneHeight: 1.4,
+});
+
+// Made before the tap, like the session. In the desktop preview, which has
+// neither GPS nor compass, it stands in for both at the place given.
+const geo = await Geo.create({
+  session,
+  standIn: { latitude: 51.47787, longitude: -0.00147, heading: 25 },
+});
+
+// A flag at a place given by its latitude and longitude, on the ground
+// there; hidden until where it goes is known.
+const flag = new THREE.Mesh(
+  new THREE.ConeGeometry(0.1, 0.4),
+  new THREE.MeshStandardMaterial({ color: '#9a4fd8' }),
+);
+scene.add(flag);
+geo.place(flag, { latitude: 51.4779, longitude: -0.0015, above: 0.2 });
+
+// From the tap: the session first, and the location beside it, without
+// waiting (the browser asks the person whether the page may know where
+// they are).
+startButton.onclick = () => {
+  const started = session.start();
+  geo.start();
+  return started;
+};
+
+session.onFrame(() => {
+  if (!geo.ready) return;
+  // Which way north is, and how far the flag is, for a readout.
+  const north = geo.north; // a level unit vector in the session's world
+  const far = geo.distanceTo({ latitude: 51.4779, longitude: -0.0015 });
+  console.log(north, far);
+});
+```
+
+- **What it listens to**: the GPS (`watchPosition`, with high accuracy),
+  and the compass: Chrome's absolute orientation
+  (`deviceorientationabsolute`) or Safari's `webkitCompassHeading`, which
+  iOS hands over once the person has allowed the motion sensors (the
+  session asks for them at the tap). Each GPS fix and each compass reading
+  is paired with the pose the session tracked at the same moment.
+- **How the world is laid on the map** (`Alignment`): one fit of four
+  numbers, which way north is in the world, where its origin is east and
+  north of the first fix, and, on QUAR's engine, the world's size, held to
+  the session's own measure as far as that deserves (metres from the
+  accelerometer, the phone's height, or a guess). Each fix counts as far as
+  its accuracy says; the compass counts as far as its readings agree. Once
+  the phone has walked some metres between fixes, the walk says which way
+  north is, and where it plainly disagrees with the compass (a compass near
+  steel, a car or a magnet), the compass is left out
+  (`details.compassOverruled`). Fixes are kept for five minutes.
+- **What it gives**: `state` ('off', 'asking', 'waiting', 'ready',
+  'refused', 'unavailable') and `ready`, `onChange`; `here` (where the
+  camera is, with how far it may be out), `north`, `northTurn` (a turn that
+  points a thing's -Z north), `worldHeading`, `heading` (which way the
+  camera looks), `directionOf(bearing)`, `bearingOf(direction)`,
+  `headingSpread`, `placeSpread`, `headingFrom` ('compass', 'walk',
+  'both', 'stand-in'), `metresPerUnit`; `toWorld(place, { above })` and
+  `toPlace(position)` between the map and the world nearby (within 5 km);
+  `distanceTo`, `bearingTo` and `directionTo` for places far off (great
+  circles); `details` for a readout.
+- **Things kept at places**: `place(thing, { latitude, longitude, above,
+  whenUnknown })` moves `thing` (anything with a `position`) there each
+  frame, gliding over `ease` seconds (0.6 unless given) as the fit gets
+  better, on the floor the session has found where there is one, else the
+  phone's height (`phoneHeight`, or `ASSUMED_PHONE_HEIGHT`, 1.4 m) below
+  where the phone started; hidden while where it
+  goes is not known, unless `whenUnknown` is 'stay'. It returns a placing
+  with `moveTo` and `remove`. For something put down in the session (where
+  a ring lands), hold it with the session and note its place with
+  `toPlace`: the session keeps it against the room better than the map can.
+  On another visit, `place` stands it again, as near its old spot as the
+  GPS and the compass allow, a few metres.
+- **A new world**: when the session's world begins afresh or is levelled,
+  the fit begins again (the last fix carried over, with an accuracy that
+  grows with its age); a rescale (`onRescale`) is followed. `stop()` stops
+  listening, `close()` lets everything go.
+- **Also exported**: `distanceBetween`, `bearingBetween`, `placeAlong`
+  (great circles), `declination(latitude, longitude, date)` and
+  `magneticField` (the World Magnetic Model), and `sunPosition(latitude,
+  longitude, date)`, the Sun's azimuth and elevation.
+
+The site's three demos (`signposts.html`, `notes-here.html`,
+`treasure-hunt.html`) and the tutorial "Things at places on a map" run on
+it, in the site's tests in headless Chromium with the GPS and the compass
+emulated: on the engine in the made-up room, on the emulated WebXR phone,
+and in the desktop preview. None has been tried on a phone or out of doors.
+Where a thing stands is as right as the GPS: a few metres out of doors at
+best, tens of metres indoors. There is no visual positioning: nothing is
+recognised from the place itself.
+
 ## Modules
 
 ### IMU (`imu/`)

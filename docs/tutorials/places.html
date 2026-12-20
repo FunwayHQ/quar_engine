@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Things at places on a map: QUAR tutorials</title>
+  <meta name="description" content="Out of doors, pins left on the ground by latitude and longitude, found again on another visit, and an arrow that points north, with QUAR&#x27;s location module.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/places.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Things at places on a map: QUAR tutorials">
+  <meta property="og:description" content="Out of doors, pins left on the ground by latitude and longitude, found again on another visit, and an arrow that points north, with QUAR&#x27;s location module.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/places.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Things at places on a map", "description": "Out of doors, pins left on the ground by latitude and longitude, found again on another visit, and an arrow that points north, with QUAR's location module.", "url": "https://engine.quar.pro/tutorials/places.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 14, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=25061707a2">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=25061707a2">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=25061707a2">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 14 of 26</p><h1>Things at places on a map</h1><p class="lesson-lede">Out of doors, pins left on the ground by latitude and longitude, found again on another visit, and an arrow that points north, with QUAR's location module.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/places.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM12 4h1v1h-1zM15 4h1v1h-1zM17 4h2v1h-2zM21 4h1v1h-1zM26 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM17 5h2v1h-2zM22 5h5v1h-5zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h2v1h-2zM17 6h2v1h-2zM20 6h1v1h-1zM23 6h1v1h-1zM25 6h3v1h-3zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM15 7h2v1h-2zM18 7h1v1h-1zM20 7h1v1h-1zM22 7h1v1h-1zM24 7h2v1h-2zM27 7h2v1h-2zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM17 8h1v1h-1zM19 8h3v1h-3zM25 8h1v1h-1zM28 8h1v1h-1zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h4v1h-4zM19 9h2v1h-2zM22 9h2v1h-2zM27 9h1v1h-1zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM13 11h2v1h-2zM17 11h1v1h-1zM19 11h2v1h-2zM22 11h1v1h-1zM26 11h3v1h-3zM4 12h1v1h-1zM7 12h8v1h-8zM16 12h1v1h-1zM18 12h1v1h-1zM21 12h1v1h-1zM24 12h1v1h-1zM26 12h1v1h-1zM28 12h2v1h-2zM32 12h1v1h-1zM34 12h3v1h-3zM4 13h1v1h-1zM9 13h1v1h-1zM12 13h1v1h-1zM14 13h6v1h-6zM21 13h3v1h-3zM25 13h3v1h-3zM32 13h3v1h-3zM4 14h2v1h-2zM7 14h1v1h-1zM10 14h3v1h-3zM15 14h1v1h-1zM17 14h1v1h-1zM19 14h2v1h-2zM24 14h2v1h-2zM27 14h1v1h-1zM30 14h1v1h-1zM32 14h3v1h-3zM36 14h1v1h-1zM4 15h1v1h-1zM6 15h1v1h-1zM9 15h1v1h-1zM11 15h1v1h-1zM13 15h2v1h-2zM17 15h1v1h-1zM19 15h1v1h-1zM22 15h3v1h-3zM26 15h3v1h-3zM31 15h1v1h-1zM34 15h3v1h-3zM5 16h1v1h-1zM7 16h1v1h-1zM10 16h1v1h-1zM13 16h2v1h-2zM17 16h1v1h-1zM21 16h1v1h-1zM30 16h1v1h-1zM35 16h2v1h-2zM8 17h2v1h-2zM11 17h2v1h-2zM15 17h1v1h-1zM17 17h2v1h-2zM21 17h7v1h-7zM29 17h1v1h-1zM31 17h1v1h-1zM33 17h1v1h-1zM5 18h1v1h-1zM7 18h2v1h-2zM10 18h2v1h-2zM19 18h1v1h-1zM21 18h1v1h-1zM23 18h2v1h-2zM30 18h1v1h-1zM33 18h1v1h-1zM6 19h1v1h-1zM12 19h2v1h-2zM15 19h3v1h-3zM20 19h1v1h-1zM24 19h1v1h-1zM26 19h1v1h-1zM29 19h1v1h-1zM31 19h1v1h-1zM33 19h2v1h-2zM36 19h1v1h-1zM4 20h1v1h-1zM6 20h2v1h-2zM10 20h2v1h-2zM15 20h2v1h-2zM18 20h2v1h-2zM22 20h1v1h-1zM24 20h1v1h-1zM26 20h7v1h-7zM5 21h2v1h-2zM9 21h1v1h-1zM12 21h1v1h-1zM14 21h1v1h-1zM19 21h1v1h-1zM21 21h3v1h-3zM30 21h1v1h-1zM32 21h1v1h-1zM34 21h3v1h-3zM4 22h4v1h-4zM9 22h2v1h-2zM12 22h2v1h-2zM16 22h10v1h-10zM27 22h1v1h-1zM31 22h1v1h-1zM33 22h2v1h-2zM36 22h1v1h-1zM4 23h1v1h-1zM8 23h2v1h-2zM11 23h1v1h-1zM17 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM29 23h2v1h-2zM32 23h5v1h-5zM5 24h2v1h-2zM8 24h3v1h-3zM13 24h8v1h-8zM22 24h2v1h-2zM28 24h1v1h-1zM31 24h1v1h-1zM33 24h1v1h-1zM36 24h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM14 25h2v1h-2zM21 25h1v1h-1zM26 25h2v1h-2zM32 25h3v1h-3zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM10 26h3v1h-3zM15 26h1v1h-1zM18 26h1v1h-1zM23 26h3v1h-3zM27 26h1v1h-1zM29 26h2v1h-2zM33 26h4v1h-4zM4 27h1v1h-1zM8 27h2v1h-2zM14 27h2v1h-2zM18 27h2v1h-2zM21 27h1v1h-1zM23 27h2v1h-2zM28 27h2v1h-2zM34 27h2v1h-2zM4 28h3v1h-3zM8 28h1v1h-1zM10 28h1v1h-1zM12 28h3v1h-3zM17 28h1v1h-1zM27 28h6v1h-6zM35 28h2v1h-2zM12 29h5v1h-5zM18 29h4v1h-4zM25 29h2v1h-2zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h2v1h-2zM4 30h7v1h-7zM12 30h1v1h-1zM15 30h1v1h-1zM18 30h2v1h-2zM21 30h1v1h-1zM23 30h3v1h-3zM27 30h2v1h-2zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h3v1h-3zM21 31h2v1h-2zM24 31h1v1h-1zM27 31h2v1h-2zM32 31h5v1h-5zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h4v1h-4zM18 32h4v1h-4zM24 32h1v1h-1zM26 32h7v1h-7zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h1v1h-1zM18 33h1v1h-1zM20 33h3v1h-3zM26 33h2v1h-2zM29 33h1v1h-1zM31 33h1v1h-1zM33 33h4v1h-4zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM14 34h1v1h-1zM18 34h2v1h-2zM21 34h1v1h-1zM23 34h3v1h-3zM29 34h1v1h-1zM31 34h3v1h-3zM35 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM13 35h4v1h-4zM18 35h1v1h-1zM22 35h2v1h-2zM26 35h1v1h-1zM29 35h8v1h-8zM4 36h7v1h-7zM12 36h1v1h-1zM14 36h3v1h-3zM18 36h2v1h-2zM21 36h1v1h-1zM27 36h2v1h-2zM31 36h3v1h-3z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/places.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/places.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/places.html</p></div></aside><div class="lesson-text"><p>Everything so far has been placed in the session's world, which begins where the phone is when the session starts and is gone when it ends. A thing at a place on a map is placed by its latitude and longitude instead: it can be found again on another day, by another phone, or shared.</p>
+<p>QUAR's location module, <code>quar-geo.js</code>, lays the session's world on the map. The GPS says where the phone is, give or take a few metres, and the compass which way it faces, give or take a few degrees; the module puts these together with the tracking, which knows to a centimetre or two how the phone has moved. A page that shows nothing at places never loads it, and never asks the person where they are.</p>
+<p>This page is the floors page with an arrow in its ring that points north, and pins in place of boxes. A pin dropped is kept by its place on the map, and stood there again on the next visit.</p>
+<aside class="lesson-note"><p>GPS is a thing of the open sky. Indoors it may be tens of metres out, or have nothing to say, and a compass is pulled about by steel and wiring. Try this page out of doors.</p></aside>
+<h2 id="the-module">The module</h2>
+<p>It comes in the starter as <code>quar/quar-geo.js</code>, beside the session:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>import { Geo } from './quar/quar-geo.js';</code></pre></figure>
+<p>It is made from the session before the tap, like the session itself:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>const geo = await Geo.create({
+  session,
+  <span class="note">// The made-up room (?tracking=preview) has no GPS and no</span>
+  <span class="note">// compass: there the page pretends to stand at Greenwich,</span>
+  <span class="note">// facing 25 degrees east of north.</span>
+  standIn: { latitude: 51.47787, longitude: -0.00147, heading: 25 },
+});</code></pre></figure>
+<p>The made-up room has no GPS and no compass, so a page can give a stand-in: a place to pretend to be at, and which way the room's view faces at the start. The module uses it only there.</p>
+<h2 id="asked-for-from-the-tap">Asked for from the tap</h2>
+<p>The browser asks the person whether the page may know where they are, and only a tap can bring the question up. So both are begun in the tap: the session first, then the module, before anything is awaited.</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>$('start-btn').addEventListener('click', async () =&gt; {
+  $('start-btn').disabled = true;
+  $('start-error').hidden = true;
+  <span class="note">// Both from the tap: the session first, then the GPS and the</span>
+  <span class="note">// compass, which the browser asks the person about.</span>
+  const started = session.start();
+  geo.start();
+  try {
+    await started;
+  } catch (err) {
+    geo.stop();
+    $('start-error').textContent = err.message;
+    $('start-error').hidden = false;
+    $('start-btn').disabled = false;
+    return;
+  }
+  bringBack();
+  $('start').hidden = true;
+  $('actions').hidden = false;
+});</code></pre></figure>
+<p><code>geo.state</code> says how far it has got: <code>asking</code> while the browser asks, <code>waiting</code> for the first GPS fix and the compass, <code>ready</code> once it knows where the world is on the map and which way north is, <code>refused</code> or <code>unavailable</code> if it never will. The hint says so:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>const GEO_WORDS = {
+  asking: 'Allow the page to know where you are.',
+  waiting: 'Finding where you are. Hold the phone up, '
+    + 'or take a few steps.',
+  refused: 'The page may not know where you are. Allow '
+    + 'location for this site in the browser\'s settings.',
+  unavailable: 'This browser cannot say where it is.',
+};
+
+function showHint() {
+  let words = GEO_WORDS[geo.state] ?? '';
+  if (!words &amp;&amp; hit === null) {
+    words = 'Point at the ground and move the phone slowly '
+      + 'from side to side.';
+  }
+  if (!words) words = nearestPin();
+  if ($('hint').textContent !== words) $('hint').textContent = words;
+  $('hint').hidden = words === '';
+}</code></pre></figure>
+<p>On an iPhone the compass comes with the motion sensors that the session asks for in the same tap. On an Android phone Chrome gives it without asking.</p>
+<h2 id="north">North</h2>
+<p><code>geo.north</code> is which way north is in the session's world: a level direction, or null until it is known. The arrow lies in the ring and is turned about up to point there:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// An arrow that lies in the ring and points north. Drawn in the</span>
+<span class="note">// XY plane, then laid flat: its tip along -Z.</span>
+const shape = new THREE.Shape();
+shape.moveTo(0, 0.07);
+shape.lineTo(0.025, -0.035);
+shape.lineTo(0, -0.015);
+shape.lineTo(-0.025, -0.035);
+shape.closePath();
+const arrow = new THREE.Mesh(
+  new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({
+    color: 0xff7a6b, side: THREE.DoubleSide,
+  }),
+);
+arrow.visible = false;
+scene.add(arrow);</code></pre></figure>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>function pointNorth() {
+  <span class="note">// geo.north: which way north is in the world, level, or null.</span>
+  const north = geo.north;
+  arrow.visible = hit !== null &amp;&amp; north !== null;
+  if (!arrow.visible) return;
+  arrow.position.fromArray(hit.position);
+  arrow.position.y += 0.002; <span class="note">// just above the ring</span>
+  arrow.rotation.set(0, Math.atan2(-north[0], -north[2]), 0);
+  arrow.scale.setScalar(1 / geo.metresPerUnit);
+}</code></pre></figure>
+<p>The arrow is sized by <code>geo.metresPerUnit</code>, the metres in one of the world's units. On the browser's own AR the world is in metres already. On the QUAR engine it is in metres once the engine has measured them, and until then the module measures the world's size itself against the GPS as the person walks.</p>
+<p>The page aims as the floors page does:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>const UP = new THREE.Vector3(0, 1, 0);
+let hit = null; <span class="note">// level ground under the middle of the view</span>
+
+session.onFrame(() =&gt; {
+  const landing = session.hitTest();
+  hit = landing &amp;&amp; !landing.upright ? landing : null;
+  ring.visible = hit !== null;
+  if (hit) {
+    ring.position.fromArray(hit.position);
+    const normal = new THREE.Vector3().fromArray(hit.normal);
+    ring.quaternion.setFromUnitVectors(UP, normal);
+  }
+  pointNorth();
+  sizePins();
+  $('drop-btn').disabled = hit === null || !geo.ready;
+  showHint();
+});</code></pre></figure>
+<h2 id="dropping-a-pin">Dropping a pin</h2>
+<p>A pin stands on its foot, like the boxes:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>function makePin() {
+  const pin = new THREE.Group();
+  const stick = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.006, 0.006, 0.3, 12),
+    new THREE.MeshStandardMaterial({ color: 0xdddddd }),
+  );
+  stick.position.y = 0.15; <span class="note">// the pin's origin at its foot</span>
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.03, 24, 12),
+    new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+  );
+  head.position.y = 0.3;
+  pin.add(stick, head);
+  pin.scale.setScalar(1 / geo.metresPerUnit);
+  return pin;
+}
+
+<span class="note">// A pin the map stands is not held, so the session does not size</span>
+<span class="note">// it as the world grows: it is sized here, a metre being</span>
+<span class="note">// geo.metresPerUnit of the world's units.</span>
+function sizePins() {
+  for (const { pin, placing } of pins) {
+    if (placing) pin.scale.setScalar(1 / geo.metresPerUnit);
+  }
+}</code></pre></figure>
+<p><code>geo.toPlace(position)</code> gives the latitude and longitude of a place in the world. The pin is held where the ring is, as a box would be: right now the ring is right to a centimetre or two, where the GPS is a few metres out. Its place on the map is kept on the phone:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>const KEY = 'places-pins';
+const pins = []; <span class="note">// { pin, place, placing }</span>
+
+function drop() {
+  if (!hit || !geo.ready) return;
+  <span class="note">// Its latitude and longitude, from where it is in the world.</span>
+  const place = geo.toPlace(hit.position);
+  const pin = makePin();
+  pin.position.fromArray(hit.position);
+  scene.add(pin);
+  <span class="note">// Here and now, the ring is right to a centimetre or two,</span>
+  <span class="note">// and the GPS only to a few metres: hold it where it is.</span>
+  session.hold(pin);
+  pins.push({ pin, place, placing: null });
+  save();
+}
+
+function save() {
+  const places = pins.map(({ place }) =&gt; ({
+    latitude: place.latitude, longitude: place.longitude,
+  }));
+  localStorage.setItem(KEY, JSON.stringify(places));
+}</code></pre></figure>
+<h2 id="on-another-visit">On another visit</h2>
+<p><code>geo.place(thing, place)</code> keeps a thing at a place on the map: the module moves it there every frame, on the ground, and hides it while it cannot say where that is. The pins kept are stood up again as the session starts:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// On another visit, the map stands each pin at its place.</span>
+function bringBack() {
+  let kept = [];
+  try {
+    kept = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+  } catch {
+    kept = [];
+  }
+  for (const place of kept) {
+    const pin = makePin();
+    scene.add(pin);
+    <span class="note">// Hidden until where the world is on the map is known.</span>
+    const placing = geo.place(pin, place);
+    pins.push({ pin, place, placing });
+  }
+}</code></pre></figure>
+<p>A pin found again this way is as far out as the GPS was each time, a few metres, so it may stand a little apart from where it was dropped. The more the person walks, the more fixes the module has, and the better it knows where the world is.</p>
+<p><code>geo.distanceTo(place)</code> and <code>geo.bearingTo(place)</code> give how far a place is, in metres, and which way, in degrees from north, which the hint puts in words:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code>function nearestPin() {
+  let nearest = null;
+  for (const { place } of pins) {
+    const far = geo.distanceTo(place);
+    if (far !== null &amp;&amp; (!nearest || far &lt; nearest.far)) {
+      nearest = { far, bearing: geo.bearingTo(place) };
+    }
+  }
+  if (!nearest) return 'The red arrow points north.';
+  const way = ['north', 'north-east', 'east', 'south-east',
+    'south', 'south-west', 'west', 'north-west'];
+  const point = way[Math.round(nearest.bearing / 45) % 8];
+  const far = nearest.far &lt; 10 ? nearest.far.toFixed(1)
+    : Math.round(nearest.far);
+  return `The nearest pin is ${far} m to the ${point}.`;
+}</code></pre></figure>
+<p>When the engine begins its world afresh, the held pins mean nothing there, but their places on the map still do:</p>
+<figure class="cut"><figcaption>places.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A new world (the engine starts afresh): a held pin means</span>
+<span class="note">// nothing there, but its place on the map still does.</span>
+session.onReset(() =&gt; {
+  for (const one of pins) {
+    if (one.placing) continue;
+    session.release(one.pin);
+    one.placing = geo.place(one.pin, one.place);
+  }
+});</code></pre></figure>
+<h2 id="try-it">Try it</h2>
+<p>In the made-up room (<code>?tracking=preview</code>) the page stands in for Greenwich: drop a pin on the floor, reload, start again, and it stands where it was. On a phone, go outside, allow the page to know where you are, and wait for the arrow. Drop a pin, walk away, and come back to it on another day.</p>
+<details class="whole-page"><summary>The whole page, <code>places.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;Things at places on a map&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="hint" hidden&gt;&lt;/p&gt;
+      &lt;div id="actions" hidden&gt;
+        &lt;button id="drop-btn" type="button" disabled&gt;Drop a pin&lt;/button&gt;
+        &lt;button id="clear-btn" type="button"&gt;Clear&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+
+    &lt;div id="start"&gt;
+      &lt;h1&gt;Things at places on a map&lt;/h1&gt;
+      &lt;p&gt;Out of doors, point the phone at the ground and drop a pin.
+        It stays at its place on the map, for your next visit too.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+    import { Geo } from './quar/quar-geo.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 200);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    <span class="note">// An arrow that lies in the ring and points north. Drawn in the</span>
+    <span class="note">// XY plane, then laid flat: its tip along -Z.</span>
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.07);
+    shape.lineTo(0.025, -0.035);
+    shape.lineTo(0, -0.015);
+    shape.lineTo(-0.025, -0.035);
+    shape.closePath();
+    const arrow = new THREE.Mesh(
+      new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xff7a6b, side: THREE.DoubleSide,
+      }),
+    );
+    arrow.visible = false;
+    scene.add(arrow);
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () =&gt; {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      <span class="note">// How high the phone is held, until it measures distances.</span>
+      phoneHeight: 1.4,
+    });
+
+    const geo = await Geo.create({
+      session,
+      <span class="note">// The made-up room (?tracking=preview) has no GPS and no</span>
+      <span class="note">// compass: there the page pretends to stand at Greenwich,</span>
+      <span class="note">// facing 25 degrees east of north.</span>
+      standIn: { latitude: 51.47787, longitude: -0.00147, heading: 25 },
+    });
+    window.ar = { THREE, renderer, scene, camera, session, geo };
+
+    const UP = new THREE.Vector3(0, 1, 0);
+    let hit = null; <span class="note">// level ground under the middle of the view</span>
+
+    session.onFrame(() =&gt; {
+      const landing = session.hitTest();
+      hit = landing &amp;&amp; !landing.upright ? landing : null;
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        const normal = new THREE.Vector3().fromArray(hit.normal);
+        ring.quaternion.setFromUnitVectors(UP, normal);
+      }
+      pointNorth();
+      sizePins();
+      $('drop-btn').disabled = hit === null || !geo.ready;
+      showHint();
+    });
+
+    function pointNorth() {
+      <span class="note">// geo.north: which way north is in the world, level, or null.</span>
+      const north = geo.north;
+      arrow.visible = hit !== null &amp;&amp; north !== null;
+      if (!arrow.visible) return;
+      arrow.position.fromArray(hit.position);
+      arrow.position.y += 0.002; <span class="note">// just above the ring</span>
+      arrow.rotation.set(0, Math.atan2(-north[0], -north[2]), 0);
+      arrow.scale.setScalar(1 / geo.metresPerUnit);
+    }
+
+    const GEO_WORDS = {
+      asking: 'Allow the page to know where you are.',
+      waiting: 'Finding where you are. Hold the phone up, '
+        + 'or take a few steps.',
+      refused: 'The page may not know where you are. Allow '
+        + 'location for this site in the browser\'s settings.',
+      unavailable: 'This browser cannot say where it is.',
+    };
+
+    function showHint() {
+      let words = GEO_WORDS[geo.state] ?? '';
+      if (!words &amp;&amp; hit === null) {
+        words = 'Point at the ground and move the phone slowly '
+          + 'from side to side.';
+      }
+      if (!words) words = nearestPin();
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    function makePin() {
+      const pin = new THREE.Group();
+      const stick = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.006, 0.006, 0.3, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdddddd }),
+      );
+      stick.position.y = 0.15; <span class="note">// the pin's origin at its foot</span>
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.03, 24, 12),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+      );
+      head.position.y = 0.3;
+      pin.add(stick, head);
+      pin.scale.setScalar(1 / geo.metresPerUnit);
+      return pin;
+    }
+
+    <span class="note">// A pin the map stands is not held, so the session does not size</span>
+    <span class="note">// it as the world grows: it is sized here, a metre being</span>
+    <span class="note">// geo.metresPerUnit of the world's units.</span>
+    function sizePins() {
+      for (const { pin, placing } of pins) {
+        if (placing) pin.scale.setScalar(1 / geo.metresPerUnit);
+      }
+    }
+
+    const KEY = 'places-pins';
+    const pins = []; <span class="note">// { pin, place, placing }</span>
+
+    function drop() {
+      if (!hit || !geo.ready) return;
+      <span class="note">// Its latitude and longitude, from where it is in the world.</span>
+      const place = geo.toPlace(hit.position);
+      const pin = makePin();
+      pin.position.fromArray(hit.position);
+      scene.add(pin);
+      <span class="note">// Here and now, the ring is right to a centimetre or two,</span>
+      <span class="note">// and the GPS only to a few metres: hold it where it is.</span>
+      session.hold(pin);
+      pins.push({ pin, place, placing: null });
+      save();
+    }
+
+    function save() {
+      const places = pins.map(({ place }) =&gt; ({
+        latitude: place.latitude, longitude: place.longitude,
+      }));
+      localStorage.setItem(KEY, JSON.stringify(places));
+    }
+
+    <span class="note">// On another visit, the map stands each pin at its place.</span>
+    function bringBack() {
+      let kept = [];
+      try {
+        kept = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+      } catch {
+        kept = [];
+      }
+      for (const place of kept) {
+        const pin = makePin();
+        scene.add(pin);
+        <span class="note">// Hidden until where the world is on the map is known.</span>
+        const placing = geo.place(pin, place);
+        pins.push({ pin, place, placing });
+      }
+    }
+
+    function nearestPin() {
+      let nearest = null;
+      for (const { place } of pins) {
+        const far = geo.distanceTo(place);
+        if (far !== null &amp;&amp; (!nearest || far &lt; nearest.far)) {
+          nearest = { far, bearing: geo.bearingTo(place) };
+        }
+      }
+      if (!nearest) return 'The red arrow points north.';
+      const way = ['north', 'north-east', 'east', 'south-east',
+        'south', 'south-west', 'west', 'north-west'];
+      const point = way[Math.round(nearest.bearing / 45) % 8];
+      const far = nearest.far &lt; 10 ? nearest.far.toFixed(1)
+        : Math.round(nearest.far);
+      return `The nearest pin is ${far} m to the ${point}.`;
+    }
+
+    <span class="note">// A new world (the engine starts afresh): a held pin means</span>
+    <span class="note">// nothing there, but its place on the map still does.</span>
+    session.onReset(() =&gt; {
+      for (const one of pins) {
+        if (one.placing) continue;
+        session.release(one.pin);
+        one.placing = geo.place(one.pin, one.place);
+      }
+    });
+
+    function removeAll() {
+      for (const one of pins) {
+        if (one.placing) one.placing.remove();
+        else session.release(one.pin);
+        scene.remove(one.pin);
+      }
+      pins.length = 0;
+    }
+
+    $('drop-btn').addEventListener('click', drop);
+    $('clear-btn').addEventListener('click', () =&gt; {
+      removeAll();
+      save();
+    });
+    session.onSelect(() =&gt; {
+      if (!session.can.overlay) drop();
+    });
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      <span class="note">// Both from the tap: the session first, then the GPS and the</span>
+      <span class="note">// compass, which the browser asks the person about.</span>
+      const started = session.start();
+      geo.start();
+      try {
+        await started;
+      } catch (err) {
+        geo.stop();
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      bringBack();
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() =&gt; {
+      removeAll();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) =&gt; {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>The demos go further: <a href="../signposts.html">signposts</a> to the world's cities from where you stand, <a href="../notes-here.html">notes</a> left at places for the next visit, and <a href="../treasure-hunt.html">a treasure hunt</a> round a room, a garden or a park.</p>
+<p>Next: photos and video of what the person sees.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="picture.html" rel="prev"><span>Before</span>A picture, or a label round a bottle</a><a class="lesson-step-link after" href="photos-and-video.html" rel="next"><span>Next</span>Photos and video</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="../architecture/">How QUAR is built</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

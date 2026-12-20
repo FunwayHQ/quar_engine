@@ -1,0 +1,588 @@
+title: A treasure hunt
+lede: Five chests hidden round you, in this room, a garden or a park. Walk about: the page says warmer or colder, a chest comes up out of the ground once you are close, and a tap opens it. Share the hunt, and a friend can play it at the same place.
+description: A treasure hunt in AR in the phone's browser: five chests hidden in a room, a garden or a park, warmer or colder as you walk, opened with a tap, and shared by a link.
+note: Not yet tried on a phone. Uses the camera, the motion sensor and, out of doors, where you are. Nothing leaves this device unless you share the hunt.
+three: yes
+
+<style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* Where the chests go: three choices before hiding them. */
+    .area-choice {
+      flex-basis: 100%;
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .area-choice .btn[aria-pressed="true"] {
+      background: var(--violet);
+      border-color: var(--violet);
+      color: #fff;
+    }
+
+    /* Warmer and colder in the hint's own colours. */
+    .hint[data-warmth="warm"] {
+      color: var(--amber);
+    }
+
+    .hint[data-warmth="cold"] {
+      color: #a6d4ff;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Found</dt><dd id="found">0 of 5</dd></div>
+        <div id="near-reading" hidden><dt>Nearest</dt><dd id="nearest"></dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>The hunt</dt><dd id="hunt">Not hidden yet</dd></div>
+        <div><dt>Show the way</dt><dd><button class="btn" type="button" id="way-btn" role="switch" aria-checked="false">Off</button></dd></div>
+        <div><dt>Where you are</dt><dd data-geo="state">Not started</dd></div>
+        <div><dt>North from</dt><dd data-geo="north">Not yet</dd></div>
+        <div><dt>Compass</dt><dd data-geo="compass">None heard</dd></div>
+        <div><dt>GPS</dt><dd data-geo="fixes">None</dd></div>
+        <div><dt>Place known</dt><dd data-geo="place">Not yet</dd></div>
+        <div><dt>The ring is on</dt><dd id="aim">Nothing yet</dd></div>
+        <div><dt>Level</dt><dd id="level">Not yet</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Sound</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button></dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+      </dl>
+      <p>In a room the chests are hidden within a few metres of the ring, and need no GPS. In a garden they are 8 to 20 metres from where you stand, in a park 20 to 60, put where the phone's GPS and compass say: each comes up once you are within a few metres of it, since the GPS can be that far out.</p>
+      <p>A hunt in a garden or a park is kept on this phone, and shared as a link that holds its place: whoever opens it there finds the same five chests.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="area-choice" id="area-choice" role="group" aria-label="Where to hide the treasure">
+        <button class="btn" type="button" data-area="room" aria-pressed="true">This room</button>
+        <button class="btn" type="button" data-area="garden" aria-pressed="false">A garden</button>
+        <button class="btn" type="button" data-area="park" aria-pressed="false">A park</button>
+      </div>
+      <button class="btn btn-primary" type="button" id="hide-btn" disabled>Hide the treasure</button>
+      <button class="btn btn-primary" type="button" id="open-btn" hidden>Open it</button>
+      <button class="btn" type="button" id="share-hunt-btn" hidden>Share this hunt</button>
+      <button class="btn" type="button" id="again-btn" hidden>Hide them again</button>
+    </footer>
+    <p class="said" id="said" role="status"></p>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
+      landingOn, levelLabel,
+      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
+    } from './assets/quar-demo.js?v=0';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
+    import { Chest, CHEST, WayArrow, fontsReady, PlacesSounds } from './assets/quar-places.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+
+    const CHESTS = 5;
+    /** Each area: how far from the middle the chests are hidden (metres), and how near one must come for a chest to come up. */
+    const AREAS = {
+      room: { name: 'this room', from: 0.9, to: 2.2, reveal: 1.2, onTheMap: false },
+      garden: { name: 'a garden', from: 8, to: 20, reveal: 4, onTheMap: true },
+      park: { name: 'a park', from: 20, to: 60, reveal: 8, onTheMap: true },
+    };
+    const AREA_KEY = 'quar-treasure-area';
+    const HUNT_KEY = 'quar-treasure-hunt';
+    /** A hunt hidden further off than this is somewhere else. */
+    const ELSEWHERE_M = 1000;
+    /** `?seed=` hides the same hunt every time (for tests). */
+    const SEED = Number(new URLSearchParams(location.search).get('seed')) || null;
+    const PHONE_HEIGHT = 1.4;
+    const VIEW_DISTANCE = 2;
+
+    let THREE, session, camera, scene, renderer, geo, places, coaching, light, sounds, arrow;
+    let reticle, up;
+    let hit = null;
+    let area = localStorage.getItem(AREA_KEY) in AREAS ? localStorage.getItem(AREA_KEY) : 'room';
+    /** The hunt: `{ area, seed, origin }` (origin a place on the map, or null in a room). */
+    let hunt = null;
+    /** The chests hidden: `{ chest, holder, placing, place, at, found, opened }`. */
+    let chests = [];
+    let shared = huntFromAddress();
+    let warmth = { at: 0, far: null, word: '' };
+    let showWay = false;
+    let allFoundAt = 0;
+    let drawn = 0;
+    let since = performance.now();
+
+    /** A hunt shared by a link: `#hunt=garden.1234.51.47787.-0.00147`. */
+    function huntFromAddress() {
+      const match = /#hunt=(garden|park)\.(\d{1,6})\.(-?\d+(?:\.\d+)?)\.(-?\d+(?:\.\d+)?)$/.exec(location.hash);
+      if (!match) return null;
+      const origin = { latitude: Number(match[3]), longitude: Number(match[4]) };
+      if (Math.abs(origin.latitude) > 90 || Math.abs(origin.longitude) > 180) return null;
+      return { area: match[1], seed: Number(match[2]), origin, found: [] };
+    }
+
+    function keptHunt() {
+      try {
+        const kept = JSON.parse(localStorage.getItem(HUNT_KEY) || 'null');
+        if (!kept || !(kept.area in AREAS) || !AREAS[kept.area].onTheMap || !Number.isFinite(kept.seed) || !kept.origin) return null;
+        return { ...kept, found: Array.isArray(kept.found) ? kept.found.filter((i) => Number.isInteger(i)) : [] };
+      } catch {
+        return null;
+      }
+    }
+
+    function keepHunt() {
+      if (!hunt || !AREAS[hunt.area].onTheMap) return;
+      const found = chests.map((c, i) => (c.opened ? i : -1)).filter((i) => i >= 0);
+      localStorage.setItem(HUNT_KEY, JSON.stringify({ area: hunt.area, seed: hunt.seed, origin: hunt.origin, found }));
+    }
+
+    /** A random number from a seed, the same on every phone (mulberry32). */
+    function seeded(seed) {
+      let s = seed >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    /** Where each chest is, from the hunt's seed: a bearing (degrees) and a distance (metres) from the middle, spread round it. */
+    function spots(seed, which) {
+      const random = seeded(seed);
+      const { from, to } = AREAS[which];
+      const start = random() * 360;
+      return Array.from({ length: CHESTS }, (_, i) => ({
+        bearing: (start + (i * 360) / CHESTS + (random() - 0.5) * 40 + 360) % 360,
+        distance: from + (to - from) * Math.sqrt(random()),
+        turn: random() * 360,
+      }));
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = ground ? { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance } : null;
+      setText('aim', ground ? landingOn(session, ground).words : 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.003 * size);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        reticle.scale.setScalar(size);
+      }
+      reticle.visible = Boolean(hit) && !hunt && area === 'room';
+    }
+
+    /** Whether a spot in a room lies beyond, or close by, a wall found: no chest is hidden in a wall. */
+    function behindAWall(from, spot, size) {
+      for (const surface of session.surfaces) {
+        if (!surface.upright) continue;
+        const n = new THREE.Vector3().fromArray(surface.normal);
+        const c = new THREE.Vector3().fromArray(surface.centre);
+        const a = from.clone().sub(c).dot(n);
+        const b = spot.clone().sub(c).dot(n);
+        if (Math.abs(a) > 6 * size) continue;
+        if (Math.sign(a) !== Math.sign(b) || Math.abs(b) < 0.35 * size) return true;
+      }
+      return false;
+    }
+
+    function makeChest(i) {
+      const chest = new Chest(THREE, { seed: (hunt.seed * 7 + i * 13) % 9973 + 1 });
+      const holder = new THREE.Group();
+      holder.name = `chest-${i}`;
+      holder.add(chest.object);
+      scene.add(holder);
+      return { chest, holder, placing: null, place: null, at: null, found: false, opened: false };
+    }
+
+    /** The treasure hidden, in the area chosen, from `seed` (and a hunt's place, for one shared). */
+    function hide(seed = SEED ?? Math.floor(Math.random() * 99999) + 1, from = null) {
+      const which = from ? from.area : area;
+      if (which === 'room' && !hit) return;
+      if (AREAS[which].onTheMap && !geo.ready) return;
+      forget();
+      const origin = AREAS[which].onTheMap ? (from ? from.origin : (({ latitude, longitude }) => ({ latitude, longitude }))(geo.here)) : null;
+      hunt = { area: which, seed, origin };
+      light();
+      const list = spots(seed, which);
+      if (which === 'room') {
+        const size = sizeFor(hit.distance);
+        const middle = hit.position.clone();
+        const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        // Spots round the ring in the floor's own directions: not through a wall found.
+        const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up).normalize();
+        list.forEach((s, i) => {
+          const one = makeChest(i);
+          let spot = null;
+          for (let tries = 0; tries < 8 && !spot; tries += 1) {
+            const turn = ((s.bearing + tries * 47) * Math.PI) / 180;
+            const way = ahead.clone().applyAxisAngle(up, -turn);
+            const reach = (s.distance * (1 - (tries % 4) * 0.12)) * size;
+            const at = middle.clone().addScaledVector(way, reach);
+            // Not where the person stands: it would come up at once.
+            const clear = at.clone().sub(eye).projectOnPlane(up).length() > AREAS.room.reveal * 1.3 * size;
+            if ((clear && !behindAWall(middle, at, size)) || tries === 7) spot = at;
+          }
+          one.holder.position.copy(spot);
+          const towards = middle.clone().sub(spot).projectOnPlane(up);
+          one.holder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), towards.lengthSq() > 1e-9 ? towards.normalize() : new THREE.Vector3(0, 0, 1));
+          one.holder.scale.setScalar(size);
+          session.hold(one.holder);
+          one.at = spot.clone();
+          chests.push(one);
+        });
+      } else {
+        const opened = from?.found ?? [];
+        list.forEach((s, i) => {
+          const one = makeChest(i);
+          one.place = places.placeAlong(origin, s.bearing, s.distance);
+          one.toMiddle = (s.bearing + 180) % 360;
+          one.placing = geo.place(one.holder, one.place);
+          if (opened.includes(i)) {
+            one.found = true;
+            one.opened = true;
+            one.chest.open(true);
+          }
+          chests.push(one);
+        });
+        keepHunt();
+      }
+      warmth = { at: performance.now(), far: null, word: '' };
+      sounds.wake();
+      sounds.play('knock');
+      setText('hunt', `${chests.length} chests in ${AREAS[which].name}, hunt ${seed}`);
+      showActions();
+    }
+
+    function forget() {
+      for (const one of chests) {
+        if (one.placing) one.placing.remove();
+        session.release(one.holder);
+        scene.remove(one.holder);
+      }
+      chests = [];
+      hunt = null;
+      allFoundAt = 0;
+      showActions();
+    }
+
+    function showActions() {
+      $('area-choice').hidden = Boolean(hunt);
+      $('hide-btn').hidden = Boolean(hunt);
+      $('again-btn').hidden = !hunt;
+      $('share-hunt-btn').hidden = !hunt || !AREAS[hunt.area].onTheMap;
+      for (const button of $('area-choice').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.area === area));
+      setText('found', `${chests.filter((c) => c.opened).length} of ${CHESTS}`);
+    }
+
+    /** How far each chest is from the camera, along the ground, in metres. */
+    function distances() {
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      return chests.map((one) => {
+        if (hunt.area !== 'room') {
+          const far = geo.ready ? geo.distanceTo(one.place) : null;
+          return { far, way: geo.ready ? geo.directionTo(one.place) : null };
+        }
+        const d = one.holder.position.clone().sub(eye);
+        d.y = 0;
+        return { far: d.length() / one.holder.scale.x, way: d.lengthSq() > 1e-12 ? d.normalize().toArray() : null };
+      });
+    }
+
+    function open(one) {
+      if (!one || one.opened || !one.found) return;
+      one.opened = true;
+      one.chest.open();
+      sounds.wake();
+      sounds.play('open');
+      keepHunt();
+      const count = chests.filter((c) => c.opened).length;
+      setText('said', count === CHESTS ? 'All five chests found!' : `Chest opened: ${count} of ${CHESTS} found.`);
+      if (count === CHESTS) {
+        allFoundAt = performance.now();
+        setTimeout(() => sounds.play('all'), 900);
+      }
+      showActions();
+    }
+
+    /** The chest a line of sight meets first, if any is up. */
+    function chestAlong(origin, direction) {
+      const ray = new THREE.Ray(new THREE.Vector3().fromArray(origin), new THREE.Vector3().fromArray(direction));
+      let best = null;
+      for (const one of chests) {
+        if (!one.found || !one.chest.object.visible || !one.holder.visible) continue;
+        one.chest.object.updateMatrixWorld();
+        const inverse = one.chest.object.matrixWorld.clone().invert();
+        const local = ray.clone().applyMatrix4(inverse);
+        const [min, max] = one.chest.box;
+        const box = new THREE.Box3(new THREE.Vector3(...min).addScalar(-0.04), new THREE.Vector3(...max).addScalar(0.04));
+        const met = local.intersectBox(box, new THREE.Vector3());
+        if (!met) continue;
+        const far = met.applyMatrix4(one.chest.object.matrixWorld).distanceTo(ray.origin);
+        if (!best || far < best.far) best = { one, far };
+      }
+      return best?.one ?? null;
+    }
+
+    function onFrame({ tracked, delta }) {
+      drawn += 1;
+      const now = performance.now();
+      const dt = Math.min(0.1, delta || 0);
+      for (const one of chests) {
+        // A chest on the map faces where the hunt began.
+        if (one.placing && geo.ready) {
+          const way = geo.directionOf(one.toMiddle);
+          if (way) one.holder.rotation.set(0, Math.atan2(way[0], way[2]), 0);
+          one.holder.scale.setScalar(1 / geo.metresPerUnit);
+        }
+        one.chest.update(dt);
+      }
+      if (tracked) {
+        showTracking(session);
+        aim();
+        coaching.options = hunt ? { depth: false } : { surfaces: area === 'room' ? 'level' : null };
+        const advice = coaching.update();
+        const where = area !== 'room' || (hunt && hunt.area !== 'room') ? geoAdvice(geo) : '';
+        let words = '';
+        let warm = '';
+        let nearestOpenable = null;
+        if (hunt) {
+          const all = distances();
+          let nearest = null;
+          all.forEach(({ far, way }, i) => {
+            const one = chests[i];
+            if (far === null) return;
+            const reveal = AREAS[hunt.area].reveal;
+            if (!one.found && far < reveal) {
+              one.found = true;
+              one.chest.reveal();
+              sounds.wake();
+              sounds.play('reveal');
+              setText('said', 'A chest! Tap it to open it.');
+            }
+            if (one.found && !one.opened && far < reveal * 1.6 && (!nearestOpenable || far < nearestOpenable.far)) nearestOpenable = { one, far };
+            if (!one.found && (!nearest || far < nearest.far)) nearest = { far, way, i };
+          });
+          const left = chests.filter((c) => !c.opened).length;
+          $('near-reading').hidden = !nearest;
+          if (nearest) setText('nearest', distanceWords(nearest.far));
+          const elsewhere = hunt.origin && geo.ready && geo.distanceTo(hunt.origin) > ELSEWHERE_M;
+          if (elsewhere) {
+            words = `This hunt was hidden ${distanceWords(geo.distanceTo(hunt.origin))} to the ${bearingWords(geo.bearingTo(hunt.origin))} of here.`;
+          } else if (left === 0) {
+            words = 'All five found! Hide them again for another hunt.';
+          } else if (nearestOpenable) {
+            words = 'A chest! Tap it, or press Open it.';
+          } else if (nearest) {
+            // Warmer or colder: by how the distance to the nearest chest has changed over the last second and a half.
+            if (warmth.far === null) warmth = { at: now, far: nearest.far, word: '' };
+            else if (now - warmth.at > 1500) {
+              const change = nearest.far - warmth.far;
+              const step = hunt.area === 'room' ? 0.15 : 1.5;
+              warmth.word = change < -step ? 'warmer' : change > step ? 'colder' : warmth.word;
+              warmth = { at: now, far: nearest.far, word: warmth.word };
+            }
+            const hot = nearest.far < AREAS[hunt.area].reveal * 2;
+            words = hot ? 'Very warm! A chest is close by.'
+              : warmth.word === 'warmer' ? 'Warmer…' : warmth.word === 'colder' ? 'Colder…'
+                : `Walk about to find the chests: ${left} still hidden.`;
+            warm = hot || warmth.word === 'warmer' ? 'warm' : warmth.word === 'colder' ? 'cold' : '';
+          }
+          arrow.follow(camera, showWay && nearest && nearest.way && !elsewhere ? nearest.way : null, nearest ? distanceWords(nearest.far) : '',
+            hunt.area === 'room' ? (chests[0]?.holder.scale.x ?? 1) : 1 / geo.metresPerUnit);
+        } else {
+          arrow.follow(camera, null);
+          words = area === 'room'
+            ? (!hit ? 'Point the camera at the floor in the middle of the room.' : 'Hide the treasure round the ring.')
+            : `Stand in the middle of ${AREAS[area].name} and hide the treasure.`;
+        }
+        showHint(advice, { aim: where || words, otherwise: words });
+        $('hint').dataset.warmth = !advice && !where ? warm : '';
+        $('hide-btn').disabled = area === 'room' ? !hit : !geo.ready;
+        $('open-btn').hidden = !nearestOpenable;
+        openable = nearestOpenable?.one ?? null;
+      }
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showGeoDetails(geo);
+      drawn = 0;
+      since = now;
+    }
+    let openable = null;
+
+    const ready = prepareSession({ capture: true, far: 400, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, scene, renderer } = prepared);
+      await prepareGeo(prepared);
+      ({ geo, places } = prepared);
+      await fontsReady();
+      wireCapture(session);
+      light = prepareRenderer(THREE, renderer, scene);
+      up = new THREE.Vector3(0, 1, 0);
+      sounds = new PlacesSounds();
+      arrow = new WayArrow(THREE);
+      scene.add(arrow.object);
+
+      scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x3a2d40, 1.4));
+      const key = new THREE.DirectionalLight(0xfff2dd, 2.2);
+      key.position.set(-1.5, 3, 2);
+      scene.add(key);
+
+      reticle = new THREE.Group();
+      const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+      reticle.add(new THREE.Mesh(new THREE.RingGeometry(0.2, 0.24, 48).rotateX(-Math.PI / 2), ringMaterial));
+      reticle.add(new THREE.Mesh(new THREE.CircleGeometry(0.03, 20).rotateX(-Math.PI / 2), ringMaterial));
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+
+      // A tap on a chest that is up opens it.
+      const stage = session.stage;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        press = isThePages(event.target) ? null : { x: event.clientX, y: event.clientY, at: performance.now(), id: event.pointerId };
+      });
+      stage.addEventListener('pointerup', (event) => {
+        const was = press;
+        press = null;
+        if (!was || was.id !== event.pointerId || !hunt || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), performance.now() - was.at)) return;
+        const rect = stage.getBoundingClientRect();
+        const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+        if (sight) open(chestAlong(sight.origin, sight.direction));
+      });
+      // On a headset the trigger hides the treasure, then opens a chest it points at (or the nearest that is up).
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!hunt) {
+          hide();
+          return;
+        }
+        const pointer = session.pointer();
+        open((pointer && chestAlong(pointer.origin, pointer.direction)) || openable);
+      });
+
+      for (const button of $('area-choice').querySelectorAll('button')) {
+        button.addEventListener('click', () => {
+          area = button.dataset.area;
+          localStorage.setItem(AREA_KEY, area);
+          showActions();
+        });
+      }
+      $('hide-btn').addEventListener('click', () => {
+        // A hunt in a garden or a park kept from before, at the same place: played on.
+        const kept = keptHunt();
+        if (kept && kept.area === area && geo.ready && geo.distanceTo(kept.origin) < AREAS[area].to) hide(kept.seed, kept);
+        else hide();
+      });
+      $('open-btn').addEventListener('click', () => open(openable));
+      $('again-btn').addEventListener('click', () => {
+        if (hunt && AREAS[hunt.area].onTheMap) localStorage.removeItem(HUNT_KEY);
+        forget();
+      });
+      $('share-hunt-btn').addEventListener('click', async () => {
+        if (!hunt || !hunt.origin) return;
+        const address = `${location.origin}${location.pathname}#hunt=${hunt.area}.${hunt.seed}.${hunt.origin.latitude.toFixed(6)}.${hunt.origin.longitude.toFixed(6)}`;
+        try {
+          if (navigator.share) await navigator.share({ title: 'A treasure hunt', text: `Five chests hidden in ${AREAS[hunt.area].name}. Come and find them.`, url: address });
+          else {
+            await navigator.clipboard.writeText(address);
+            setText('said', 'The hunt\'s link is copied.');
+          }
+        } catch {
+          // Shared nowhere: let go.
+        }
+      });
+      $('way-btn').addEventListener('click', () => {
+        showWay = !showWay;
+        $('way-btn').setAttribute('aria-checked', String(showWay));
+        setText('way-btn', showWay ? 'On' : 'Off');
+      });
+      $('sound-btn').addEventListener('click', () => {
+        sounds.on = !sounds.on;
+        $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+        setText('sound-btn', sounds.on ? 'On' : 'Off');
+      });
+
+      // For the tests and the console.
+      prepared.huntNow = () => ({
+        area,
+        hunt: hunt ? { ...hunt } : null,
+        geo: geo.state,
+        ring: reticle.visible ? reticle.position.toArray() : null,
+        chests: chests.map((one) => ({
+          position: one.holder.position.toArray(),
+          scale: one.holder.scale.x,
+          held: session.holds(one.holder),
+          located: one.placing ? one.holder.visible : session.located(one.holder),
+          found: one.found,
+          opened: one.opened,
+          shown: one.chest.object.visible,
+          risen: one.chest.shown,
+          place: one.place,
+        })),
+        arrow: arrow.object.visible,
+        allFound: allFoundAt > 0,
+      });
+      prepared.hideFrom = (seed, from) => hide(seed, from);
+      prepared.openChest = (i) => open(chests[i]);
+      prepared.chestPoint = (i) => {
+        const one = chests[i];
+        one.chest.object.updateMatrixWorld();
+        return new THREE.Vector3(0, CHEST.height * 0.6, 0).applyMatrix4(one.chest.object.matrixWorld).toArray();
+      };
+      return prepared;
+    });
+
+    wireSessionStart(ready, {
+      start: startWithGeo,
+      started() {
+        forget();
+        // A hunt shared by a link is hidden as soon as where you are is known.
+        if (shared) {
+          area = shared.area;
+          const wait = setInterval(() => {
+            if (!session.running) return clearInterval(wait);
+            if (!geo.ready || hunt) return;
+            hide(shared.seed, shared);
+            shared = null;
+            clearInterval(wait);
+          }, 250);
+        }
+      },
+      ended: forget,
+    });
+</script>

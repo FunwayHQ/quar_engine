@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Things at places on a map</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=25061707a2" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="drop-btn" type="button" disabled>Drop a pin</button>
+        <button id="clear-btn" type="button">Clear</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>Things at places on a map</h1>
+      <p>Out of doors, point the phone at the ground and drop a pin.
+        It stays at its place on the map, for your next visit too.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=25061707a2';
+    import { Geo } from '../../assets/quar-geo.js?v=25061707a2';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 200);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // An arrow that lies in the ring and points north. Drawn in the
+    // XY plane, then laid flat: its tip along -Z.
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.07);
+    shape.lineTo(0.025, -0.035);
+    shape.lineTo(0, -0.015);
+    shape.lineTo(-0.025, -0.035);
+    shape.closePath();
+    const arrow = new THREE.Mesh(
+      new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xff7a6b, side: THREE.DoubleSide,
+      }),
+    );
+    arrow.visible = false;
+    scene.add(arrow);
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=25061707a2');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=25061707a2',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=25061707a2',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // How high the phone is held, until it measures distances.
+      phoneHeight: 1.4,
+    });
+
+    const geo = await Geo.create({
+      session,
+      // The made-up room (?tracking=preview) has no GPS and no
+      // compass: there the page pretends to stand at Greenwich,
+      // facing 25 degrees east of north.
+      standIn: { latitude: 51.47787, longitude: -0.00147, heading: 25 },
+    });
+    window.ar = { THREE, renderer, scene, camera, session, geo };
+
+    const UP = new THREE.Vector3(0, 1, 0);
+    let hit = null; // level ground under the middle of the view
+
+    session.onFrame(() => {
+      const landing = session.hitTest();
+      hit = landing && !landing.upright ? landing : null;
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        const normal = new THREE.Vector3().fromArray(hit.normal);
+        ring.quaternion.setFromUnitVectors(UP, normal);
+      }
+      pointNorth();
+      sizePins();
+      $('drop-btn').disabled = hit === null || !geo.ready;
+      showHint();
+    });
+
+    function pointNorth() {
+      // geo.north: which way north is in the world, level, or null.
+      const north = geo.north;
+      arrow.visible = hit !== null && north !== null;
+      if (!arrow.visible) return;
+      arrow.position.fromArray(hit.position);
+      arrow.position.y += 0.002; // just above the ring
+      arrow.rotation.set(0, Math.atan2(-north[0], -north[2]), 0);
+      arrow.scale.setScalar(1 / geo.metresPerUnit);
+    }
+
+    const GEO_WORDS = {
+      asking: 'Allow the page to know where you are.',
+      waiting: 'Finding where you are. Hold the phone up, '
+        + 'or take a few steps.',
+      refused: 'The page may not know where you are. Allow '
+        + 'location for this site in the browser\'s settings.',
+      unavailable: 'This browser cannot say where it is.',
+    };
+
+    function showHint() {
+      let words = GEO_WORDS[geo.state] ?? '';
+      if (!words && hit === null) {
+        words = 'Point at the ground and move the phone slowly '
+          + 'from side to side.';
+      }
+      if (!words) words = nearestPin();
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    function makePin() {
+      const pin = new THREE.Group();
+      const stick = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.006, 0.006, 0.3, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdddddd }),
+      );
+      stick.position.y = 0.15; // the pin's origin at its foot
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.03, 24, 12),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+      );
+      head.position.y = 0.3;
+      pin.add(stick, head);
+      pin.scale.setScalar(1 / geo.metresPerUnit);
+      return pin;
+    }
+
+    // A pin the map stands is not held, so the session does not size
+    // it as the world grows: it is sized here, a metre being
+    // geo.metresPerUnit of the world's units.
+    function sizePins() {
+      for (const { pin, placing } of pins) {
+        if (placing) pin.scale.setScalar(1 / geo.metresPerUnit);
+      }
+    }
+
+    const KEY = 'places-pins';
+    const pins = []; // { pin, place, placing }
+
+    function drop() {
+      if (!hit || !geo.ready) return;
+      // Its latitude and longitude, from where it is in the world.
+      const place = geo.toPlace(hit.position);
+      const pin = makePin();
+      pin.position.fromArray(hit.position);
+      scene.add(pin);
+      // Here and now, the ring is right to a centimetre or two,
+      // and the GPS only to a few metres: hold it where it is.
+      session.hold(pin);
+      pins.push({ pin, place, placing: null });
+      save();
+    }
+
+    function save() {
+      const places = pins.map(({ place }) => ({
+        latitude: place.latitude, longitude: place.longitude,
+      }));
+      localStorage.setItem(KEY, JSON.stringify(places));
+    }
+
+    // On another visit, the map stands each pin at its place.
+    function bringBack() {
+      let kept = [];
+      try {
+        kept = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+      } catch {
+        kept = [];
+      }
+      for (const place of kept) {
+        const pin = makePin();
+        scene.add(pin);
+        // Hidden until where the world is on the map is known.
+        const placing = geo.place(pin, place);
+        pins.push({ pin, place, placing });
+      }
+    }
+
+    function nearestPin() {
+      let nearest = null;
+      for (const { place } of pins) {
+        const far = geo.distanceTo(place);
+        if (far !== null && (!nearest || far < nearest.far)) {
+          nearest = { far, bearing: geo.bearingTo(place) };
+        }
+      }
+      if (!nearest) return 'The red arrow points north.';
+      const way = ['north', 'north-east', 'east', 'south-east',
+        'south', 'south-west', 'west', 'north-west'];
+      const point = way[Math.round(nearest.bearing / 45) % 8];
+      const far = nearest.far < 10 ? nearest.far.toFixed(1)
+        : Math.round(nearest.far);
+      return `The nearest pin is ${far} m to the ${point}.`;
+    }
+
+    // A new world (the engine starts afresh): a held pin means
+    // nothing there, but its place on the map still does.
+    session.onReset(() => {
+      for (const one of pins) {
+        if (one.placing) continue;
+        session.release(one.pin);
+        one.placing = geo.place(one.pin, one.place);
+      }
+    });
+
+    function removeAll() {
+      for (const one of pins) {
+        if (one.placing) one.placing.remove();
+        else session.release(one.pin);
+        scene.remove(one.pin);
+      }
+      pins.length = 0;
+    }
+
+    $('drop-btn').addEventListener('click', drop);
+    $('clear-btn').addEventListener('click', () => {
+      removeAll();
+      save();
+    });
+    session.onSelect(() => {
+      if (!session.can.overlay) drop();
+    });
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      // Both from the tap: the session first, then the GPS and the
+      // compass, which the browser asks the person about.
+      const started = session.start();
+      geo.start();
+      try {
+        await started;
+      } catch (err) {
+        geo.stop();
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      bringBack();
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      removeAll();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

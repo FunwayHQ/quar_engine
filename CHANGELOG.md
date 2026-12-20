@@ -201,6 +201,60 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Places on a map, a fourth optional module** (2026-12-20,
+  `docs/assets/quar-geo.js` and `quar-geo.d.ts`, built from
+  `sdk/src/modules/geo/`; 65 KB, 19 KB gzipped; the user's choices: "Build
+  it now", signposts to cities, notes left at a place and a treasure hunt,
+  "An optional module", and a tutorial). `Geo` lays the AR session's world
+  on the map from the phone's GPS (`watchPosition`) and compass (Chrome's
+  `deviceorientationabsolute`, Safari's `webkitCompassHeading`), each GPS
+  fix and compass reading paired with the pose the session tracked within
+  250 ms of it. One fit (`Alignment`) of north, the world's origin on the
+  map and, on the engine, the world's size (held to the session's own
+  measure: metres 10%, the phone's height 20%, a guess 70%), each fix
+  weighed by its accuracy; magnetic north put right to true north by the
+  World Magnetic Model 2025 (`wmm.ts`, written into the module); a walk of
+  some metres between fixes overrules a compass that plainly disagrees
+  with it (`WALK_OVERRULES_DEG` 12). `place(thing, { latitude, longitude,
+  above })` keeps a thing at a place on the ground the session has found,
+  gliding as the fit gets better; `toPlace`, `toWorld`, `north`,
+  `northTurn`, `distanceTo`, `bearingTo`, `directionTo`, `here`,
+  `details`; `sunPosition`, `declination`, great circles. In the desktop
+  preview it stands in for the GPS and the compass at a place given
+  (`standIn`). A page that does not load it never asks for the location.
+  The last fix is carried into a world begun afresh (its accuracy growing
+  0.5 m a second, for 30 s): a phone held still is told where it is once,
+  and the session levels its world after that.
+  - Three demos: **Signposts to cities** (`signposts.html`: eight cities
+    along their great circles with their distances, the Sun's board, a
+    compass rose, a home board), **Leave a note here** (`notes-here.html`:
+    notes kept on the device with their place, stood there again on
+    another visit, an arrow to the nearest) and **A treasure hunt**
+    (`treasure-hunt.html`: five chests in this room, a garden or a park,
+    warmer and colder, shared by a link). Their shapes and sounds are in
+    `docs/assets/quar-places.js`.
+  - A tutorial, **Things at places on a map** (`site/tutorials/places.md`,
+    page `places.html`, after the pictures): an arrow to north, pins
+    dropped and kept by their place, stood again on another visit; in the
+    starter, with `quar-geo.js`.
+  - Tested: 22 unit tests (the World Magnetic Model against NOAA's own
+    test values, great circles, the Sun, the compass on either browser,
+    the fit with a compass that lies, a walk, a rescale, a world begun
+    afresh, refused); in the site tests (the describe block "places on a map") the
+    three demos and the tutorial in the made-up room, on IWER's phone and
+    on the engine, with the GPS and the compass emulated (Playwright's
+    geolocation, `deviceorientationabsolute` sent by the page): the boards
+    within 1 degree of their great-circle bearings on IWER and 3 on the
+    engine, a garden's chests within 1.5 degrees, notes stood again within
+    0.1 m. Not yet tried on a phone or out of doors
+    (`documentation/PHONE-CHECKS.md`, check 41).
+  - Where it said QUAR had no AR tied to places on a map, the site now
+    says what it has: the landing page's questions (a new one, "Can it put
+    things at places on a map?") and its list of what works, the
+    comparisons with AR.js and with 8th Wall (8th Wall's pages read again
+    the same day: unchanged), the guide from 8th Wall, `llms.txt`, the
+    READMEs, the architecture page and the skill.
+
 - **QUAR Engine and AR.js, compared** (2026-12-20, `compare/ar-js.html`;
   the user's words: "I want to have a comparison with ar.js probably on a
   separate page"). A second comparison in the first one's mould, from
@@ -238,7 +292,13 @@ All notable changes to QUAR Engine are documented in this file.
   keep it in the repository), eight moments from the rocket, the door to
   the sea, Skidway, Feltway, Icewell and Glasswell as they run in their
   made-up room, said so beneath it. Its tests badge counts 675 Rust and
-  909 SDK tests (it said 673 and 798).
+  931 SDK tests (it said 673 and 798). The landing page shows the same
+  reel at the top of its Demos section, as a video of 0.3 MB
+  (`docs/assets/quar-demos.mp4` and its poster, made from the GIF by
+  `tests/site/video/landing-reel.sh`): fetched only once the section is in
+  view, playing only while it is, with a button to pause it, and still
+  until pressed where less motion is asked for. Its first view stays as
+  light as it was (a site test holds that the reel is not fetched there).
 - **How QUAR is built** (2026-12-20, `engine.quar.pro/architecture/`; the
   user's words: "a detailed technical architecture of Quar engine and Quar
   SDK and how the relate to each other", "the diagram for the website"). A

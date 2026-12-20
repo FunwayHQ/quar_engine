@@ -471,10 +471,11 @@ Say so plainly when a request runs into these; do not promise them:
   engine may take a table top for it.
 - Nothing is kept between visits: anchors, maps and placed things go when
   the page closes. There is no shared AR between phones, and no occlusion
-  of virtual things by real ones. Faces, hands and the sky come as
-  optional modules, new (faces seen working on an iPhone and an Android
-  phone, hands tried on a phone, the sky seen once at dusk), which this
-  skill does not set up yet (see [references/limits.md](references/limits.md)).
+  of virtual things by real ones. Faces, hands, the sky and places on a
+  map come as optional modules, new (faces seen working on an iPhone and
+  an Android phone, hands tried on a phone, the sky seen once at dusk,
+  places on a map not yet on a phone), which this skill does not set up
+  yet (see [references/limits.md](references/limits.md)).
 - WebXR has been tried on one Android phone, and A-Frame on that phone and
   an iPhone; photos on the engine only in a desktop browser; on a headset
   one demo (a Meta Quest 3), the rest only in an emulator.

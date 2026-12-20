@@ -1225,6 +1225,56 @@ controller points? Point a controller at the felt where the ball should
 go: does the dotted line follow it, and does the trigger putt it there?
 Does the panel's **Next hole** bring the next one up?
 
+### 41. Places on a map (either phone, out of doors)
+
+New on 2026-12-20 and not yet tried on a phone or out of doors: QUAR's
+location module (`quar-geo.js`), which lines the phone's GPS and compass
+up with the tracking, its three demos, and the tutorial "Things at places
+on a map". Checked only with the GPS and the compass emulated, on the
+engine in the made-up room, on an emulated phone and in the desktop
+preview. Go out of doors, away from cars and steel: the GPS is a few
+metres out at best, and a compass near metal points wrong. The browser
+asks whether the page may know where you are: allow it (on the iPhone it
+asks for the motion sensors too).
+
+<https://engine.quar.pro/signposts.html>
+
+- Point the phone at the ground until the ring lands, then press **Place
+  the post**. Do the boards point the right way? Check one you can see, or
+  use the phone's own compass app and the **N** of the rose, or the
+  **Sun** board on a sunny day: is it within a few degrees of the Sun?
+- Under **More**, what do "Compass" and "North from" say, and how far
+  may the heading be out? Walk twenty paces and back: does the post stay
+  put, and does the heading's spread fall?
+- Press **Mark this place as home**, walk 50 m or more away, and place
+  the post again: does the home board point back, and is its distance
+  about right?
+
+<https://engine.quar.pro/notes-here.html>
+
+- Write a note and press **Leave it here**. Close the page, walk away,
+  then come back and open it again: does the note stand again near where
+  you left it (a few metres either way is the GPS), and does the arrow
+  show the way to it from further off?
+
+<https://engine.quar.pro/treasure-hunt.html>
+
+- Choose **A garden** (or **A park** with more room), then **Hide the
+  treasure**. Walk: do "warmer" and "colder" make sense, does a chest come
+  up once you are close, and does **Open it** open it? Is a chest ever
+  hidden where you cannot go (a wall, a road)?
+- Press **Share this hunt** and open the link on the other phone at the
+  same place: are the chests in the same places, within a few metres?
+
+<https://engine.quar.pro/tutorials/try/places.html>
+
+- Does the red arrow point north? Drop a pin, reload the page: does it
+  stand again near where it was, and does the hint say how far and which
+  way the nearest pin is?
+
+Whatever you see, under **More** read "Compass", "GPS" and "North from"
+before closing the page: they say what the module heard.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

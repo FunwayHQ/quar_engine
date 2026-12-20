@@ -21,7 +21,7 @@ checked: 2026-12-20
 
 <p><strong>The back end</strong> is chosen when the session starts. Where the browser offers its own AR (<code>immersive-ar</code> in WebXR: ARCore on Android, a headset's browser), the session takes it, and falls back to the engine if it is refused; elsewhere, an iPhone among them, it runs the engine. The address can choose (<code>?tracking=engine</code>, <code>webxr</code> or <code>preview</code>). The preview is a made-up room for working at a desk: it tracks nothing, and says nothing about how a page fares on a phone.</p>
 
-<p><strong>The optional modules</strong> find faces, hands and the sky. They stand beside the session rather than in it: see <a href="#modules">below</a>.</p>
+<p><strong>The optional modules</strong> find faces, hands and the sky, and lay the session's world on the map. They stand beside the session rather than in it: see <a href="#modules">below</a>, and <a href="#places">places on a map</a>.</p>
 
 <p><strong>The engine</strong> offers four handles. The 6DoF tracker is the one the session drives. The QR code and picture detectors are called by the pages that look for codes and pictures, with the camera's picture the session hands them, on either back end. The lighting estimator is used by the lighting demo. Under them is plain Rust, with no dependencies but those that bind it to JavaScript and serde: its own linear algebra, corner detector, optical flow and solvers.</p>
 
@@ -37,6 +37,12 @@ checked: 2026-12-20
 <p><strong>The models</strong> run in Google's MediaPipe, version 0.10.35, hosted with the site and run on the page itself, on the graphics chip or else the processor. From version 1.0 on, MediaPipe sends Google metrics from the visitor's browser; 0.10.35 is the last release that does not. Faces and hands use Google's own landmarkers. The sky uses 8th Wall's open model, the one their sky effects ran on, with the metadata MediaPipe asks for written into it.</p>
 
 <p><strong>What each makes of it.</strong> A face is placed from MediaPipe's own pose, its 478 points in metres as on an average face. A hand is fitted onto the lines of sight through its 21 points, filtered so that a still hand stays still, and its forearm is found and measured in the picture, so that a watch's strap goes round the arm. The sky is carried from one look to the next by the camera's turn, and mapped all round, so that what comes into view as the phone turns is drawn before the model has looked at it. Each gives the page ways to put things on what it found, and A-Frame components for the same.</p>
+
+<h2 id="places">Places on a map</h2>
+
+<p>A fourth file, <code>quar-geo.js</code>, looks at no camera frames and runs no model. It listens to the phone's GPS and its compass, and pairs each GPS fix and each compass reading with the pose the AR session tracked at the same moment. From those pairs it fits four numbers: which way north is in the session's world, where that world's origin is on the map, and, on the engine, how large the world is in metres, held to the session's own measure as far as that deserves. Magnetic north is put right to true north with the World Magnetic Model, written into the module. Once the phone has walked some metres between fixes, the walk says which way north is better than a compass near steel can, and a compass that plainly disagrees is left out.</p>
+
+<p>A thing given a latitude and longitude is then stood on the ground the session has found, and moved each frame as the fit gets better, gliding rather than jumping. Between two GPS fixes it is the session that keeps it still against the room: the map says only roughly where it is, to within the few metres the GPS can say. The module asks the browser for the GPS and the compass itself, beside the session, which is the line down the right of the first drawing; a page that does not load it never asks for the person's location.</p>
 
 <h2 id="frame">One frame through the engine</h2>
 
@@ -78,7 +84,7 @@ checked: 2026-12-20
 
 <p><code>wasm-pack</code> builds the crate into <code>docs/pkg/</code>, and rollup builds the SDK into <code>docs/assets/quar-sdk.js</code>, one file with no imports, which the demos, the tutorials and the skill's starter pages load. The SDK's type check fails if a wrapper's idea of the engine no longer fits the engine's own types, so the two cannot drift apart unnoticed.</p>
 
-<p>The site is GitHub Pages, serving <code>docs/</code> as it is committed. The tutorials' zips are put together in the reader's browser from the site's own files, so that what a reader downloads is what the tutorials run. The Claude Code plugin's <code>get-quar.mjs</code> copies the bundle, the engine and Three.js (and A-Frame, if asked) into a site's folder, all from one commit. The package <code>quar-engine</code> is packed with the engine in it, and has not been published to npm yet: the React tutorial's project carries it as a folder meanwhile.</p>
+<p>The site is GitHub Pages, serving <code>docs/</code> as it is committed. The tutorials' zips are put together in the reader's browser from the site's own files, so that what a reader downloads is what the tutorials run. The plugin for Claude Code and Codex has <code>get-quar.mjs</code> copy the bundle, the engine and Three.js (and A-Frame, if asked) into a site's folder, all from one commit; the optional modules come with the tutorials' downloads. The package <code>quar-engine</code> is packed with the engine in it, and has not been published to npm yet: the React tutorial's project carries it as a folder meanwhile.</p>
 
 <h2 id="kept-apart">In the repository, not connected</h2>
 
@@ -91,5 +97,6 @@ checked: 2026-12-20
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its three back ends.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>, and the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> for building it all from source.</li>
 <li><a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a>: a note on how the engine comes to trust a phone's gyroscope.</li>
-<li><a href="../tutorials/">The tutorials</a>, from a first page to things on floors, tables, walls, codes and pictures.</li>
+<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/modules">sdk/src/modules/</a>: the four optional modules, faces, hands, the sky and the map.</li>
+<li><a href="../tutorials/">The tutorials</a>, from a first page to things on floors, tables, walls, codes and pictures, and <a href="../tutorials/places.html">at places on a map</a>.</li>
 </ul>

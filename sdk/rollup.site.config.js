@@ -116,4 +116,29 @@ export default [{
   },
   plugins: [dts({ tsconfig: './tsconfig.json' })],
   external: ['three'],
+}, {
+  // The location module (docs/assets/quar-geo.js), the fourth optional
+  // module: places on a map in the AR session's world, from the phone's GPS
+  // and compass. No three, no model.
+  input: 'src/modules/geo/index.ts',
+  output: {
+    file: '../docs/assets/quar-geo.js',
+    format: 'es',
+    banner: '// Built from sdk/src/modules/geo by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [
+    resolve(),
+    typescript({
+      tsconfig: './tsconfig.json',
+      compilerOptions: { declaration: false, declarationDir: undefined, sourceMap: false, outDir: '../docs/assets' },
+    }),
+  ],
+}, {
+  input: 'src/modules/geo/index.ts',
+  output: {
+    file: '../docs/assets/quar-geo.d.ts',
+    format: 'es',
+    banner: '// The declarations of quar-geo.js, built from sdk/src/modules/geo by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [dts({ tsconfig: './tsconfig.json' })],
 }];

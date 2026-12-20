@@ -147,7 +147,8 @@ jobs:
       # built from sdk/src/session, and each optional module as another
       # (quar-face.js and quar-face.d.ts from sdk/src/modules/face,
       # quar-hands.js and quar-hands.d.ts from sdk/src/modules/hands,
-      # quar-sky.js and quar-sky.d.ts from sdk/src/modules/sky). The React
+      # quar-sky.js and quar-sky.d.ts from sdk/src/modules/sky, quar-geo.js
+      # and quar-geo.d.ts from sdk/src/modules/geo). The React
       # demos (quar-sticky-notes.js, quar-room-planner.js) and the React
       # tutorial's page (quar-tutorial-sticky-notes.js) are built by Vite from
       # site/react and site/tutorials/projects, and the npm package's own
@@ -158,7 +159,7 @@ jobs:
         working-directory: sdk
         run: |
           npm run build:site
-          BUILT="../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts ../docs/assets/quar-face.js ../docs/assets/quar-face.d.ts ../docs/assets/quar-hands.js ../docs/assets/quar-hands.d.ts ../docs/assets/quar-sky.js ../docs/assets/quar-sky.d.ts ../docs/assets/quar-sticky-notes.js ../docs/assets/quar-room-planner.js ../docs/assets/quar-tutorial-sticky-notes.js ../docs/assets/quar-engine"
+          BUILT="../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts ../docs/assets/quar-face.js ../docs/assets/quar-face.d.ts ../docs/assets/quar-hands.js ../docs/assets/quar-hands.d.ts ../docs/assets/quar-sky.js ../docs/assets/quar-sky.d.ts ../docs/assets/quar-geo.js ../docs/assets/quar-geo.d.ts ../docs/assets/quar-sticky-notes.js ../docs/assets/quar-room-planner.js ../docs/assets/quar-tutorial-sticky-notes.js ../docs/assets/quar-engine"
           git diff --exit-code -- $BUILT
           test -z "$(git status --porcelain -- $BUILT)"
 

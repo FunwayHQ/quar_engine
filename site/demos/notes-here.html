@@ -1,0 +1,648 @@
+title: Leave a note here
+lede: Write a few words and leave them standing where you are. The note is kept on your phone with its place on the map, and stands there again when you come back, days later. An arrow shows the way to any of them.
+description: Notes left at places in AR in the phone's browser: kept on the phone with their place on the map, they stand there again when you come back, and an arrow shows the way.
+note: Not yet tried on a phone. Uses the camera, the motion sensor and where you are. The notes and their places stay on this phone: nothing leaves it.
+three: yes
+
+<style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* Writing a note: the words, the paper's colour, at the foot of the view. */
+    .note-write {
+      flex-basis: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 30rem;
+      margin: 0 auto;
+      padding: 8px 10px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.86);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+    }
+
+    .note-write input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 0 12px;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 10px;
+      background: var(--ink);
+      color: var(--frame);
+      font: 600 1rem var(--font);
+    }
+
+    .note-write input[type="text"]::placeholder {
+      color: var(--muted);
+    }
+
+    .papers {
+      display: flex;
+      gap: 4px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+
+    .papers legend,
+    .papers .name,
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .papers label {
+      position: relative;
+      display: block;
+    }
+
+    .papers input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .papers .swatch {
+      display: block;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--swatch);
+      border: 2px solid rgba(19, 12, 34, 0.6);
+    }
+
+    .papers input:checked + .swatch {
+      box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--frame);
+    }
+
+    .papers input:focus-visible + .swatch {
+      outline: 2px solid var(--frame);
+      outline-offset: 4px;
+    }
+
+    /* The notes kept: a list over the view. */
+    .kept {
+      position: absolute;
+      top: calc(var(--safe-top) + 64px);
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 80px);
+      max-width: 30rem;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: #130c22;
+      z-index: 30;
+    }
+
+    .kept-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .kept-head h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+
+    .kept ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      overflow: auto;
+    }
+
+    .kept li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      padding: 10px 0;
+      border-top: 1px solid rgba(238, 240, 255, 0.1);
+    }
+
+    .kept li .words {
+      flex-basis: 100%;
+      margin: 0;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .kept li .words::before {
+      content: '';
+      display: inline-block;
+      width: 0.8em;
+      height: 0.8em;
+      margin-right: 0.45em;
+      border-radius: 3px;
+      background: var(--paper);
+      vertical-align: -0.05em;
+    }
+
+    .kept li .where {
+      flex: 1;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .kept .empty {
+      margin: 8px 0;
+      color: var(--muted);
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Notes</dt><dd id="count">None near</dd></div>
+        <div id="way-reading" hidden><dt>To go</dt><dd id="to-go"></dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Where you are</dt><dd data-geo="state">Not started</dd></div>
+        <div><dt>North from</dt><dd data-geo="north">Not yet</dd></div>
+        <div><dt>Compass</dt><dd data-geo="compass">None heard</dd></div>
+        <div><dt>Magnetic north</dt><dd data-geo="declination">Not yet</dd></div>
+        <div><dt>GPS</dt><dd data-geo="fixes">None</dd></div>
+        <div><dt>Place known</dt><dd data-geo="place">Not yet</dd></div>
+        <div><dt>Walked</dt><dd data-geo="walked">0.0 m</dd></div>
+        <div><dt>Notes kept</dt><dd id="kept-count">None</dd></div>
+        <div><dt>The ring is on</dt><dd id="aim">Nothing yet</dd></div>
+        <div><dt>Level</dt><dd id="level">Not yet</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Sound</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button></dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A note is kept on this phone with its place on the map, and nowhere else: no one else sees it. Coming back, the note is put where the phone's GPS and compass say that place is, with a ring round it as wide as that may be out: out of doors a few metres, indoors often tens of metres.</p>
+      <p>A note left in this visit stays exactly where you left it while the tracking lasts.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+
+    <section class="kept" id="kept" hidden aria-labelledby="kept-title" data-xr-ui>
+      <div class="kept-head">
+        <h2 id="kept-title">Your notes</h2>
+        <button class="btn" type="button" id="kept-close">Close</button>
+      </div>
+      <p class="empty" id="kept-empty">No notes yet. Write one and leave it where you stand.</p>
+      <ol id="kept-list"></ol>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <form class="note-write" id="note-form" data-xr-ui>
+        <label class="said" for="words">Your note</label>
+        <input type="text" id="words" maxlength="80" placeholder="Write a note to leave here" autocomplete="off" enterkeyhint="done">
+        <fieldset class="papers" id="papers">
+          <legend>Paper</legend>
+        </fieldset>
+      </form>
+      <button class="btn btn-primary" type="button" id="leave-btn" disabled>Leave it here</button>
+      <button class="btn" type="button" id="list-btn">Your notes</button>
+      <button class="btn" type="button" id="way-btn" hidden>Hide the way</button>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
+      landingOn, GuessedFloor, levelLabel,
+      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
+    } from './assets/quar-demo.js?v=0';
+    import { NoteCard, NOTE_COLOURS, WayArrow, agoWords, fontsReady, PlacesSounds } from './assets/quar-places.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+
+    const KEPT_KEY = 'quar-notes-here';
+    /** At most this many notes are kept: the oldest go first. */
+    const MOST_KEPT = 30;
+    /** Notes nearer than this are stood up in the world; further ones only listed. */
+    const REACH_M = 200;
+    /** Close enough to a note to be there. */
+    const THERE_M = 1;
+    /** How long "Left here" stays in the hint: long enough to read. */
+    const LEFT_SAID_MS = 5000;
+    const PHONE_HEIGHT = 1.4;
+    const VIEW_DISTANCE = 2;
+    const ASSUMED_FLOOR = 1.2;
+
+    let THREE, session, camera, scene, renderer, geo, coaching, guesses, light, sounds, arrow;
+    let reticle, solid, dashed, raycaster, up, floor;
+    let hit = null;
+    let assumed = false;
+    let kept = readKept();
+    /** The notes stood up, by id: `{ card, held, placing }`. */
+    const shown = new Map();
+    let wayTo = null;
+    let leftAt = 0;
+    let drawn = 0;
+    let since = performance.now();
+    let listedAt = 0;
+
+    function readKept() {
+      try {
+        const list = JSON.parse(localStorage.getItem(KEPT_KEY) || '[]');
+        if (!Array.isArray(list)) return [];
+        return list.filter((n) => n && typeof n.words === 'string' && Number.isFinite(n.latitude) && Number.isFinite(n.longitude) && Math.abs(n.latitude) <= 90);
+      } catch {
+        return [];
+      }
+    }
+
+    function keep() {
+      kept = kept.slice(-MOST_KEPT);
+      localStorage.setItem(KEPT_KEY, JSON.stringify(kept));
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    function facing(at) {
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 6) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else setText('aim', 'Nothing level yet');
+      } else setText('aim', 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.003 * size);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+    }
+
+    const words = () => $('words').value.trim().slice(0, 80);
+    const paper = () => Number(document.querySelector('input[name="paper"]:checked')?.value ?? 0);
+
+    /** The note written, stood where the ring is, held there, and kept with its place on the map. */
+    function leave() {
+      const said = words();
+      if (!hit || !said || !geo.ready) return;
+      const place = geo.toPlace(hit.position);
+      if (!place) return;
+      const note = { id: `n${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, words: said, colour: paper(), time: Date.now(), latitude: place.latitude, longitude: place.longitude };
+      kept.push(note);
+      keep();
+      const card = new NoteCard(THREE, note);
+      card.object.position.copy(hit.position);
+      card.object.quaternion.copy(facing(hit.position));
+      card.object.scale.setScalar(sizeFor(hit.distance));
+      scene.add(card.object);
+      light();
+      session.hold(card.object);
+      shown.set(note.id, { card, held: true, placing: null, note });
+      if (assumed) {
+        guesses.watch(card.object, {
+          set(ground) {
+            card.object.position.copy(ground.position);
+            card.object.scale.setScalar(sizeFor(ground.distance));
+            // Where it truly stands, now that the floor is known.
+            const there = geo.toPlace(ground.position);
+            if (there) {
+              Object.assign(note, there);
+              keep();
+            }
+          },
+        });
+      }
+      $('words').value = '';
+      $('leave-btn').disabled = true;
+      leftAt = performance.now();
+      sounds.wake();
+      sounds.play('knock');
+      listedAt = 0;
+    }
+
+    /** Earlier notes within reach stood up where the map says, once where you are is known. */
+    function standUpTheRest() {
+      if (!geo.ready) return;
+      for (const note of kept) {
+        if (shown.has(note.id)) continue;
+        const far = geo.distanceTo(note);
+        if (far === null || far > REACH_M) continue;
+        const card = new NoteCard(THREE, note);
+        card.object.scale.setScalar(1 / geo.metresPerUnit);
+        scene.add(card.object);
+        light();
+        const placing = geo.place(card.object, { latitude: note.latitude, longitude: note.longitude });
+        shown.set(note.id, { card, held: false, placing, note });
+      }
+    }
+
+    /** A note taken away: from the world and from the phone. */
+    function remove(id) {
+      const one = shown.get(id);
+      if (one) takeDown(one);
+      shown.delete(id);
+      kept = kept.filter((n) => n.id !== id);
+      keep();
+      if (wayTo === id) showTheWay(null);
+      listedAt = 0;
+    }
+
+    function takeDown(one) {
+      if (one.held) session.release(one.card.object);
+      if (one.placing) one.placing.remove();
+      scene.remove(one.card.object);
+      one.card.dispose();
+    }
+
+    function forget() {
+      guesses?.clear();
+      for (const one of shown.values()) takeDown(one);
+      shown.clear();
+      hit = null;
+    }
+
+    function showTheWay(id) {
+      wayTo = id;
+      $('way-btn').hidden = !id;
+      $('way-reading').hidden = !id;
+      listedAt = 0;
+    }
+
+    /** How far a note is, in metres, and the level way to it in the world; null while not known. */
+    function wayToNote(note) {
+      const one = shown.get(note.id);
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      if (one && one.card.object.visible) {
+        const d = one.card.object.position.clone().sub(eye);
+        d.y = 0;
+        const far = d.length() * (geo.ready ? geo.metresPerUnit : 1);
+        return { far, way: d.lengthSq() > 1e-9 ? d.normalize().toArray() : null };
+      }
+      if (!geo.ready) return null;
+      return { far: geo.distanceTo(note), way: geo.directionTo(note) };
+    }
+
+    /** Notes stood by the map turn to face the camera; the arrow follows. */
+    function updateTheWorld() {
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      for (const one of shown.values()) {
+        if (one.held) continue;
+        const card = one.card;
+        const d = eye.clone().sub(card.object.position);
+        card.object.rotation.set(0, Math.atan2(d.x, d.z), 0);
+        card.object.scale.setScalar(1 / geo.metresPerUnit);
+        const spread = geo.placeSpread;
+        card.setSpread(spread ? spread : null);
+      }
+      const note = wayTo && kept.find((n) => n.id === wayTo);
+      const found = note ? wayToNote(note) : null;
+      if (note && found && found.way) {
+        const words = found.far < THERE_M ? 'Here' : distanceWords(found.far);
+        arrow.follow(camera, found.far < THERE_M ? null : found.way, words, 1 / (geo.ready ? geo.metresPerUnit : 1));
+        setText('to-go', found.far < THERE_M ? 'Here' : distanceWords(found.far));
+      } else arrow.follow(camera, null);
+    }
+
+    function listTheNotes() {
+      const list = $('kept-list');
+      // The list is drawn afresh every two seconds while open: the control
+      // that had the focus is found again in the new rows, or the focus
+      // would fall to the page and Escape would no longer close the list.
+      const focused = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+      const again = focused ? { note: focused.note, act: focused.act } : null;
+      list.replaceChildren();
+      $('kept-empty').hidden = kept.length > 0;
+      const rows = kept.map((note) => ({ note, found: wayToNote(note) }))
+        .sort((a, b) => (a.found?.far ?? Infinity) - (b.found?.far ?? Infinity) || b.note.time - a.note.time);
+      for (const { note, found } of rows) {
+        const item = document.createElement('li');
+        item.style.setProperty('--paper', `#${NOTE_COLOURS[note.colour % NOTE_COLOURS.length].paper.toString(16).padStart(6, '0')}`);
+        const said = document.createElement('p');
+        said.className = 'words';
+        said.textContent = note.words;
+        const where = document.createElement('p');
+        where.className = 'where';
+        const bearing = geo.ready ? geo.bearingTo(note) : null;
+        const far = found ? (found.far < THERE_M ? 'here' : `${distanceWords(found.far)}${bearing === null ? '' : ` ${bearingWords(bearing)}`}`) : 'where it is not yet known';
+        where.textContent = `Left ${agoWords(note.time)}, ${far}`;
+        const way = document.createElement('button');
+        way.className = 'btn';
+        way.type = 'button';
+        way.textContent = 'Show the way';
+        way.dataset.note = note.id;
+        way.dataset.act = 'way';
+        way.setAttribute('aria-pressed', String(wayTo === note.id));
+        way.addEventListener('click', () => {
+          showTheWay(wayTo === note.id ? null : note.id);
+          $('kept').hidden = true;
+        });
+        const gone = document.createElement('button');
+        gone.className = 'btn';
+        gone.type = 'button';
+        gone.textContent = 'Remove';
+        gone.dataset.note = note.id;
+        gone.dataset.act = 'remove';
+        gone.setAttribute('aria-label', `Remove "${note.words}"`);
+        gone.addEventListener('click', () => {
+          remove(note.id);
+          listTheNotes();
+          // The button pressed is gone: keep the focus in the list.
+          ($('kept-list').querySelector('button') ?? $('kept-close')).focus();
+        });
+        item.append(said, where, way, gone);
+        list.append(item);
+      }
+      if (again) {
+        const same = [...list.querySelectorAll('button')].find((b) => b.dataset.note === again.note && b.dataset.act === again.act);
+        (same ?? list.querySelector('button') ?? $('kept-close')).focus();
+      }
+    }
+
+    function onFrame({ tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        aim();
+        guesses.update();
+        standUpTheRest();
+        coaching.options = { surfaces: 'level' };
+        const advice = coaching.update();
+        const where = geoAdvice(geo);
+        const one = wayTo && kept.find((n) => n.id === wayTo);
+        const found = one ? wayToNote(one) : null;
+        showHint(advice, {
+          aim: where || (now - leftAt < LEFT_SAID_MS ? 'Left here. It will stand here when you come back.'
+            : found ? (found.far < THERE_M ? `You are at your note: "${one.words}"` : `Follow the arrow: ${distanceWords(found.far)} to go.`)
+            : guesses.hint('note') || (!hit ? 'Point the camera at the floor where the note should stand.'
+              : assumed ? 'Move the phone a step to the side to find what is under the ring.'
+              : !words() ? 'Write a note, then leave it where the ring is.' : '')),
+          otherwise: 'Leave it where the ring is.',
+        });
+        $('leave-btn').disabled = !hit || !words() || !geo.ready;
+      }
+      updateTheWorld();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showGeoDetails(geo);
+      const near = [...shown.values()].length;
+      setText('count', near === 0 ? 'None near' : `${near} near`);
+      setText('kept-count', kept.length === 0 ? 'None' : `${kept.length} on this phone`);
+      if (!$('kept').hidden && now - listedAt > 2000) {
+        listTheNotes();
+        listedAt = now;
+      }
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true, far: 400, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, scene, renderer } = prepared);
+      await prepareGeo(prepared);
+      ({ geo } = prepared);
+      await fontsReady();
+      wireCapture(session);
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      sounds = new PlacesSounds();
+      guesses = new GuessedFloor(THREE, session, camera);
+      arrow = new WayArrow(THREE);
+      scene.add(arrow.object);
+
+      scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x3a2d40, 1.4));
+      const key = new THREE.DirectionalLight(0xfff2dd, 2);
+      key.position.set(-1.5, 3, 2);
+      scene.add(key);
+
+      // The papers to choose from.
+      NOTE_COLOURS.forEach((colour, i) => {
+        const label = document.createElement('label');
+        label.innerHTML = `<input type="radio" name="paper" value="${i}"${i === 0 ? ' checked' : ''}><span class="swatch" style="--swatch: #${colour.paper.toString(16).padStart(6, '0')}"></span><span class="name">${colour.name}</span>`;
+        $('papers').append(label);
+      });
+
+      reticle = new THREE.Group();
+      const drawnRing = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+      solid = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.17, 48).rotateX(-Math.PI / 2), drawnRing);
+      dashed = new THREE.Group();
+      for (let i = 0; i < 16; i += 1) {
+        dashed.add(new THREE.Mesh(new THREE.RingGeometry(0.14, 0.17, 4, 1, (2 * Math.PI * i) / 16, Math.PI / 16).rotateX(-Math.PI / 2), drawnRing));
+      }
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onSelect(() => {
+        if (!session.can.overlay) leave();
+      });
+
+      $('note-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        leave();
+      });
+      $('words').addEventListener('input', () => {
+        $('leave-btn').disabled = !hit || !words() || !geo.ready;
+      });
+      $('leave-btn').addEventListener('click', leave);
+      $('list-btn').addEventListener('click', () => {
+        listTheNotes();
+        listedAt = performance.now();
+        $('kept').hidden = false;
+        $('kept-close').focus();
+      });
+      const close = () => {
+        $('kept').hidden = true;
+        $('list-btn').focus();
+      };
+      $('kept-close').addEventListener('click', close);
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !$('kept').hidden) close();
+      });
+      $('way-btn').addEventListener('click', () => showTheWay(null));
+      $('sound-btn').addEventListener('click', () => {
+        sounds.on = !sounds.on;
+        $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+        setText('sound-btn', sounds.on ? 'On' : 'Off');
+      });
+
+      // For the tests and the console.
+      prepared.notesNow = () => ({
+        geo: geo.state,
+        kept: kept.map((n) => ({ ...n })),
+        shown: [...shown.entries()].map(([id, one]) => ({
+          id,
+          held: one.held,
+          located: one.held ? session.located(one.card.object) : null,
+          visible: one.card.object.visible,
+          position: one.card.object.position.toArray(),
+          scale: one.card.object.scale.x,
+          spread: one.card.ring.visible ? one.card.ring.scale.x : null,
+          guess: one.held && guesses.waits(one.card.object) ? 'waiting' : null,
+        })),
+        ring: reticle.visible ? reticle.position.toArray() : null,
+        way: wayTo,
+        arrow: arrow.object.visible ? { tip: new THREE.Vector3(0, 0, -1).applyQuaternion(arrow.turn.getWorldQuaternion(new THREE.Quaternion())).toArray(), words: arrow.words } : null,
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { start: startWithGeo, started: forget, ended: forget });
+</script>

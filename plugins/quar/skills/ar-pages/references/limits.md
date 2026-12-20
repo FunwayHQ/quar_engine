@@ -206,8 +206,24 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   night sky is found well, and a cloudy city sky lit orange by street
   lamps hardly at all. Otherwise it has been measured only in a desktop
   browser on panoramas and on the emulated WebXR phone.
-- get-quar.mjs fetches none of the three modules, nor MediaPipe or the
-  models, and this skill has no starter page for them: point the person
+- Places on a map are a fourth optional module (`quar-geo.js`,
+  2026-12-20): `Geo` lays the AR session's world on the map from the
+  phone's GPS and compass (the World Magnetic Model inside it puts magnetic
+  north right), and keeps things at a latitude and longitude on the ground
+  the session has found (`geo.place`), or says where a place in the world
+  is on the map (`geo.toPlace`). It is made before the tap and started from
+  it beside `session.start()`, without waiting. Where a thing stands is as
+  right as the GPS, a few metres out of doors; a compass near steel points
+  wrong until the phone has walked a few metres. There is no visual
+  positioning. Not yet tried on a phone or out of doors: only in a desktop
+  browser with the GPS and compass emulated, on the engine, on the emulated
+  WebXR phone and in the desktop preview. get-quar.mjs does not fetch it,
+  so `--page` does not offer the tutorial's page (`places`): point the
+  person to the tutorials' starter download, which holds it, to the
+  tutorial "Things at places on a map", and to the SDK's README ("Places
+  on a map: an optional module").
+- get-quar.mjs fetches none of the three MediaPipe modules, nor MediaPipe
+  or the models, and this skill has no starter page for them: point the person
   to the site's demos (`face-demo.html`, `hands-demo.html`,
   `sky-demo.html`), to the tutorials' downloads ("Download faces and
   hands", "Download the sky"), which hold each module with MediaPipe and

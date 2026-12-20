@@ -176,6 +176,8 @@ READER_FILES = [
     ("qr-code.svg", "assets/demo-qr.svg", False, STARTER),
     ("model.glb", "assets/models/arm_chair_01-1k-1.glb", False, STARTER),
     ("model.txt", "assets/models/arm_chair_01-1k-1.txt", False, STARTER),
+    ("quar/quar-geo.js", "assets/quar-geo.js", True, STARTER),
+    ("quar/quar-geo.d.ts", "assets/quar-geo.d.ts", False, STARTER),
     ("quar/quar-face.js", "assets/quar-face.js", True, FACES_AND_HANDS),
     ("quar/quar-face.d.ts", "assets/quar-face.d.ts", False, FACES_AND_HANDS),
     ("quar/quar-hands.js", "assets/quar-hands.js", True, FACES_AND_HANDS),

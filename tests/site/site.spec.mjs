@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -943,6 +943,46 @@ test.describe('read by anyone, quick to load', () => {
     expect(total(first)).toBeLessThan(160_000);
     // With the engine for the live tracker: under 1.25 MB as sent here, unzipped (GitHub Pages sends it gzipped, about 40% of that).
     expect(total([...sizes.keys()])).toBeLessThan(1_250_000);
+    // The demos' reel comes only when its section is scrolled to.
+    expect([...sizes.keys()].filter((name) => name.includes('quar-demos'))).toEqual([]);
+  });
+
+  test('landing page: the demos\' reel is fetched once its section is in view, plays there, pauses with its button, and waits for a press where less motion is asked for', async ({ page }) => {
+    const { problems } = watch(page);
+    const asked = [];
+    page.on('request', (request) => asked.push(request.url()));
+    await page.goto('/index.html');
+    await page.waitForTimeout(1000);
+    expect(asked.filter((url) => url.includes('quar-demos'))).toEqual([]);
+    await expect(page.locator('#reel-toggle')).toBeHidden();
+    await page.locator('#reel').scrollIntoViewIfNeeded();
+    const playing = () => page.evaluate(() => {
+      const reel = document.getElementById('reel');
+      return !reel.paused && reel.currentTime > 0.3;
+    });
+    await expect.poll(playing, { timeout: 15_000 }).toBe(true);
+    expect(asked.some((url) => url.includes('/assets/quar-demos.mp4'))).toBe(true);
+    expect(await page.evaluate(() => [document.getElementById('reel').videoWidth, document.getElementById('reel').videoHeight])).toEqual([720, 402]);
+    await expect(page.locator('#reel-toggle')).toHaveAccessibleName('Pause the reel');
+    await page.click('#reel-toggle');
+    expect(await page.evaluate(() => document.getElementById('reel').paused)).toBe(true);
+    await expect(page.locator('#reel-toggle')).toHaveText('Play');
+    await page.click('#reel-toggle');
+    await expect.poll(() => page.evaluate(() => !document.getElementById('reel').paused)).toBe(true);
+    // Scrolled away, it rests.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => page.evaluate(() => document.getElementById('reel').paused)).toBe(true);
+    // Less motion asked for: the poster, and a press to play.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    await page.locator('#reel').scrollIntoViewIfNeeded();
+    await expect(page.locator('#reel-toggle')).toBeVisible();
+    await expect(page.locator('#reel-toggle')).toHaveText('Play');
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => document.getElementById('reel').paused)).toBe(true);
+    await page.click('#reel-toggle');
+    await expect.poll(playing, { timeout: 15_000 }).toBe(true);
+    expect(problems).toEqual([]);
   });
 });
 
@@ -15508,6 +15548,9 @@ test.describe('the tutorials', () => {
     expect(files['vendor/RoomEnvironment.min.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'vendor', 'RoomEnvironment.min.js')))).toBe(true);
     expect(files['model.glb'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'models', 'arm_chair_01-1k-1.glb')))).toBe(true);
     expect(files['model.txt'].toString('utf8')).toContain('CC0');
+    // The location module, for "Things at places on a map", the site's own.
+    expect(files['quar/quar-geo.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-geo.js')))).toBe(true);
+    expect(names).toContain('quar/quar-geo.d.ts');
     // The tests of "Testing without a phone", as a reader writes them.
     for (const name of ['tests/package.json', 'tests/playwright.config.mjs', 'tests/serve.mjs', 'tests/floors-and-tables.spec.mjs']) {
       expect(files[name].toString('utf8'), name).toBe(asWritten(name));
@@ -19691,5 +19734,596 @@ test.describe('slowing down', () => {
     expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeNull();
     expect(await page.evaluate(() => window.slowDownTimes.began)).toBeNull();
     expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Places on a map (2026-12-20): the location module (`quar-geo.js`) lines
+ * the session's world up with the map, from the phone's GPS and compass,
+ * or from a place that stands in for them (the made-up room's, or
+ * `?at=latitude,longitude,heading`). Its three demos: a signpost to cities,
+ * notes left at places, and a treasure hunt.
+ */
+test.describe('places on a map', () => {
+  // The made-up room stands in for the courtyard of the Royal Observatory at
+  // Greenwich, its -Z 25 degrees east of north.
+  const GREENWICH = { latitude: 51.47787, longitude: -0.00147 };
+  const ROOM_HEADING = 25;
+  const LOOKING_AT_THE_FLOOR = [[0, 0, 1.1], [0, -1.5, 0.1]];
+  const degrees = (radians) => (radians * 180) / Math.PI;
+  /** A level direction in the session's world as a compass bearing, where the world's -Z is `heading`. */
+  const bearingOf = ([x, , z], heading) => (((heading + degrees(Math.atan2(x, -z))) % 360) + 360) % 360;
+  const angleApart = (a, b) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+  /** The initial bearing from one place to another, along the great circle (as the module works it out, independently). */
+  const greatCircleBearing = (from, to) => {
+    const r = Math.PI / 180;
+    const [a, b] = [from.latitude * r, to.latitude * r];
+    const dl = (to.longitude - from.longitude) * r;
+    return ((degrees(Math.atan2(Math.sin(dl) * Math.cos(b), Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(dl)))) + 360) % 360;
+  };
+  const signNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.signNow === 'function');
+    return page.evaluate(() => window.quarDemo.signNow());
+  };
+
+  test('signposts in the made-up room: north stood in for, the post on the floor, a board to each city along its great circle, the Sun, the rose, and home', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    // Home, kept from before: 200 m due north of the room.
+    await page.addInitScript(() => localStorage.setItem('quar-signposts-home', JSON.stringify({ latitude: 51.47787 + 200 / 111250, longitude: -0.00147, time: 0 })));
+    await page.goto('/signposts.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    await expect.poll(async () => (await signNow(page)).geo).toBe('ready');
+    let now = await signNow(page);
+    expect(now.headingFrom).toBe('stand-in');
+    expect(angleApart(bearingOf(now.north, ROOM_HEADING), 0)).toBeLessThan(1e-6);
+    expect(Math.abs(now.here.latitude - GREENWICH.latitude) + Math.abs(now.here.longitude - GREENWICH.longitude)).toBeLessThan(1e-4);
+    // Looking down at the floor: the ring on it, the post put there.
+    await setPreviewView(page, ...LOOKING_AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    now = await signNow(page);
+    expect([now.placed, now.located, now.scale]).toEqual([true, true, 1]);
+    expect(Math.abs(now.position[1] + 1.5)).toBeLessThan(1e-3);
+    // Its boards: home, the Sun, and the cities but London (Greenwich is in it), nearest first.
+    await expect.poll(async () => (await signNow(page)).boards.length, { timeout: 10_000 }).toBe(9);
+    now = await signNow(page);
+    const ids = now.boards.map((b) => b.id);
+    expect(ids.sort()).toEqual(['cairo', 'cape-town', 'delhi', 'home', 'new-york', 'rio', 'sun', 'sydney', 'tokyo']);
+    const CITIES = {
+      'new-york': { latitude: 40.7128, longitude: -74.006 }, tokyo: { latitude: 35.6762, longitude: 139.6503 },
+      sydney: { latitude: -33.8688, longitude: 151.2093 }, 'cape-town': { latitude: -33.9249, longitude: 18.4241 },
+      rio: { latitude: -22.9068, longitude: -43.1729 }, delhi: { latitude: 28.6139, longitude: 77.209 }, cairo: { latitude: 30.0444, longitude: 31.2357 },
+    };
+    for (const board of now.boards) {
+      // Every board level, its tip along the way it means.
+      expect(Math.abs(board.tip[1])).toBeLessThan(1e-6);
+      const heading = bearingOf(board.tip, ROOM_HEADING);
+      if (CITIES[board.id]) expect(angleApart(heading, greatCircleBearing(now.here, CITIES[board.id]))).toBeLessThan(0.05);
+      if (board.id === 'home') expect(angleApart(heading, 0)).toBeLessThan(1);
+    }
+    // New York to the west-north-west of London, Sydney to the east.
+    expect(angleApart(bearingOf(now.boards.find((b) => b.id === 'new-york').tip, ROOM_HEADING), 288)).toBeLessThan(1);
+    expect(angleApart(bearingOf(now.boards.find((b) => b.id === 'sydney').tip, ROOM_HEADING), 61)).toBeLessThan(1);
+    // The view stands a metre behind where the room began.
+    expect(now.boards.find((b) => b.id === 'home').words).toMatch(/^Home\|(199|20[012]) m\|3$/);
+    // The compass rose's N to true north.
+    expect(angleApart(bearingOf(now.rose, ROOM_HEADING), 0)).toBeLessThan(1e-4);
+    await expect(page.locator('#home-far')).toHaveText(/^19\d m north$|^20\d m north$/);
+    // Home marked here: its board goes.
+    await page.click('#home-btn');
+    await expect.poll(async () => (await signNow(page)).boards.some((b) => b.id === 'home'), { timeout: 5_000 }).toBe(false);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-signposts-home')));
+    expect(Math.abs(kept.latitude - GREENWICH.latitude)).toBeLessThan(2e-5);
+    await expect(page.locator('#home-far')).toHaveText('Here');
+    // Taken up.
+    await page.click('#move-btn');
+    expect((await signNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+  const notesNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.notesNow === 'function');
+    return page.evaluate(() => window.quarDemo.notesNow());
+  };
+  const startInThePreview = async (page, address) => {
+    await page.goto(address);
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+  };
+  const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+
+  test('notes in the made-up room: left where the ring is, kept with their place, the way shown, stood again where they were after a reload, and removed', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    await startInThePreview(page, '/notes-here.html?tracking=preview');
+    await expect.poll(async () => (await notesNow(page)).geo).toBe('ready');
+    await setPreviewView(page, ...LOOKING_AT_THE_FLOOR);
+    await expect.poll(async () => Boolean((await notesNow(page)).ring), { timeout: 15_000 }).toBe(true);
+    await expect(page.locator('#leave-btn')).toBeDisabled();
+    await expect(page.locator('#hint')).toHaveText('Write a note, then leave it where the ring is.');
+    await page.fill('#words', 'The best view of the river is from here');
+    await expect(page.locator('#leave-btn')).toBeEnabled();
+    const ring = (await notesNow(page)).ring;
+    await page.click('#leave-btn');
+    let now = await notesNow(page);
+    expect(now.kept.length).toBe(1);
+    expect(now.kept[0].words).toBe('The best view of the river is from here');
+    expect([now.shown[0].held, now.shown[0].located, now.shown[0].scale]).toEqual([true, true, 1]);
+    expect(flat(now.shown[0].position, ring)).toBeLessThan(0.01);
+    await expect(page.locator('#hint')).toHaveText('Left here. It will stand here when you come back.');
+    // A second, on lilac, a step to the right.
+    await setPreviewView(page, [0.8, 0, 1.1], [0.8, -1.5, 0.1]);
+    await page.waitForTimeout(800);
+    await page.fill('#words', 'Lilac one');
+    await page.locator('#papers label').nth(1).click();
+    await page.click('#leave-btn');
+    now = await notesNow(page);
+    expect(now.kept.map((n) => n.colour)).toEqual([0, 1]);
+    const left = now.shown.map((one) => one.position);
+    // The way to the first: from where the room began, the list's button.
+    await setPreviewView(page, [-2.4, 0, 1.1], [0, 0, 0]);
+    await page.click('#list-btn');
+    await expect(page.locator('#kept-list li')).toHaveCount(2);
+    await page.locator('#kept-list li', { hasText: 'The best view' }).getByRole('button', { name: 'Show the way' }).click();
+    await expect(page.locator('#kept')).toBeHidden();
+    await expect.poll(async () => Boolean((await notesNow(page)).arrow), { timeout: 5_000 }).toBe(true);
+    now = await notesNow(page);
+    const towards = [left[0][0] + 2.4, 0, left[0][2] - 1.1];
+    const along = (now.arrow.tip[0] * towards[0] + now.arrow.tip[2] * towards[2]) / Math.hypot(towards[0], towards[2]);
+    expect(along).toBeGreaterThan(0.999);
+    await expect(page.locator('#hint')).toHaveText(/^Follow the arrow: \d\.\d m to go\.$/);
+    // Walked to it: there.
+    await setPreviewView(page, [left[0][0], 0, left[0][2] + 0.6], [left[0][0], -1.2, left[0][2]]);
+    await expect(page.locator('#hint')).toHaveText('You are at your note: "The best view of the river is from here"', { timeout: 5_000 });
+    // Come back another day: both stand where they were left, by the map, facing the camera.
+    await page.reload();
+    await startInThePreview(page, '/notes-here.html?tracking=preview');
+    await expect.poll(async () => (await notesNow(page)).shown.length, { timeout: 10_000 }).toBe(2);
+    // Stood on the floor taken to be there, then eased onto the floor found.
+    await expect.poll(async () => Math.max(...(await notesNow(page)).shown.map((one) => Math.abs(one.position[1] + 1.5))), { timeout: 10_000 }).toBeLessThan(1e-3);
+    now = await notesNow(page);
+    for (const one of now.shown) {
+      expect(one.held).toBe(false);
+      expect(one.visible).toBe(true);
+      expect(one.spread).toBe(null);
+      expect(Math.min(...left.map((p) => flat(p, one.position)))).toBeLessThan(0.05);
+      expect(Math.abs(one.position[1] + 1.5)).toBeLessThan(1e-3);
+    }
+    // Removed from the list: from the phone as well.
+    await page.click('#list-btn');
+    await page.getByRole('button', { name: 'Remove "Lilac one"' }).click();
+    await expect(page.locator('#kept-list li')).toHaveCount(1);
+    // The list is drawn afresh every two seconds while open: the focus stays in it.
+    await page.waitForTimeout(2500);
+    expect(await page.evaluate(() => document.querySelector('#kept-list').contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#kept')).toBeHidden();
+    expect((await page.evaluate(() => JSON.parse(localStorage.getItem('quar-notes-here')))).map((n) => n.words)).toEqual(['The best view of the river is from here']);
+    expect((await notesNow(page)).shown.length).toBe(1);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  const huntNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.huntNow === 'function');
+    return page.evaluate(() => window.quarDemo.huntNow());
+  };
+
+  test('a treasure hunt in the made-up room: five chests hidden round the ring, hidden until near, risen, opened by a tap and by the button, all found; a hunt in a garden shared by a link, and kept', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await startInThePreview(page, '/treasure-hunt.html?tracking=preview&seed=2718');
+    await expect(page.locator('#area-choice button[data-area="room"]')).toHaveAttribute('aria-pressed', 'true');
+    await setPreviewView(page, [0, 0, 0.6], [0, -1.5, -0.4]);
+    await expect(page.locator('#hide-btn')).toBeEnabled({ timeout: 15_000 });
+    const ring = (await huntNow(page)).ring;
+    await page.click('#hide-btn');
+    let now = await huntNow(page);
+    expect(now.hunt.area).toBe('room');
+    expect(now.chests.length).toBe(5);
+    for (const chest of now.chests) {
+      expect([chest.held, chest.found, chest.shown, chest.scale]).toEqual([true, false, false, 1]);
+      expect(Math.abs(chest.position[1] + 1.5)).toBeLessThan(0.01);
+      const far = flat(chest.position, ring);
+      expect(far).toBeGreaterThan(0.9 * 0.4 - 0.01);
+      expect(far).toBeLessThan(2.2 + 0.01);
+    }
+    await expect(page.locator('#found')).toHaveText('0 of 5');
+    // Walk to each: it comes up; the first opened by a tap on it, the rest
+    // with the button, which opens the nearest that is up.
+    for (let turn = 0; turn < 5; turn += 1) {
+      const all = (await huntNow(page)).chests;
+      const i = all.findIndex((c) => !c.opened);
+      if (i < 0) break;
+      const chest = all[i];
+      const before = all.filter((c) => c.opened).length;
+      const [x, , z] = chest.position;
+      await setPreviewView(page, [x, 0, z + 0.75], [x, -1.4, z]);
+      await expect.poll(async () => (await huntNow(page)).chests[i].found, { timeout: 5_000 }).toBe(true);
+      await expect.poll(async () => (await huntNow(page)).chests[i].risen, { timeout: 5_000 }).toBe(1);
+      await expect(page.locator('#hint')).toHaveText('A chest! Tap it, or press Open it.');
+      if (turn === 0) {
+        const at = await page.evaluate((i) => {
+          const { session } = window.quarDemo;
+          const seen = session.seenAt(window.quarDemo.chestPoint(i));
+          const r = session.stage.getBoundingClientRect();
+          return [r.left + seen[0] * r.width, r.top + seen[1] * r.height];
+        }, i);
+        await page.mouse.click(at[0], at[1]);
+      } else {
+        await expect(page.locator('#open-btn')).toBeVisible();
+        await page.click('#open-btn');
+      }
+      await expect(page.locator('#found')).toHaveText(`${before + 1} of 5`);
+      if (turn === 0) expect((await huntNow(page)).chests[0].opened).toBe(true);
+    }
+    await expect(page.locator('#found')).toHaveText('5 of 5');
+    await expect(page.locator('#hint')).toHaveText('All five found! Hide them again for another hunt.');
+    expect((await huntNow(page)).allFound).toBe(true);
+    await page.click('#again-btn');
+    expect((await huntNow(page)).chests.length).toBe(0);
+
+    // A hunt in a garden, shared by a link: hidden at its place as soon as the start is made.
+    await page.goto('about:blank');
+    await page.goto('/treasure-hunt.html?tracking=preview#hunt=garden.4321.51.477870.-0.001470');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await huntNow(page)).chests.length, { timeout: 10_000 }).toBe(5);
+    now = await huntNow(page);
+    expect([now.hunt.area, now.hunt.seed]).toEqual(['garden', 4321]);
+    const garden = now.chests.map((c) => c.position);
+    for (const chest of now.chests) {
+      expect(chest.held).toBe(false);
+      const far = Math.hypot(chest.position[0], chest.position[2]);
+      expect(far).toBeGreaterThan(7.9);
+      expect(far).toBeLessThan(20.1);
+    }
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quar-treasure-hunt')))).toMatchObject({ area: 'garden', seed: 4321, found: [] });
+    await expect(page.locator('#share-hunt-btn')).toBeVisible();
+    // Kept: chosen again without the link, the same hunt at the same places.
+    await page.goto('about:blank');
+    await page.goto('/treasure-hunt.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.click('#area-choice button[data-area="garden"]');
+    await expect(page.locator('#hide-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#hide-btn');
+    now = await huntNow(page);
+    expect(now.hunt.seed).toBe(4321);
+    now.chests.forEach((chest, i) => expect(flat(chest.position, garden[i])).toBeLessThan(0.05));
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+  // Out of doors, as the browser gives it: a GPS fix (Playwright's own) and
+  // Chrome's absolute orientation, the phone's back facing `heading` degrees
+  // from magnetic north while it is held upright, tilted down `window.compassDown`.
+  const EDINBURGH = { latitude: 55.9533, longitude: -3.1883 };
+  const outOfDoors = async (page, place, heading) => {
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ ...place, accuracy: 6 });
+    await page.addInitScript((heading) => {
+      window.compassDown = 0;
+      setInterval(() => {
+        const event = new DeviceOrientationEvent('deviceorientationabsolute', { alpha: (360 - heading) % 360, beta: 90 - window.compassDown, gamma: 0, absolute: true });
+        window.dispatchEvent(event);
+      }, 50);
+    }, heading);
+  };
+
+  test('signposts on the browser\'s own AR: north from the compass and the GPS, the post on the floor, its boards along the great circles from Edinburgh', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    const MAGNETIC = 120;
+    await phoneWithWebXR(page);
+    await outOfDoors(page, EDINBURGH, MAGNETIC);
+    await page.addInitScript(() => { window.compassDown = 90; });
+    const { problems, requests } = watch(page);
+    await page.goto('/signposts.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    // Held as the compass says from the first reading on: readings paired
+    // with a phone held otherwise disagree, and on a busy machine enough of
+    // them were taken in to put north 4.7 degrees out.
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await signNow(page)).geo, { timeout: 30_000 }).toBe('ready');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.geo.details.compassReadings), { timeout: 15_000 }).toBeGreaterThan(60);
+    let now = await signNow(page);
+    expect(now.headingFrom).toBe('compass');
+    const details = await page.evaluate(() => window.quarDemo.geo.details);
+    expect(details.compass).toBe('absolute');
+    // Scotland's magnetic declination in 2026, by the WMM: a little west.
+    expect(details.declination).toBeGreaterThan(-3);
+    expect(details.declination).toBeLessThan(0.5);
+    const heading = MAGNETIC + details.declination;
+    expect(angleApart(bearingOf(now.north, heading), 0)).toBeLessThan(1);
+    expect(Math.abs(now.here.latitude - EDINBURGH.latitude) * 111_250).toBeLessThan(3);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    await expect.poll(async () => (await signNow(page)).boards.length, { timeout: 10_000 }).toBeGreaterThan(8);
+    now = await signNow(page);
+    expect([now.placed, now.located, now.scale]).toEqual([true, true, 1]);
+    expect(Math.abs(now.position[1] + 1.55)).toBeLessThan(0.02);
+    const CITIES = { london: { latitude: 51.5074, longitude: -0.1278 }, 'new-york': { latitude: 40.7128, longitude: -74.006 }, sydney: { latitude: -33.8688, longitude: 151.2093 } };
+    for (const [id, city] of Object.entries(CITIES)) {
+      const board = now.boards.find((b) => b.id === id);
+      expect(angleApart(bearingOf(board.tip, heading), greatCircleBearing(EDINBURGH, city))).toBeLessThan(1);
+    }
+    expect(now.boards.find((b) => b.id === 'london').words).toMatch(/^London\|5[23]\d km\|/);
+    expect(angleApart(bearingOf(now.rose, heading), 0)).toBeLessThan(1);
+    // Held while the phone walks.
+    await holdPhone(page, { x: 0.9, z: 0.2, down: 90 });
+    await page.waitForTimeout(800);
+    const after = await signNow(page);
+    expect(Math.hypot(...after.position.map((v, i) => v - now.position[i]))).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await signNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+  test('signposts on the engine: north from the compass and the GPS, the post on level ground the engine found, sized by the phone\'s height, its boards along the great circles', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    const MAGNETIC = 300;
+    await cameraInRoom(page, 35);
+    await outOfDoors(page, EDINBURGH, MAGNETIC);
+    await page.addInitScript(() => { window.compassDown = 35; });
+    const { problems, requests } = watch(page);
+    await page.goto('/signposts.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await signNow(page)).geo, { timeout: 60_000 }).toBe('ready');
+    const details = await page.evaluate(() => window.quarDemo.geo.details);
+    expect(details.compass).toBe('absolute');
+    const heading = MAGNETIC + details.declination;
+    await expect.poll(async () => {
+      const now = await signNow(page);
+      return Boolean(now.ring) && !now.assumed;
+    }, { timeout: 90_000 }).toBe(true);
+    await page.click('#place-btn');
+    await expect.poll(async () => (await signNow(page)).boards.length, { timeout: 10_000 }).toBeGreaterThan(8);
+    await expect.poll(async () => (await signNow(page)).located, { timeout: 15_000 }).toBe(true);
+    const now = await signNow(page);
+    expect(now.placed).toBe(true);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.post.object.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    // The compass, held still, agrees with the tracking turned a little by the room's sway: within 3 degrees.
+    const london = now.boards.find((b) => b.id === 'london');
+    expect(angleApart(bearingOf(london.tip, heading), greatCircleBearing(EDINBURGH, { latitude: 51.5074, longitude: -0.1278 }))).toBeLessThan(3);
+    expect(angleApart(bearingOf(now.rose, heading), 0)).toBeLessThan(3);
+    await page.click('#move-btn');
+    expect((await signNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+  test('notes on the browser\'s own AR: left on the floor with their place from the GPS and the compass, and stood there again by the map in another visit', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    await outOfDoors(page, EDINBURGH, 200);
+    await page.addInitScript(() => { window.compassDown = 90; });
+    const { problems, requests } = watch(page);
+    await page.goto('/notes-here.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await notesNow(page)).geo, { timeout: 30_000 }).toBe('ready');
+    await expect.poll(async () => Boolean((await notesNow(page)).ring), { timeout: 10_000 }).toBe(true);
+    const ring = (await notesNow(page)).ring;
+    expect(Math.abs(ring[1] + 1.55)).toBeLessThan(0.02);
+    await page.fill('#words', 'Under the oak');
+    await press(page, 'leave-btn');
+    let now = await notesNow(page);
+    expect(now.kept.length).toBe(1);
+    const left = now.shown[0].position;
+    expect(flat(left, ring)).toBeLessThan(0.01);
+    // Its place: within a few metres of the fix, as far as GPS can tell.
+    const kept = now.kept[0];
+    expect(Math.hypot((kept.latitude - EDINBURGH.latitude) * 111_250, (kept.longitude - EDINBURGH.longitude) * 111_250 * Math.cos(EDINBURGH.latitude * Math.PI / 180))).toBeLessThan(3);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    // Another visit, from where the first began (the world begins where the
+    // phone is when the AR view starts, and the emulated GPS says the same
+    // place wherever the phone is held): the note stood up again where it
+    // was left.
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(async () => (await notesNow(page)).shown.length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(async () => Math.abs((await notesNow(page)).shown[0].position[1] + 1.55), { timeout: 10_000 }).toBeLessThan(0.02);
+    now = await notesNow(page);
+    expect([now.shown[0].held, now.shown[0].visible]).toEqual([false, true]);
+    expect(flat(now.shown[0].position, left)).toBeLessThan(0.1);
+    // How far the GPS may be out: a ring round it, as wide as that.
+    expect(now.shown[0].spread).toBeGreaterThan(0);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('a treasure hunt in a garden on the browser\'s own AR: five chests 8 to 20 m off at their bearings, one walked to, risen and opened, kept', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    const MAGNETIC = 40;
+    await phoneWithWebXR(page);
+    await outOfDoors(page, EDINBURGH, MAGNETIC);
+    await page.addInitScript(() => { window.compassDown = 90; });
+    const { problems, requests } = watch(page);
+    await page.goto('/treasure-hunt.html?seed=777');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    // Held as the compass says from the first reading on.
+    await holdPhone(page, { x: 0, z: 0, down: 90 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.evaluate(() => document.querySelector('#area-choice button[data-area="garden"]').click());
+    await expect(page.locator('#hide-btn')).toBeEnabled({ timeout: 30_000 });
+    await press(page, 'hide-btn');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.geo.details.compassReadings), { timeout: 15_000 }).toBeGreaterThan(60);
+    let now = await huntNow(page);
+    expect([now.hunt.area, now.hunt.seed]).toEqual(['garden', 777]);
+    const heading = MAGNETIC + (await page.evaluate(() => window.quarDemo.geo.details.declination));
+    for (const chest of now.chests) {
+      expect([chest.held, chest.found, chest.shown]).toEqual([false, false, false]);
+      const far = Math.hypot(chest.position[0], chest.position[2]);
+      expect(far).toBeGreaterThan(7.8);
+      expect(far).toBeLessThan(20.2);
+      // Where the map puts it, as the world has it.
+      const bearing = bearingOf(chest.position, heading);
+      expect(angleApart(bearing, greatCircleBearing(now.hunt.origin, chest.place))).toBeLessThan(1.5);
+      expect(Math.abs(chest.position[1] + 1.55)).toBeLessThan(0.02);
+    }
+    // Walked to the first: it comes up out of the ground, and is opened.
+    const [x, , z] = now.chests[0].position;
+    const back = 2 / Math.hypot(x, z);
+    await holdPhone(page, { x: x * (1 - back), z: z * (1 - back), down: 60 });
+    await expect.poll(async () => (await huntNow(page)).chests[0].found, { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#open-btn')).toBeVisible();
+    await press(page, 'open-btn');
+    await expect.poll(async () => (await huntNow(page)).chests[0].opened, { timeout: 5_000 }).toBe(true);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quar-treasure-hunt')))).toMatchObject({ area: 'garden', seed: 777, found: [0] });
+    // Held where the map puts it while the phone walks.
+    now = await huntNow(page);
+    await holdPhone(page, { x: 0, z: 0, down: 30 });
+    await page.waitForTimeout(800);
+    const after = await huntNow(page);
+    expect(flat(after.chests[0].position, now.chests[0].position)).toBeLessThan(0.05);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await huntNow(page)).chests.length).toBe(0);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+  test.describe('the tutorials: things at places on a map', () => {
+    const pinsNow = (page) => page.evaluate(() => {
+      const { scene, session, geo } = window.ar;
+      const pins = scene.children.filter((child) => child.isGroup && child.children.length === 2 && child.children[1].geometry?.type === 'SphereGeometry');
+      return {
+        geo: geo.state,
+        pins: pins.map((pin) => ({ at: pin.position.toArray(), held: session.holds(pin), visible: pin.visible })),
+        kept: JSON.parse(localStorage.getItem('places-pins') ?? '[]'),
+        arrow: (() => {
+          const arrow = scene.children.find((child) => child.isMesh && child.geometry.type === 'ShapeGeometry');
+          return arrow.visible ? new window.ar.THREE.Vector3(0, 0, -1).applyQuaternion(arrow.quaternion).toArray() : null;
+        })(),
+        hint: document.querySelector('#hint').hidden ? '' : document.querySelector('#hint').textContent,
+        camera: window.ar.camera.getWorldPosition(new window.ar.THREE.Vector3()).toArray(),
+        floor: session.floor ? session.floor.centre[1] : null,
+      };
+    });
+    const startIt = async (page) => {
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    };
+
+    test('in the made-up room: the arrow north at Greenwich, a pin dropped on the floor and kept by its place, stood there again after a reload, cleared', async ({ page, baseURL }) => {
+      test.setTimeout(120_000);
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/places.html?tracking=preview');
+      await startIt(page);
+      // The view set as the demos' tests set it: the page names its session window.ar.
+      await page.evaluate(() => { window.quarDemo = window.ar; });
+      await setPreviewView(page, ...LOOKING_AT_THE_FLOOR);
+      await expect.poll(async () => (await pinsNow(page)).arrow !== null, { timeout: 10_000 }).toBe(true);
+      let now = await pinsNow(page);
+      expect(now.geo).toBe('ready');
+      // The stand-in faces 25 degrees east of north: north is 25 degrees to the left of ahead.
+      expect(angleApart(bearingOf(now.arrow, 25), 0)).toBeLessThan(0.5);
+      expect(now.hint).toBe('The red arrow points north.');
+      await page.click('#drop-btn');
+      now = await pinsNow(page);
+      expect(now.pins.length).toBe(1);
+      const dropped = now.pins[0];
+      expect(dropped.held).toBe(true);
+      expect(dropped.at[1]).toBeCloseTo(-1.5, 3);
+      expect(now.kept.length).toBe(1);
+      expect(Math.abs(now.kept[0].latitude - GREENWICH.latitude)).toBeLessThan(1e-4);
+      expect(now.hint).toMatch(/^The nearest pin is \d\.\d m to the [a-z-]+\.$/);
+      await page.reload();
+      await startIt(page);
+      await page.evaluate(() => { window.quarDemo = window.ar; });
+      await setPreviewView(page, ...LOOKING_AT_THE_FLOOR);
+      await expect.poll(async () => (await pinsNow(page)).pins.length, { timeout: 10_000 }).toBe(1);
+      await expect.poll(async () => Math.abs((await pinsNow(page)).pins[0].at[1] + 1.5), { timeout: 10_000 }).toBeLessThan(1e-3);
+      now = await pinsNow(page);
+      expect([now.pins[0].held, now.pins[0].visible]).toEqual([false, true]);
+      expect(Math.hypot(now.pins[0].at[0] - dropped.at[0], now.pins[0].at[2] - dropped.at[2])).toBeLessThan(1e-3);
+      await page.click('#clear-btn');
+      now = await pinsNow(page);
+      expect([now.pins.length, now.kept.length]).toEqual([0, 0]);
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+
+    test('on the engine: north from the compass and the GPS, a pin on level ground the engine found', async ({ page, baseURL }) => {
+      test.setTimeout(180_000);
+      const MAGNETIC = 300;
+      await cameraInRoom(page, 35);
+      await outOfDoors(page, EDINBURGH, MAGNETIC);
+      await page.addInitScript(() => { window.compassDown = 35; });
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/places.html');
+      await startIt(page);
+      await expect.poll(async () => (await pinsNow(page)).geo, { timeout: 60_000 }).toBe('ready');
+      await expect(page.locator('#drop-btn')).toBeEnabled({ timeout: 120_000 });
+      const heading = MAGNETIC + (await page.evaluate(() => window.ar.geo.details.declination));
+      expect(angleApart(bearingOf((await pinsNow(page)).arrow, heading), 0)).toBeLessThan(3);
+      await page.click('#drop-btn');
+      const now = await pinsNow(page);
+      expect(now.pins.length).toBe(1);
+      expect(Math.hypot((now.kept[0].latitude - EDINBURGH.latitude) * 111_250, (now.kept[0].longitude - EDINBURGH.longitude) * 62_300)).toBeLessThan(10);
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+
+    test('on the browser\'s own AR: a pin on the floor 1.55 m below, held while the phone walks, stood again by the map after the AR view ends and starts again', async ({ page, baseURL }) => {
+      test.setTimeout(150_000);
+      await phoneWithWebXR(page);
+      await outOfDoors(page, EDINBURGH, 200);
+      await page.addInitScript(() => { window.compassDown = 90; });
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/places.html');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+      await startIt(page);
+      await expect.poll(async () => (await pinsNow(page)).geo, { timeout: 30_000 }).toBe('ready');
+      await expect(page.locator('#drop-btn')).toBeEnabled({ timeout: 10_000 });
+      await press(page, 'drop-btn');
+      let now = await pinsNow(page);
+      const dropped = now.pins[0];
+      expect(Math.abs(dropped.at[1] + 1.55)).toBeLessThan(0.02);
+      // Under the phone, which looks straight down.
+      expect(Math.hypot(dropped.at[0] - now.camera[0], dropped.at[2] - now.camera[2])).toBeLessThan(0.05);
+      await holdPhone(page, { x: 0.9, z: 0.1, down: 70 });
+      await page.waitForTimeout(600);
+      now = await pinsNow(page);
+      expect(Math.hypot(...now.pins[0].at.map((v, i) => v - dropped.at[i]))).toBeLessThan(0.001);
+      await page.evaluate(() => window.xrSession.end());
+      await expect(page.locator('#start')).toBeVisible();
+      expect((await pinsNow(page)).pins.length).toBe(0);
+      await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+      await startIt(page);
+      await expect.poll(async () => (await pinsNow(page)).pins.filter((pin) => pin.visible).length, { timeout: 30_000 }).toBe(1);
+      now = await pinsNow(page);
+      expect(now.pins[0].held).toBe(false);
+      // Stood again by the map, in this session's world (begun afresh where
+      // the phone was): under the phone, held where it was, as before, and
+      // on the floor once the floor is found.
+      expect(Math.hypot(now.pins[0].at[0] - now.camera[0], now.pins[0].at[2] - now.camera[2])).toBeLessThan(0.1);
+      await expect.poll(async () => {
+        const { pins, floor } = await pinsNow(page);
+        return floor === null ? null : Math.abs(pins[0].at[1] - floor);
+      }, { timeout: 10_000 }).toBeLessThan(0.01);
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
   });
 });

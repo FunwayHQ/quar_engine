@@ -340,6 +340,38 @@ body.site {
   white-space: nowrap;
 }
 
+/* ------------------------------------------------------------------- reel */
+
+/* Six seconds of the demos at the top of their section, fetched only once
+   it comes into view (quar-hero.js), so the page's first view stays light. */
+.reel {
+  max-width: 720px;
+  margin: 1.75rem 0 0;
+}
+
+.reel-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 720 / 402;
+  background: var(--ink-raised);
+  border-radius: 10px;
+}
+
+.reel-caption {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.reel-caption .btn {
+  flex: none;
+}
+
 /* ------------------------------------------------------------------ demos */
 
 /* A catalogue in two columns on a wide screen: each demo its name, what it

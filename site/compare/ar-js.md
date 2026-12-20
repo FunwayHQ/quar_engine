@@ -18,7 +18,7 @@ QUAR's makers wrote this page. What it says of AR.js is taken from AR.js's own p
 | Things on a floor, a table or a wall, with no marker | Yes: the engine follows the room, finds floors, table tops and walls, and keeps what is placed where it was put | Not mentioned |
 | Markers | QR codes, read and located, so that something stands on one at its real size | ARToolKit's markers: Hiro, barcodes and patterns of your own |
 | Pictures | Found and followed, flat or wrapped round a bottle or a cup, from the picture itself | Image tracking (natural feature tracking), from files describing the picture, made beforehand with a separate tool, the NFT Marker Creator |
-| Places on a map | No | Location-based AR, from GPS, the accelerometer and the compass. Its pages recommend its newer project, LocAR.js, for it |
+| Places on a map | New in December 2026, an optional module: things at a latitude and longitude, from the GPS and the compass lined up with the room the engine follows; not yet tried on a phone | Location-based AR, from GPS, the accelerometer and the compass. Its pages recommend its newer project, LocAR.js, for it |
 | The browser's own AR (WebXR) | On Android phones with Google's ARCore a page runs on it, in real metres; elsewhere on QUAR's engine | Not mentioned |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone three times, against a bank card and a sheet of paper on an iPhone, 6 to 13% out | Not mentioned |
 | 3D libraries | Three.js, A-Frame 1.8 and React Three Fiber | A-Frame and three.js; its 3.4.7 needs A-Frame 1.6.0 |
@@ -35,7 +35,7 @@ QUAR follows the room. Its engine works out how the phone moves from the camera'
 ## Where AR.js is ahead
 
 - **Printed markers.** Hiro, barcode and pattern markers, light to track by AR.js's own account. QUAR reads QR codes, but not ARToolKit's markers.
-- **Places on a map.** AR.js puts things at places given by latitude and longitude, from the phone's GPS and compass, and has a newer project for it, LocAR.js. QUAR has nothing of the kind.
+- **Places on a map, for longer.** AR.js puts things at places given by latitude and longitude, from the phone's GPS and compass, and has a newer project for it, LocAR.js. QUAR's module for it is new (December 2026) and has not yet been tried on a phone.
 - **A longer record, and on npm.** AR.js is maintained by an organisation and its community, and is published on npm as `@ar-js-org/ar.js`. QUAR is young, its demos have been tried by eye on one iPhone and one Android phone, and it is not on npm yet.
 
 ## What QUAR brings
@@ -44,18 +44,18 @@ QUAR follows the room. Its engine works out how the phone moves from the camera'
 - **One page, two ways of tracking.** On an Android phone with Google's ARCore a page runs on the browser's own AR (WebXR); on an iPhone, and on other phones, on QUAR's engine. The page is written once.
 - **Pictures from the picture itself.** A picture is registered in the page from the image, with no files to make beforehand, and can be a label round a bottle or a cup.
 - **Distances in metres**, from the accelerometer on QUAR's engine, and from the browser on its own AR.
-- **More around it.** Photos and video of the AR view, a React layer, the page's controls in a headset's view, and optional modules for faces, hands, the sky and Gaussian splats.
+- **Places on a map, in the room.** QUAR's location module lines the GPS and the compass up with the tracking, so a thing at a latitude and longitude stands on the ground the engine has found, and stays put to a centimetre or two as the person walks round it, while the GPS says where it is to a few metres.
+- **More around it.** Photos and video of the AR view, a React layer, the page's controls in a headset's view, and optional modules for faces, hands, the sky, places on a map and Gaussian splats.
 
 ## What QUAR does not have
 
-- AR tied to places on a map.
 - ARToolKit's printed markers.
 - A package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.
 
 ## Choosing, or using both
 
-A page whose AR hangs on a printed marker or a place on a map is AR.js's ground. A page that puts things in the room with no marker, on a floor, a table or a wall, is QUAR's. QUAR's interface is its own, so a page moves over by being rewritten; if it is an A-Frame or three.js scene, what it shows can stay. The tutorials begin with [Your first AR page](../tutorials/first-page.html), and go on to [A-Frame](../tutorials/aframe.html), [QR codes](../tutorials/qr-code.html) and [pictures](../tutorials/picture.html).
+A page whose AR hangs on a printed marker is AR.js's ground, and for places on a map AR.js has the longer record. A page that puts things in the room with no marker, on a floor, a table or a wall, is QUAR's, and so is one that stands things at places on a map on the ground it finds there. QUAR's interface is its own, so a page moves over by being rewritten; if it is an A-Frame or three.js scene, what it shows can stay. The tutorials begin with [Your first AR page](../tutorials/first-page.html), and go on to [A-Frame](../tutorials/aframe.html), [QR codes](../tutorials/qr-code.html), [pictures](../tutorials/picture.html) and [things at places on a map](../tutorials/places.html).
 
 ## Sources
 

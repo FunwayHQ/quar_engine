@@ -200,8 +200,9 @@ def layers():
         "The layers: your page, the SDK, its back ends, the engine and the browser",
         "A page written with Three.js, A-Frame or React Three Fiber uses one object of the SDK, the AR "
         "session: directly, through the A-Frame components, or through the React layer. Beside it stand "
-        "three optional modules, each a file of its own: quar-face.js for faces, quar-hands.js for hands "
-        "and quar-sky.js for the sky. The session runs on one of three back "
+        "four optional modules, each a file of its own: quar-face.js for faces, quar-hands.js for hands, "
+        "quar-sky.js for the sky and quar-geo.js for places on a map, which also asks the browser itself for "
+        "the phone's GPS and compass. The session runs on one of three back "
         "ends, chosen when it starts: the engine back end, which uses QUAR's engine in WebAssembly and the "
         "browser's camera and motion sensors; the WebXR back end, which uses the browser's own AR through "
         "the WebXR Device API; and the preview, a made-up room for a desk. The engine offers four handles: "
@@ -220,17 +221,18 @@ def layers():
     components = f.box(slot[1], 168, w, "A-Frame components", ["`registerAFrame`:", "`quar-ar`, `quar-hold`, …"])
     layer = f.box(slot[2], 168, w, "React layer", ["`quar-engine/react`:", "`createAR`, `<Held>`, …"])
     modules = f.box(slot[3], 168, w, "Optional modules",
-                    ["`quar-face.js`: faces", "`quar-hands.js`: hands", "`quar-sky.js`: the sky"], "maybe")
+                    ["`quar-face.js`: faces", "`quar-hands.js`: hands", "`quar-sky.js`: the sky",
+                     "`quar-geo.js`: the map"], "maybe")
     session = f.box(
-        12, 290, 794, "`ARSession`: one AR session, written once",
+        12, 290, 762, "`ARSession`: one AR session, written once",
         ["`create` · `start` · `onFrame` · `hitTest` · `hold` · `surfaces` · `floor` · `up` · `units` · `photo`"],
         h=104,
     )
     f.pills(25, 354, ["Gestures", "Coaching", "XRPanel", "RoomOccluder", "TargetAnchor", "DistanceCheck"], lead="Beside it:")
 
     f.note(160, 424, ["One, chosen when it starts:"])
-    end_w = 254
-    ends = [12, 282, 552]
+    end_w = 246
+    ends = [12, 270, 528]
     engine_end = f.box(ends[0], 440, end_w, "The engine back end",
                        ["QUAR's own tracker, for a", "phone with a camera; in a", "worker on Chromium's browsers"])
     webxr_end = f.box(ends[1], 440, end_w, "The WebXR back end",
@@ -255,10 +257,12 @@ def layers():
     f.box(12, 904, 376, "`LightingEstimatorHandle`", ["the light, from the picture"], "engine")
     f.note(14, 984, ["772 KB, 318 KB as the site sends it"])
 
-    f.band(420, 640, 400, 360, "The browser", "end")
-    sensors = f.box(432, 676, 182, "Camera, sensors", ["`getUserMedia`,", "`devicemotion`, …"], "browser")
-    webxr = f.box(626, 676, 182, "WebXR", ["`immersive-ar`, hit", "tests, anchors, …"], "browser")
-    f.box(432, 764, 376, "WebGL, WebAssembly, workers", ["what every back end draws and runs on"], "browser")
+    # Its name stands clear of the line that comes down the right edge.
+    f.band(420, 640, 400, 360, "The browser", "end", at=session.right)
+    sensors = f.box(432, 676, 166, "Camera, sensors", ["`getUserMedia`,", "`devicemotion`, …"], "browser")
+    webxr = f.box(610, 676, 164, "WebXR", ["`immersive-ar`, hit", "tests, anchors, …"], "browser")
+    f.box(432, 764, 342, "WebGL, WebAssembly, workers", ["what every back end draws and runs on"], "browser")
+    where = f.box(432, 862, 342, "GPS, compass", ["`geolocation`, `deviceorientationabsolute`"], "browser")
 
     f.arrow([(engine_end.middle, engine_end.bottom), (engine_end.middle, tracker.top)],
             "frames, readings", (engine_end.middle - 10, 596), "end")
@@ -266,6 +270,10 @@ def layers():
              (sensors.middle - 30, sensors.top)], "camera, sensors", (300, 612))
     f.arrow([(webxr_end.middle + 40, webxr_end.bottom), (webxr_end.middle + 40, 596), (webxr.middle - 20, 596),
              (webxr.middle - 20, webxr.top)], "a WebXR session", (560, 588))
+    # The map module asks the browser itself, beside the session.
+    edge = 790
+    f.arrow([(edge, modules.bottom), (edge, 842), (where.right - 50, 842), (where.right - 50, where.top)],
+            "`quar-geo.js`", (edge - 8, 612), "end")
     del qr, picture
     return f
 
@@ -488,11 +496,12 @@ def delivery():
         "How the engine and the SDK reach a page",
         "The Rust crate in src/ is built by wasm-pack into docs/pkg: the engine's JavaScript, its "
         "WebAssembly and its types. The TypeScript in sdk/src/ is built by rollup into docs/assets: "
-        "quar-sdk.js and its types, and the three optional modules; and by npm pack into the "
+        "quar-sdk.js and its types, and the four optional modules: quar-face.js, quar-hands.js, "
+        "quar-sky.js and quar-geo.js; and by npm pack into the "
         "package quar-engine, with the engine copied in. The contract in sdk/src/contract/ checks the SDK "
         "against the engine's types. The site, engine.quar.pro, serves docs/; the tutorials' zips are put "
-        "together from it in the browser; the Claude Code plugin's get-quar.mjs copies the bundle and the "
-        "engine into a site; npm install is to come.",
+        "together from it in the browser; the plugin for Claude Code and Codex has get-quar.mjs copy the "
+        "session and the engine into a site; npm install is to come.",
     )
     f.note(14, 22, ["Written"])
     f.note(256, 22, ["Built"])
@@ -503,13 +512,13 @@ def delivery():
     f.box(12, 304, 180, "`sdk/src/contract/`", ["fails the type check", "where the SDK and", "the engine's types", "differ"])
 
     pkg = f.box(262, 40, 272, "`docs/pkg/`", ["`quar_engine.js`, its", "WebAssembly and its types"], "engine")
-    assets = f.box(262, 156, 272, "`docs/assets/`", ["`quar-sdk.js` and its types;", "`quar-face.js`, `quar-hands.js`,", "`quar-sky.js`"])
+    assets = f.box(262, 156, 272, "`docs/assets/`", ["`quar-sdk.js` and its types;", "`quar-face.js`, `quar-hands.js`,", "`quar-sky.js`, `quar-geo.js`"])
     package = f.box(262, 300, 272, "The package `quar-engine`",
                     ["`dist/`, `react`, `load`, `worker`,", "and the engine, copied in", "from `docs/pkg/`"])
 
     site = f.box(576, 40, 232, "engine.quar.pro", ["GitHub Pages: the demos", "and the tutorials"])
     zips = f.box(576, 128, 232, "The tutorials' zips", ["the starter and six more,", "put together in the browser"])
-    plugin = f.box(576, 216, 232, "The Claude Code plugin", ["`get-quar.mjs` copies them", "into a site's `quar/`"])
+    plugin = f.box(576, 216, 232, "The plugin", ["for Claude Code and Codex:", "`get-quar.mjs` copies the", "session and the engine"])
     npm = f.box(576, 323, 232, "npm", ["`npm install quar-engine`:", "not published yet"], "maybe")
 
     f.arrow([(crate.right, 78), (pkg.left, 78)], "wasm-pack", (227, 70), "middle")

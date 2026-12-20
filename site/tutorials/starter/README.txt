@@ -10,7 +10,8 @@ What is in it
   first-page.html ...    the finished page of each tutorial
   quar/                  QUAR: the AR session (quar-sdk.js), the engine
                          (pkg/), the worker that runs the engine off the
-                         page's main thread, and the licence
+                         page's main thread, the location module
+                         (quar-geo.js), and the licence
   vendor/                Three.js with its glTF loader, and A-Frame, with
                          their licences
   model.glb              the armchair the model and gestures tutorials

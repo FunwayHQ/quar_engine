@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/signposts.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Signposts to cities | QUAR Engine</title>
+  <meta name="description" content="Signposts in AR in the phone&#x27;s browser: arrows to world cities and how far each is, the Sun and a compass rose, from the phone&#x27;s GPS and compass lined up with the tracking.">
+  <link rel="canonical" href="https://engine.quar.pro/signposts.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Signposts to cities | QUAR Engine">
+  <meta property="og:description" content="Signposts in AR in the phone&#x27;s browser: arrows to world cities and how far each is, the Sun and a compass rose, from the phone&#x27;s GPS and compass lined up with the tracking.">
+  <meta property="og:url" content="https://engine.quar.pro/signposts.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Signposts to cities", "description": "Signposts in AR in the phone's browser: arrows to world cities and how far each is, the Sun and a compass rose, from the phone's GPS and compass lined up with the tracking.", "url": "https://engine.quar.pro/signposts.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=25061707a2">
+  <style>
+    .readout-values > div:not(:first-child) { flex: none; }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Facing</dt><dd id="facing">Not known</dd></div>
+        <div id="home-reading" hidden><dt>Home</dt><dd id="home-far">Here</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Where you are</dt><dd data-geo="state">Not started</dd></div>
+        <div><dt>North from</dt><dd data-geo="north">Not yet</dd></div>
+        <div><dt>Compass</dt><dd data-geo="compass">None heard</dd></div>
+        <div><dt>Magnetic north</dt><dd data-geo="declination">Not yet</dd></div>
+        <div><dt>GPS</dt><dd data-geo="fixes">None</dd></div>
+        <div><dt>Place known</dt><dd data-geo="place">Not yet</dd></div>
+        <div><dt>Walked</dt><dd data-geo="walked">0.0 m</dd></div>
+        <div><dt>On the map</dt><dd id="where">Not yet</dd></div>
+        <div><dt>The Sun</dt><dd id="sun">Not yet</dd></div>
+        <div><dt>Home</dt><dd id="home">Not marked</dd></div>
+        <div><dt>The post stands on</dt><dd id="aim">Nothing yet</dd></div>
+        <div><dt>Level</dt><dd id="level">Not yet</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Sound</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button></dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Where you are stays on this phone: the page sends it nowhere. Out of doors the GPS is good to a few metres; indoors it can be tens of metres out, and steel nearby throws a compass off. With the phone held up, turn slowly round: the compass is checked against the tracking as you turn. Where there is no compass, walk twenty metres in a straight line, and north comes from the walk.</p>
+      <p>The boards point along the shortest way round the Earth, as an aircraft would set off. The distances are along the ground.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the post</button>
+      <button class="btn" type="button" id="home-btn" hidden>Mark this place as home</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Signposts to cities</h1>
+      <p class="start-lede">A signpost on your floor with an arrow to each of eight cities and how far it is, a board for the Sun and a compass rose. The phone's GPS and compass, lined up with the tracking, say where you are and which way north is. Mark a place as home, and its board points back to it.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera, the motion sensor and where you are. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=25061707a2" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, levelLabel,
+      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
+    } from './assets/quar-demo.js?v=25061707a2';
+    import { Signpost, SunMark, POST, fontsReady, PlacesSounds } from './assets/quar-places.js?v=25061707a2';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=25061707a2';
+
+    /** The cities the post points to: eight on six continents. */
+    const CITIES = [
+      { id: 'london', name: 'London', latitude: 51.5074, longitude: -0.1278 },
+      { id: 'new-york', name: 'New York', latitude: 40.7128, longitude: -74.006 },
+      { id: 'tokyo', name: 'Tokyo', latitude: 35.6762, longitude: 139.6503 },
+      { id: 'sydney', name: 'Sydney', latitude: -33.8688, longitude: 151.2093 },
+      { id: 'cape-town', name: 'Cape Town', latitude: -33.9249, longitude: 18.4241 },
+      { id: 'rio', name: 'Rio de Janeiro', latitude: -22.9068, longitude: -43.1729 },
+      { id: 'delhi', name: 'Delhi', latitude: 28.6139, longitude: 77.209 },
+      { id: 'cairo', name: 'Cairo', latitude: 30.0444, longitude: 31.2357 },
+    ];
+    /** A city closer than this is where you are: no board for it. */
+    const IN_THE_CITY_M = 30000;
+    /** Home closer than this has no board: it is here. */
+    const HOME_HERE_M = 10;
+    const HOME_KEY = 'quar-signposts-home';
+    /** How high the phone is held above the floor, until distances are measured (the session sizes its world by it). */
+    const PHONE_HEIGHT = 1.4;
+    /** Where sizes are not known, the post is as large as it would look from this far. */
+    const VIEW_DISTANCE = 3;
+    /** On the engine, where nothing level is found, a floor this far below where the phone started. */
+    const ASSUMED_FLOOR = 1.2;
+    /** How far off the Sun is drawn, in metres: well beyond the post, well within the camera's reach. */
+    const SUN_AT = 40;
+
+    let THREE, session, camera, scene, renderer, geo, places, coaching, guesses, growth, light, sounds;
+    let post, sun, reticle, solid, dashed, raycaster, up, floor;
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let home = readHome();
+    let drawn = 0;
+    let since = performance.now();
+    let boardsAt = 0;
+
+    function readHome() {
+      try {
+        const kept = JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
+        if (kept && Math.abs(kept.latitude) <= 90 && Math.abs(kept.longitude) <= 180) return kept;
+      } catch {
+        // Nothing kept, or nothing readable.
+      }
+      return null;
+    }
+
+    /** The post's size in the session's units: a real post where sizes are real, else by how far off it is. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** A turn about up that has a thing's front (+Z) face the phone. */
+    function facing(at) {
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    /** Where the ring is: on level ground, by whatever the session knows of it. */
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.003 * size);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+    }
+
+    /** The post where the ring is, held there. */
+    function place() {
+      if (placed || !hit) return;
+      const size = sizeFor(hit.distance);
+      post.object.position.copy(hit.position);
+      post.object.quaternion.copy(facing(hit.position));
+      post.object.scale.setScalar(size);
+      post.object.visible = true;
+      light();
+      session.hold(post.object);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(post.object, { set: setOnGround });
+      reticle.visible = false;
+      boardsAt = 0;
+      sounds.wake();
+      sounds.play('knock');
+      showActions();
+    }
+
+    function setOnGround(ground) {
+      growth.stop(post.object);
+      post.object.position.copy(ground.position);
+      post.object.scale.setScalar(sizeFor(ground.distance));
+    }
+
+    function takeUp() {
+      placed = false;
+      if (guesses) guesses.clear();
+      if (post) {
+        growth.stop(post.object);
+        session.release(post.object);
+        post.object.visible = false;
+      }
+      showActions();
+    }
+
+    function forget() {
+      takeUp();
+      hit = null;
+    }
+
+    function showActions() {
+      $('place-btn').hidden = placed;
+      $('move-btn').hidden = !placed;
+      $('home-btn').hidden = !geo || !geo.ready;
+    }
+
+    /** The boards: home first, then the Sun, then the cities from the nearest. */
+    function boards(here) {
+      const list = [];
+      if (home) {
+        const far = geo.distanceTo(home);
+        if (far !== null && far >= HOME_HERE_M) list.push({ id: 'home', name: 'Home', far: distanceWords(far), colour: 3, place: home });
+      }
+      const sunNow = places.sunPosition(here.latitude, here.longitude, new Date());
+      list.push({ id: 'sun', name: 'The Sun', far: sunNow.elevation >= -0.83 ? `${Math.round(sunNow.elevation)}° up` : 'set', colour: 2, bearing: sunNow.azimuth });
+      const cities = CITIES
+        .map((city) => ({ city, far: geo.distanceTo(city) }))
+        .filter(({ far }) => far !== null && far > IN_THE_CITY_M)
+        .sort((a, b) => a.far - b.far);
+      cities.forEach(({ city, far }, i) => list.push({ id: city.id, name: city.name, far: distanceWords(far), colour: i % 2 === 0 ? 0 : 1, place: city }));
+      return list;
+    }
+
+    /** The boards turned to their places, the rose to north, the Sun in the sky. */
+    function pointTheWay(now) {
+      const here = geo.ready ? geo.here : null;
+      if (!here) {
+        post.setBoards([]);
+        post.turnRose(null);
+        sun.object.visible = false;
+        return;
+      }
+      // The words change slowly: drawn again twice a second at most.
+      const list = boards(here);
+      if (now - boardsAt > 500) {
+        post.setBoards(list);
+        boardsAt = now;
+      }
+      post.object.updateMatrixWorld();
+      const inverse = post.object.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const local = (way) => new THREE.Vector3(way[0], 0, way[2]).applyQuaternion(inverse);
+      for (const board of list) {
+        const way = board.place ? geo.directionOf(geo.bearingTo(board.place)) : geo.directionOf(board.bearing);
+        if (!way) continue;
+        const v = local(way);
+        post.point(board.id, v.x, v.z);
+      }
+      const north = local(geo.north);
+      post.turnRose([north.x, north.z]);
+
+      // The Sun, far off along where it is.
+      const sunNow = places.sunPosition(here.latitude, here.longitude, new Date());
+      const level = geo.directionOf(sunNow.azimuth);
+      const rise = (sunNow.elevation * Math.PI) / 180;
+      const size = post.object.scale.x;
+      const top = post.object.position.clone().addScaledVector(up, POST.height * size);
+      const way = new THREE.Vector3(level[0], 0, level[2]).multiplyScalar(Math.cos(rise)).addScaledVector(up, Math.sin(rise));
+      sun.object.position.copy(top).addScaledVector(way, SUN_AT * size);
+      // Its glow about six times as wide as the Sun itself, half a degree.
+      const across = 2 * Math.tan((3 * 0.53 * Math.PI) / 180 / 2) * SUN_AT * size;
+      sun.object.scale.set(across, across, 1);
+      sun.object.visible = sunNow.elevation > -1;
+    }
+
+    function showWords() {
+      showGeoDetails(geo);
+      const here = geo.ready ? geo.here : null;
+      const heading = geo.heading;
+      setText('facing', heading === null ? 'Not known' : `${bearingWords(heading)[0].toUpperCase()}${bearingWords(heading).slice(1)}, ${Math.round(heading)}°`);
+      setText('where', here ? `${Math.abs(here.latitude).toFixed(5)}° ${here.latitude >= 0 ? 'N' : 'S'}, ${Math.abs(here.longitude).toFixed(5)}° ${here.longitude >= 0 ? 'E' : 'W'}` : 'Not yet');
+      if (here) {
+        const s = places.sunPosition(here.latitude, here.longitude, new Date());
+        setText('sun', s.elevation >= -0.83
+          ? `${Math.round(s.elevation)}° up in the ${bearingWords(s.azimuth)}`
+          : `Below the horizon, ${Math.round(-s.elevation)}° down in the ${bearingWords(s.azimuth)}`);
+      }
+      const farHome = home ? geo.distanceTo(home) : null;
+      $('home-reading').hidden = !home || farHome === null;
+      setText('home-far', farHome === null ? '' : farHome < HOME_HERE_M ? 'Here' : `${distanceWords(farHome)} ${bearingWords(geo.bearingTo(home))}`);
+      setText('home', !home ? 'Not marked' : farHome === null ? 'Marked' : farHome < HOME_HERE_M ? 'Here' : `${distanceWords(farHome)} to the ${bearingWords(geo.bearingTo(home))}`);
+      if (sounds.context) setText('sound', sounds.on ? 'On' : 'Off');
+    }
+
+    function onFrame({ tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+        coaching.options = placed ? { depth: false } : { surfaces: 'level' };
+        const advice = coaching.update();
+        const where = geoAdvice(geo);
+        showHint(advice, placed ? {
+          aim: guesses.hint('post') || where,
+          otherwise: geo.ready ? 'Each board points the way to its place. Turn round to see them all.' : '',
+        } : {
+          aim: !hit ? 'Point the camera at the floor.'
+            : assumed ? 'Move the phone a step to the side to find what is under the ring.' : where,
+          otherwise: 'Put the ring where the signpost should stand.',
+        });
+        $('place-btn').disabled = !hit;
+        $('home-btn').hidden = !geo.ready;
+      }
+      if (placed) pointTheWay(now);
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true, far: 400, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, scene, renderer } = prepared);
+      await prepareGeo(prepared);
+      ({ geo, places } = prepared);
+      await fontsReady();
+      wireCapture(session);
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      sounds = new PlacesSounds();
+
+      scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x3a2d40, 1.4));
+      const key = new THREE.DirectionalLight(0xfff2dd, 2.2);
+      key.position.set(-1.5, 3, 2);
+      scene.add(key);
+
+      post = new Signpost(THREE);
+      post.object.visible = false;
+      scene.add(post.object);
+      sun = new SunMark(THREE);
+      scene.add(sun.object);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+
+      // The ring to aim with: as wide as the compass rose round the post's foot.
+      reticle = new THREE.Group();
+      const drawnRing = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+      solid = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.72, 64).rotateX(-Math.PI / 2), drawnRing);
+      dashed = new THREE.Group();
+      for (let i = 0; i < 24; i += 1) {
+        const piece = new THREE.RingGeometry(0.66, 0.72, 4, 1, (2 * Math.PI * i) / 24, Math.PI / 24).rotateX(-Math.PI / 2);
+        dashed.add(new THREE.Mesh(piece, drawnRing));
+      }
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24).rotateX(-Math.PI / 2), drawnRing);
+      reticle.add(solid, dashed, dot);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(post.object) || session.scaleFrom === 'scene') return;
+        growth.to(post.object, 1);
+      });
+      // Where the browser shows its AR without the page over it (a headset), the trigger places the post.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) place();
+      });
+
+      $('place-btn').addEventListener('click', place);
+      $('move-btn').addEventListener('click', () => {
+        takeUp();
+        hit = null;
+      });
+      $('home-btn').addEventListener('click', () => {
+        const here = geo.here;
+        if (!here) return;
+        home = { latitude: here.latitude, longitude: here.longitude, time: Date.now() };
+        localStorage.setItem(HOME_KEY, JSON.stringify(home));
+        sounds.wake();
+        sounds.play('mark');
+        boardsAt = 0;
+        setText('home', 'Marked here');
+      });
+      $('sound-btn').addEventListener('click', () => {
+        sounds.on = !sounds.on;
+        $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+        setText('sound-btn', sounds.on ? 'On' : 'Off');
+      });
+
+      // For the tests and the console: where everything points.
+      prepared.signNow = () => {
+        const boardsNow = [];
+        for (const [id, board] of post.boards) {
+          const q = board.group.getWorldQuaternion(new THREE.Quaternion());
+          const tip = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+          boardsNow.push({ id, words: board.words, tip: [tip.x, tip.y, tip.z], visible: board.group.visible });
+        }
+        const roseQ = post.rose.getWorldQuaternion(new THREE.Quaternion());
+        const roseNorth = new THREE.Vector3(0, 0, -1).applyQuaternion(roseQ);
+        return {
+          placed,
+          located: placed && session.located(post.object),
+          position: post.object.position.toArray(),
+          scale: post.object.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(post.object) ? 'waiting' : 'set',
+          geo: geo.state,
+          headingFrom: geo.headingFrom,
+          north: geo.north,
+          here: geo.here,
+          boards: boardsNow,
+          rose: post.rose.visible ? [roseNorth.x, roseNorth.y, roseNorth.z] : null,
+          sun: { visible: sun.object.visible, position: sun.object.position.toArray() },
+          home,
+          ring: hit ? hit.position.toArray() : null,
+          assumed,
+        };
+      };
+      prepared.post = post;
+      return prepared;
+    });
+
+    wireSessionStart(ready, { start: startWithGeo, started: forget, ended: forget });
+  </script>
+</body>
+</html>

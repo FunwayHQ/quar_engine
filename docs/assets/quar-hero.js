@@ -8,7 +8,7 @@
  */
 import {
   SIM, makeRoom, intrinsics, truePose, project, visibleTags, quaternionToMatrix, angleBetween, createSimulation,
-} from './quar-sim.js?v=f66976eec5';
+} from './quar-sim.js?v=25061707a2';
 
 const TWO_PI = Math.PI * 2;
 const FRAME_MS = 33;            // the simulated camera delivers about 30 frames a second
@@ -206,7 +206,7 @@ function record(now, phase, result) {
 /** The simulation in a worker: `{ step(phase, restart) -> Promise<result> }`. */
 function startInWorker() {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./hero-worker.js?v=f66976eec5', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./hero-worker.js?v=25061707a2', import.meta.url), { type: 'module' });
     let pending = null;
     const fail = (err) => {
       worker.terminate();
@@ -236,8 +236,8 @@ function startInWorker() {
 
 /** The same simulation on the page's own thread, for browsers without module workers. */
 async function startOnPage() {
-  const engine = await import('../pkg/quar_engine.js?v=f66976eec5');
-  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=f66976eec5', import.meta.url) });
+  const engine = await import('../pkg/quar_engine.js?v=25061707a2');
+  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=25061707a2', import.meta.url) });
   const simulation = createSimulation(engine.Tracker6DoFHandle);
   return { step: async (phase, restart) => simulation.step(phase, restart) };
 }
@@ -329,3 +329,35 @@ startEngine().then(
     caption.textContent = 'The engine did not load, so the live demo is not running. Check the connection and reload the page.';
   },
 );
+
+// ------------------------------------------------------------------- reel
+
+// Six seconds of the demos at the top of their section: nothing of it is
+// fetched until the section comes into view, it plays only while in view,
+// and not by itself where less motion is asked for.
+const reel = document.getElementById('reel');
+const reelToggle = document.getElementById('reel-toggle');
+if (reel && reelToggle) {
+  let wanted = !reducedMotion.matches;
+  let inView = false;
+  const showReel = () => {
+    reelToggle.textContent = wanted ? 'Pause' : 'Play';
+    reelToggle.setAttribute('aria-label', wanted ? 'Pause the reel' : 'Play the reel');
+    if (wanted && inView) reel.play().catch(() => {});
+    else reel.pause();
+  };
+  new IntersectionObserver((entries) => {
+    inView = entries.some((entry) => entry.isIntersecting);
+    if (inView && !reel.getAttribute('src')) {
+      reel.poster = 'assets/quar-demos.jpg';
+      reel.src = 'assets/quar-demos.mp4';
+      reel.preload = 'auto';
+      reelToggle.hidden = false;
+    }
+    showReel();
+  }).observe(reel);
+  reelToggle.addEventListener('click', () => {
+    wanted = !wanted;
+    showReel();
+  });
+}

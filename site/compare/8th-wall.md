@@ -4,7 +4,7 @@ heading: QUAR Engine and 8th Wall, compared
 summary: 8th Wall's hosted platform closed in February 2026, and its world tracking is now a closed binary. QUAR Engine is open source throughout, world tracking included, and much younger. Here are the two side by side.
 description: 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
 published: 2026-12-14
-checked: 2026-12-18
+checked: 2026-12-20
 ---
 
 QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's own pages and one news article, listed under [Sources](#sources) as they read on the day shown above. If something here is out of date, or unfair to 8th Wall, please [open an issue](https://github.com/FunwayHQ/quar_engine/issues).
@@ -20,7 +20,7 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | The sky | New in December 2026, as an optional module that runs 8th Wall's own sky model on Google's MediaPipe; seen on a phone once, at dusk, where bare branches came out blotchy | Sky effects |
 | Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, then on it, though often not squarely; on the latest try it sat better and stayed when the phone came close, but its strap was at times cut short, which has been put right since and not yet tried on a phone | Not included |
 | Gaussian splats | New in December 2026, drawn by World Labs' Spark (MIT), which is hosted with the site: PLY or SPZ, from any trainer. A potted plant made here from a free (CC0) model stands on the floor at its real size, a shadow painted under it. Seen on an iPhone and an Android phone | In 8th Wall Studio: `.SPZ` splats exported from Niantic's Scaniverse app, up to 100 MB. They are not lit and cast no shadows |
-| AR tied to places on a map | No | Not included (VPS and Maps) |
+| AR tied to places on a map | New in December 2026, an optional module: things at a latitude and longitude from the GPS and the compass, lined up with the room the engine follows, to a few metres; no visual positioning (VPS). Not yet tried on a phone | Not included (VPS and Maps) |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone once, against a bank card on an iPhone, which came out about 7% short. Until then a page can size the world roughly, by how high the phone is held, once the floor is found (not yet tried on a phone) | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
 
@@ -46,13 +46,14 @@ QUAR's world tracking is in its repository with everything else, under the same 
 - **One page, two ways of tracking.** On an iPhone a page runs on QUAR's own engine. On an Android phone with Google's ARCore it runs on the browser's own AR (WebXR), in real metres, and on other phones on QUAR's engine again. The page is written once.
 - **Small.** The engine is about 320 KB of WebAssembly, gzipped. A page that places things also loads QUAR's AR session (about 140 KB) and Three.js (about 185 KB).
 - **QR codes and pictures.** A QR code is read and located, so that something can stand on it at its real size; a picture is found and followed, flat or wrapped round a bottle or a cup.
+- **Places on a map.** An optional module stands things at a latitude and longitude on the ground the engine has found, and keeps them there as the person walks: new, and not yet tried on a phone.
 - **Three.js and A-Frame**, or the engine by itself, driven by any page: it takes camera frames and gives back the camera's pose.
 - **Nothing leaves the phone.** The camera's picture is worked on in the page and sent nowhere.
 
 ## What QUAR does not have
 
-- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone. On a phone a watch first sat off the wrist, then on it, though often not squarely, and better on the latest try; the fix that followed it has not been tried there, and the sky has been seen there once, at dusk.
-- AR tied to places on a map.
+- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone. On a phone a watch first sat off the wrist, then on it, though often not squarely, and better on the latest try; the fix that followed it has not been tried there, and the sky has been seen there once, at dusk; places on a map not yet.
+- A visual positioning system (VPS). Things at places on a map are where the GPS says, to a few metres.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.
 

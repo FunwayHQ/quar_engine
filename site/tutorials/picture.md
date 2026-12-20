@@ -75,4 +75,4 @@ What has been measured: made-up pictures and made-up labels round a bottle and a
 
 <!-- page: picture.html -->
 
-Next: photos and video of what the person sees.
+Next: things at places on a map.

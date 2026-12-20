@@ -41,12 +41,13 @@ QUAR's makers wrote this page. Every name it gives from 8th Wall is taken from 8
 - **Nothing is sent as an event.** In each frame, a QUAR page reads what it needs: the session's `onFrame` gives the frame, a hit test is asked for, an image target's result is read from `track`. A page that listened for `xrimagefound` keeps a flag of its own instead.
 - **The units can change once.** On QUAR's engine a page that keeps its own lengths in world units multiplies them by the factor `onRescale` gives; things held with `session.hold` are rescaled for it. On the browser's AR this never happens.
 - **QR codes are read and located.** QUAR finds a QR code in the picture, reads it and places it at its real size, so that something can stand on it. The [QR code tutorial](../tutorials/qr-code.html) builds one.
+- **Places on a map.** QUAR's location module (`quar-geo.js`) lays the session's world on the map from the GPS and the compass: `geo.place(thing, { latitude, longitude })` keeps a thing at a place, `geo.toPlace(position)` gives a place's latitude and longitude, and `geo.distanceTo` and `geo.bearingTo` how far and which way.
 - **Headsets.** A page on the session also runs on a headset's own browser, through WebXR, with its controllers' rays. QUAR has seen one demo working on a Meta Quest 3.
 
 ## What has no counterpart yet
 
 - **An editor or a desktop app.** A QUAR page is plain HTML and JavaScript, written in whatever editor you use, and served from any HTTPS host.
-- **AR tied to places on a map.** 8th Wall lists its VPS and Maps as not included in its engine binary; QUAR has neither.
+- **A visual positioning system (VPS) and maps.** 8th Wall lists its VPS and Maps as not included in its engine binary, and QUAR has neither. QUAR's location module, new in December 2026 and not yet tried on a phone, puts things at a latitude and longitude from the GPS and the compass, which say where the phone is to a few metres, not to a centimetre as recognising the place would; [Things at places on a map](../tutorials/places.html) builds a page with it.
 - **Named face points and ear points.** QUAR gives MediaPipe's numbered points; there are no ears.
 - **Image targets made ahead.** QUAR registers the picture in the page as it loads; there is nothing to prepare, but a page with many pictures describes each of them every time it loads.
 - **Much time on phones.** QUAR is young: its demos have been tried by eye on one iPhone and one Android phone, and most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.

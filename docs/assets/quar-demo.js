@@ -25,7 +25,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=f66976eec5';
+} from './quar-sdk.js?v=25061707a2';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -65,14 +65,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=f66976eec5';
+} from './quar-sdk.js?v=25061707a2';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=f66976eec5', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f66976eec5', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=25061707a2', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=25061707a2', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f66976eec5', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=25061707a2', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -203,7 +203,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=f66976eec5';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=25061707a2';
 
 // ------------------------------------------------------ a target's size
 
@@ -496,7 +496,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=f66976eec5');
+    face = await import('./quar-face.js?v=25061707a2');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -548,7 +548,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=f66976eec5'), import('./quar-face.js?v=f66976eec5')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=25061707a2'), import('./quar-face.js?v=25061707a2')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -605,7 +605,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=f66976eec5');
+    module = await import('./quar-sky.js?v=25061707a2');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -624,6 +624,127 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const prepared = { THREE, renderer, scene, camera, session, sky, mask, module };
   window.quarDemo = prepared;
   return prepared;
+}
+
+// ---------------------------------------------------- the location module
+
+/**
+ * Where the desktop preview's made-up room stands in for a place on the map,
+ * having no GPS and no compass: the courtyard of the Royal Observatory at
+ * Greenwich, on the prime meridian, with the room's -Z (where the view faces
+ * at the start) 25 degrees east of north. `?at=latitude,longitude,heading`
+ * in the address puts the room at another place, and on the engine or the
+ * browser's AR stands in for the phone's own GPS and compass as well (for
+ * trying a page at a desk).
+ */
+export const STAND_IN = { latitude: 51.47787, longitude: -0.00147, heading: 25 };
+
+/** The stand-in the address asks for (`?at=`), or the made-up room's. */
+export function standInFromAddress() {
+  const at = new URLSearchParams(window.location.search).get('at');
+  if (at) {
+    const [latitude, longitude, heading = 0] = at.split(',').map(Number);
+    if (Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 && Number.isFinite(heading)) {
+      return { latitude, longitude, heading, always: true };
+    }
+  }
+  return { ...STAND_IN };
+}
+
+/**
+ * The location module (`quar-geo.js`), made on a prepared session before the
+ * tap: `prepared.geo`, and the module as `prepared.places`. Start both from
+ * the tap with `startWithGeo` (as `wireSessionStart`'s `start`).
+ */
+export async function prepareGeo(prepared, options = {}) {
+  let module;
+  try {
+    module = await import('./quar-geo.js?v=25061707a2');
+  } catch (err) {
+    throw new DemoError('The location module did not load. Check the connection and reload the page.', err);
+  }
+  const geo = await module.Geo.create({ session: prepared.session, standIn: standInFromAddress(), ...options });
+  prepared.geo = geo;
+  prepared.places = module;
+  window.quarDemo = prepared;
+  return prepared;
+}
+
+/** Start the session and the location module, from the tap: the session first, then the GPS, both asked in it. */
+export function startWithGeo(prepared) {
+  const started = prepared.session.start();
+  prepared.geo.start();
+  return started;
+}
+
+/** A distance on the ground in words: 8 m, 340 m, 1.2 km, 1,724 km. */
+export function distanceWords(metres) {
+  if (!Number.isFinite(metres)) return '';
+  if (metres < 10) return `${metres.toFixed(1)} m`;
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  if (metres < 10000) return `${(metres / 1000).toFixed(1)} km`;
+  return `${Math.round(metres / 1000).toLocaleString('en-GB')} km`;
+}
+
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+/** A compass bearing (degrees clockwise from north) as one of eight points: north-east. */
+export function bearingWords(degrees) {
+  if (!Number.isFinite(degrees)) return '';
+  return POINTS[Math.round((((degrees % 360) + 360) % 360) / 45) % 8];
+}
+
+/**
+ * What the location module needs of the person, in words for the hint, or
+ * '' once it knows where the world lies on the map. While north is not
+ * known: turning on the spot where there is a compass (it is checked
+ * against the tracking as the phone turns), walking where there is none
+ * (north then comes from the walk alone).
+ */
+export function geoAdvice(geo) {
+  switch (geo.state) {
+    case 'asking':
+      return 'Allow this page to know where you are: the browser asks once.';
+    case 'refused':
+      return 'This page may not know where you are. Allow location for this site in the browser\'s settings, then reload.';
+    case 'unavailable':
+      return 'This phone cannot say where it is just now. Turn location services on, or go out of doors.';
+    case 'waiting': {
+      const details = geo.details;
+      if (!details.fixes) return 'Finding where you are. Under open sky it takes a few seconds.';
+      if (!details.compass) return 'Finding north: walk 20 metres or so in a straight line, the phone held up.';
+      return 'Finding north: hold the phone up and turn slowly round.';
+    }
+    default:
+      return '';
+  }
+}
+
+/** What the location module is doing, for "More": every `[data-geo]` row. */
+export function showGeoDetails(geo) {
+  const d = geo.details;
+  const rows = {
+    state: {
+      off: 'Not started', asking: 'Asking', waiting: d.fixes ? 'Finding north' : 'Waiting for the GPS',
+      ready: 'Known', refused: 'Not allowed', unavailable: 'Not available',
+    }[d.state] + (d.error && d.state !== 'ready' ? ` (${d.error})` : ''),
+    north: geo.headingFrom === 'stand-in' ? 'Stands in for a compass'
+      : d.headingFrom === 'none' ? 'Not yet'
+        : `${{ compass: 'The compass', walk: 'The walk', both: 'The compass and the walk' }[d.headingFrom]}, ±${Math.max(1, Math.round(d.headingSpread ?? 0))}°`
+          + (d.compassOverruled ? ' (the compass left out: the walk says otherwise)' : ''),
+    compass: d.compass === 'absolute' ? 'The phone\'s orientation against the Earth'
+      : d.compass === 'webkit' ? `Safari's compass, as the ${d.compassReading === 'top' ? 'top\'s' : d.compassReading === 'either' ? 'more level axis\'s' : 'camera\'s'} heading`
+        : geo.headingFrom === 'stand-in' ? 'None in the made-up room' : 'None heard',
+    declination: d.declination === null ? 'Not yet'
+      : `${Math.abs(d.declination).toFixed(1)}° ${d.declination >= 0 ? 'east' : 'west'} of true north`,
+    fixes: geo.headingFrom === 'stand-in' ? 'A place stands in'
+      : `${d.fixes} heard, ${d.fixesKept} kept` + (d.lastAccuracy !== null ? `, the last to ${Math.round(d.lastAccuracy)} m` : ''),
+    place: d.placeSpread === null ? 'Not yet' : `Within about ${distanceWords(Math.max(1, d.placeSpread))}`,
+    walked: `${distanceWords(d.walked)}`,
+  };
+  for (const [key, words] of Object.entries(rows)) {
+    for (const el of document.querySelectorAll(`[data-geo="${key}"]`)) setText(el, words);
+  }
 }
 
 /**
