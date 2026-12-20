@@ -10,12 +10,15 @@
  *
  * Shots: portal, phones-left, phones-right, hit, railway, rocket, wall,
  * armchair, heart, lungs, Glasswell's for its own video (glass-place,
- * glass-play, glass-clear, glass-round, glass-close), and Skidway's for its
- * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round) (all
- * of them if none is named). With --stills, a
+ * glass-play, glass-clear, glass-round, glass-close), Skidway's for its
+ * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round), and
+ * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed) (all of
+ * them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
-import { launch, phonePage, hideChrome, setView, press, runFrames, sharpen, film, waitForQuiet, SITE, FPS, ease, easeInOut, lerp, lerp3 } from './lib.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch, phonePage, hideChrome, setView, press, runFrames, sharpen, film, waitForQuiet, SITE, SHOTS as SHOTS_FOLDER, FPS, ease, easeInOut, lerp, lerp3 } from './lib.mjs';
 
 /** The view from `from` looking at `to`, as the preview's controls take it. */
 function aim(from, to) {
@@ -979,6 +982,289 @@ const KART_SHOTS = {
 };
 
 Object.assign(SHOTS, KART_SHOTS);
+
+// ----------------------------------------------------------------- Icewell
+
+/** Where Icewell's hole is cut: on the open floor in front of the table, cut from in front. */
+const HOLE_AT = [0, -1.5, -0.2];
+const HOLE_FROM = [0.22, -0.42, 0.98];
+/**
+ * Leaning over the hole from its -x side. A fish that comes to the jig
+ * comes from +x (`offer`), and anything 0.9 m down is seen through the
+ * hole only from the side away from it: looked at from in front, the
+ * near rim hid it.
+ */
+const OVER_THE_HOLE = [-0.24, -0.98, -0.17];
+const INTO_THE_LAKE = [0.1, -2.25, -0.21];
+
+/**
+ * Icewell opened in the made-up room, its jig to go down to `depth`, and
+ * (unless `place` is false) the hole cut where the outline lands, from
+ * `from`. The game's own random choices come from its seed, and the fish
+ * the shots show are sent to the jig (`offer`), so that every take is the
+ * same.
+ */
+async function openIcewell(browser, { place = true, from = HOLE_FROM, depth = 'shallow' } = {}) {
+  const { context, page } = await openRoom(browser, 'icewell.html', '&seed=3&detail=full');
+  await page.evaluate((depth) => document.querySelector(`[data-depth="${depth}"]`).click(), depth);
+  await runFrames(page, 20, () => setView(page, aim(from, HOLE_AT)));
+  await until(page, () => !document.getElementById('place-btn').disabled && !document.getElementById('place-btn').hidden, { what: 'the floor under the outline', tries: 600 });
+  if (place) {
+    await press(page, 'place-btn');
+    await until(page, () => window.quarDemo.icewellNow().placed, { what: 'the ice' });
+  }
+  return { context, page };
+}
+
+/** The game as it stands, for the shots' notes. */
+function fishingNow(page) {
+  return page.evaluate(() => {
+    const { game, icewellNow } = window.quarDemo;
+    const { phase, tension, reel, depth, root, lifted } = icewellNow();
+    const visitor = game.visitor ? { kind: game.visitor.kind, state: game.visitor.state } : null;
+    const hooked = game.hooked ? { out: +game.hooked.out.toFixed(2), doing: game.hooked.doing, stamina: +game.hooked.stamina.toFixed(2) } : null;
+    return { phase, tension: +(tension ?? 0).toFixed(2), reel: +(reel ?? 0).toFixed(2), depth, root: root.map((v) => +v.toFixed(3)), lifted, visitor, hooked };
+  });
+}
+
+/** The jig let down and run until it is down (not filmed), the game's own school swimming meanwhile. */
+async function jigDown(page) {
+  await page.evaluate(() => window.quarDemo.game.drop());
+  await until(page, () => window.quarDemo.game.state().phase === 'waiting', { frames: 2, what: 'the jig to go down' });
+}
+
+/** R held or let go, as a person reeling with the keyboard would (the page reels while it is held). */
+function holdR(page, on) {
+  return page.evaluate((on) => {
+    document.body.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { key: 'r', code: 'KeyR', bubbles: true, cancelable: true, composed: true }));
+  }, on);
+}
+
+/**
+ * A fingertip on the reel's dial, drawn as `fingertips` draws a thumb, and
+ * handed to the dial as a touch's pointer events (the dial follows them
+ * itself, on its own element).
+ */
+function onTheDial(page, type, point) {
+  return page.evaluate(({ type, point }) => {
+    const reel = document.getElementById('reel');
+    reel.dispatchEvent(new PointerEvent(type, {
+      pointerId: 171, pointerType: 'touch', isPrimary: true, clientX: point[0], clientY: point[1],
+      button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+      bubbles: true, cancelable: true, composed: true,
+    }));
+  }, { type, point }).then(() => fingertips(page, type === 'pointerup' ? [] : [point]));
+}
+
+/** What a shot shows of the page's own fishing controls: the tension meter and the dial, or the card of a catch. */
+const SHOW_FIGHT = '#fight, #fight * { visibility: visible !important; } #fight #hold-btn { visibility: hidden !important; }';
+const SHOW_CARD = '#catch-card, #catch-card * { visibility: visible !important; }';
+
+/** The fish the video lands: a dawnscale of 34 cm, rose and green, from the shallows. */
+const SHOWN_FISH = ['dawnscale', 34];
+
+const ICE_SHOTS = {
+  /** The outline on the floor, the hole cut through the ice on the second beat, and the view brought over it, looking down into the lake. */
+  async 'ice-cut'(browser, stills) {
+    const { context, page } = await openIcewell(browser, { place: false });
+    const start = [0.3, -0.4, 1.02];
+    const settled = [0.27, -0.42, 0.98];
+    // Round to the hole's -x side and over it, the eye a little above where the next shots take it.
+    const over = [OVER_THE_HOLE[0] - 0.02, OVER_THE_HOLE[1] + 0.05, OVER_THE_HOLE[2] + 0.01];
+    const view = (t) => {
+      const s = easeInOut((t - 1.1) / 3.9);
+      const round = Math.sin(s * Math.PI) * 0.45;
+      const eye = lerp3(lerp3(start, settled, Math.min(1, t / 1.1)), over, s);
+      return aim([eye[0] - round, eye[1], eye[2]], lerp3(HOLE_AT, INTO_THE_LAKE, s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'ice-cut',
+      seconds: 5.5,
+      view,
+      actions: [{ at: 0.625, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.3, 0.7, 1.4, 2.8, 4.2, 5.0],
+      note: { page: 'icewell.html?tracking=preview&seed=3&detail=full', hole: HOLE_AT, cutAt: 0.625 },
+    });
+    console.log(`  ice-cut: ${JSON.stringify(await fishingNow(page))}`);
+    await context.close();
+  },
+
+  /** Looking down the hole: a finger swipes down, the jig drops in on the second beat and sinks through the light. */
+  async 'ice-drop'(browser, stills) {
+    const { context, page } = await openIcewell(browser);
+    await runFrames(page, 30);
+    const view = move(OVER_THE_HOLE, [OVER_THE_HOLE[0] + 0.03, OVER_THE_HOLE[1] - 0.03, OVER_THE_HOLE[2]], INTO_THE_LAKE, [INTO_THE_LAKE[0], INTO_THE_LAKE[1] - 0.1, INTO_THE_LAKE[2]], 3.5, (s) => s);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    const [cx, cy] = await onStage(page, 0.5, 0.48);
+    await film(page, {
+      name: 'ice-drop',
+      seconds: 3.5,
+      view,
+      // A quick swipe down that lifts on the second beat: dropped.
+      actions: gesture(page, 0.45, 0.625, (s) => [[cx + 6, cy - 100 + 230 * s]], (s) => s),
+      stills: stills && [0.3, 0.6, 0.9, 1.4, 2.0, 3.3],
+      note: { page: 'icewell.html?tracking=preview&seed=3&detail=full', hole: HOLE_AT, dropAt: 0.625 },
+    });
+    console.log(`  ice-drop: ${JSON.stringify(await fishingNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * A dawnscale comes to the jig, nibbles twice (the float twitches), and
+   * bites (the float goes under); a tap strikes a third of a second later.
+   * The cut starts the clip so that the strike falls on the downbeat ten
+   * seconds into the video (`struckAt` in its note).
+   */
+  async 'ice-strike'(browser, stills) {
+    const { context, page } = await openIcewell(browser);
+    await jigDown(page);
+    await page.evaluate(([kind, cm]) => window.quarDemo.offer(kind, cm, { nibbles: 2 }), SHOWN_FISH);
+    await runFrames(page, 2);
+    const view = move([OVER_THE_HOLE[0] + 0.03, OVER_THE_HOLE[1] - 0.03, OVER_THE_HOLE[2]], [OVER_THE_HOLE[0] + 0.07, OVER_THE_HOLE[1] - 0.07, OVER_THE_HOLE[2] + 0.01], INTO_THE_LAKE, [INTO_THE_LAKE[0] + 0.02, INTO_THE_LAKE[1] - 0.05, INTO_THE_LAKE[2]], 7, (s) => s);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    const [cx, cy] = await onStage(page, 0.56, 0.62);
+    const events = [];
+    let biting = null;
+    let struck = null;
+    const actions = [];
+    for (let i = 0; i < 7 * FPS; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          const state = await page.evaluate(() => {
+            const { game } = window.quarDemo;
+            return { visitor: game.visitor?.state ?? null, phase: game.state().phase };
+          });
+          if (events.at(-1)?.state !== `${state.phase}/${state.visitor}`) events.push({ t: +t.toFixed(3), state: `${state.phase}/${state.visitor}` });
+          if (state.visitor === 'biting' && biting === null) biting = t;
+          if (biting !== null && struck === null && t >= biting + 0.33) {
+            struck = t;
+            await touches(page, 'pointerdown', [[cx, cy]]);
+          } else if (struck !== null && t > struck && t < struck + 0.1) {
+            await touches(page, 'pointerup', [[cx, cy]]);
+          }
+        },
+      });
+    }
+    await film(page, {
+      name: 'ice-strike',
+      seconds: 7,
+      view,
+      actions,
+      stills: stills && [0.5, 1.5, 2.5, 3.0, 3.5, 4.0, 4.5, 5.5, 6.5],
+      note: { page: 'icewell.html?tracking=preview&seed=3&detail=full', hole: HOLE_AT, fish: SHOWN_FISH },
+    });
+    const now = await fishingNow(page);
+    console.log(`  ice-strike: bit at ${biting?.toFixed(3)} s, struck at ${struck?.toFixed(3)} s; ${JSON.stringify(events)}; ${JSON.stringify(now)}`);
+    if (struck === null || now.phase !== 'fighting') throw new Error('the strike did not hook the fish');
+    const notes = path.join(SHOTS_FOLDER, 'ice-strike.json');
+    if (!stills) fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(fs.readFileSync(notes, 'utf8')), bitAt: biting, struckAt: struck + 1 / FPS }, null, 2));
+    await context.close();
+  },
+
+  /**
+   * The fight: a finger winds the reel's dial round, easing off while the
+   * line pulls hard; the tension meter and the dial at the foot of the
+   * picture, the fish fighting below the hole.
+   */
+  async 'ice-reel'(browser, stills) {
+    const { context, page } = await openIcewell(browser);
+    await page.addStyleTag({ content: SHOW_FIGHT });
+    await jigDown(page);
+    await page.evaluate(([kind, cm]) => window.quarDemo.offer(kind, cm), SHOWN_FISH);
+    await until(page, () => window.quarDemo.game.visitor?.state === 'biting', { frames: 1, what: 'the bite' });
+    await page.evaluate(() => window.quarDemo.game.lift());
+    await runFrames(page, 12);
+    const look = [HOLE_AT[0] + 0.12, HOLE_AT[1] - 0.45, HOLE_AT[2] - 0.02];
+    const view = move([-0.42, -0.78, -0.12], [-0.36, -0.84, -0.14], look, [look[0], look[1] - 0.06, look[2]], 5.5, (s) => s);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    const [rx, ry] = await middleOf(page, 'reel');
+    const radius = await page.evaluate(() => document.getElementById('reel').getBoundingClientRect().width * 0.34);
+    // Wound clockwise, about a turn and a half a second; half that while the line pulls hard.
+    let angle = -Math.PI / 2;
+    const at = () => [rx + radius * Math.cos(angle), ry + radius * Math.sin(angle)];
+    const said = [];
+    const actions = [{ at: 0.2, run: () => onTheDial(page, 'pointerdown', at()) }];
+    for (let i = 7; i < 5.3 * FPS; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          const { tension } = await page.evaluate(() => window.quarDemo.game.state());
+          const turns = tension > 0.8 ? 0.55 : tension > 0.6 ? 1.1 : 1.6;
+          angle += (turns * 2 * Math.PI) / FPS;
+          await onTheDial(page, 'pointermove', at());
+          if (i % 15 === 0) said.push({ t: +t.toFixed(2), tension: +tension.toFixed(2) });
+        },
+      });
+    }
+    actions.push({ at: 5.35, run: () => onTheDial(page, 'pointerup', at()) });
+    await film(page, {
+      name: 'ice-reel',
+      seconds: 5.5,
+      view,
+      actions,
+      stills: stills && [0.3, 1.5, 2.8, 4.0, 5.2],
+      note: { page: 'icewell.html?tracking=preview&seed=3&detail=full', hole: HOLE_AT, fish: SHOWN_FISH },
+    });
+    console.log(`  ice-reel: ${JSON.stringify(said)}; ${JSON.stringify(await fishingNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * The fish brought to the hole and lifted out onto the ice, where it
+   * flaps beside it; the card says it is new to the log. Reeled with R
+   * before and while filming, let go while the line pulls hard.
+   */
+  async 'ice-landed'(browser, stills) {
+    const { context, page } = await openIcewell(browser);
+    await page.addStyleTag({ content: SHOW_CARD });
+    await jigDown(page);
+    await page.evaluate(([kind, cm]) => window.quarDemo.offer(kind, cm), SHOWN_FISH);
+    await until(page, () => window.quarDemo.game.visitor?.state === 'biting', { frames: 1, what: 'the bite' });
+    await page.evaluate(() => window.quarDemo.game.lift());
+    // Reeled in, easing off while the line pulls hard, until the fish is nearly at the hole.
+    let held = null;
+    const reelAsAPerson = async () => {
+      const { tension, phase } = await page.evaluate(() => window.quarDemo.game.state());
+      const want = phase === 'fighting' && tension < 0.78;
+      if (want !== held) {
+        held = want;
+        await holdR(page, want);
+      }
+    };
+    for (let i = 0; i < 2400; i += 1) {
+      const { phase, out } = await page.evaluate(() => ({ phase: window.quarDemo.game.state().phase, out: window.quarDemo.game.hooked?.out ?? 9 }));
+      if (phase !== 'fighting') throw new Error(`the fight ended before the shot: ${phase}`);
+      if (out < 0.62) break;
+      await runFrames(page, 1, reelAsAPerson);
+    }
+    const look = [HOLE_AT[0] + 0.05, HOLE_AT[1] + 0.1, HOLE_AT[2] - 0.3];
+    const view = move([0.22, -0.8, 0.56], [0.18, -0.84, 0.48], look, look, 4.5, (s) => s);
+    await runFrames(page, 2, () => setView(page, view(0)));
+    const actions = [];
+    for (let i = 0; i < 4.5 * FPS; i += 1) actions.push({ at: i / FPS, run: reelAsAPerson });
+    let landedAt = null;
+    actions.push(...Array.from({ length: 4.5 * FPS }, (_, i) => ({
+      at: i / FPS,
+      run: async (page, t) => {
+        if (landedAt === null && (await page.evaluate(() => window.quarDemo.game.state().phase)) !== 'fighting') landedAt = t;
+      },
+    })));
+    await film(page, {
+      name: 'ice-landed',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.2, 0.8, 1.4, 2.0, 2.6, 3.4, 4.4],
+      note: { page: 'icewell.html?tracking=preview&seed=3&detail=full', hole: HOLE_AT, fish: SHOWN_FISH },
+    });
+    console.log(`  ice-landed: out of the fight at ${landedAt?.toFixed(2)} s; ${JSON.stringify(await fishingNow(page))}`);
+    await context.close();
+  },
+};
+
+Object.assign(SHOTS, ICE_SHOTS);
 
 /** One take of the toy ship (A-Frame) on the table, from `from` drifting to `to`. */
 async function shipTake(browser, stills, name, from, to) {

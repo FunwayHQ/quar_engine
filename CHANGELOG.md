@@ -26,6 +26,24 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Icewell no longer stands still as the hole is cut** (2026-12-20,
+  after the user, on a phone: "When placing the hole it freezes"). The tap
+  made the soft room the ice reflects, and the first frame with the hole
+  compiled about 25 programs and drew the shadow map for the first time:
+  on this Mac's graphics chip in headless Chromium the tap took 59 to 369
+  ms and that frame 217 to 583 ms. Now the start screen does it before
+  Start is enabled (about 0.3 s more there): the soft room is made, and
+  `Icewell.warmUp(renderer, scene, camera)` compiles every material of the
+  ice, the lake and the rod with the ice's own sky and sun among the
+  scene's lights, the lake's also as the other drawing has them (copies
+  kept, so that their programs last: a slow phone's switch to the lighter
+  drawing, a few seconds after the cut, compiled 11 more), and draws them
+  once out of sight; again after a lost context is given back. The sounds
+  are woken by the Start tap (a browser's first audio took a third of a
+  second to wake inside the cut's tap). The tap now takes 3 to 9 ms and no
+  frame after it is longer than 34 ms, with no program compiled. Not yet
+  tried on a phone.
+
 - **Large splats are drawn lighter on a phone** (2026-12-19, after two
   splats of 788,946 and 850,939 splats, a statue and a corner of an
   office lounge, were drawn 13 times a second on an iPhone 13 Pro; the

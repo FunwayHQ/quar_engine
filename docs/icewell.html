@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Icewell", "description": "Icewell, ice fishing in AR in the phone's browser: a hole in the ice on your floor, a lake under it, and twelve kinds of fish to catch with a swipe, a strike and a reel you wind with a finger.", "url": "https://engine.quar.pro/icewell.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=d8bd7e5f5f">
+  <link rel="stylesheet" href="assets/quar.css?v=5f88016b55">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -524,20 +524,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d8bd7e5f5f" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=5f88016b55" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth,
-    } from './assets/quar-demo.js?v=d8bd7e5f5f';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=d8bd7e5f5f';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=d8bd7e5f5f';
+    } from './assets/quar-demo.js?v=5f88016b55';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=5f88016b55';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=5f88016b55';
     import {
       Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
       REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
-    } from './assets/quar-icewell.js?v=d8bd7e5f5f';
+    } from './assets/quar-icewell.js?v=5f88016b55';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;
@@ -1284,10 +1284,31 @@
           };
         },
       }));
+
+      // The soft room made, and everything the ice and the lake draw made
+      // ready, behind the start screen: left to the cut, the page stood
+      // still as the hole was cut (the user, on a phone: "When placing the
+      // hole it freezes").
+      const warmUp = () => {
+        try {
+          icewell.warmUp(renderer, scene, camera);
+        } catch {
+          // Made ready as it is first drawn, then.
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+      });
       return prepared;
     });
 
     wireSessionStart(ready, { started: forget, ended: forget });
+    // The sounds woken by the Start tap, after the session's own start (a
+    // browser's first audio took a third of a second to wake on a laptop,
+    // and the cut stood still for it).
+    $('start-btn').addEventListener('click', () => sounds.wake());
 
     // The page's controls.
     $('place-btn').addEventListener('click', place);

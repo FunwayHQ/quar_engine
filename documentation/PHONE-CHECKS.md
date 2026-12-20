@@ -1155,6 +1155,11 @@ and headset.
 
 <https://engine.quar.pro/icewell.html>
 
+- On the start screen, does **Start** take a moment longer to light up
+  than before (about a third of a second on a laptop)? Everything the ice
+  and the lake draw is made ready there since 2026-12-20, after "When
+  placing the hole it freezes": does the cut now come at once, with no
+  stop? And a few seconds later, does the picture never stand still?
 - Point the phone at the floor a step ahead, move it a little until the
   outline lands, then **Cut a hole here**. Does the ice lie flat on the
   floor, the hole about 38 cm across? Look down into the hole: can you see

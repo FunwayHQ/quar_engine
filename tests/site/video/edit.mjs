@@ -32,8 +32,29 @@
  * vertical` and `node tests/site/video/sheet.mjs wide vertical`.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 export const BAR = 2.5;
 const BAR_SECONDS = BAR;
+
+/**
+ * Where Icewell's strike shot begins in its clip, so that the strike lands
+ * on 10 s, the downbeat where the music crashes: shots-room.mjs notes in
+ * shots/ice-strike.json when the fish was struck (`struckAt`, seconds into
+ * the clip). 0.77 until it has been filmed (what its stills gave).
+ */
+function strikeIn() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  try {
+    const { struckAt } = JSON.parse(fs.readFileSync(path.join(out, 'shots', 'ice-strike.json'), 'utf8'));
+    if (Number.isFinite(struckAt)) return Math.max(0, Math.round((struckAt - 2.5) * 30) / 30);
+  } catch {
+    // Not filmed yet.
+  }
+  return 0.77;
+}
 
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
@@ -223,6 +244,56 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Icewell's own video (2026-12-20; made as Skidway's was: upright, 30 s,
+   * a theme of its own, the game first and QUAR last). Its music is
+   * Icewell's theme (music/icewell.js, `music/render.mjs --theme icewell`),
+   * 96 beats a minute: a bar is 2.5 s. The hole is cut on the second beat
+   * (0.625 s) where the ice cracks and sings; the jig goes in on the second
+   * beat of bar 3 (5.625 s) with the plop; the strike lands on the downbeat
+   * of bar 5 (10 s), where the music crashes and the beat comes in (the
+   * strike shot's `in` is put there from ice-strike.json: `strikeIn`); the
+   * fish lands on bar 8's third beat (18.75 s) with the game's chimes; the
+   * end card comes on the arrival, bar 11 (25 s), with the demo's own
+   * address (the user: "In the end of the video we want a full Demo url").
+   */
+  icewell: {
+    name: 'icewell',
+    file: 'icewell',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2.5,
+    music: 'icewell-theme-30s.wav',
+    shots: [
+      { start: 0, end: 5, layout: 'full', clips: [{ clip: 'ice-cut', in: 0 }], tag: ROOM, what: 'The outline on the floor, the hole cut on the second beat, and leaning over it to look into the lake' },
+      { start: 5, end: 7.5, layout: 'full', clips: [{ clip: 'ice-drop', in: 0 }], tag: ROOM, what: 'A swipe down: the jig goes into the water on the second beat' },
+      { start: 7.5, end: 12.5, layout: 'full', clips: [{ clip: 'ice-strike', in: strikeIn() }], tag: ROOM, what: 'A fish comes to the jig and nibbles; the float goes under, and a tap strikes on the downbeat at 10 s' },
+      // Cropped from the foot of the phone's picture, the reel's dial in view, the words at the top.
+      { start: 12.5, end: 17.5, layout: 'full', clips: [{ clip: 'ice-reel', in: 0.2, y: 480 }], wordsAt: 'top', tag: ROOM, what: "A finger winds the reel's dial round while the fish pulls; the tension meter swings" },
+      { start: 17.5, end: 20, layout: 'full', clips: [{ clip: 'ice-landed', in: 0.4 }], wordsAt: 'top', tag: ROOM, what: 'The fish lifted out onto the ice beside the hole, and its card: new to the log' },
+      { start: 20, end: 22.5, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22.5, end: 25, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 25, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 5, text: 'Icewell: fishing through the ice.' },
+      { start: 5, end: 10, text: 'Drop the line, and wait for a bite.' },
+      { start: 10, end: 12.5, text: 'Strike when the float goes under.' },
+      { start: 12.5, end: 17.5, text: 'Wind the reel. Ease off, or the line snaps.' },
+      { start: 17.5, end: 20, text: 'Twelve kinds of fish to find.' },
+      { start: 20, end: 22.5, text: 'AR in the browser. No app.' },
+      { start: 22.5, end: 25, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 25,
+      lines: [
+        { kind: 'start', text: 'Go fishing in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/icewell.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -242,6 +313,7 @@ export const GEOMETRY = {
 };
 GEOMETRY.glasswell = GEOMETRY.vertical;
 GEOMETRY.skidway = GEOMETRY.vertical;
+GEOMETRY.icewell = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

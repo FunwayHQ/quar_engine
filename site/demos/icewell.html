@@ -1240,10 +1240,31 @@ three: yes
           };
         },
       }));
+
+      // The soft room made, and everything the ice and the lake draw made
+      // ready, behind the start screen: left to the cut, the page stood
+      // still as the hole was cut (the user, on a phone: "When placing the
+      // hole it freezes").
+      const warmUp = () => {
+        try {
+          icewell.warmUp(renderer, scene, camera);
+        } catch {
+          // Made ready as it is first drawn, then.
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+      });
       return prepared;
     });
 
     wireSessionStart(ready, { started: forget, ended: forget });
+    // The sounds woken by the Start tap, after the session's own start (a
+    // browser's first audio took a third of a second to wake on a laptop,
+    // and the cut stood still for it).
+    $('start-btn').addEventListener('click', () => sounds.wake());
 
     // The page's controls.
     $('place-btn').addEventListener('click', place);

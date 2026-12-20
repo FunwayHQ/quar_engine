@@ -23,12 +23,12 @@
 
 import {
   SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, BED_Y, bedAt, LIFT_S, LINE_PER_TURN, seeded,
-} from './quar-icewell-game.js?v=d8bd7e5f5f';
+} from './quar-icewell-game.js?v=5f88016b55';
 
 export {
   SPECIES, SPECIES_BY_ID, DEPTHS, Fishing, CatchLog, LOG_KEY, REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK,
   weightWords, lengthWords, weightOf, LIFT_S, HOLE,
-} from './quar-icewell-game.js?v=d8bd7e5f5f';
+} from './quar-icewell-game.js?v=5f88016b55';
 
 /** How far the sheet of ice reaches from the hole's middle, typically: about 1.1 m across. */
 export const PATCH = 0.55;
@@ -1859,6 +1859,72 @@ export class Icewell {
     camera.updateProjectionMatrix();
     shadow.bias = -0.0006;
     shadow.normalBias = 0.012 * scale;
+  }
+
+  /**
+   * Everything it draws made ready before it is first shown: every material
+   * compiled with the ice's own sky and sun among the scene's lights, its
+   * shapes and pictures sent to the graphics chip, and its shadow map drawn,
+   * by drawing it once in front of `camera` and taking it away again. Pages
+   * do this behind their start screen, after the scene's environment is
+   * made, and again after a lost context is given back. Left to the cut, the first frame with the hole stood the page
+   * still while about 25 programs were compiled (a quarter to half a second
+   * on a laptop's graphics chip; a phone took longer).
+   */
+  warmUp(renderer, scene, camera) {
+    const { THREE } = this;
+    const parts = [this.root, this.rod.group, this.roomFish, this.shade, this.jig, this.roomJig, this.bob, this.roomBob];
+    const shown = parts.map((part) => part.visible);
+    const place = [this.root.position.clone(), this.root.quaternion.clone(), this.root.scale.clone()];
+    const rod = [this.rod.group.position.clone(), this.rod.group.quaternion.clone()];
+    for (const part of parts) part.visible = true;
+    // A step ahead of the camera and below it, as the ice is seen once cut,
+    // so that nothing is left out of the drawing for being out of view.
+    camera.updateMatrixWorld();
+    const ahead = new THREE.Vector3(0, -0.6, -1.4).applyMatrix4(camera.matrixWorld);
+    this.root.position.copy(ahead);
+    this.root.quaternion.identity();
+    this.root.scale.setScalar(1);
+    this.rod.group.position.copy(new THREE.Vector3(0.12, -0.2, -0.5).applyMatrix4(camera.matrixWorld));
+    this.root.updateMatrixWorld(true);
+    this.rod.group.updateMatrixWorld(true);
+    this.fitShadow();
+    // The other drawing's programs as well (full or lighter), compiled for
+    // copies of the lake's materials that are kept, since a program lasts
+    // while a material uses it: a slow phone's switch to the lighter
+    // drawing, a few seconds after the cut, then compiles nothing.
+    for (const copy of this.otherDrawing ?? []) copy.dispose();
+    const samples = COUNTS[this.detail === 'full' ? 'lite' : 'full'].samples;
+    this.otherDrawing = this.lakeMaterials.map((material) => {
+      const copy = material.clone();
+      copy.uniforms = material.uniforms;
+      copy.defines = { ...material.defines, SAMPLES: samples };
+      return copy;
+    });
+    const users = [];
+    this.root.traverse((part) => {
+      const which = this.lakeMaterials.indexOf(part.material);
+      if (which >= 0) users.push([part, which]);
+    });
+    try {
+      renderer.compile(scene, camera);
+      for (const [part, which] of users) part.material = this.otherDrawing[which];
+      renderer.compile(scene, camera);
+      for (const [part, which] of users) part.material = this.lakeMaterials[which];
+      renderer.render(scene, camera);
+    } finally {
+      for (const [part, which] of users) part.material = this.lakeMaterials[which];
+      parts.forEach((part, i) => { part.visible = shown[i]; });
+      this.root.position.copy(place[0]);
+      this.root.quaternion.copy(place[1]);
+      this.root.scale.copy(place[2]);
+      this.rod.group.position.copy(rod[0]);
+      this.rod.group.quaternion.copy(rod[1]);
+      this.root.updateMatrixWorld(true);
+      this.rod.group.updateMatrixWorld(true);
+      // Nothing of it left on the canvas.
+      renderer.clear();
+    }
   }
 
   /** Back to an empty hole, nothing lifted out. */
