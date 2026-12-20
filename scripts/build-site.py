@@ -23,7 +23,8 @@ Five things are kept in step here, in this order.
    the same reading layout, the comparisons with other engines (site/compare/,
    built by scripts/site_compare.py), and the page on how QUAR is built, its
    drawings with it (site/architecture.html, built by
-   scripts/site_architecture.py into docs/architecture/index.html).
+   scripts/site_architecture.py into docs/architecture/index.html), and the
+   notes on how it works (site/notes/, built by scripts/site_notes.py).
 
 4. What the pages say about themselves (scripts/site_found.py): each page's
    description, its address, its link preview and its structured data;
@@ -58,6 +59,7 @@ import measuring_sheet
 import site_architecture
 import site_compare
 import site_found
+import site_notes
 import site_tutorials
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -334,7 +336,7 @@ def found_files():
     demos.sort(key=lambda demo: demo[1].lower())
     tutorials = [(f"tutorials/{name}.html", title, summary) for name, title, summary in site_tutorials.listing(ROOT)]
     compared = [(f"compare/{name}.html", title, about) for name, title, about in site_compare.listing(ROOT)]
-    built = site_architecture.listing(ROOT)
+    built = site_architecture.listing(ROOT) + site_notes.listing(ROOT)
     paths = ["", "tutorials/"] + [path for path, _, _ in tutorials + compared + built] + [name for name, _, _ in demos]
     intro = (SITE / "llms.md").read_text(encoding="utf-8")
     return {
@@ -379,6 +381,11 @@ def main():
     except (site_tutorials.TutorialError, site_found.FoundError) as error:
         print(f"site/architecture.html: {error}")
         return 1
+    try:
+        noted = site_notes.build(ROOT)
+    except (site_tutorials.TutorialError, site_found.FoundError) as error:
+        print(f"site/notes: {error}")
+        return 1
 
     # A page in docs/ with the demos' shell but no source would quietly stay
     # as it is for ever.
@@ -390,6 +397,7 @@ def main():
         ("tutorials", tutorials, "site/tutorials"),
         ("compare", compared, "site/compare"),
         ("architecture", built, "site/architecture.html"),
+        ("notes", noted, "site/notes"),
     ):
         for path in sorted((DOCS / folder).rglob("*.html")):
             if path not in made:
@@ -413,6 +421,7 @@ def main():
     wanted.update(tutorials)
     wanted.update(compared)
     wanted.update(built)
+    wanted.update(noted)
 
     tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})
     stale = []

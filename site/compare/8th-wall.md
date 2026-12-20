@@ -44,7 +44,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 - **All of it is open source.** The engine, world tracking included, and the SDK are under the MIT licence.
 - **One page, two ways of tracking.** On an iPhone a page runs on QUAR's own engine. On an Android phone with Google's ARCore it runs on the browser's own AR (WebXR), in real metres, and on other phones on QUAR's engine again. The page is written once.
-- **Small.** The engine is about 300 KB of WebAssembly, gzipped. A page that places things also loads QUAR's AR session (about 85 KB) and Three.js (about 185 KB).
+- **Small.** The engine is about 320 KB of WebAssembly, gzipped. A page that places things also loads QUAR's AR session (about 140 KB) and Three.js (about 185 KB).
 - **QR codes and pictures.** A QR code is read and located, so that something can stand on it at its real size; a picture is found and followed, flat or wrapped round a bottle or a cup.
 - **Three.js and A-Frame**, or the engine by itself, driven by any page: it takes camera frames and gives back the camera's pose.
 - **Nothing leaves the phone.** The camera's picture is worked on in the page and sent nowhere.
@@ -58,7 +58,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## Coming from 8th Wall
 
-QUAR's interface is its own, so a page is rewritten rather than converted. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. QUAR finds the sky with the model 8th Wall's own sky effects ran; [A night sky over the roofs](../tutorials/sky.html) shows how a page uses it. Every [demo](../#demos) runs in the phone's browser.
+QUAR's interface is its own, so a page is rewritten rather than converted: [From 8th Wall to QUAR, part by part](from-8th-wall.html) says what each part of a page becomes. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. QUAR finds the sky with the model 8th Wall's own sky effects ran; [A night sky over the roofs](../tutorials/sky.html) shows how a page uses it. Every [demo](../#demos) runs in the phone's browser.
 
 ## Sources
 

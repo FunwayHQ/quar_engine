@@ -15,7 +15,15 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-673%20Rust%20%7C%20798%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-675%20Rust%20%7C%20909%20SDK-brightgreen.svg)](#testing)
+
+<p align="center">
+  <a href="https://engine.quar.pro/#demos">
+    <img src=".github/quar-demos.gif" alt="Eight moments from QUAR's demos, four at a time: a toy rocket on a table, a door onto the sea, a kart race, mini golf on a felt course, a fish landed on the ice, a glass well of falling blocks." width="720">
+  </a>
+  <br>
+  <sub>The demos as they run in their made-up room on a computer (<code>?tracking=preview</code>), not filmed on a phone.</sub>
+</p>
 
 QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 300 KB gzipped), and runs entirely on the device.
 
@@ -23,7 +31,7 @@ Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one A
 
 Optional modules sit beside the core, each a file of its own that a page loads only if it needs it. The first is for faces: glasses, hats, masks and make-up on the front camera's picture. The second is for hands, with either camera: a watch on the wrist, a flame in the palm, sparks from the fingertips. The third is for the sky: a starry night, snow or balloons where the real sky is, behind roofs and trees. All three run on Google's MediaPipe in the page itself; the sky's model is 8th Wall's own.
 
-Coming from 8th Wall? [QUAR Engine and 8th Wall, compared](https://engine.quar.pro/compare/8th-wall.html) sets the two side by side, from each one's own pages.
+Coming from 8th Wall? [QUAR Engine and 8th Wall, compared](https://engine.quar.pro/compare/8th-wall.html) sets the two side by side, from each one's own pages, and [From 8th Wall to QUAR, part by part](https://engine.quar.pro/compare/from-8th-wall.html) says what each part of a page becomes. Using AR.js? [QUAR Engine and AR.js, compared](https://engine.quar.pro/compare/ar-js.html) does the same.
 
 [How QUAR is built](https://engine.quar.pro/architecture/) draws the engine, the SDK and how a page uses them, in six drawings, the optional modules for faces, hands and the sky among them.
 

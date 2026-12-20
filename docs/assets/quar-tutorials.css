@@ -24,7 +24,7 @@
    column: the areas are named only where they exist, since an area a grid
    lacks puts everything named for it in one cell, on top of each other. */
 @media (min-width: 64rem) {
-  .lesson:not(.index, .compare, .architecture) {
+  .lesson:not(.index, .compare, .architecture, .note) {
     grid-template-columns: minmax(0, 40rem) 17rem;
     grid-template-areas:
       "head try"
@@ -34,21 +34,21 @@
     align-items: start;
   }
 
-  .lesson:not(.index, .compare, .architecture) > .lesson-head {
+  .lesson:not(.index, .compare, .architecture, .note) > .lesson-head {
     grid-area: head;
   }
 
-  .lesson:not(.index, .compare, .architecture) > .try {
+  .lesson:not(.index, .compare, .architecture, .note) > .try {
     grid-area: try;
     position: sticky;
     top: 1.5rem;
   }
 
-  .lesson:not(.index, .compare, .architecture) > .lesson-text {
+  .lesson:not(.index, .compare, .architecture, .note) > .lesson-text {
     grid-area: text;
   }
 
-  .lesson:not(.index, .compare, .architecture) > .lesson-steps {
+  .lesson:not(.index, .compare, .architecture, .note) > .lesson-steps {
     grid-area: steps;
   }
 }

@@ -29,6 +29,8 @@ const DEMOS = [
 
 /** The comparisons with other engines, by name: site/compare/<name>.md, served as compare/<name>.html. */
 const COMPARISONS = fs.readdirSync(path.join(repo, 'site', 'compare')).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)).sort();
+/** The notes on how QUAR works, by name: site/notes/<name>.md, served as notes/<name>.html. */
+const NOTES = fs.readdirSync(path.join(repo, 'site', 'notes')).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)).sort();
 
 /** What the QR code on the landing page says: where the site lives. */
 const LANDING_QR_SAYS = 'https://engine.quar.pro/';
@@ -872,7 +874,7 @@ test.describe('read by anyone, quick to load', () => {
   /** The pages, by kind: the demos as their start screens show them. */
   const KINDS = {
     'the landing page and the tutorials': ['index.html', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`)],
-    'the comparisons and how QUAR is built': [...compared, 'architecture/'],
+    'the comparisons and how QUAR is built': [...compared, 'architecture/', ...NOTES.map((name) => `notes/${name}.html`)],
     'the demos': DEMOS,
     'the tutorials\' finished pages': finished.map((name) => `tutorials/try/${name}`),
   };
@@ -883,7 +885,7 @@ test.describe('read by anyone, quick to load', () => {
     // A grid area named where the grid has none put the tutorials' index
     // heading on top of its text, and no other check could see it.
     test('stand their heading above their text, and a tutorial\'s finished page beside it', async ({ page }) => {
-      for (const address of ['tutorials/', `tutorials/${order[0]}.html`, ...compared, 'architecture/']) {
+      for (const address of ['tutorials/', `tutorials/${order[0]}.html`, ...compared, 'architecture/', ...NOTES.map((name) => `notes/${name}.html`)]) {
         await page.goto(`/${address}`);
         const head = await page.locator('.lesson-head').boundingBox();
         const text = await page.locator('.lesson-text').boundingBox();
@@ -951,7 +953,7 @@ test.describe('being found', () => {
   const SITE = LANDING_QR_SAYS;
   const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** The pages to be found, as addresses from the site's root. */
-  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...COMPARISONS.map((name) => `compare/${name}.html`), 'architecture/', ...DEMOS];
+  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...COMPARISONS.map((name) => `compare/${name}.html`), 'architecture/', ...NOTES.map((name) => `notes/${name}.html`), ...DEMOS];
 
   /** The tags and structured data of the page `text`, read as a browser reads them (no script runs). */
   function readHead(page, text) {
@@ -1150,6 +1152,54 @@ test.describe('the comparisons', () => {
       for (const link of elsewhere) {
         expect(link.startsWith('https://'), link).toBe(true);
         if (!link.startsWith('https://github.com/FunwayHQ/quar_engine')) expect(sources, link).toContain(link);
+      }
+
+      // Its links on the site lead somewhere; its styles carry their tags; nothing comes from elsewhere.
+      const links = await page.locator('a[href]').evaluateAll((all) => all.map((link) => link.href));
+      for (const link of new Set(links.filter((href) => href.startsWith(baseURL)))) {
+        expect((await page.request.get(link)).status(), link).toBe(200);
+      }
+      expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+  }
+});
+
+// ------------------------------------------------------ notes on how it works
+
+test.describe('the notes', () => {
+  test('how QUAR is built links every note', async ({ page }) => {
+    expect(NOTES.length).toBeGreaterThan(0);
+    await page.goto('/architecture/');
+    for (const name of NOTES) await expect(page.locator(`main a[href="../notes/${name}.html"]`).first()).toBeVisible();
+  });
+
+  for (const name of NOTES) {
+    test(`note ${name}: dated, every page elsewhere it links is among its sources, reads at a phone's width`, async ({ page, baseURL }) => {
+      const { problems, requests } = watch(page);
+      const checked = fs.readFileSync(path.join(repo, 'site', 'notes', `${name}.md`), 'utf8').match(/^checked: (\d{4}-\d{2}-\d{2})$/m)[1];
+      await page.goto(`/notes/${name}.html`);
+      await expect(page.locator('h1')).toHaveCount(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+      // The day it was checked against the code: under its heading, and in its structured data.
+      await expect(page.locator('.lesson-head time')).toHaveAttribute('datetime', checked);
+      const data = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent());
+      expect(data['@type']).toBe('TechArticle');
+      expect(data.dateModified).toBe(checked);
+
+      // Every page elsewhere it links to is among its sources, but the project's own.
+      const sources = await page.locator('h2#sources ~ ul a').evaluateAll((links) => links.map((link) => link.href));
+      const elsewhere = await page.locator('main a[href]').evaluateAll((links, site) => links.map((link) => link.href).filter((href) => !href.startsWith(site)), baseURL);
+      for (const link of elsewhere) {
+        expect(link.startsWith('https://'), link).toBe(true);
+        if (!link.startsWith('https://github.com/FunwayHQ/quar_engine')) expect(sources, link).toContain(link);
+      }
+      // The repository's files it names are in the checkout.
+      for (const link of elsewhere) {
+        const file = link.match(/^https:\/\/github\.com\/FunwayHQ\/quar_engine\/blob\/main\/(.+)$/);
+        if (file) expect(fs.existsSync(path.join(repo, file[1])), link).toBe(true);
       }
 
       // Its links on the site lead somewhere; its styles carry their tags; nothing comes from elsewhere.

@@ -48,6 +48,7 @@ What it does not do yet: AR tied to places on a map; it is not published on npm 
 ## How it is built
 
 - [How QUAR Engine is built: the engine, the SDK and your page](https://engine.quar.pro/architecture/): The architecture of QUAR Engine: its tracker in Rust, run as WebAssembly, the TypeScript SDK and its AR session round it, and how a page on Three.js, A-Frame or React uses the two.
+- [Checking a phone's gyroscope against its own camera, in the browser](https://engine.quar.pro/notes/gyroscope.html): How QUAR Engine comes to trust a phone's gyroscope in the browser: 28 ways of reading its rates weighed against the camera's matches, and why never against an orientation.
 
 ## Tutorials
 
@@ -80,6 +81,8 @@ What it does not do yet: AR tied to places on a map; it is not published on npm 
 ## Comparisons
 
 - [An 8th Wall alternative? QUAR Engine and 8th Wall compared](https://engine.quar.pro/compare/8th-wall.html): 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
+- [An AR.js alternative? QUAR Engine and AR.js compared](https://engine.quar.pro/compare/ar-js.html): AR.js finds printed markers, pictures and places on a map; QUAR Engine follows the room itself, with no marker. How the two compare, from each one's own pages.
+- [Moving from 8th Wall to QUAR Engine, part by part](https://engine.quar.pro/compare/from-8th-wall.html): Moving an AR page from 8th Wall to QUAR Engine: xrweb, hit tests, scale, image targets, xrface, xrlayers and capture, each with what it becomes in QUAR, and what has no counterpart yet.
 
 ## Demos
 

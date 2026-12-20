@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>An AR.js alternative? QUAR Engine and AR.js compared</title>
+  <meta name="description" content="AR.js finds printed markers, pictures and places on a map; QUAR Engine follows the room itself, with no marker. How the two compare, from each one&#x27;s own pages.">
+  <link rel="canonical" href="https://engine.quar.pro/compare/ar-js.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="An AR.js alternative? QUAR Engine and AR.js compared">
+  <meta property="og:description" content="AR.js finds printed markers, pictures and places on a map; QUAR Engine follows the room itself, with no marker. How the two compare, from each one&#x27;s own pages.">
+  <meta property="og:url" content="https://engine.quar.pro/compare/ar-js.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "QUAR Engine and AR.js, compared", "description": "AR.js finds printed markers, pictures and places on a map; QUAR Engine follows the room itself, with no marker. How the two compare, from each one's own pages.", "url": "https://engine.quar.pro/compare/ar-js.html", "inLanguage": "en", "datePublished": "2026-12-20", "dateModified": "2026-12-20", "author": {"@type": "Organization", "name": "Funway Interactive SRL"}, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=f66976eec5">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=f66976eec5">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=f66976eec5">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="../tutorials/">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson compare"><header class="lesson-head"><p class="lesson-place">Checked on <time datetime="2026-12-20">20 December 2026</time></p><h1>QUAR Engine and AR.js, compared</h1><p class="lesson-lede">AR.js finds printed markers, pictures and places on a map. QUAR Engine follows the room itself, so that things stand on a floor, a table or a wall with no marker. Both are open source and run in the phone's browser. Here are the two side by side.</p></header><div class="lesson-text"><p>QUAR's makers wrote this page. What it says of AR.js is taken from AR.js's own pages, listed under <a href="#sources">Sources</a> as they read on the day shown above. Where a row says a thing is not mentioned, those pages say nothing of it, which does not prove AR.js cannot do it. If something here is out of date, or unfair to AR.js, please <a href="https://github.com/FunwayHQ/quar_engine/issues">open an issue</a>.</p>
+<h2 id="side-by-side">Side by side</h2>
+<table><thead><tr><td></td><th scope="col">QUAR Engine</th><th scope="col">AR.js</th></tr></thead><tbody><tr><th scope="row">Licence</th><td>MIT, all of it</td><td>MIT for its own code. Its README says the ARToolKit library it tracks with, artoolkit5-js, is under the LGPL version 3 with an additional permission</td></tr><tr><th scope="row">History</th><td>Young: version 0.6.0, December 2026</td><td>Created by Jerome Etienne, and now maintained by the AR.js organisation on GitHub and its community. Version 3.4.8, March 2026</td></tr><tr><th scope="row">Things on a floor, a table or a wall, with no marker</th><td>Yes: the engine follows the room, finds floors, table tops and walls, and keeps what is placed where it was put</td><td>Not mentioned</td></tr><tr><th scope="row">Markers</th><td>QR codes, read and located, so that something stands on one at its real size</td><td>ARToolKit's markers: Hiro, barcodes and patterns of your own</td></tr><tr><th scope="row">Pictures</th><td>Found and followed, flat or wrapped round a bottle or a cup, from the picture itself</td><td>Image tracking (natural feature tracking), from files describing the picture, made beforehand with a separate tool, the NFT Marker Creator</td></tr><tr><th scope="row">Places on a map</th><td>No</td><td>Location-based AR, from GPS, the accelerometer and the compass. Its pages recommend its newer project, LocAR.js, for it</td></tr><tr><th scope="row">The browser's own AR (WebXR)</th><td>On Android phones with Google's ARCore a page runs on it, in real metres; elsewhere on QUAR's engine</td><td>Not mentioned</td></tr><tr><th scope="row">Distances in metres</th><td>On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone three times, against a bank card and a sheet of paper on an iPhone, 6 to 13% out</td><td>Not mentioned</td></tr><tr><th scope="row">3D libraries</th><td>Three.js, A-Frame 1.8 and React Three Fiber</td><td>A-Frame and three.js; its 3.4.7 needs A-Frame 1.6.0</td></tr><tr><th scope="row">Faces, hands, the sky and Gaussian splats</th><td>New in December 2026, as optional modules (faces, hands and the sky on Google's MediaPipe; splats drawn by World Labs' Spark)</td><td>Not mentioned</td></tr><tr><th scope="row">Photos and video of the AR view</th><td>Built into its AR session</td><td>Not mentioned</td></tr><tr><th scope="row">On phones</th><td>Its demos tried by eye on one iPhone and one Android phone</td><td>In its words, "It works on every phone with webgl and webrtc" and "runs efficiently even on phones"</td></tr></tbody></table>
+<h2 id="what-each-is-for">What each is for</h2>
+<p>AR.js finds things it has been told to look for: a printed marker, a picture it has descriptor files for, or a place given by its latitude and longitude. Its pages say markers "are very stable but limited in shape, color and size", and that marker tracking "is very lightweight, while Image Tracking is more CPU consuming".</p>
+<p>QUAR follows the room. Its engine works out how the phone moves from the camera's picture, helped by the gyroscope, maps what it sees, and finds the floors, table tops and walls in that map, so that a page can stand a thing on the floor where the person points and keep it there as they walk round it. It also finds QR codes and pictures, but nothing has to be printed for it to work.</p>
+<h2 id="where-ar-js-is-ahead">Where AR.js is ahead</h2>
+<ul><li><strong>Printed markers.</strong> Hiro, barcode and pattern markers, light to track by AR.js's own account. QUAR reads QR codes, but not ARToolKit's markers.</li><li><strong>Places on a map.</strong> AR.js puts things at places given by latitude and longitude, from the phone's GPS and compass, and has a newer project for it, LocAR.js. QUAR has nothing of the kind.</li><li><strong>A longer record, and on npm.</strong> AR.js is maintained by an organisation and its community, and is published on npm as <code>@ar-js-org/ar.js</code>. QUAR is young, its demos have been tried by eye on one iPhone and one Android phone, and it is not on npm yet.</li></ul>
+<h2 id="what-quar-brings">What QUAR brings</h2>
+<ul><li><strong>No marker.</strong> Things stand on floors and table tops and hang on walls, found by the engine as the phone moves; what is placed is kept on anchors, which move with the map when the engine puts it right.</li><li><strong>One page, two ways of tracking.</strong> On an Android phone with Google's ARCore a page runs on the browser's own AR (WebXR); on an iPhone, and on other phones, on QUAR's engine. The page is written once.</li><li><strong>Pictures from the picture itself.</strong> A picture is registered in the page from the image, with no files to make beforehand, and can be a label round a bottle or a cup.</li><li><strong>Distances in metres</strong>, from the accelerometer on QUAR's engine, and from the browser on its own AR.</li><li><strong>More around it.</strong> Photos and video of the AR view, a React layer, the page's controls in a headset's view, and optional modules for faces, hands, the sky and Gaussian splats.</li></ul>
+<h2 id="what-quar-does-not-have">What QUAR does not have</h2>
+<ul><li>AR tied to places on a map.</li><li>ARToolKit's printed markers.</li><li>A package on npm. The <a href="../tutorials/">tutorials' starter</a> is a download with everything a page needs.</li><li>Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. <a href="../#status">What works, and what does not yet</a> has the details.</li></ul>
+<h2 id="choosing-or-using-both">Choosing, or using both</h2>
+<p>A page whose AR hangs on a printed marker or a place on a map is AR.js's ground. A page that puts things in the room with no marker, on a floor, a table or a wall, is QUAR's. QUAR's interface is its own, so a page moves over by being rewritten; if it is an A-Frame or three.js scene, what it shows can stay. The tutorials begin with <a href="../tutorials/first-page.html">Your first AR page</a>, and go on to <a href="../tutorials/aframe.html">A-Frame</a>, <a href="../tutorials/qr-code.html">QR codes</a> and <a href="../tutorials/picture.html">pictures</a>.</p>
+<h2 id="sources">Sources</h2>
+<p>Each was read on the day this page was checked.</p>
+<ul><li><a href="https://github.com/AR-js-org/AR.js">AR.js's repository</a>, its README: the licences, who created it and who maintains it, the builds and the npm package.</li><li><a href="https://github.com/AR-js-org/AR.js/blob/master/LICENSE">AR.js's licence</a>: the MIT licence.</li><li><a href="https://github.com/AR-js-org/AR.js/releases">AR.js's releases</a>: version 3.4.8, 16 March 2026.</li><li><a href="https://ar-js-org.github.io/AR.js-Docs/">AR.js's documentation</a>: the three kinds of AR, markers "very stable but limited", every phone with WebGL and WebRTC, the A-Frame version, LocAR.js.</li><li><a href="https://ar-js-org.github.io/AR.js-Docs/image-tracking/">Its page on image tracking</a>: natural feature tracking, and the NFT Marker Creator.</li><li><a href="https://ar-js-org.github.io/AR.js-Docs/marker-based/">Its page on markers</a>: Hiro, barcode and pattern markers.</li><li><a href="https://ar-js-org.github.io/AR.js-Docs/location-based/">Its page on location-based AR</a>: GPS, the accelerometer and the magnetometer, and LocAR.js.</li><li><a href="https://ar-js-org.github.io/AR.js-Docs/about/">Its page about the project</a>: who maintains it.</li><li>For QUAR: <a href="../#status">What works, and what does not yet</a> on the landing page, the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> and the <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">changelog</a>.</li></ul></div></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="../architecture/">How QUAR is built</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

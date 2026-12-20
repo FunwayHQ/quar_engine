@@ -26,6 +26,15 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **What the comparison with 8th Wall says of QUAR's size** (2026-12-20):
+  the AR session is about 140 KB gzipped (it said 85) and the engine about
+  320 KB (it said 300).
+- **What the skill says of Safari's gyroscope** (2026-12-20,
+  `references/engine.md`): it said WebKit names the axes "in another
+  order than the standard". The W3C's draft of 18 November 2026 makes
+  `alpha` the rate about X, `beta` about Y and `gamma` about Z, as Safari
+  gives them; it now says browsers have not all named them in one order.
+
 - **Icewell no longer stands still as the hole is cut** (2026-12-20,
   after the user, on a phone: "When placing the hole it freezes"). The tap
   made the soft room the ice reflects, and the first frame with the hole
@@ -192,6 +201,44 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **QUAR Engine and AR.js, compared** (2026-12-20, `compare/ar-js.html`;
+  the user's words: "I want to have a comparison with ar.js probably on a
+  separate page"). A second comparison in the first one's mould, from
+  AR.js's own pages as they read that day (its README, licence, releases,
+  documentation and its pages on image tracking, markers, location-based
+  AR and the project): AR.js finds printed markers, pictures and places on
+  a map, QUAR follows the room with no marker; where each is ahead, what
+  QUAR does not have, and where a page belongs. Linked from a new question
+  on the landing page ("Is QUAR an alternative to AR.js?"), its footer and
+  the README.
+- **From 8th Wall to QUAR, part by part** (2026-12-20,
+  `compare/from-8th-wall.html`). A guide for moving an 8th Wall page: one
+  table that puts each part of a page (world tracking in A-Frame and in
+  three.js, loading, placing, keeping a thing in place, starting again,
+  metres, image targets, faces, the sky, hands, photos and video, the
+  badge) beside what it becomes in QUAR, by the names 8th Wall's own
+  documentation gives them; what has no counterpart yet; where to begin.
+  Linked from the comparison with 8th Wall, the landing page's question
+  and the README.
+- **Notes on how QUAR works** (2026-12-20, `site/notes/<name>.md` built
+  into `docs/notes/<name>.html` by `scripts/site_notes.py`, in the
+  comparisons' reading layout, a `TechArticle` each, in the sitemap and
+  `llms.txt` beside the architecture page; `site_found.technical_tags`,
+  renamed from `architecture_tags`, serves both). The first, **The
+  gyroscope, checked against the picture**: why a camera needs it, what
+  the browser hands over, the 28 ways of reading it weighed against the
+  matches, why never against an orientation (the mistake of 12 December),
+  coming into use without a jump, what it does once used, remembered
+  readings, and where it falls short. Linked from the architecture page.
+  Site tests: each note dated in its structured data, every page
+  elsewhere it links among its sources, every file of the repository it
+  names in the checkout.
+- **The README shows the demos** (2026-12-20): a six-second GIF at its top
+  (`.github/quar-demos.gif`, 720 px wide, 5.0 MB, the user's choice to
+  keep it in the repository), eight moments from the rocket, the door to
+  the sea, Skidway, Feltway, Icewell and Glasswell as they run in their
+  made-up room, said so beneath it. Its tests badge counts 675 Rust and
+  909 SDK tests (it said 673 and 798).
 - **How QUAR is built** (2026-12-20, `engine.quar.pro/architecture/`; the
   user's words: "a detailed technical architecture of Quar engine and Quar
   SDK and how the relate to each other", "the diagram for the website"). A

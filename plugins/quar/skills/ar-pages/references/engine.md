@@ -167,9 +167,9 @@ window.addEventListener('deviceorientation', (event) => {
 });
 ```
 
-Why raw: browsers disagree. WebKit names the gyroscope's axes in another
-order than the standard, and its `accelerationIncludingGravity` has the
-other sign. The engine tries every way of reading the gyroscope (two axis
+Why raw: browsers disagree. They have not all named the gyroscope's axes
+in one order, and Safari's `accelerationIncludingGravity` has the other
+sign from the one the engine first expected. The engine tries every way of reading the gyroscope (two axis
 orders, delays from -20 to 150 ms) against the matches in the picture and
 uses one only once it explains them (`gyro_status()`: `'none'`,
 `'checking'`, `'used'`, `'rejected'`; `gyro_waiting_for()` says why it is

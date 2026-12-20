@@ -43,7 +43,7 @@ checked: 2026-12-20
 <!-- figure: frame -->
 <figcaption>What the 6DoF tracker does with each frame. Step 7 runs only while the tracker has lost its place.</figcaption>
 
-<p><strong>The sensors go in raw</strong>, as the browser gives them, never turned or reordered by the page. Browsers disagree on the gyroscope's axes, and its readings come some tens of milliseconds before the frame that shows the same motion, so the engine weighs every way of reading it against the picture's own matches, and uses it only once one way explains them. A gyroscope it has accepted settles how the camera turned, and leads the search for each point through a turn too brisk for the picture alone.</p>
+<p><strong>The sensors go in raw</strong>, as the browser gives them, never turned or reordered by the page. Browsers disagree on the gyroscope's axes, and its readings come some tens of milliseconds before the frame that shows the same motion, so the engine weighs every way of reading it against the picture's own matches, and uses it only once one way explains them. A gyroscope it has accepted settles how the camera turned, and leads the search for each point through a turn too brisk for the picture alone. <a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a> tells how, and what went wrong before.</p>
 
 <p><strong>The map</strong> is what keeps a placed thing still. Points seen from two places far enough apart are placed in it, each with a piece of the picture around it and a description to know it by; from then on the camera is wherever makes the mapped points fall where they are seen. Points that leave the view stay in the map, and are taken up again when they come back, drawn as they should look from where the camera now is.</p>
 
@@ -90,5 +90,6 @@ checked: 2026-12-20
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/src/tracker">src/tracker/</a>: the tracker, its map and everything it finds in it.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its three back ends.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>, and the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> for building it all from source.</li>
+<li><a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a>: a note on how the engine comes to trust a phone's gyroscope.</li>
 <li><a href="../tutorials/">The tutorials</a>, from a first page to things on floors, tables, walls, codes and pictures.</li>
 </ul>

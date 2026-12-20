@@ -194,8 +194,8 @@ def comparison_tags(path, page_title, headline, description, published, checked)
     return head_tags(path, page_title, description, "article", data)
 
 
-def architecture_tags(path, page_title, headline, description, published, checked):
-    """The page on how QUAR is built. `page_title`: its <title>; `headline`: its h1;
+def technical_tags(path, page_title, headline, description, published, checked):
+    """The page on how QUAR is built, and each note on how it works. `page_title`: its <title>; `headline`: its h1;
     `published` and `checked`: days as YYYY-MM-DD, the second when what it says was
     last checked against the code."""
     data = {
@@ -243,7 +243,7 @@ def cname():
 
 def llms_txt(intro, tutorials, compared, demos, built=()):
     """`intro`: site/llms.md as it stands; the rest: (path, title, description), listed under their headings
-    (`built`: the page on how QUAR is built, first)."""
+    (`built`: the page on how QUAR is built, then the notes on how it works, first)."""
     if not intro.startswith("# "):
         raise FoundError("site/llms.md: it should open with `# ` and the site's name")
     parts = [intro.rstrip("\n")]

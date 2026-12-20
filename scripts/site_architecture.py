@@ -612,7 +612,7 @@ def build(root):
         f'<div class="lesson-text">{text_with_figures(body)}</div>'
         "</article>"
     )
-    found = site_found.architecture_tags(
+    found = site_found.technical_tags(
         PATH,
         plain(fields["title"]),
         plain(fields["heading"]),
