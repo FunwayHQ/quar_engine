@@ -47,6 +47,22 @@ All notable changes to QUAR Engine are documented in this file.
     or 21 times a second (17 in full), and 37 to 41 at 250,000, which the
     user chose (2026-12-20). Close up, 250,000 is coarser: a woven fabric
     blotchy, fine carving soft.
+  - **That number is fitted to each phone** (2026-12-20, the user's
+    choice, aiming at about 36 frames a second): while the splat is placed
+    and drawn lighter, the demo counts its frames a second at a time (the
+    slowest twentieth left out) and draws fewer splats after two slow
+    seconds, in proportion to how slow, or 8% more while frames come
+    faster than 40 a second with the splat in view and drawn up to its
+    budget; between 100,000 and 1.5 million, kept on the device
+    (`quar-splat-budget`) for the next visit (`SplatBudget` in
+    `quar-splat.js`). Where fewer splats make nothing faster (an iPhone
+    saving its battery holds 30 frames a second), the number is put back.
+    `?budget=` holds it. The tutorial's page does the same more simply.
+    On phones modelled by the iPhone 13 Pro's figures, the 13 Pro keeps
+    250,000 at 39 frames a second, one twice as quick draws about 500,000,
+    one twice as slow about 128,000; on this Mac at the 13 Pro's size the
+    statue settled at 212,000 and 36 frames a second. Not tried on a
+    phone.
   - The demo's "Full detail" switch under More draws every splat again,
     and the choice is kept on the device (`quar-splat-detail`;
     `?detail=full` or `?detail=lite` in the address); More says how many

@@ -166,7 +166,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   lighter (Spark's level of detail, `createLodSplats` and `lodSplatCount`
   250,000, at 1.5 pixels to the page's): 37 to 41 times a second there
   (2026-12-20), coarser close up. The number of splats drawn costs a
-  phone more than the pixels do.
+  phone more than the pixels do. That number is now fitted to each phone
+  as it draws (about 36 frames a second; `lodSplatCount` changed as the
+  frames come), not yet tried on a phone.
 - Faces and hands are optional modules, apart from the AR session, on
   Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has
   a session of its own for the front camera (`FaceSession`) and A-Frame

@@ -1128,11 +1128,23 @@ second; 2. the plant 60; 3. one pixel 30; 4. 250,000 splats 37 to 41;
 with the phone likely warm. The number of splats drawn is what costs the
 time there, then the pixels; the camera and the tracker do not.
 
-**Again at 250,000** (since 2026-12-20, on <https://engine.quar.pro/splat-demo.html>
-with nothing added): both splats, Full detail off. Does **More** say
-"lighter: 249,9… of its … drawn"? The frames a second (37 to 41 at
-`?budget=250000`), and how coarse they look at the distance you would
-show them from.
+**Fitted to the phone** (since 2026-12-20, on
+<https://engine.quar.pro/splat-demo.html> with nothing added): both
+splats, Full detail off. The number of splats drawn now changes as you
+look: fewer while frames come slower than about 36 a second, more while
+they come faster than 40, starting from 250,000 (or where it was left on
+this phone last time).
+
+1. Place the statue and hold the phone still on it for 20 seconds. Under
+   **More**, "Drawn at" should end "fitted to 36 frames a second". What do
+   **Full detail** ("lighter: … of its … drawn") and the frames a second
+   say after 20 seconds? On the 13 Pro it should stay near 250,000 and
+   about 40.
+2. Walk up close to it and hold still again: does the number fall, and do
+   the frames come back to 36 or more within a few seconds?
+3. Any change of detail you can see as it fits (a pop or a flicker)?
+4. Optional: with Low Power Mode on (frames held to 30), the number should
+   dip once for a second or two and come back, not keep falling.
 
 ## When something goes wrong
 

@@ -10,6 +10,10 @@
  *   left out, and a soft shadow painted under it (a splat brings its light
  *   with it, baked in, and casts no shadow of its own).
  *
+ * - `SplatBudget` fits how many splats a splat drawn lighter keeps to the
+ *   device: fewer while frames come slower than it aims for, more while
+ *   they come faster.
+ *
  * Handed the page's Three.js and Spark's SplatMesh; imports neither.
  */
 
@@ -91,6 +95,190 @@ export function lengthWords(metres) {
 /** A size in metres, width by height by depth, in words. */
 export function sizeWords(size) {
   return `${lengthWords(size.x)} wide, ${lengthWords(size.y)} high, ${lengthWords(size.z)} deep`;
+}
+
+/**
+ * How a splat's budget is fitted to the device (2026-12-20). On the iPhone
+ * 13 Pro the statue (788,946 splats) was drawn 20 or 21 times a second to
+ * 500,000 splats and 37 to 41 to 250,000: a frame's time there goes on the
+ * splats drawn, about 0.093 ms for each thousand, so fewer is faster in
+ * proportion. Another phone draws them faster or slower.
+ *
+ * - `AIM`: the frames a second it aims for (the user's choice).
+ * - Frames are counted over a second at a time (`WINDOW_MS`), from
+ *   `SETTLE_MS` after the budget last changed, the slowest `TRIM` of them
+ *   left out (a hiccup, one frame held up, is not slow drawing); a gap
+ *   between frames longer than `PAUSE_MS` is a pause (the page held up,
+ *   hidden, a file read), and begins the count again. Under four frames a
+ *   second nothing is fitted.
+ * - Slower than `SLOW` of the aim in `SLOW_COUNTS` counts running (one
+ *   alone can be a hiccup: on this Mac a single slow second took the statue
+ *   from 212,000 splats to 180,000 for 3% more frames): fewer, in proportion
+ *   to how much slower, by `LOWER_MOST` to `LOWER_LEAST` at a time, from the
+ *   splats drawn where that is fewer than the budget.
+ * - Faster than `FAST` of the aim, for `RAISE_AFTER_MS` since the last
+ *   change, with the splat in view all the while and drawn up to its budget
+ *   (`BINDING`):
+ *   more, by `RAISE` at a time. Between the two nothing changes: by the
+ *   iPhone's figures that span is 1.17 times, wider than a step up, so the
+ *   budget settles rather than going up and down.
+ * - Fewer splats that did not make the frames come `GAINED` faster: what
+ *   sets the pace is something else (a phone saving its battery draws 30
+ *   frames a second at most; a browser's AR may draw at 30). The budget goes
+ *   back, and the aim is held under that pace until frames come `UNCAPPED`
+ *   faster than it, or for `CAP_FORGOTTEN_MS`.
+ * - Between `LEAST` and `MOST` splats. `MOST` is Spark's own on an iPhone.
+ */
+export const BUDGET = {
+  AIM: 36,
+  START: 250_000,
+  LEAST: 100_000,
+  MOST: 1_500_000,
+  WINDOW_MS: 1000,
+  SETTLE_MS: 600,
+  PAUSE_MS: 250,
+  TRIM: 0.05,
+  SLOW: 0.97,
+  SLOW_COUNTS: 2,
+  FAST: 1.12,
+  LOWER_LEAST: 0.85,
+  LOWER_MOST: 0.6,
+  RAISE: 1.08,
+  RAISE_AFTER_MS: 2000,
+  BINDING: 0.85,
+  GAINED: 1.05,
+  CAP_SHARE: 0.95,
+  UNCAPPED: 1.1,
+  CAP_FORGOTTEN_MS: 120_000,
+};
+
+/**
+ * How many splats a splat drawn lighter keeps (Spark's `lodSplatCount`),
+ * fitted to the device as it draws (`BUDGET` says how). `frame(time, {
+ * drawn, steady, inView })` with every frame drawn while the splat is shown
+ * lighter: `drawn` the splats drawn (Spark's `numSplats`, or every splat
+ * while it is not drawn lighter), `steady` false while nothing should be
+ * judged (its lighter version being made, the splat not shown), `inView`
+ * whether it is in view. It returns true where `value` changed. `fix(value)`
+ * holds it at a number (an address's `?budget=`, the tests); `fit()` fits
+ * again.
+ */
+export class SplatBudget {
+  constructor({ start = BUDGET.START, aim = BUDGET.AIM, least = BUDGET.LEAST, most = BUDGET.MOST } = {}) {
+    this.aim = aim;
+    this.least = least;
+    this.most = most;
+    this.value = Math.round(Math.min(most, Math.max(least, start)));
+    this.fitting = true;
+    this.fps = null;          // frames a second over the last count
+    this.capped = null;       // the pace something else sets, while it does: { fps, at }
+    this.changes = 0;
+    this.last = null;         // the time of the frame before
+    this.from = 0;            // counting begins then
+    this.began = null;        // when the count began
+    this.gaps = [];           // the gaps between the frames of the count
+    this.away = false;        // the splat out of view at some time in the count
+    this.slow = [];           // the counts running that were slow
+    this.changedAt = -Infinity;
+    this.lowered = null;      // the budget and pace before the last lowering, until judged
+  }
+
+  /** Held at `value` splats, not fitted. */
+  fix(value) {
+    this.fitting = false;
+    this.value = Math.round(value);
+    this.lowered = null;
+    this.began = null;
+  }
+
+  /** Fitted again, from where it is. */
+  fit() {
+    this.fitting = true;
+  }
+
+  /** The aim, held under a pace something else sets. */
+  aimNow() {
+    return this.capped === null ? this.aim : Math.min(this.aim, this.capped.fps * BUDGET.CAP_SHARE);
+  }
+
+  /** Counting begins again, once `SETTLE_MS` has gone by. */
+  settle(time) {
+    this.began = null;
+    this.gaps = [];
+    this.away = false;
+    this.slow = [];
+    this.from = time + BUDGET.SETTLE_MS;
+  }
+
+  frame(time, { drawn, steady = true, inView = true }) {
+    if (!this.fitting) return false;
+    const gap = this.last === null ? 0 : time - this.last;
+    this.last = time;
+    if (!steady || gap > BUDGET.PAUSE_MS) {
+      this.settle(time);
+      return false;
+    }
+    if (time < this.from) return false;
+    if (this.began === null) {
+      this.began = time;
+      this.gaps = [];
+      this.away = !inView;
+      return false;
+    }
+    this.gaps.push(gap);
+    if (!inView) this.away = true;
+    if (time - this.began < BUDGET.WINDOW_MS) return false;
+    const gaps = this.gaps.sort((a, b) => a - b).slice(0, this.gaps.length - Math.ceil(this.gaps.length * BUDGET.TRIM));
+    const fps = gaps.length > 0 ? (gaps.length * 1000) / gaps.reduce((sum, each) => sum + each, 0) : 0;
+    const seen = !this.away;
+    this.began = time;
+    this.gaps = [];
+    this.away = !inView;
+    return this.judge(time, fps, drawn, seen);
+  }
+
+  judge(time, fps, drawn, inView) {
+    this.fps = fps;
+    if (this.capped && (fps > this.capped.fps * BUDGET.UNCAPPED || time - this.capped.at > BUDGET.CAP_FORGOTTEN_MS)) this.capped = null;
+    const aim = this.aimNow();
+    if (fps < aim * BUDGET.SLOW) {
+      this.slow.push(fps);
+      if (this.slow.length < BUDGET.SLOW_COUNTS) return false;
+      const slow = this.slow.reduce((sum, each) => sum + each, 0) / this.slow.length;
+      this.slow = [];
+      const lowered = this.lowered;
+      this.lowered = null;
+      // Fewer did not make it faster: the pace is set elsewhere.
+      if (lowered && slow < lowered.fps * BUDGET.GAINED) {
+        this.capped = { fps: Math.max(slow, lowered.fps), at: time };
+        return this.set(lowered.value, time);
+      }
+      const from = Math.min(this.value, drawn);
+      if (from <= this.least) return false;
+      const step = Math.min(BUDGET.LOWER_LEAST, Math.max(BUDGET.LOWER_MOST, slow / aim));
+      this.lowered = { value: this.value, fps: slow };
+      return this.set(from * step, time);
+    }
+    this.slow = [];
+    this.lowered = null;
+    if (fps >= aim * BUDGET.FAST && inView && drawn >= this.value * BUDGET.BINDING && time - this.changedAt >= BUDGET.RAISE_AFTER_MS) {
+      return this.set(this.value * BUDGET.RAISE, time);
+    }
+    return false;
+  }
+
+  set(value, time) {
+    const next = Math.round(Math.min(this.most, Math.max(this.least, value)) / 1000) * 1000;
+    if (next === this.value) {
+      this.lowered = null;
+      return false;
+    }
+    this.value = next;
+    this.changes += 1;
+    this.changedAt = time;
+    this.settle(time);
+    return true;
+  }
 }
 
 /** The value at share `p` (0 to 1) of numbers sorted from the least. */

@@ -13528,9 +13528,9 @@ test.describe('Gaussian splats', () => {
       expect(problems).toEqual([]);
     });
 
-    // On a phone a splat of more than 250,000 splats is drawn lighter: the
-    // plant has 128,411, so the test lowers the threshold and Spark's
-    // budget to 60,000 to see it done.
+    // On a phone a splat of more than 250,000 splats is drawn lighter (at
+    // first: the number is fitted to the phone): the plant has 128,411, so
+    // the test holds the budget at 60,000 to see it done.
     test('drawn lighter on a phone: a large splat made lighter once it has loaded, drawn within the budget with its pot still there, Full detail every splat again, the choice kept on the device and the address heard', async ({ page, baseURL, browser }) => {
       test.setTimeout(300_000);
       const { problems, requests } = watch(page);
@@ -13541,20 +13541,21 @@ test.describe('Gaussian splats', () => {
       await tall.goto('/splat-demo.html?tracking=preview');
       await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
       expect(await tall.evaluate(() => window.quarDemo.renderer.getPixelRatio())).toBe(1.5);
-      await expect(tall.locator('#drawing')).toHaveText("1.5 pixels to the page's; each splat out to 2.24 of its spread; lighter, at most 250,000");
-      // The address's switches, for telling on a phone what costs what.
+      await expect(tall.locator('#drawing')).toHaveText("1.5 pixels to the page's; each splat out to 2.24 of its spread; lighter, at most 250,000, fitted to 36 frames a second");
+      // The address's switches, for telling on a phone what costs what: a
+      // budget asked for is held, not fitted.
       const drawing = () => tall.evaluate(() => {
-        const { spark, renderer, LIGHTER } = window.quarDemo;
-        return { pixels: renderer.getPixelRatio(), reach: spark.maxStdDev, budget: spark.lodSplatCount, above: LIGHTER.above };
+        const { spark, renderer, budget } = window.quarDemo;
+        return { pixels: renderer.getPixelRatio(), reach: spark.maxStdDev, budget: spark.lodSplatCount, value: budget.value, fitting: budget.fitting };
       });
       await tall.goto('/splat-demo.html?tracking=preview&pixels=1&reach=2&budget=200000');
       await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
-      expect(await drawing()).toEqual({ pixels: 1, reach: 2, budget: 200_000, above: 200_000 });
+      expect(await drawing()).toEqual({ pixels: 1, reach: 2, budget: 200_000, value: 200_000, fitting: false });
       await expect(tall.locator('#drawing')).toHaveText("1 pixel to the page's; each splat out to 2 of its spread; lighter, at most 200,000");
       // Nonsense is not heard, and too little is raised to the least.
       await tall.goto('/splat-demo.html?tracking=preview&pixels=many&reach=&budget=5');
       await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
-      expect(await drawing()).toEqual({ pixels: 1.5, reach: Math.sqrt(5), budget: 10_000, above: 10_000 });
+      expect(await drawing()).toEqual({ pixels: 1.5, reach: Math.sqrt(5), budget: 10_000, value: 10_000, fitting: false });
       await phone.close();
 
       await page.goto('/splat-demo.html?tracking=preview');
@@ -13572,7 +13573,7 @@ test.describe('Gaussian splats', () => {
       // Over a threshold of 60,000: made lighter in Spark's worker, then
       // drawn within a budget of as many.
       await page.evaluate(() => {
-        window.quarDemo.LIGHTER.above = 60_000;
+        window.quarDemo.budget.fix(60_000);
         window.quarDemo.applyDetail();
       });
       expect(await page.evaluate(() => window.quarDemo.spark.lodSplatCount)).toBe(60_000);
@@ -13625,6 +13626,122 @@ test.describe('Gaussian splats', () => {
       await expect.poll(() => splatNow(page).then((now) => now.plant), { timeout: 60_000 }).toBe(true);
       expect((await splatNow(page)).detail).toBe('lighter');
       expect(await page.evaluate(() => window.localStorage.getItem('quar-splat-detail'))).toBe('full');
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+
+    // How many splats a splat drawn lighter keeps is fitted to the phone,
+    // aiming at 36 frames a second. Headless Chromium draws the plant with
+    // pauses of a second and more, which never let a count of a second
+    // through, so the rules are tried on made-up phones, and the demo's
+    // wiring by handing it a change.
+    test('fitted to the phone: fewer splats while frames are slow and more while they are quick, settling, not taken in by a phone that holds its frames back, kept on the device, and held by the address', async ({ page, baseURL }) => {
+      test.setTimeout(300_000);
+      const { problems, requests } = watch(page);
+      await page.goto('/splat-demo.html?tracking=preview');
+      await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+
+      // The rules, on phones whose frame takes 2.4 ms and a time for each
+      // thousand splats drawn (the iPhone 13 Pro's 0.093 ms, from its 37
+      // to 41 frames a second at 250,000 and 20 or 21 at 500,000), a
+      // twentieth either way, at 60 frames a second at most, for a minute.
+      const phones = await page.evaluate(() => {
+        const Budget = window.quarDemo.budget.constructor;
+        function run({ b = 0.093, count = 788_946, cap = 60, start, away = 0, seconds = 60 } = {}) {
+          let seed = 7;
+          const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          const budget = new Budget(start ? { start } : {});
+          let time = 0;
+          let late = 0;
+          while (time < seconds * 1000) {
+            const inView = time >= away * 1000;
+            const drawn = Math.min(budget.value, count);
+            const cost = 2.4 + (b * drawn) / (inView ? 1000 : 4000);
+            time += Math.max(cost * (0.95 + 0.1 * random()), 1000 / cap);
+            budget.frame(time, { drawn, inView });
+            if (time > (seconds - 10) * 1000) late += 1;
+          }
+          return { value: budget.value, fps: late / 10, changes: budget.changes };
+        }
+        return {
+          iPhone: run(),
+          quicker: run({ b: 0.0465 }),
+          slower: run({ b: 0.186 }),
+          slowest: run({ b: 0.372 }),
+          saving: run({ cap: 30 }),
+          away: run({ away: 15 }),
+          plant: run({ count: 128_411 }),
+          remembered: run({ start: 100_000 }),
+        };
+      });
+      console.log(`fitted: ${JSON.stringify(phones)}`);
+      // The iPhone 13 Pro keeps 250,000, at 39 frames a second.
+      expect(phones.iPhone.value).toBe(250_000);
+      expect(phones.iPhone.fps).toBeGreaterThan(36);
+      // One twice as quick draws about twice as many, as smoothly.
+      expect(phones.quicker.value).toBeGreaterThan(450_000);
+      expect(phones.quicker.fps).toBeGreaterThan(34);
+      // One twice as slow draws about half, as smoothly.
+      expect(phones.slower.value).toBeGreaterThan(110_000);
+      expect(phones.slower.value).toBeLessThan(150_000);
+      expect(phones.slower.fps).toBeGreaterThan(34);
+      // Four times as slow: the least, 100,000, however slow.
+      expect(phones.slowest.value).toBe(100_000);
+      // A phone that holds its frames to 30 a second: tried fewer, which
+      // gained nothing, and went back.
+      expect(phones.saving.value).toBe(250_000);
+      expect(phones.saving.changes).toBe(2);
+      // Looking away, where it is cheap, raises nothing.
+      expect(phones.away.value).toBe(250_000);
+      // The plant, under the budget and quick: nothing changes.
+      expect(phones.plant).toEqual({ value: 250_000, fps: expect.any(Number), changes: 0 });
+      // From 100,000 kept on the device, back up a step at a time.
+      expect(phones.remembered.value).toBeGreaterThan(240_000);
+      expect(phones.remembered.value).toBeLessThan(290_000);
+
+      // The demo's wiring: placed and drawn lighter, a fitted change of the
+      // budget reaches Spark, makes the plant lighter where it is over it,
+      // is said under More and kept on the device.
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+      await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+      await expect.poll(() => splatNow(page).then((now) => now.ring && now.ring[1]), { timeout: 20_000 }).toBeCloseTo(-1.5, 2);
+      await page.click('#place-btn');
+      expect(await splatNow(page).then((now) => [now.placed, now.fitting, now.budget, now.lighter])).toEqual([true, true, 250_000, false]);
+      const handOver = (value) => page.evaluate((next) => {
+        const { budget } = window.quarDemo;
+        budget.frame = function frame() {
+          if (this.value === next) return false;
+          this.value = next;
+          return true;
+        };
+      }, value);
+      await handOver(100_000);
+      await expect.poll(async () => {
+        const now = await splatNow(page);
+        return now.lighter && now.drawn > 1000 && now.drawn <= 100_000;
+      }, { timeout: 120_000 }).toBe(true);
+      expect(await page.evaluate(() => window.quarDemo.spark.lodSplatCount)).toBe(100_000);
+      await expect(page.locator('#drawing')).toHaveText("1 pixel to the page's; each splat out to 2.24 of its spread; lighter, at most 100,000, fitted to 36 frames a second");
+      expect(await page.evaluate(() => window.localStorage.getItem('quar-splat-budget'))).toBe('100000');
+      // Over the plant's own count: every splat again.
+      await handOver(300_000);
+      await expect.poll(() => splatNow(page).then((now) => [now.lighter, now.drawn === now.count]), { timeout: 30_000 }).toEqual([false, true]);
+      await page.click('.readout-more');
+      await expect(page.locator('#detail')).toHaveText('every splat: under 300,000');
+      await page.click('.readout-more');
+      expect(await page.evaluate(() => window.localStorage.getItem('quar-splat-budget'))).toBe('300000');
+      // The next visit begins where this one was left.
+      await page.reload();
+      await expect.poll(() => splatNow(page).then((now) => now.plant), { timeout: 60_000 }).toBe(true);
+      expect(await splatNow(page).then((now) => [now.budget, now.fitting])).toEqual([300_000, true]);
+      expect(await page.evaluate(() => window.quarDemo.spark.lodSplatCount)).toBe(300_000);
+      // An address's budget is held, and leaves what was kept alone.
+      await page.goto('/splat-demo.html?tracking=preview&budget=180000');
+      await expect.poll(() => splatNow(page).then((now) => now.plant), { timeout: 60_000 }).toBe(true);
+      expect(await splatNow(page).then((now) => [now.budget, now.fitting])).toEqual([180_000, false]);
+      expect(await page.evaluate(() => window.localStorage.getItem('quar-splat-budget'))).toBe('300000');
       expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
       expect(problems).toEqual([]);
     });
@@ -16751,6 +16868,35 @@ test.describe('the tutorials', () => {
         const lighter = await splatDrawn(page, { pot: areas.pot }, { tutorial: true });
         return lighter.pot && lighter.pot.alpha > 0.9 && lighter.pot.r - lighter.pot.b > 40;
       }, { timeout: 120_000 }).toBe(true);
+      // Fitted to the phone: the page's `fit`, handed made-up frame times
+      // in one task, a second of frames at a time. At 50 frames a second,
+      // drawn up to its budget: a few more. One second at 20: nothing (a
+      // hiccup, perhaps); two: fewer. Two more: fewer gained nothing, so
+      // the budget goes back and fitting stops.
+      const fitted = await page.evaluate(() => {
+        const { ar } = window;
+        ar.fitting = true;
+        const counts = [];
+        let time = performance.now() + 10_000;
+        const second = (fps) => {
+          time += 300; // a pause first: the count begins afresh
+          for (let i = 0; i <= fps; i += 1) {
+            ar.fit(time);
+            time += 1000 / fps;
+          }
+          counts.push(ar.spark.lodSplatCount);
+        };
+        second(50);
+        ar.spark.lodSplatCount = 200_000;
+        second(20);
+        second(20);
+        second(20);
+        second(20);
+        const stopped = !ar.fitting;
+        ar.fitting = false;
+        return { counts, stopped };
+      });
+      expect(fitted).toEqual({ counts: [64_800, 200_000, 120_000, 120_000, 200_000], stopped: true });
       await page.evaluate(() => {
         window.ar.spark.lodSplatCount = 250_000;
       });

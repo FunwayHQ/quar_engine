@@ -113,7 +113,15 @@ On a phone, this page draws a splat of more than 250,000 splats that way. The li
 
 <!-- code: splat.html#lighter -->
 
-On the iPhone 13 Pro the statue was then drawn 17 times a second in full at one and a half pixels, 20 or 21 times drawn lighter to 500,000 splats, and 37 to 41 times to 250,000: the number of splats drawn is what costs a phone its time, more than the pixels. Fewer is coarser close up: a woven fabric turns blotchy and fine carving soft. Choose `LIGHTER_ABOVE` by your splat, and by the phones you want it smooth on. On a computer the page draws every splat; to draw lighter there too, leave out `onAPhone`. `SplatMesh`'s option `lod: true` makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.
+On the iPhone 13 Pro the statue was then drawn 17 times a second in full at one and a half pixels, 20 or 21 times drawn lighter to 500,000 splats, and 37 to 41 times to 250,000: the number of splats drawn is what costs a phone its time, more than the pixels. Fewer is coarser close up: a woven fabric turns blotchy and fine carving soft.
+
+### Fitting it to the phone
+
+Phones differ: one draws 500,000 splats as smoothly as another draws 150,000. So once the splat is placed and drawn lighter, this page counts its frames a second at a time and changes `lodSplatCount` as it goes. Slower than 35 frames a second for two seconds running, it draws fewer, in proportion to how much slower; faster than 40, and drawing as many as it may, a few more. Spark reads the number afresh every frame, so the change costs nothing:
+
+<!-- code: splat.html#fit -->
+
+Between 35 and 40 nothing changes. That span is wider than a step up, so the number settles rather than going up and down. One slow second alone can be a hiccup, and a gap of more than a quarter of a second between frames is a pause (the page held up, or hidden), not slow drawing: the count begins again. Some phones hold their frames back whatever is drawn: an iPhone saving its battery draws 30 a second at most. There, fewer splats make nothing faster, so the page puts the number back and stops fitting. The demo goes further: it leaves a second's slowest frames out of its count, keeps the number on the device for the next visit, raises it only while the splat is in view, and tries fewer again a while after a phone held its frames back. On a computer the page draws every splat; to draw lighter there too, leave out `onAPhone`. `SplatMesh`'s option `lod: true` makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.
 
 ## Try it
 

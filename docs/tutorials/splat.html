@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A splat of your own", "description": "A Gaussian splat stood on the floor at its real size: a potted plant, or a splat of your own in PLY or SPZ, turned upright, sized, with a soft shadow painted under it, and in photos.", "url": "https://engine.quar.pro/tutorials/splat.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 6, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=169d25a4dd">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=169d25a4dd">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=169d25a4dd">
+  <link rel="stylesheet" href="../assets/quar.css?v=001ae560e2">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=001ae560e2">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=001ae560e2">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -78,7 +78,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);</code></pre></figure>
 <p>Then the <code>SparkRenderer</code>, told how to draw large splats lightly. Each splat is a soft blob whose colour fades from its middle outwards; Spark draws it out to √8 times its spread unless told, where it is under 2% as opaque as at its middle. Out to √5 it stops at 8%: no difference can be seen, and three eighths of the pixels each splat covers are left out. The other two settings are for a splat drawn lighter, below.</p>
 <figure class="cut"><figcaption>splat.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// On a phone, a splat of more than this many splats is drawn</span>
-<span class="note">// lighter: no more than this many, small ones merged.</span>
+<span class="note">// lighter: no more than this many at first, small ones merged.</span>
 const LIGHTER_ABOVE = 250_000;
 const onAPhone =
   !matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -328,7 +328,58 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
   if (!onAPhone || mesh.numSplats &lt;= above) return;
   await mesh.createLodSplats();
 }</code></pre></figure>
-<p>On the iPhone 13 Pro the statue was then drawn 17 times a second in full at one and a half pixels, 20 or 21 times drawn lighter to 500,000 splats, and 37 to 41 times to 250,000: the number of splats drawn is what costs a phone its time, more than the pixels. Fewer is coarser close up: a woven fabric turns blotchy and fine carving soft. Choose <code>LIGHTER_ABOVE</code> by your splat, and by the phones you want it smooth on. On a computer the page draws every splat; to draw lighter there too, leave out <code>onAPhone</code>. <code>SplatMesh</code>'s option <code>lod: true</code> makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.</p>
+<p>On the iPhone 13 Pro the statue was then drawn 17 times a second in full at one and a half pixels, 20 or 21 times drawn lighter to 500,000 splats, and 37 to 41 times to 250,000: the number of splats drawn is what costs a phone its time, more than the pixels. Fewer is coarser close up: a woven fabric turns blotchy and fine carving soft.</p>
+<h3 id="fitting-it-to-the-phone">Fitting it to the phone</h3>
+<p>Phones differ: one draws 500,000 splats as smoothly as another draws 150,000. So once the splat is placed and drawn lighter, this page counts its frames a second at a time and changes <code>lodSplatCount</code> as it goes. Slower than 35 frames a second for two seconds running, it draws fewer, in proportion to how much slower; faster than 40, and drawing as many as it may, a few more. Spark reads the number afresh every frame, so the change costs nothing:</p>
+<figure class="cut"><figcaption>splat.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Drawn lighter, the number of splats is fitted to the phone:</span>
+<span class="note">// fewer while frames come slower than 35 a second two seconds</span>
+<span class="note">// running, more while they come faster than 40.</span>
+let fitting = true;
+let counted = null; <span class="note">// when the count began</span>
+let frames = 0;
+let before = 0; <span class="note">// the frame before</span>
+let slow = 0; <span class="note">// slow seconds running</span>
+let lowered = null; <span class="note">// the budget and pace before it was lowered</span>
+function fit(time) {
+  const gap = time - before;
+  before = time;
+  if (!fitting || !placed || !splat.packedSplats.lodSplats) return;
+  if (gap &gt; 250) counted = null; <span class="note">// a pause: count again</span>
+  if (counted === null) {
+    counted = time;
+    frames = 0;
+    return;
+  }
+  frames += 1;
+  if (time - counted &lt; 1000) return;
+  const fps = (frames * 1000) / (time - counted);
+  const budget = spark.lodSplatCount;
+  counted = null;
+  slow = fps &lt; 35 ? slow + 1 : 0;
+  if (slow === 1) return; <span class="note">// one slow second can be a hiccup</span>
+  const last = lowered;
+  lowered = null;
+  if (slow === 2) {
+    slow = 0;
+    <span class="note">// Fewer splats did not make it faster: the phone holds its</span>
+    <span class="note">// frames back (to save its battery), not the splats.</span>
+    if (last &amp;&amp; fps &lt; last.fps * 1.05) {
+      spark.lodSplatCount = last.budget;
+      fitting = false;
+      return;
+    }
+    if (budget &lt;= 100_000) return;
+    lowered = { budget, fps };
+    const step = Math.max(0.6, Math.min(0.85, fps / 36));
+    const fewer = Math.round(budget * step);
+    spark.lodSplatCount = Math.max(100_000, fewer);
+  } else if (fps &gt; 40 &amp;&amp; splat.numSplats &gt; 0.85 * budget) {
+    <span class="note">// Drawn up to the budget, and quick: a few more.</span>
+    const more = Math.round(budget * 1.08);
+    spark.lodSplatCount = Math.min(1_500_000, more);
+  }
+}</code></pre></figure>
+<p>Between 35 and 40 nothing changes. That span is wider than a step up, so the number settles rather than going up and down. One slow second alone can be a hiccup, and a gap of more than a quarter of a second between frames is a pause (the page held up, or hidden), not slow drawing: the count begins again. Some phones hold their frames back whatever is drawn: an iPhone saving its battery draws 30 a second at most. There, fewer splats make nothing faster, so the page puts the number back and stops fitting. The demo goes further: it leaves a second's slowest frames out of its count, keeps the number on the device for the next visit, raises it only while the splat is in view, and tries fewer again a while after a phone held its frames back. On a computer the page draws every splat; to draw lighter there too, leave out <code>onAPhone</code>. <code>SplatMesh</code>'s option <code>lod: true</code> makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.</p>
 <h2 id="try-it">Try it</h2>
 <p>In the made-up room (<code>?tracking=preview</code>) the world is in metres from the start. Walk back with S, drag the view down to the floor in front of the table, and click the view, or Place: the plant stands there at its real size. Walk round it with A and D, and drag the view to keep it in sight. Turn the wheel over it to size it, take a photo, then choose a splat of your own, and change which way is up until it stands.</p>
 <p>On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. On the QUAR engine its size is a guess until the floor is found, and the words at the top say so.</p>
@@ -523,7 +574,7 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
     const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
 
     <span class="note">// On a phone, a splat of more than this many splats is drawn</span>
-    <span class="note">// lighter: no more than this many, small ones merged.</span>
+    <span class="note">// lighter: no more than this many at first, small ones merged.</span>
     const LIGHTER_ABOVE = 250_000;
     const onAPhone =
       !matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -617,6 +668,55 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
     async function lighten(mesh, above = LIGHTER_ABOVE) {
       if (!onAPhone || mesh.numSplats &lt;= above) return;
       await mesh.createLodSplats();
+    }
+
+    <span class="note">// Drawn lighter, the number of splats is fitted to the phone:</span>
+    <span class="note">// fewer while frames come slower than 35 a second two seconds</span>
+    <span class="note">// running, more while they come faster than 40.</span>
+    let fitting = true;
+    let counted = null; <span class="note">// when the count began</span>
+    let frames = 0;
+    let before = 0; <span class="note">// the frame before</span>
+    let slow = 0; <span class="note">// slow seconds running</span>
+    let lowered = null; <span class="note">// the budget and pace before it was lowered</span>
+    function fit(time) {
+      const gap = time - before;
+      before = time;
+      if (!fitting || !placed || !splat.packedSplats.lodSplats) return;
+      if (gap &gt; 250) counted = null; <span class="note">// a pause: count again</span>
+      if (counted === null) {
+        counted = time;
+        frames = 0;
+        return;
+      }
+      frames += 1;
+      if (time - counted &lt; 1000) return;
+      const fps = (frames * 1000) / (time - counted);
+      const budget = spark.lodSplatCount;
+      counted = null;
+      slow = fps &lt; 35 ? slow + 1 : 0;
+      if (slow === 1) return; <span class="note">// one slow second can be a hiccup</span>
+      const last = lowered;
+      lowered = null;
+      if (slow === 2) {
+        slow = 0;
+        <span class="note">// Fewer splats did not make it faster: the phone holds its</span>
+        <span class="note">// frames back (to save its battery), not the splats.</span>
+        if (last &amp;&amp; fps &lt; last.fps * 1.05) {
+          spark.lodSplatCount = last.budget;
+          fitting = false;
+          return;
+        }
+        if (budget &lt;= 100_000) return;
+        lowered = { budget, fps };
+        const step = Math.max(0.6, Math.min(0.85, fps / 36));
+        const fewer = Math.round(budget * step);
+        spark.lodSplatCount = Math.max(100_000, fewer);
+      } else if (fps &gt; 40 &amp;&amp; splat.numSplats &gt; 0.85 * budget) {
+        <span class="note">// Drawn up to the budget, and quick: a few more.</span>
+        const more = Math.round(budget * 1.08);
+        spark.lodSplatCount = Math.min(1_500_000, more);
+      }
     }
 
     <span class="note">// Where a splat stands and how large it is, from the middles of</span>
@@ -746,6 +846,7 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
     });
 
     session.onFrame(() =&gt; {
+      fit(performance.now());
       if (!placed) {
         const landing = session.hitTest();
         <span class="note">// Only level ground the tracking has found: a floor, a table.</span>
@@ -869,7 +970,9 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
 
     window.ar = {
       THREE, renderer, scene, camera, session, gestures, holder,
-      spark, lighten,
+      spark, lighten, fit,
+      get fitting() { return fitting; },
+      set fitting(on) { fitting = on; },
       get splat() { return splat; },
       get box() { return box; },
       get placed() { return placed; },
@@ -923,6 +1026,6 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
       </nav>
     </div>
   </footer>
-  <script type="module" src="../assets/quar-starter.js?v=169d25a4dd"></script>
+  <script type="module" src="../assets/quar-starter.js?v=001ae560e2"></script>
 </body>
 </html>

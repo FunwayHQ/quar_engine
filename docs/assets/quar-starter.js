@@ -24,7 +24,7 @@
 
 import {
   FACES_AND_HANDS_FILES, GAME_FILES, REACT_FILES, SKILL_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
-} from './quar-starter-files.js?v=169d25a4dd';
+} from './quar-starter-files.js?v=001ae560e2';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its

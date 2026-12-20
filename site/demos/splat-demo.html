@@ -263,8 +263,8 @@ splat: yes
       <p>Move it with one finger on it: it slides along the floor or table under your finger, and onto another. Turn it with two fingers anywhere on the view, and pinch them together or apart to make it smaller or larger, from a tenth of its real size to ten times. As the pinch passes its real size it stops there for a moment; Real size puts it back. With a mouse, in the made-up room: drag it to move it, hold Shift and drag to turn it, and turn the wheel over it to size it.</p>
       <p>The turn and size buttons do what two fingers do, a press at a time: Turn left and Turn right turn it 15 degrees, and Smaller and Larger make it a fifth smaller or a quarter larger, stopping at its real size on the way. Move takes it up, to place it somewhere else: placed again, it keeps the size you chose.</p>
       <p>Your splat: a .ply or .spz file, as trainers and capture apps write them. It is read on this device and goes nowhere: nothing is uploaded. Apps do not agree on which way is up, nor on units: if your splat stands on its head or lies on its side, change Up is; one with no units is shown 1 m across its longest side, to be sized by hand. It stands on the lowest of its splats, faint strays left out.</p>
-      <p>On a phone, a splat of more than 250,000 splats is drawn lighter: once it has loaded, Spark makes a version of it in which neighbouring small splats are merged into larger ones, and draws no more than 250,000 of them, merging more of them where they are far off or tiny on the screen. Until that is made, a few seconds after it loads, every splat is drawn. Close up it is coarser than the splat itself; Full detail draws every splat again, and this device remembers which you chose. Every splat is drawn at most 1.5 pixels to each of the page's, and without its faintest rim.</p>
-      <p>It has been seen on an iPhone and on an Android phone (on the browser's own AR), by eye. A splat of about 800,000 splats was drawn 13 times a second on an iPhone 13 Pro before it was drawn lighter, and 37 to 41 times a second drawn lighter to 250,000 (20 or 21 to 500,000).</p>
+      <p>On a phone, a splat of more than 250,000 splats is drawn lighter: once it has loaded, Spark makes a version of it in which neighbouring small splats are merged into larger ones, and draws no more than 250,000 of them, merging more of them where they are far off or tiny on the screen. Until that is made, a few seconds after it loads, every splat is drawn. While it is shown, that number is fitted to the phone: fewer while frames come slower than 36 a second, more while they come faster, kept on this device for the next visit. Close up it is coarser than the splat itself; Full detail draws every splat again, and this device remembers which you chose. Every splat is drawn at most 1.5 pixels to each of the page's, and without its faintest rim.</p>
+      <p>It has been seen on an iPhone and on an Android phone (on the browser's own AR), by eye. A splat of about 800,000 splats was drawn 13 times a second on an iPhone 13 Pro before it was drawn lighter, and 37 to 41 times a second drawn lighter to 250,000 (20 or 21 to 500,000). Fitting that number to the phone has not been tried on one yet.</p>
       <p data-backend="engine">The splat goes on level ground the engine has found under the ring: a floor or a table top. Once the engine has found the floor, it is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is, and the size you give it with your fingers is kept as a share of that guess.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the splat is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -314,7 +314,7 @@ splat: yes
     } from './assets/quar-demo.js?v=0';
     import { Gestures } from './assets/quar-sdk.js?v=0';
     import {
-      PLANT, UPRIGHT, UNITS, UNSIZED, SplatPiece, readSplat, lengthWords, sizeWords,
+      PLANT, UPRIGHT, UNITS, UNSIZED, SplatPiece, SplatBudget, BUDGET, readSplat, lengthWords, sizeWords,
     } from './assets/quar-splat.js?v=0';
     import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
@@ -360,7 +360,8 @@ splat: yes
      * `?pixels=` the device pixels drawn to each of the page's (0.5 to 3),
      * `?reach=` how far out each splat is drawn, in standard deviations
      * (1 to √8), `?budget=` how many splats a splat drawn lighter keeps (at
-     * least 10,000). "Drawn at" under More says what is in use.
+     * least 10,000; not fitted then). "Drawn at" under More says what is in
+     * use.
      */
     const ADDRESS = new URLSearchParams(window.location.search);
     function fromAddress(name, least, most) {
@@ -370,20 +371,27 @@ splat: yes
     }
 
     /**
-     * A splat of more than this many splats is drawn lighter (on a phone,
-     * unless Full detail is chosen): Spark merges neighbouring small splats
-     * into larger ones and draws no more than this many, the merged ones
-     * where they are far off or tiny on the screen. Two splats of 788,946
-     * and 850,939 splats (2026-12-19) were drawn 13 times a second on an
-     * iPhone 13 Pro. There the statue was then drawn 17 times a second in
-     * full at 1.5 pixels, 20 or 21 to 500,000 and 37 to 41 to 250,000
+     * A splat of more than `budget.value` splats is drawn lighter (on a
+     * phone, unless Full detail is chosen): Spark merges neighbouring small
+     * splats into larger ones and draws no more than that many, the merged
+     * ones where they are far off or tiny on the screen. Two splats of
+     * 788,946 and 850,939 splats (2026-12-19) were drawn 13 times a second
+     * on an iPhone 13 Pro. There the statue was then drawn 17 times a second
+     * in full at 1.5 pixels, 20 or 21 to 500,000 and 37 to 41 to 250,000
      * (2026-12-20): the number drawn is what costs a phone's time. On this
      * Mac's Intel chip, at that phone's size and filling the view, 250,000
      * took 17 to 23 ms a frame, 500,000 25 to 30 and every splat 63 to 71
-     * as drawn before (`draw-cost.mjs` in tests/site/splat/). `above` may
-     * be changed from the console, or by the tests: `applyDetail()` then.
+     * as drawn before (`draw-cost.mjs` in tests/site/splat/). The number is
+     * fitted to the device while the splat is shown (`SplatBudget`: about
+     * 36 frames a second), begun at 250,000 or where it was last left on
+     * this device (`BUDGET_KEY`); `?budget=` holds it. `budget.fix(n)` from
+     * the console or the tests, `applyDetail()` then.
      */
-    const LIGHTER = { above: Math.round(fromAddress('budget', 10_000, 1e7) ?? 250_000) };
+    const BUDGET_KEY = 'quar-splat-budget';
+    const askedBudget = fromAddress('budget', 10_000, 1e7);
+    const budget = new SplatBudget({ start: rememberedBudget() ?? BUDGET.START });
+    if (askedBudget !== null) budget.fix(askedBudget);
+    let budgetKept = budget.value;
     /** Drawn lighter, Spark leaves out splats under this many pixels across, merged into larger ones. */
     const LIGHTER_LEAST_PX = 2;
     /**
@@ -400,7 +408,7 @@ splat: yes
     /** As the address asks (?detail=full or ?detail=lite), if it does. */
     const askedDetail = ['full', 'lite'].find((d) => d === ADDRESS.get('detail')) || null;
 
-    let THREE, session, camera, scene, piece, gestures, coaching, ring, spark;
+    let THREE, renderer, session, camera, scene, piece, gestures, coaching, ring, spark;
     let plant = null;     // the plant as loaded, kept to be shown again
     let hit = null;       // where the ring is: { position, distance }
     let placed = false;   // the splat is in the room
@@ -411,7 +419,7 @@ splat: yes
     let frames = 0;
     let drawn = 0;
     let since = performance.now();
-    let detail = firstDetail(); // 'full', or 'lighter' for a splat of more than LIGHTER.above splats
+    let detail = firstDetail(); // 'full', or 'lighter' for a splat of more than budget.value splats
     const making = new Set();     // splats whose lighter version Spark is making
     const unmade = new Set();     // splats Spark could not make lighter
 
@@ -428,6 +436,64 @@ splat: yes
       return window.matchMedia('(hover: hover) and (pointer: fine)').matches ? 'full' : 'lighter';
     }
 
+    /** The budget this device was last fitted to, if any. */
+    function rememberedBudget() {
+      try {
+        const kept = Number(window.localStorage.getItem(BUDGET_KEY));
+        return Number.isFinite(kept) && kept > 0 ? kept : null;
+      } catch {
+        return null;
+      }
+    }
+
+    /** Kept on this device, for the next visit. */
+    function keepBudget() {
+      if (!budget.fitting || budget.value === budgetKept) return;
+      budgetKept = budget.value;
+      try {
+        window.localStorage.setItem(BUDGET_KEY, String(budget.value));
+      } catch {
+        // Not kept: fitted afresh next time.
+      }
+    }
+
+    /**
+     * With every frame drawn while the splat is placed and drawn lighter:
+     * the budget fitted to how fast frames come, and the splat drawn
+     * within it.
+     */
+    function fitBudget() {
+      const mesh = piece && piece.mesh;
+      if (!placed || !mesh || !spark || detail !== 'lighter') return;
+      const lighter = mesh.enableLod === true;
+      const centre = piece.box ? new THREE.Vector3(
+        (piece.box.min[0] + piece.box.max[0]) / 2,
+        (piece.box.min[1] + piece.box.max[1]) / 2,
+        (piece.box.min[2] + piece.box.max[2]) / 2,
+      ).applyMatrix4(piece.root.matrixWorld) : piece.root.position;
+      const seen = session.seenAt(centre.toArray());
+      const changed = budget.frame(performance.now(), {
+        drawn: lighter ? mesh.numSplats : piece.count,
+        steady: piece.root.visible && !making.has(mesh),
+        inView: Boolean(seen) && seen[0] >= 0 && seen[0] <= 1 && seen[1] >= 0 && seen[1] <= 1,
+      });
+      if (!changed) return;
+      applyDetail();
+      showDrawing();
+      keepBudget();
+    }
+
+    /** What is in use, in words, under More. */
+    function showDrawing() {
+      const across = Number(renderer.getPixelRatio().toFixed(2));
+      const pixels = `${across} pixel${across === 1 ? '' : 's'} to the page's`;
+      const most = budget.value.toLocaleString('en-GB');
+      const lighter = budget.fitting ? `lighter, at most ${most}, fitted to ${BUDGET.AIM} frames a second` : `lighter, at most ${most}`;
+      setText('drawing', spark
+        ? `${pixels}; each splat out to ${Number(SPLAT_REACH.toFixed(2))} of its spread; ${lighter}`
+        : `${pixels}; Spark left out`);
+    }
+
     /** Whether Spark has made a lighter version of `mesh`. */
     function madeLighter(mesh) {
       return Boolean(mesh.packedSplats && mesh.packedSplats.lodSplats);
@@ -435,14 +501,14 @@ splat: yes
 
     /**
      * The splat shown drawn as `detail` says: lighter only where it has more
-     * than LIGHTER.above splats, once Spark has made its lighter version
+     * than `budget.value` splats, once Spark has made its lighter version
      * (made once for each splat, in a worker, while it is drawn in full).
      */
     function applyDetail() {
-      if (spark) spark.lodSplatCount = LIGHTER.above;
+      if (spark) spark.lodSplatCount = budget.value;
       const mesh = piece && piece.mesh;
       if (mesh) {
-        const lighter = detail === 'lighter' && piece.count > LIGHTER.above;
+        const lighter = detail === 'lighter' && piece.count > budget.value;
         if (lighter && !madeLighter(mesh) && !making.has(mesh) && !unmade.has(mesh)) {
           making.add(mesh);
           mesh.createLodSplats()
@@ -465,7 +531,7 @@ splat: yes
       const count = piece ? piece.count.toLocaleString('en-GB') : '';
       let words;
       if (!mesh) words = '';
-      else if (piece.count <= LIGHTER.above) words = `every splat: under ${LIGHTER.above.toLocaleString('en-GB')}`;
+      else if (piece.count <= budget.value) words = `every splat: under ${budget.value.toLocaleString('en-GB')}`;
       else if (detail === 'full') words = `all ${count} splats`;
       else if (unmade.has(mesh)) words = `all ${count} splats: it could not be made lighter`;
       else if (!mesh.enableLod) words = `being made lighter; all ${count} drawn meanwhile`;
@@ -708,6 +774,7 @@ splat: yes
 
     function onFrame({ tracked }) {
       drawn += 1;
+      fitBudget();
       if (tracked) {
         showTracking(session);
         frames += 1;
@@ -750,23 +817,18 @@ splat: yes
     // page's took 49 ms a frame for one of 788,946 splats on this Mac's
     // Intel chip, where 2 took 70.
     const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias, pixelRatio: PIXELS }).then((prepared) => {
-      ({ THREE, session, camera, scene } = prepared);
-      const { renderer } = prepared;
+      ({ THREE, renderer, session, camera, scene } = prepared);
       wireCapture(session);
       // Spark draws every splat in the scene, sorted for the camera; drawn
-      // lighter, no more than LIGHTER.above of a splat's.
+      // lighter, no more than `budget.value` of a splat's.
       spark = withSpark ? new SparkRenderer({
         renderer,
         maxStdDev: SPLAT_REACH,
-        lodSplatCount: LIGHTER.above,
+        lodSplatCount: budget.value,
         lodRenderScale: LIGHTER_LEAST_PX,
       }) : null;
       if (spark) scene.add(spark);
-      const across = Number(renderer.getPixelRatio().toFixed(2));
-      const pixels = `${across} pixel${across === 1 ? '' : 's'} to the page's`;
-      setText('drawing', spark
-        ? `${pixels}; each splat out to ${Number(SPLAT_REACH.toFixed(2))} of its spread; lighter, at most ${LIGHTER.above.toLocaleString('en-GB')}`
-        : `${pixels}; Spark left out`);
+      showDrawing();
 
       piece = new SplatPiece(THREE, SplatMesh);
       piece.root.visible = false;
@@ -810,7 +872,8 @@ splat: yes
         gestures,
         spark,
         SplatMesh,
-        LIGHTER,
+        budget,
+        BUDGET,
         applyDetail,
         splatNow: () => {
           const root = piece.root;
@@ -851,6 +914,10 @@ splat: yes
             lighter: piece.mesh ? piece.mesh.enableLod === true : false,
             making: piece.mesh ? making.has(piece.mesh) : false,
             drawn: piece.mesh ? piece.mesh.numSplats : 0,
+            budget: budget.value,
+            fitting: budget.fitting,
+            fps: budget.fps,
+            capped: budget.capped ? budget.capped.fps : null,
           };
         },
       });

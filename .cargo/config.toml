@@ -5,7 +5,12 @@
 [target.wasm32-unknown-unknown]
 # Use wasm-pack for building
 rustflags = [
-    # Enable SIMD (when supported by target browsers)
+    # SIMD was tried on 2026-12-16 and left off: the compiler vectorised
+    # memory moves and paired arithmetic in the solvers, none of the
+    # per-pixel loops; the poses and the time a frame on the ten
+    # recordings came out the same. Only hand-written SIMD in the
+    # per-pixel work could help, if a slow phone's profile shows its time
+    # goes there.
     # "-C", "target-feature=+simd128",
 
     # Optimize for size in release builds
