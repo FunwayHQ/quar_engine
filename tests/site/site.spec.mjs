@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -6454,6 +6454,508 @@ test.describe('a car at its full size', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await carNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Icewell: a hole cut in ice on the floor, a lake under it, and fish caught
+ * with a drop, a strike and a reel (`docs/icewell.html`, the rules in
+ * `quar-icewell-game.js`). A fish is sent to the jig with `offer`, and
+ * struck in the page in the frame its bite holds the float under: a bite
+ * lasts under a second, and a round trip from here can miss it.
+ */
+test.describe('Icewell, fishing through the ice', () => {
+  // The processor draws the lake's light down the hole at a few frames a
+  // second at two pixels each: drawn at one.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const icewellNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.icewellNow === 'function');
+    return page.evaluate(() => window.quarDemo.icewellNow());
+  };
+  const PLACED_ON_THE_FLOOR = [[0, 0, 1.1], [0, -1.5, 0.15]];
+  // The page's game is stepped once a frame. The watchers below act within
+  // that step, as a person reacting frame by frame would: on a busy
+  // machine the browser draws frame after frame and a test's timers wait,
+  // while a bite lasts under a second and a slack line 1.7 s. A watcher
+  // puts a step of its own on the game (`game.step`), and takes it off
+  // (`delete game.step`) when done; `game.step = () => {}` holds the game
+  // still.
+  /**
+   * Strikes at the bite `how`: 'button' (the page's), 'key' (Space),
+   * 'trigger' (a headset's right one). Begun
+   * before the line is dropped: a fish offered bites as soon as the jig is
+   * down. Gives the fish button's words and the hint as the bite came, the
+   * phase once struck and the fish hooked; with `hold`, the game is held
+   * still once it is hooked, until `fight` reels.
+   */
+  const strike = (page, how, { hold = false } = {}) => page.evaluate(({ how, hold }) => new Promise((resolve) => {
+    const { game } = window.quarDemo;
+    const step = Object.getPrototypeOf(game).step;
+    let struck = null;
+    const done = () => {
+      const state = game.state();
+      if (state.phase === 'waiting') return;
+      if (hold) game.step = () => {};
+      else delete game.step;
+      resolve({ button: struck.button, hint: struck.hint, phase: state.phase, hooked: state.hooked && state.hooked.kind });
+    };
+    game.step = function stepAndStrike(dt) {
+      step.call(game, dt);
+      if (struck) {
+        if (struck.at) done();
+        return;
+      }
+      const state = game.state();
+      if (!state.visitor || state.visitor.state !== 'biting') return;
+      struck = {};
+      // Once this frame's callback is through: the page has then written
+      // its button and its hint for the bite, as a person would see them.
+      queueMicrotask(() => {
+        struck = { button: document.getElementById('fish-btn').textContent, hint: document.getElementById('hint').textContent, at: true };
+        if (how === 'button') document.getElementById('fish-btn').click();
+        else if (how === 'key') document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+        else {
+          window.xrDevice.controllers.right.updateButtonValue('trigger', 1);
+          setTimeout(() => window.xrDevice.controllers.right.updateButtonValue('trigger', 0), 60);
+        }
+        done();
+      });
+    };
+  }), { how, hold });
+  /**
+   * The fight, reeled as a careful person reels: held while the line's
+   * tension is under three quarters of what snaps it, let off above,
+   * decided after each step of the game. `how`: 'key' (R held) or 'grip'
+   * (a headset's right grip). A game held still goes on as it begins.
+   * Gives how it ended, how long it took and the most tension and reeling
+   * seen.
+   */
+  const fight = (page, how) => page.evaluate((how) => new Promise((resolve) => {
+    const { game } = window.quarDemo;
+    const step = Object.getPrototypeOf(game).step;
+    let held = false;
+    const set = (on) => {
+      if (on === held) return;
+      held = on;
+      if (how === 'grip') window.xrDevice.controllers.right.updateButtonValue('squeeze', on ? 1 : 0);
+      else document.body.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { key: 'r', bubbles: true }));
+    };
+    const start = performance.now();
+    let most = 0;
+    let reeled = 0;
+    set(game.state().tension < 0.75);
+    game.step = function stepAndReel(dt) {
+      step.call(game, dt);
+      const state = game.state();
+      most = Math.max(most, state.tension);
+      reeled = Math.max(reeled, state.reel);
+      if (state.phase !== 'fighting' || performance.now() - start > 120_000) {
+        delete game.step;
+        set(false);
+        resolve({ phase: state.phase, seconds: (performance.now() - start) / 1000, most, reeled, lost: state.lost });
+        return;
+      }
+      set(state.tension < 0.75);
+    };
+  }), how);
+  /** Until the fish lifted out lies on the ice, its card shown. */
+  const landed = (page) => expect.poll(() => icewellNow(page).then((state) => state.phase), { timeout: 20_000 }).toBe('landed');
+  /** A swipe of a finger down the view, made in the page in one task (so that it is quick however slowly the machine draws). */
+  const swipeDown = (page) => page.evaluate(() => {
+    const stage = window.quarDemo.session.stage;
+    const r = stage.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height * 0.3;
+    const at = (type, dy) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y + dy, bubbles: true, cancelable: true }));
+    at('pointerdown', 0);
+    at('pointermove', r.height * 0.1);
+    at('pointermove', r.height * 0.2);
+    at('pointerup', r.height * 0.25);
+  });
+
+  test('in the made-up room: the ice cut where the outline lands on the floor, the jig let down by a click, a swipe and the button, a fish struck, the reel wound, landed and kept in the log, let go; a line that snaps, and the log kept on the device', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/icewell.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    await expect(page.locator('#found')).toHaveText('0 of 12');
+    // The wall ahead: no outline, nothing to cut.
+    await page.waitForTimeout(1000);
+    expect((await icewellNow(page)).ring).toBe(null);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // Looking down at the floor: the outline on it.
+    await setPreviewView(page, ...PLACED_ON_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the outline where the ice should be.');
+    // The outline is drawn 2 mm above the floor, the ice cut on it.
+    const before = await icewellNow(page);
+    expect(Math.abs(before.ring[1] + 1.498)).toBeLessThan(1e-6);
+    await page.click('#place-btn');
+    let now = await icewellNow(page);
+    expect([now.placed, now.holds, now.located, now.scale, now.sizedBy, now.phase, now.rod, now.visible]).toEqual([true, true, true, 1, 'metres', 'idle', true, true]);
+    expect(apart(now.root, [before.ring[0], -1.5, before.ring[2]])).toBeLessThan(1e-6);
+    expect(now.fish).toBeGreaterThanOrEqual(12);
+    await expect(page.locator('#line')).toHaveText('Ready');
+    await expect(page.locator('#hint')).toHaveText('Click the view, or press Drop the line, to let the jig down.');
+    await expect(page.locator('#fish-btn')).toHaveText('Drop the line');
+    await expect(page.locator('#place-btn')).toBeHidden();
+    // From above the hole, looking into it.
+    const r = now.root;
+    await setPreviewView(page, [r[0], r[1] + 1.05, r[2] + 0.75], r);
+    // The depth chosen: Shallow, and back to the middle.
+    await page.click('[data-depth="shallow"]');
+    await expect(page.locator('[data-depth="shallow"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-depth="middle"]')).toHaveAttribute('aria-pressed', 'false');
+    expect((await icewellNow(page)).depth).toBe('shallow');
+    await page.click('[data-depth="middle"]');
+    expect((await icewellNow(page)).depth).toBe('middle');
+    // A click on the view lets the jig down, and Reel up brings it back.
+    const middle = await page.evaluate(() => {
+      const r = window.quarDemo.session.stage.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height * 0.45];
+    });
+    await page.mouse.click(middle[0], middle[1]);
+    await expect.poll(() => icewellNow(page).then((state) => state.phase)).toMatch(/^(sinking|waiting)$/);
+    await expect(page.locator('#up-btn')).toBeVisible();
+    await page.click('#up-btn');
+    await expect.poll(() => icewellNow(page).then((state) => state.phase), { timeout: 10_000 }).toBe('idle');
+    // A swipe down the view (a finger's) lets it down too.
+    await swipeDown(page);
+    await expect.poll(() => icewellNow(page).then((state) => state.phase)).toMatch(/^(sinking|waiting)$/);
+    await page.click('#up-btn');
+    await expect.poll(() => icewellNow(page).then((state) => state.phase), { timeout: 10_000 }).toBe('idle');
+    // A copperside sent to the jig, which the button lets down; struck as
+    // the float goes under.
+    await page.evaluate(() => window.quarDemo.offer('copperside', 26));
+    let striking = strike(page, 'button', { hold: true });
+    await page.click('#fish-btn');
+    await expect(page.locator('#fish-btn')).not.toHaveText('Drop the line');
+    const struck = await striking;
+    expect(struck).toEqual({ button: 'Strike!', hint: 'Now! Click to strike.', phase: 'fighting', hooked: 'copperside' });
+    await expect(page.locator('#fight')).toBeVisible();
+    await expect(page.locator('#fish-btn')).toBeHidden();
+    await expect(page.locator('#depth-choice')).toBeHidden();
+    // The reel wound round with the mouse: its arm turns and line comes in.
+    // The processor draws a frame here in about half a second, and each
+    // step of the mouse waits for one: the speed is not what a hand would
+    // wind, so only that it winds is held, the fish held still meanwhile.
+    const reel = await page.locator('#reel').boundingBox();
+    const [cx, cy, radius] = [reel.x + reel.width / 2, reel.y + reel.height / 2, reel.width * 0.35];
+    const armTurn = () => page.evaluate(() => parseFloat(document.getElementById('reel-arm').style.getPropertyValue('--turn')) || 0);
+    const turnBefore = await armTurn();
+    await page.mouse.move(cx + radius, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i += 1) {
+      const a = (i / 6) * Math.PI;
+      await page.mouse.move(cx + radius * Math.cos(a), cy + radius * Math.sin(a));
+    }
+    await page.mouse.up();
+    // Once round (at least half of it heard while the panel settles), drawn by the next frames.
+    await expect.poll(async () => await armTurn() - turnBefore).toBeGreaterThan(Math.PI);
+    // A turn of the dial in a quarter second, made in the page just before
+    // a frame, winds the line in as fast as the reel goes.
+    const wound = await page.evaluate(() => new Promise((resolve) => {
+      const reel = document.getElementById('reel');
+      const r = reel.getBoundingClientRect();
+      const at = (type, a) => reel.dispatchEvent(new PointerEvent(type, {
+        pointerId: 9, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+        clientX: r.left + r.width / 2 + r.width * 0.35 * Math.cos(a), clientY: r.top + r.height / 2 + r.height * 0.35 * Math.sin(a),
+      }));
+      at('pointerdown', 0);
+      for (let i = 1; i <= 12; i += 1) at('pointermove', (i / 6) * Math.PI);
+      at('pointerup', 0);
+      // Read in the next frame, after the page's own: at two frames a
+      // second, the frame after that is past the quarter second.
+      requestAnimationFrame(() => resolve(window.quarDemo.icewellNow().reel));
+    }));
+    expect(wound).toBeGreaterThan(0.5);
+    await page.screenshot({ path: testInfo.outputPath('icewell-fight.png') });
+    const fought = await fight(page, 'key');
+    expect(['landing', 'landed']).toContain(fought.phase);
+    expect(fought.reeled).toBeGreaterThan(0.5);
+    expect(fought.most).toBeLessThan(1);
+    await landed(page);
+    now = await icewellNow(page);
+    expect([now.catch.kind, now.catch.name, now.catch.centimetres, now.lost, now.found, now.caught]).toEqual(['copperside', 'Copperside', 26, 0, 1, 1]);
+    // Lifted out, it lies on the ice beside the hole.
+    expect(now.lifted.kind).toBe('copperside');
+    expect(Math.hypot(now.lifted.at[0], now.lifted.at[2])).toBeGreaterThan(0.19);
+    await expect(page.locator('#catch-card')).toBeVisible();
+    await expect(page.locator('#catch-name')).toHaveText('Copperside');
+    await expect(page.locator('#catch-words')).toContainText(`26 cm, ${now.catch.grams} g.`);
+    await expect(page.locator('#catch-news')).toHaveText('New to your log: 1 of 12 kinds found.');
+    await expect(page.locator('#found')).toHaveText('1 of 12');
+    await expect(page.locator('#line')).toHaveText('Copperside');
+    await page.screenshot({ path: testInfo.outputPath('icewell-landed.png') });
+    // The log: twelve kinds, one caught; the game waits while it is open,
+    // and Escape closes it.
+    await page.click('#card-log-btn');
+    await expect(page.locator('#log')).toBeVisible();
+    await expect(page.locator('#log-close')).toBeFocused();
+    await expect(page.locator('#log-count')).toHaveText('1 of 12 kinds found, 1 caught');
+    await expect(page.locator('#log-list > li')).toHaveCount(12);
+    await expect(page.locator('#log-list > li:not(.not-yet) h3')).toHaveText(['Copperside']);
+    await expect(page.locator('#log-list > li.not-yet h3')).toHaveCount(11);
+    await expect.poll(() => icewellNow(page).then((state) => state.paused)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('icewell-log.png') });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#log')).toBeHidden();
+    // Let go: back in the water, the line ready again.
+    await page.click('#release-btn');
+    await expect(page.locator('#catch-card')).toBeHidden();
+    await expect.poll(() => icewellNow(page).then((state) => state.phase), { timeout: 10_000 }).toBe('idle');
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-icewell-log')));
+    expect(JSON.stringify(kept)).toContain('copperside');
+    // A lakewarden, too strong to be reeled against without a pause: R held
+    // through its run snaps the line, and a new jig is tied on.
+    await page.evaluate(() => window.quarDemo.offer('lakewarden'));
+    striking = strike(page, 'key');
+    await page.keyboard.press(' ');
+    expect((await striking).phase).toBe('fighting');
+    await page.keyboard.down('r');
+    // Held still once it snaps, to read what the page says before a new
+    // jig is tied on (1.6 s, which a busy machine's round trips outlast).
+    await page.evaluate(() => new Promise((resolve) => {
+      const { game } = window.quarDemo;
+      const step = Object.getPrototypeOf(game).step;
+      game.step = function stepTillItSnaps(dt) {
+        step.call(game, dt);
+        if (game.state().phase !== 'snapped') return;
+        game.step = () => {};
+        resolve();
+      };
+    }));
+    await page.keyboard.up('r');
+    await expect(page.locator('#hint')).toHaveText('The line snapped. Tying on a new jig.');
+    await expect(page.locator('#line')).toHaveText('Snapped');
+    expect((await icewellNow(page)).lost).toBe(1);
+    await page.evaluate(() => delete window.quarDemo.game.step);
+    await expect.poll(() => icewellNow(page).then((state) => state.phase), { timeout: 10_000 }).toBe('idle');
+    const drawnASecond = await page.locator('#fps').textContent();
+    // Taken up with Move.
+    await page.click('#move-btn');
+    now = await icewellNow(page);
+    expect([now.placed, now.visible, now.rod]).toEqual([false, false, false]);
+    await expect(page.locator('#place-btn')).toBeVisible();
+    // The log is kept on the device: after a reload it still holds the copperside.
+    await page.reload();
+    await expect(page.locator('#found')).toHaveText('1 of 12');
+    console.log(`Icewell, in the made-up room: the copperside fought ${fought.seconds.toFixed(1)} s, ${drawnASecond} frames a second drawn`);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons, the fight\'s meter and reel, and the catch\'s card on the screen, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes; the log over them all', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/icewell.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...PLACED_ON_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, #reel') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #reel')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id || element.textContent.trim(), at, reached(element, at)];
+        }),
+        meter: box($('tension')),
+        card: box($('catch-card')),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, meter, card, others } = await boxes();
+          const clashes = [];
+          const onScreen = (id, at) => {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+          };
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            onScreen(id, at);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          for (const [name, at] of [['the meter', meter], ['the card', card]]) {
+            if (!at) continue;
+            onScreen(name, at);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${name} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`icewell-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('ready', ['fish-btn', 'log-btn', 'move-btn']);
+    // The fight's meter and reel, the game held still while they are looked at.
+    await page.evaluate(() => window.quarDemo.offer('copperside', 26));
+    const striking = strike(page, 'button', { hold: true });
+    await page.click('#fish-btn');
+    expect((await striking).phase).toBe('fighting');
+    await checkAll('fighting', ['reel', 'hold-btn', 'log-btn', 'move-btn']);
+    await fight(page, 'key');
+    await landed(page);
+    await checkAll('landed', ['release-btn', 'card-log-btn', 'log-btn', 'move-btn']);
+    // The log: over everything, opaque, and read as it should be.
+    await page.click('#log-btn');
+    await expect(page.locator('#log')).toBeVisible();
+    const found = await new AxeBuilder({ page }).include('#log').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    await page.click('#log-close');
+    await expect(page.locator('#log')).toBeHidden();
+    await expect(page.locator('#log-btn')).toBeFocused();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: the ice cut on the floor, set on the floor the engine finds and sized by the phone\'s height; a fish struck there', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/icewell.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Cut once the outline lies on level ground the engine has found (it
+    // may be cut on the floor taken to be there before, which a test of
+    // its own holds for the door, the railway, the rocket and a marker).
+    await expect.poll(() => icewellNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    let now = await icewellNow(page);
+    expect([now.placed, now.holds, now.guess]).toEqual([true, true, null]);
+    // At its real size by the phone's height.
+    await expect.poll(() => icewellNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 60_000 }).toBe(true);
+    await expect.poll(() => icewellNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, icewell } = window.quarDemo;
+      return session.aboveFloor(icewell.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor: the hole 38 cm across');
+    await page.click('.readout-more');
+    await page.evaluate(() => window.quarDemo.offer('glintling', 9));
+    const striking = strike(page, 'button');
+    await page.click('#fish-btn');
+    const struck = await striking;
+    expect([struck.phase, struck.hooked]).toEqual(['fighting', 'glintling']);
+    await page.click('#move-btn');
+    now = await icewellNow(page);
+    expect(now.placed).toBe(false);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: the ice cut on the floor at its real size, a fish caught, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/icewell.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    const before = await icewellNow(page);
+    expect(apart(before.ring, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await icewellNow(page);
+    expect([placed.placed, placed.holds, placed.located, placed.scale, placed.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(apart(placed.root, [before.ring[0], before.ring[1] - 0.002, before.ring[2]])).toBeLessThan(1e-6);
+    await expect(page.locator('#hint')).toHaveText('Swipe down on the view, or press Drop the line, to let the jig down.');
+    await page.evaluate(() => window.quarDemo.offer('silverdart'));
+    const striking = strike(page, 'button', { hold: true });
+    await press(page, 'fish-btn');
+    expect((await striking).phase).toBe('fighting');
+    expect(['landing', 'landed']).toContain((await fight(page, 'key')).phase);
+    await landed(page);
+    expect((await icewellNow(page)).catch.kind).toBe('silverdart');
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await icewellNow(page);
+    expect(apart(after.root, placed.root)).toBeLessThan(0.001);
+    expect(after.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('icewell-webxr.png') });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await icewellNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the ice cut with the trigger where a controller points, the jig let down and a fish struck with it, reeled with the grip, let go from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/icewell.html?seed=3');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => icewellNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const placed = await icewellNow(page);
+    expect([placed.holds, placed.scale, placed.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Pull the trigger to let the jig down.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // The trigger lets the jig down, a fish comes, and the trigger strikes.
+    await page.evaluate(() => window.quarDemo.offer('copperside', 26));
+    const striking = strike(page, 'trigger', { hold: true });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => icewellNow(page).then((state) => state.phase)).not.toBe('idle');
+    const struck = await striking;
+    expect([struck.hint, struck.phase]).toEqual(['Now! Pull the trigger to strike.', 'fighting']);
+    await expect(page.locator('#hint')).toHaveText('Hold the grip to reel, or turn the right thumbstick round. Ease off when the meter goes red.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    const fought = await fight(page, 'grip');
+    expect(['landing', 'landed']).toContain(fought.phase);
+    expect(fought.reeled).toBeGreaterThan(0.5);
+    await landed(page);
+    await expect.poll(() => panelWords(page).then((words) => words.includes('Copperside')), { timeout: 10_000 }).toBe(true);
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Let it go');
+    await expect.poll(() => icewellNow(page).then((state) => state.phase), { timeout: 10_000 }).toBe('idle');
+    // Held where it is while the headset walks.
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    const walked = await icewellNow(page);
+    expect(apart(walked.root, placed.root)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await icewellNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

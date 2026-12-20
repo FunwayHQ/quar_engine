@@ -174,6 +174,40 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Icewell, fishing through the ice** (2026-12-20, phase 16 round 1;
+  the user's choices: an ice-fishing hole, "Swipe, strike, reel", a catch
+  log, and the name; `icewell.html`, `quar-icewell.js` (the drawing and
+  sounds, 117 KB, 32 KB gzipped), `quar-icewell-game.js` (the rules, no
+  Three.js, 39 KB, 12 KB gzipped)). A sheet of ice laid on the floor where
+  an outline lands, a hole 38 cm across cut through it 27 cm thick, and a
+  lake 3.6 m deep under it, drawn only through the hole by the stencil
+  buffer as the door to the sea is: its bed, stones and weeds, light coming
+  down the hole, and fish going by. Let the jig down with a swipe, a tap or
+  **Drop the line**, to one of three depths; lift it to make it hop; a fish
+  comes to look, nibbles, and bites, and the float goes right under for
+  under a second: tap to strike. Then wind the reel round with a finger
+  (either way round), or hold **Hold to reel** or R, while a meter shows
+  how hard the line pulls; held too hard for too long, it snaps, and a fish
+  left slack shakes the hook. Twelve kinds of the game's own (Glintling to
+  Lakewarden), each with its depths, its size and weight, how it fights
+  (darting, steady, circling, running, diving, heavy) and how rare it is.
+  A fish landed is lifted out onto the ice beside the hole, flapping,
+  with a card that says its length and weight; the catch log keeps the
+  longest and heaviest of each kind on the device (`quar-icewell-log`).
+  Sounds made in the page as they play (the wind over the ice and the ice
+  settling far off, the jig going in, the float pulled under, the strike,
+  the reel's and the drag's clicks, the line snapping, the splash and the
+  fish flopping on the ice, chimes for a kind new to the log), from the
+  first tap, a switch under **More**. On a headset the trigger cuts the
+  hole, drops, lifts and strikes, the grip or the right thumbstick turned
+  round reels in, and the panel has the rest. Five site tests: the
+  made-up room (cut, dropped by a click, a swipe and the button, a
+  copperside struck in its bite, the reel wound with the mouse, landed and
+  logged, the log, let go, a lakewarden snapping the line, the log kept
+  after a reload), seven phone sizes in three states with axe, the engine,
+  IWER as a phone and as a headset. Not tried on a phone or a headset
+  (`documentation/PHONE-CHECKS.md`, check 39).
+
 - **The headset's own room** (2026-12-19, phase 15 round 3; the user's
   choices: real things hide what is placed, room setup and what was found,
   kept between visits, and the hoop's balls off real furniture). On IWER's

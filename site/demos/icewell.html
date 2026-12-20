@@ -1,0 +1,1399 @@
+title: Icewell
+lede: Cut a hole in the ice on your floor and fish the lake beneath it. Swipe the jig down, strike when the float goes under, then wind the reel with a finger, easing off before the line snaps. Twelve kinds of fish to find, each kept in your catch log.
+description: Icewell, ice fishing in AR in the phone's browser: a hole in the ice on your floor, a lake under it, and twelve kinds of fish to catch with a swipe, a strike and a reel you wind with a finger.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The page's buttons in rows, the fight's controls above them. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .depth-choice .btn[aria-pressed='true'] {
+      background: var(--violet);
+      border-color: var(--violet-hi);
+      color: #fff;
+    }
+
+    /* The fight: how hard the line pulls, and the reel to wind. */
+    .fight {
+      align-self: center;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: rgba(19, 12, 34, 0.78);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .tension {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      min-width: 74px;
+      color: var(--frame);
+      font-weight: 700;
+      font-size: 0.875rem;
+      text-align: center;
+    }
+
+    /* Upright: slack at its foot, the red at its top. */
+    .tension-bar {
+      position: relative;
+      width: 22px;
+      height: 104px;
+      border-radius: 11px;
+      overflow: hidden;
+      background: linear-gradient(to top,
+        rgba(110, 160, 255, 0.45) 0 8%,
+        rgba(93, 255, 160, 0.32) 8% 64%,
+        rgba(255, 196, 77, 0.4) 64% 80%,
+        rgba(255, 107, 90, 0.55) 80% 100%);
+      border: 1.5px solid rgba(238, 240, 255, 0.32);
+    }
+
+    .tension-fill {
+      position: absolute;
+      left: 3px;
+      right: 3px;
+      bottom: 3px;
+      height: calc((100% - 6px) * var(--share, 0));
+      border-radius: 8px;
+      background: var(--frame);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+    }
+
+    .tension[data-tone='red'] .tension-fill { background: var(--coral); box-shadow: 0 0 12px var(--coral); }
+    .tension[data-tone='amber'] .tension-fill { background: var(--amber); }
+    .tension[data-tone='slack'] .tension-fill { background: #8fb6ff; }
+    .tension[data-tone='red'] .tension-words { color: var(--coral); }
+    .tension[data-tone='slack'] .tension-words { color: #b8cfff; }
+
+    .reel-side {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* The reel: wound round with a finger, either way. */
+    .reel {
+      position: relative;
+      width: 116px;
+      height: 116px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle, rgba(19, 12, 34, 0.9) 0 17%, transparent 18%),
+        radial-gradient(circle, rgba(238, 240, 255, 0.12) 0 62%, rgba(238, 240, 255, 0.05) 63% 100%);
+      border: 1.5px solid rgba(238, 240, 255, 0.4);
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .reel.turning {
+      border-color: var(--lilac);
+      cursor: grabbing;
+    }
+
+    .reel-arm {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 0;
+      height: 0;
+      transform: rotate(var(--turn, 0rad));
+      pointer-events: none;
+    }
+
+    .reel-arm::before {
+      content: '';
+      position: absolute;
+      left: -3px;
+      top: -42px;
+      width: 6px;
+      height: 42px;
+      border-radius: 3px;
+      background: rgba(238, 240, 255, 0.55);
+    }
+
+    .reel-knob {
+      position: absolute;
+      left: -18px;
+      top: -56px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--violet) 60%, #4a2a96);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+    }
+
+    .reel-label {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      margin-top: -0.6em;
+      color: var(--frame);
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .hold {
+      touch-action: none;
+      min-width: 116px;
+    }
+
+    .hold.held {
+      background: rgba(154, 79, 216, 0.55);
+      border-color: var(--lilac);
+    }
+
+    /* A fish caught. */
+    .catch-card {
+      align-self: center;
+      width: min(100%, 360px);
+      padding: 10px 16px 14px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.9);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      color: var(--frame);
+      text-align: center;
+    }
+
+    .catch-card canvas {
+      display: block;
+      width: 168px;
+      height: 70px;
+      margin: 0 auto;
+    }
+
+    .catch-card h2 {
+      margin: 0 0 2px;
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
+    .catch-card p {
+      margin: 0 0 8px;
+      color: var(--text);
+      font-size: 0.9375rem;
+    }
+
+    .catch-card .catch-news {
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .catch-card .card-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    /* The catch log, over the view. */
+    .log {
+      position: absolute;
+      top: calc(var(--safe-top) + 64px);
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 14px);
+      max-width: 34rem;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px 8px;
+      border-radius: 14px;
+      background: #130c22;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      color: var(--frame);
+      z-index: 30;
+    }
+
+    .log-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      margin-bottom: 8px;
+    }
+
+    .log-head h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+
+    .log-head p {
+      order: 3;
+      flex-basis: 100%;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .log-list li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 0;
+      border-top: 1px solid rgba(238, 240, 255, 0.1);
+    }
+
+    .log-list canvas {
+      flex: none;
+      width: 96px;
+      height: 40px;
+    }
+
+    .log-list h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .log-list p {
+      margin: 0;
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+
+    .log-list li.not-yet h3 { color: var(--muted); }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    /* On its side the screen is short: the card's fish beside its words. */
+    @media (orientation: landscape) and (max-height: 500px) {
+      .catch-card {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        column-gap: 14px;
+        align-items: center;
+        width: min(100%, 470px);
+        padding: 8px 14px 10px;
+        text-align: left;
+      }
+
+      .catch-card canvas {
+        grid-row: 1 / span 4;
+        width: 120px;
+        height: 50px;
+      }
+
+      .catch-card h2 {
+        font-size: 1.125rem;
+      }
+
+      .catch-card p {
+        margin-bottom: 4px;
+        font-size: 0.875rem;
+      }
+
+      .catch-card .card-buttons {
+        justify-content: flex-start;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+
+      .fight {
+        padding: 8px 12px;
+      }
+
+      .reel {
+        width: 96px;
+        height: 96px;
+      }
+
+      .tension-bar {
+        height: 84px;
+      }
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Line</dt><dd id="line">No hole yet</dd></div>
+        <div><dt>Log</dt><dd id="found">0 of 12</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>The jig</dt><dd id="jig">Not down</dd></div>
+        <div><dt>Caught this time</dt><dd id="caught">None yet</dd></div>
+        <div><dt>Got away</dt><dd id="lost">None</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Catch log</dt><dd><button class="btn" type="button" id="forget-btn">Forget it</button></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>The lake drawn</dt><dd id="detail">In full</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A patch of lake ice of this demo's own, with a round hole cut through it, drawn on this phone from simple shapes: nothing is downloaded for it. Under the hole is a lake, seen only through the hole: the light coming down through it, weed and stones on the bed far below, and fish swimming round. The twelve kinds of fish are the demo's own, not real ones.</p>
+      <p>Let the jig down to the depth chosen, and lift it now and then to make it hop: fish come to look. When one nibbles, the float twitches; when it bites, the float goes right under, and that is the moment to strike. Then wind the reel round with a finger, either way, or hold "Hold to reel". The meter says how hard the line pulls: wind while it is low, ease off when it goes red, or the line snaps; let it go slack too long and the fish shakes the hook. A large fish runs, and takes line however hard you wind.</p>
+      <p data-backend="engine">The ice goes on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be a set distance below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. Once the floor is found, the ice is drawn at its real size, the hole 38 cm across, taking the phone to be held 1.4 m above the floor; once the engine has measured distances from the phone's motion, it goes by those instead.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the hole is its real size, 38 cm across. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>Where frames come slowly in the first seconds after the hole is cut, less of the lake's drift is drawn from then on, on this device; <code>?detail=full</code> in the address draws it all again. The sounds are made on this phone by the browser, not recorded. Your catch log is kept on this device only.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <section class="log" id="log" hidden aria-labelledby="log-title" data-xr-ui>
+      <div class="log-head">
+        <h2 id="log-title">Catch log</h2>
+        <p id="log-count">None found yet</p>
+        <button class="btn" type="button" id="log-close">Close</button>
+      </div>
+      <ol class="log-list" id="log-list" tabindex="0" aria-labelledby="log-title"></ol>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="catch-card" id="catch-card" hidden>
+        <canvas id="catch-picture" width="480" height="200" aria-hidden="true"></canvas>
+        <h2 id="catch-name">A fish</h2>
+        <p id="catch-words"></p>
+        <p class="catch-news" id="catch-news" hidden></p>
+        <div class="card-buttons">
+          <button class="btn btn-primary" type="button" id="release-btn">Let it go</button>
+          <button class="btn" type="button" id="card-log-btn">Catch log</button>
+        </div>
+      </div>
+      <div class="fight" id="fight" hidden data-xr-ui>
+        <div class="tension" id="tension" role="meter" aria-label="How hard the line pulls" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Slack">
+          <div class="tension-bar" aria-hidden="true"><span class="tension-fill" id="tension-fill"></span></div>
+          <span class="tension-words" id="tension-words">Slack</span>
+        </div>
+        <div class="reel-side">
+          <div class="reel" id="reel" aria-hidden="true" data-xr-panel="skip"><span class="reel-arm" id="reel-arm"><span class="reel-knob"></span></span><span class="reel-label">Wind</span></div>
+          <button class="btn hold" type="button" id="hold-btn">Hold to reel</button>
+        </div>
+      </div>
+      <div class="row depth-choice" id="depth-choice" role="group" aria-label="Depth" hidden>
+        <button class="btn" type="button" data-depth="shallow" aria-pressed="false">Shallow</button>
+        <button class="btn" type="button" data-depth="middle" aria-pressed="true">Middle</button>
+        <button class="btn" type="button" data-depth="bottom" aria-pressed="false">Bottom</button>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Cut a hole here</button>
+        <button class="btn btn-primary" type="button" id="fish-btn" hidden>Drop the line</button>
+        <button class="btn" type="button" id="up-btn" hidden>Reel up</button>
+        <button class="btn" type="button" id="log-btn" hidden>Log</button>
+        <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth,
+    } from './assets/quar-demo.js?v=0';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import {
+      Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
+      REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
+    } from './assets/quar-icewell.js?v=0';
+
+    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
+    const ASSUMED_FLOOR = 1.2;
+    /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
+    const PHONE_HEIGHT = 1.4;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the hole.',
+    };
+    const DETAIL_KEY = 'quar-icewell-detail';
+    const SLOW_FRAME = 0.045;
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 2600;
+    /** A swipe down drops the line: at least this share of the view's height, more down than aside. */
+    const SWIPE_SHARE = 0.08;
+    /** The reel's speed is worked out from the last this many milliseconds of winding. */
+    const WIND_SPAN_MS = 260;
+    /** A finger nearer the reel's middle than this (px) turns nothing. */
+    const WIND_INSIDE = 10;
+    /** A headset's thumbstick pushed further than this, turned round, winds the reel. */
+    const STICK_ROUND = 0.6;
+    const DEPTH_WORDS = { shallow: 'the shallows', middle: 'the middle depths', bottom: 'near the bottom' };
+
+    const params = new URLSearchParams(location.search);
+    const askedDetail = (() => {
+      const asked = params.get('detail');
+      return asked === 'full' || asked === 'lite' ? asked : null;
+    })();
+    /** A fixed afternoon for tests: the same fish in the same order. */
+    const askedSeed = Number.isFinite(Number(params.get('seed'))) && params.get('seed') !== null ? Number(params.get('seed')) : null;
+
+    function chooseDetail() {
+      try {
+        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
+        if (askedDetail) return askedDetail;
+        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+      } catch {
+        return askedDetail || 'full';
+      }
+    }
+
+    let storage = null;
+    try {
+      storage = window.localStorage;
+    } catch {
+      // No store: the log lasts this visit.
+    }
+
+    let THREE, session, camera, renderer, scene, icewell, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let placedAt = 0;
+    let detail = chooseDetail();
+    let lighter = detail === 'lite' ? (askedDetail === 'lite' ? 'address' : 'slow') : null;
+    let watchingFrames = false;
+    let frameTimes = [];
+    let drawn = 0;
+    let since = performance.now();
+    let depth = 'middle';
+    let game = newGame();
+    const log = new CatchLog(storage);
+    const sounds = new IcewellSounds();
+    let caughtNow = 0;          // fish caught since the hole was cut
+    let lastCatch = null;       // what the log made of the last one
+    let news = null;            // { words, until }
+    let paused = false;
+    let flopsHeard = 0;
+    // The reel: what winds it.
+    const wind = { id: null, angle: 0, turned: [], arm: 0 };
+    let holding = false;        // "Hold to reel" held
+    let keyHeld = false;        // R or the up arrow held
+    let burstUntil = 0;         // a press of "Hold to reel" from the headset's panel
+    let headset = { reel: 0, pointer: null, stick: null };
+    let forgetArmed = 0;
+
+    function newGame() {
+      return new Fishing({ seed: askedSeed ?? (Date.now() % 2147483647), depth });
+    }
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+    }
+
+    // The ice where the outline is, its hole at the outline's middle, held there.
+    function place() {
+      if (placed || !canPlace()) return;
+      const root = icewell.root;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      light();
+      game = newGame();
+      icewell.reset();
+      flopsHeard = icewell.flops;
+      caughtNow = 0;
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      placedAt = performance.now();
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      frameTimes = [];
+      watchingFrames = detail === 'full' && !askedDetail;
+      sounds.wake();
+      sounds.play('plop', 0.4);
+      showPlaced();
+    }
+
+    function setOnGround(ground) {
+      growth.stop(icewell.root);
+      icewell.root.position.copy(ground.position);
+      icewell.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      if (guesses) guesses.clear();
+      if (icewell) {
+        growth.stop(icewell.root);
+        session.release(icewell.root);
+        icewell.root.visible = false;
+        icewell.rod.group.visible = false;
+        icewell.reset();
+      }
+      game = newGame();
+      closeLog();
+      sounds.setWind(false);
+      showPlaced();
+    }
+
+    // ---------------------------------------------------------------- what the player does
+
+    /** The main thing to do now: drop the line, lift the jig (or strike), or let a fish go. */
+    function act() {
+      if (!placed) {
+        place();
+        return;
+      }
+      sounds.wake();
+      const { phase } = game.state();
+      if (phase === 'idle') game.drop();
+      else if (phase === 'sinking' || phase === 'waiting') game.lift();
+      else if (phase === 'landed') release();
+      showGame();
+    }
+
+    function drop() {
+      if (!placed) return;
+      sounds.wake();
+      game.drop();
+      showGame();
+    }
+
+    function release() {
+      if (game.release()) {
+        hideCard();
+        showGame();
+      }
+    }
+
+    function chooseDepth(next) {
+      if (!DEPTHS[next] || next === depth) return;
+      depth = next;
+      game.setDepth(next);
+      for (const button of document.querySelectorAll('[data-depth]')) button.setAttribute('aria-pressed', String(button.dataset.depth === depth));
+      showGame();
+    }
+
+    /**
+     * How fast line comes in, metres a second: the reel wound round, "Hold
+     * to reel" held, R or the up arrow held, a headset's grip or thumbstick.
+     */
+    function reelSpeed(now) {
+      while (wind.turned.length && now - wind.turned[0].at > WIND_SPAN_MS) wind.turned.shift();
+      const radians = wind.turned.reduce((sum, turn) => sum + turn.by, 0);
+      const wound = Math.min(REEL_TOP, (radians / (Math.PI * 2)) * LINE_PER_TURN * (1000 / WIND_SPAN_MS));
+      const held = holding || keyHeld || now < burstUntil ? REEL_HELD : 0;
+      return Math.max(wound, held, headset.reel);
+    }
+
+    // ---------------------------------------------------------------- what the page says
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function hear(events) {
+      icewell.hear(events);
+      sounds.hear(events);
+      for (const event of events) {
+        const kind = event.kind ? SPECIES_BY_ID[event.kind] : null;
+        switch (event.type) {
+          case 'down': say(`The jig is down in ${DEPTH_WORDS[event.depth]}.`); break;
+          case 'bite':
+            say('A bite! Strike now.');
+            vibrate(60);
+            break;
+          case 'tooSoon': tell('Too soon: it swam off. Wait for the float to go right under.'); break;
+          case 'missed': tell('Missed it: the float came back up.'); say('Missed.'); break;
+          case 'lostInterest': tell('It lost interest. Lift the jig to draw another.'); break;
+          case 'hooked':
+            say(`Hooked! Wind the reel.`);
+            vibrate(30);
+            break;
+          case 'run': tell('It is making a run. Watch the meter.'); break;
+          case 'snapped':
+            tell('The line snapped. Tying on a new jig.');
+            say('The line snapped.');
+            vibrate([40, 30, 40]);
+            break;
+          case 'unhooked': tell('It shook the hook and got away. Keep the line tight.'); say('It got away.'); break;
+          case 'landed': {
+            const fish = event.catch;
+            caughtNow += 1;
+            lastCatch = { catch: fish, ...log.add(fish) };
+            if (lastCatch.newKind) sounds.play('newKind', 0.9, sounds.context ? sounds.context.currentTime + 1.1 : null);
+            else if (lastCatch.record) sounds.play('record', 0.9, sounds.context ? sounds.context.currentTime + 1.1 : null);
+            say(`A ${fish.name}, ${lengthWords(fish.centimetres)} long.`);
+            showLog();
+            break;
+          }
+          default:
+            break;
+        }
+        if (kind && event.type === 'looking') say('A fish is looking at the jig.');
+      }
+    }
+
+    function vibrate(pattern) {
+      try {
+        if (navigator.vibrate) navigator.vibrate(pattern);
+      } catch {
+        // Not here.
+      }
+    }
+
+    /** The line, in a word or two, for the readout. */
+    function lineWords(state) {
+      if (!placed) return 'No hole yet';
+      switch (state.phase) {
+        case 'idle': return 'Ready';
+        case 'sinking': return 'Going down';
+        case 'waiting':
+          if (!state.visitor) return 'Waiting';
+          return { looking: 'A fish looks', nibbling: 'Nibbling', biting: 'Bite!' }[state.visitor.state] || 'Waiting';
+        case 'raising': return 'Coming up';
+        case 'fighting': return state.hooked && state.hooked.doing === 'running' ? 'It runs!' : 'On the line';
+        case 'landing': return 'Coming out';
+        case 'landed': return state.catch ? state.catch.name : 'Caught';
+        case 'snapped': return 'Snapped';
+        default: return '';
+      }
+    }
+
+    /** What to do next, once the hole is cut. */
+    /** The words for what is done with the hands here: a headset's controllers, a mouse in the made-up room, or fingers. */
+    const HANDS = {
+      touch: {
+        drop: 'Swipe down on the view, or press Drop the line, to let the jig down.',
+        hop: 'Tap the view now and then to make the jig hop: fish come to look.',
+        strike: 'Now! Tap to strike.',
+        wind: 'Wind the reel. Ease off when the meter goes red.',
+      },
+      mouse: {
+        drop: 'Click the view, or press Drop the line, to let the jig down.',
+        hop: 'Click the view now and then to make the jig hop: fish come to look.',
+        strike: 'Now! Click to strike.',
+        wind: 'Wind the reel, or hold R. Ease off when the meter goes red.',
+      },
+      headset: {
+        drop: 'Pull the trigger to let the jig down.',
+        hop: 'Pull the trigger now and then to make the jig hop: fish come to look.',
+        strike: 'Now! Pull the trigger to strike.',
+        wind: 'Hold the grip to reel, or turn the right thumbstick round. Ease off when the meter goes red.',
+      },
+    };
+
+    function hands() {
+      if (session.can.worldSpace) return HANDS.headset;
+      return session.backend === 'preview' ? HANDS.mouse : HANDS.touch;
+    }
+
+    function gameHint(state) {
+      if (news && performance.now() < news.until) return news.words;
+      switch (state.phase) {
+        case 'idle': return hands().drop;
+        case 'sinking': return `The jig is going down to ${DEPTH_WORDS[state.depth]}.`;
+        case 'waiting':
+          if (!state.visitor) return hands().hop;
+          if (state.visitor.state === 'biting') return hands().strike;
+          if (state.visitor.state === 'nibbling') return 'Nibbling. Wait for the float to go right under.';
+          return 'A fish is looking. Keep still.';
+        case 'raising': return '';
+        case 'fighting': {
+          const tone = toneOf(state);
+          if (tone === 'red') return 'Ease off, or the line snaps!';
+          if (tone === 'slack') return 'Wind! The line is slack.';
+          return hands().wind;
+        }
+        default: return '';
+      }
+    }
+
+    function toneOf(state) {
+      if (state.tension >= RED) return 'red';
+      if (state.tension >= RED * 0.8) return 'amber';
+      if (state.tension < SLACK) return 'slack';
+      return 'good';
+    }
+
+    function showMeter(state) {
+      const meter = $('tension');
+      const share = Math.min(1, state.tension / (RED * 1.25));
+      meter.style.setProperty('--share', share.toFixed(3));
+      const tone = toneOf(state);
+      if (meter.dataset.tone !== tone) meter.dataset.tone = tone;
+      const words = { red: 'Ease off!', amber: 'Tight', slack: 'Slack', good: 'Steady' }[tone];
+      setText('tension-words', words);
+      meter.setAttribute('aria-valuenow', String(Math.round(share * 100)));
+      meter.setAttribute('aria-valuetext', words);
+    }
+
+    let shownPhase = null;
+
+    /** The buttons for where the game stands. */
+    function showGame() {
+      const state = game.state();
+      const { phase } = state;
+      const fighting = phase === 'fighting';
+      const caught = phase === 'landing' || phase === 'landed';
+      $('fish-btn').hidden = !placed || fighting || caught;
+      $('up-btn').hidden = !placed || !(phase === 'sinking' || phase === 'waiting');
+      $('depth-choice').hidden = !placed || fighting || caught;
+      $('fight').hidden = !placed || !fighting;
+      const biting = state.visitor && state.visitor.state === 'biting';
+      const words = phase === 'idle' ? 'Drop the line'
+        : phase === 'snapped' ? 'Tying on a jig'
+        : biting ? 'Strike!' : 'Lift';
+      setText('fish-btn', words);
+      $('fish-btn').disabled = !(phase === 'idle' || phase === 'sinking' || phase === 'waiting');
+      if (fighting) showMeter(state);
+      if (phase === 'landed' && shownPhase !== 'landed') showCard(state.catch);
+      if (phase !== 'landed' && !$('catch-card').hidden) hideCard();
+      shownPhase = phase;
+      setText('line', lineWords(state));
+    }
+
+    function showCard(fish) {
+      if (!fish) return;
+      const kind = SPECIES_BY_ID[fish.kind];
+      const picture = $('catch-picture');
+      const ctx = picture.getContext('2d');
+      ctx.clearRect(0, 0, picture.width, picture.height);
+      drawFish(ctx, kind, 10, 10, picture.width - 20, picture.height - 20);
+      setText('catch-name', fish.name);
+      setText('catch-words', `${lengthWords(fish.centimetres)}, ${weightWords(fish.grams)}. ${kind.blurb}`);
+      let words = '';
+      if (lastCatch && lastCatch.catch === fish) {
+        if (lastCatch.newKind) words = `New to your log: ${lastCatch.found} of ${SPECIES.length} kinds found.`;
+        else if (lastCatch.record) words = `Your longest ${kind.name} yet: the last was ${lengthWords(lastCatch.previous)}.`;
+      }
+      $('catch-news').hidden = !words;
+      setText('catch-news', words);
+      $('catch-card').hidden = false;
+    }
+
+    function hideCard() {
+      $('catch-card').hidden = true;
+    }
+
+    // ---------------------------------------------------------------- the catch log
+
+    function depthWords(kind) {
+      const bands = kind.bands;
+      if (bands.length === 1) return `Keeps to ${DEPTH_WORDS[bands[0]]}.`;
+      return `From ${DEPTH_WORDS[bands[0]]} to ${DEPTH_WORDS[bands[bands.length - 1]]}.`;
+    }
+
+    function showLog() {
+      const found = log.found;
+      setText('found', `${found} of ${SPECIES.length}`);
+      setText('log-count', found ? `${found} of ${SPECIES.length} kinds found, ${log.total} caught` : 'None found yet');
+      if ($('log').hidden) return;
+      const list = $('log-list');
+      list.replaceChildren();
+      for (const { kind, caught } of log.entries()) {
+        const item = document.createElement('li');
+        if (!caught) item.className = 'not-yet';
+        const picture = document.createElement('canvas');
+        picture.width = 192;
+        picture.height = 80;
+        picture.setAttribute('aria-hidden', 'true');
+        drawFish(picture.getContext('2d'), kind, 4, 4, 184, 72, { caught: Boolean(caught) });
+        const words = document.createElement('div');
+        const name = document.createElement('h3');
+        name.textContent = caught ? kind.name : 'Not yet caught';
+        const about = document.createElement('p');
+        about.textContent = caught
+          ? `Caught ${caught.caught}. Longest ${lengthWords(caught.longest)}, heaviest ${weightWords(caught.heaviest)}.`
+          : depthWords(kind);
+        words.append(name, about);
+        item.append(picture, words);
+        list.append(item);
+      }
+    }
+
+    function openLog() {
+      $('log').hidden = false;
+      showLog();
+      $('log-close').focus();
+    }
+
+    function closeLog() {
+      if ($('log').hidden) return;
+      $('log').hidden = true;
+    }
+
+    // ---------------------------------------------------------------- the rest of the page
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      if (guesses.waits(icewell.root)) return 'Guessed, until the floor under it is found';
+      if (sizedBy === 'metres') return 'Real size, the hole 38 cm across';
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: the hole 38 cm across`;
+      return session.scaleFrom === 'scene' ? 'Guessed from the distance' : 'Guessed. Cut it again for its real size';
+    }
+
+    function detailWords() {
+      if (detail === 'full') return 'In full';
+      return lighter === 'address' ? 'Lighter, as the address asks' : 'Lighter, for this device';
+    }
+
+    function jigWords(state) {
+      if (!placed || state.phase === 'idle' || state.phase === 'snapped') return 'Not down';
+      const metres = Math.max(0, state.lineOut);
+      return `${metres.toFixed(1)} m of line out, fishing ${DEPTH_WORDS[state.depth]}`;
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('log-btn').hidden = !placed;
+      $('move-btn').hidden = !placed;
+      showGame();
+      showWords();
+    }
+
+    function showWords() {
+      const state = game.state();
+      setText('size', sizeWords());
+      setText('detail', detailWords());
+      setText('jig', jigWords(state));
+      setText('caught', caughtNow ? String(caughtNow) : 'None yet');
+      setText('lost', state.lost ? String(state.lost) : 'None');
+      setText('found', `${log.found} of ${SPECIES.length}`);
+    }
+
+    function watchDrawing(delta) {
+      if (!watchingFrames || !placed) return;
+      const age = (performance.now() - placedAt) / 1000;
+      if (age < 0.6) return;
+      if (age < 3.6) {
+        frameTimes.push(delta);
+        return;
+      }
+      watchingFrames = false;
+      if (frameTimes.length < 8) return;
+      const sorted = [...frameTimes].sort((a, b) => a - b);
+      if (sorted[Math.floor(sorted.length / 2)] <= SLOW_FRAME) return;
+      detail = 'lite';
+      lighter = 'slow';
+      icewell.setDetail('lite');
+      try {
+        localStorage.setItem(DETAIL_KEY, 'lite');
+      } catch {
+        // Not kept.
+      }
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    /**
+     * A headset: the grip held reels in, and so does the right thumbstick
+     * pushed out and turned round; the rod is held in the controller.
+     */
+    function readHeadset(now) {
+      headset.reel = 0;
+      headset.pointer = null;
+      const xr = renderer.xr.getSession && renderer.xr.getSession();
+      if (!xr || !session.can.worldSpace) return;
+      headset.pointer = session.pointer();
+      let gripped = false;
+      let stick = null;
+      for (const source of xr.inputSources) {
+        const pad = source.gamepad;
+        if (!pad || pad.mapping !== 'xr-standard') continue;
+        if (pad.buttons[1] && pad.buttons[1].pressed) gripped = true;
+        if (source.handedness === 'right' && pad.axes.length >= 4) stick = [pad.axes[2], pad.axes[3]];
+      }
+      if (gripped) headset.reel = REEL_HELD;
+      if (stick && Math.hypot(stick[0], stick[1]) > STICK_ROUND) {
+        const angle = Math.atan2(stick[1], stick[0]);
+        if (headset.stick) {
+          const by = Math.abs(Math.atan2(Math.sin(angle - headset.stick.angle), Math.cos(angle - headset.stick.angle)));
+          wind.turned.push({ at: now, by: Math.min(by, 1.5) });
+          wind.arm += Math.min(by, 1.5);
+        }
+        headset.stick = { angle };
+      } else {
+        headset.stick = null;
+      }
+    }
+
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+      if (placed) {
+        // The game waits while the hole is out of its place or out of
+        // sight, and while the log is open.
+        paused = !session.located(icewell.root) || session.tracking === 'lost' || !$('log').hidden;
+        readHeadset(now);
+        const state0 = game.state();
+        game.setReel(state0.phase === 'fighting' && !paused ? reelSpeed(now) : 0);
+        if (!paused) game.step(delta);
+        hear(game.take());
+        camera.updateMatrixWorld();
+        camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+        icewell.fitShadow();
+        icewell.update(paused ? 0 : delta, { camera, renderer, game, pointer: headset.pointer, rodShown: true });
+        while (flopsHeard < icewell.flops) {
+          flopsHeard += 1;
+          sounds.play('flop', 0.7);
+        }
+        const state = game.state();
+        sounds.update(paused ? 0 : delta, state);
+        sounds.setWind(placed && !document.hidden);
+        // The reel's handle, as wound.
+        $('reel-arm').style.setProperty('--turn', `${wind.arm.toFixed(3)}rad`);
+        showGame();
+        watchDrawing(delta);
+      }
+
+      if (tracked) {
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { aim: guesses.hint('ice') || gameHint(game.state()) } : {
+          aim: !hit ? 'Point the camera at the floor.'
+            : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+          otherwise: 'Put the outline where the ice should be.',
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true, stencil: true, far: 200, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      // Soft shadows, a soft room for the ice to reflect, and planes that
+      // cut the lake off at the hole's mouth.
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+
+      icewell = new Icewell(THREE, { detail });
+      icewell.root.visible = false;
+      scene.add(icewell.root);
+      scene.add(icewell.rod.group);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+
+      reticle = new THREE.Group();
+      solid = iceOutline(THREE);
+      dashed = iceOutline(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(icewell.root) || session.scaleFrom === 'scene') return;
+        growth.to(icewell.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // Where the browser shows its AR without the page over it (a
+      // headset), the trigger cuts the hole, then drops, lifts, strikes and
+      // lets a fish go.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        act();
+      });
+
+      // Fingers on the view: a tap cuts the hole, then drops the line,
+      // lifts the jig and strikes; a swipe down drops it. With a mouse (the
+      // made-up room) a drag turns the view, so only a click acts.
+      const stage = session.stage;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary) return;
+        if (placed && event.pointerType !== 'mouse') takeEvent(event);
+        press = { id: event.pointerId, type: event.pointerType, at: performance.now(), x: event.clientX, y: event.clientY };
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (!session.running) return;
+        const dx = event.clientX - done.x;
+        const dy = event.clientY - done.y;
+        if (isTap(Math.hypot(dx, dy), performance.now() - done.at)) {
+          act();
+          return;
+        }
+        if (done.type === 'mouse' || !placed) return;
+        if (dy > SWIPE_SHARE * stage.clientHeight && dy > Math.abs(dx) * 1.5) drop();
+      }, true);
+      stage.addEventListener('pointercancel', () => { press = null; }, true);
+
+      // Its getters kept as getters (Object.assign would read each once):
+      // a new game is made whenever the ice is cut.
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get icewell() { return icewell; },
+        get game() { return game; },
+        log,
+        sounds,
+        guesses,
+        /** A fish of `kind` comes straight to the jig and bites (for tests and the console). */
+        offer: (kind, centimetres = null, options = {}) => game.offer(kind, centimetres, options),
+        icewellNow: () => {
+          const state = game.state();
+          return {
+            placed,
+            sizedBy,
+            holds: placed && session.holds(icewell.root),
+            located: placed && session.located(icewell.root),
+            visible: icewell.root.visible,
+            root: icewell.root.position.toArray(),
+            scale: icewell.root.scale.x,
+            ring: reticle.visible ? reticle.position.toArray() : null,
+            assumed,
+            guess: !placed || !fromGuess ? null : guesses.waits(icewell.root) ? 'waiting' : 'set',
+            paused,
+            depth,
+            reel: state.reel,
+            button: $('fish-btn').hidden ? null : $('fish-btn').textContent,
+            found: log.found,
+            caught: caughtNow,
+            floatInWorld: placed ? icewell.floatInWorld().toArray() : null,
+            fish: icewell.fish.count,
+            lifted: icewell.lifted ? { kind: icewell.lifted.kind.id, at: icewell.lifted.at.toArray() } : null,
+            rod: icewell.rod.group.visible,
+            ...state,
+          };
+        },
+      }));
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    // The page's controls.
+    $('place-btn').addEventListener('click', place);
+    $('fish-btn').addEventListener('click', act);
+    $('up-btn').addEventListener('click', () => {
+      game.raise();
+      showGame();
+    });
+    $('release-btn').addEventListener('click', release);
+    $('move-btn').addEventListener('click', () => {
+      if (icewell) takeUp();
+    });
+    $('log-btn').addEventListener('click', openLog);
+    $('card-log-btn').addEventListener('click', openLog);
+    $('log-close').addEventListener('click', () => {
+      closeLog();
+      $('log-btn').focus();
+    });
+    for (const button of document.querySelectorAll('[data-depth]')) {
+      button.addEventListener('click', () => chooseDepth(button.dataset.depth));
+    }
+    $('sound-btn').addEventListener('click', () => {
+      sounds.on = !sounds.on;
+      if (sounds.on) sounds.wake();
+      else sounds.setWind(false);
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+    $('forget-btn').addEventListener('click', () => {
+      const now = performance.now();
+      if (now > forgetArmed) {
+        forgetArmed = now + 4000;
+        setText('forget-btn', 'Press again to forget');
+        setTimeout(() => {
+          if (performance.now() >= forgetArmed) setText('forget-btn', 'Forget it');
+        }, 4100);
+        return;
+      }
+      forgetArmed = 0;
+      log.clear();
+      setText('forget-btn', 'Forgotten');
+      showLog();
+      showWords();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) sounds.setWind(false);
+    });
+
+    // The reel, wound round with a finger: either way round counts.
+    const reel = $('reel');
+    const angleOn = (event) => {
+      const rect = reel.getBoundingClientRect();
+      const x = event.clientX - (rect.left + rect.width / 2);
+      const y = event.clientY - (rect.top + rect.height / 2);
+      return { angle: Math.atan2(y, x), from: Math.hypot(x, y) };
+    };
+    reel.addEventListener('pointerdown', (event) => {
+      if (wind.id !== null) return;
+      event.preventDefault();
+      try {
+        reel.setPointerCapture(event.pointerId);
+      } catch {
+        // A pointer the browser no longer knows (lifted already): wound all the same.
+      }
+      wind.id = event.pointerId;
+      wind.angle = angleOn(event).angle;
+      reel.classList.add('turning');
+      sounds.wake();
+    });
+    reel.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== wind.id) return;
+      // Every move the browser merged into this one since the last frame:
+      // on a page slow to draw, a fast finger can go half way round
+      // between two, and the turn would be lost.
+      const moves = event.getCoalescedEvents?.() ?? [];
+      for (const move of moves.length ? moves : [event]) {
+        const { angle, from } = angleOn(move);
+        if (from < WIND_INSIDE) continue;
+        const by = Math.abs(Math.atan2(Math.sin(angle - wind.angle), Math.cos(angle - wind.angle)));
+        wind.angle = angle;
+        wind.turned.push({ at: performance.now(), by });
+        wind.arm += by;
+      }
+    });
+    const letGoOfReel = (event) => {
+      if (event.pointerId !== wind.id) return;
+      wind.id = null;
+      reel.classList.remove('turning');
+    };
+    reel.addEventListener('pointerup', letGoOfReel);
+    reel.addEventListener('pointercancel', letGoOfReel);
+
+    // "Hold to reel": reels while pressed, by finger, mouse or keyboard.
+    const hold = $('hold-btn');
+    const holdOn = (on) => {
+      holding = on;
+      hold.classList.toggle('held', on);
+    };
+    hold.addEventListener('pointerdown', (event) => {
+      hold.setPointerCapture(event.pointerId);
+      sounds.wake();
+      holdOn(true);
+    });
+    hold.addEventListener('pointerup', () => holdOn(false));
+    hold.addEventListener('pointercancel', () => holdOn(false));
+    hold.addEventListener('lostpointercapture', () => holdOn(false));
+    hold.addEventListener('keydown', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        holdOn(true);
+      }
+    });
+    hold.addEventListener('keyup', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') holdOn(false);
+    });
+    hold.addEventListener('blur', () => holdOn(false));
+    // A press from a headset's panel (or anything that clicks it without a
+    // pointer): a moment's reeling.
+    hold.addEventListener('click', (event) => {
+      if (event.detail === 0 && !holding) burstUntil = performance.now() + 500;
+    });
+
+    // The keyboard: Space acts, R or the up arrow held reels in, Escape closes the log.
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('log').hidden) {
+        closeLog();
+        return;
+      }
+      if (!placed || isThePages(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === ' ') {
+        event.preventDefault();
+        if (!event.repeat) act();
+      } else if (event.key === 'r' || event.key === 'R' || event.key === 'ArrowUp') {
+        // Taken before the made-up room walks with it.
+        event.preventDefault();
+        event.stopPropagation();
+        keyHeld = true;
+      }
+    }, true);
+    document.addEventListener('keyup', (event) => {
+      if (event.key === 'r' || event.key === 'R' || event.key === 'ArrowUp') keyHeld = false;
+    }, true);
+    window.addEventListener('blur', () => {
+      keyHeld = false;
+      holdOn(false);
+    });
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+    showLog();
+</script>

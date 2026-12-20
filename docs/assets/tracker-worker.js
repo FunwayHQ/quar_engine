@@ -17,10 +17,10 @@
  *       starts; gyro is 'none' | 'checking' | 'used' | 'rejected'
  *   { type: 'error', message }
  */
-import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=001ae560e2';
+import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=d8bd7e5f5f';
 
 let tracker = null;
-const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=001ae560e2', import.meta.url) });
+const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=d8bd7e5f5f', import.meta.url) });
 
 self.onmessage = async (event) => {
   const message = event.data;

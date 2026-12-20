@@ -1146,6 +1146,40 @@ this phone last time).
 4. Optional: with Low Power Mode on (frames held to 30), the number should
    dip once for a second or two and come back, not keep falling.
 
+### 39. Icewell, fishing through the ice (either phone, then a Quest)
+
+New on 2026-12-20 and not yet tried on a phone or a headset: a hole cut
+in a sheet of ice on your floor, a lake under it, and fish to catch.
+Checked in the made-up room, on the engine there, and on an emulated phone
+and headset.
+
+<https://engine.quar.pro/icewell.html>
+
+- Point the phone at the floor a step ahead, move it a little until the
+  outline lands, then **Cut a hole here**. Does the ice lie flat on the
+  floor, the hole about 38 cm across? Look down into the hole: can you see
+  the lake's bed, light coming down, and now and then a fish going by? Is
+  the water too dark, or the light too strong?
+- Walk round it and lean over it. Does it stay put? Does the lake show
+  only through the hole, never through the ice or the floor beside it?
+- Swipe down on the view (or press **Drop the line**). Does the jig go
+  down? Tap now and then: does it hop? When a fish comes and the float
+  goes right under, tap: is there time to see it and strike? How long
+  do you wait for a bite at each depth?
+- In the fight, wind the reel round with a finger. Is it comfortable to
+  wind, and does the line come in as fast as you wind? Does the meter
+  tell you in time to ease off? Has the line ever snapped, and did it
+  feel fair?
+- A fish landed: does it lie on the ice beside the hole, flapping, where
+  you can see it past the card? Is the log easy to read, and is it still
+  there after you close the page and come back?
+- Is it smooth (under **More**, the frames a second), and are the sounds
+  right (on with **Sound** under **More**)?
+
+On a Quest, in its browser: does the trigger cut the hole where the
+controller points, then drop, hop and strike? Does holding the grip reel
+in, and does turning the right thumbstick round?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did
