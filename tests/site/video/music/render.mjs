@@ -7,6 +7,7 @@
 //   node tests/site/video/music/render.mjs --theme glasswell   Glasswell's theme instead (glasswell.js, 30 s only)
 //   node tests/site/video/music/render.mjs --theme skidway     Skidway's theme instead (skidway.js, 30 s only)
 //   node tests/site/video/music/render.mjs --theme icewell     Icewell's theme instead (icewell.js, 30 s only)
+//   node tests/site/video/music/render.mjs --theme feltway     Feltway's theme instead (feltway.js, 30 s only)
 //
 // Its files go to $QUAR_VIDEO_OUT/music (see ../lib.mjs), where the video's render.mjs and mux.sh
 // look for them.
@@ -24,13 +25,14 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s) or Icewell's (icewell.js, 30 s).
+// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s) or Feltway's (feltway.js, 30 s).
 const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
 const THEMES = {
   quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
   glasswell: { file: 'glasswell.js', label: 'glasswell-theme', title: 'Glasswell theme', versions: [30], cues: 'glasswell-cues.json', report: 'glasswell-report' },
   skidway: { file: 'skidway.js', label: 'skidway-theme', title: 'Skidway theme', versions: [30], cues: 'skidway-cues.json', report: 'skidway-report' },
   icewell: { file: 'icewell.js', label: 'icewell-theme', title: 'Icewell theme', versions: [30], cues: 'icewell-cues.json', report: 'icewell-report' },
+  feltway: { file: 'feltway.js', label: 'feltway-theme', title: 'Feltway theme', versions: [30], cues: 'feltway-cues.json', report: 'feltway-report' },
 };
 if (!THEMES[THEME]) throw new Error(`no theme called ${THEME}`);
 const theme = THEMES[THEME];

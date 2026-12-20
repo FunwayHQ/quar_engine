@@ -102,4 +102,4 @@ On a phone, find the floor first: point at it and move the phone slowly from sid
 
 <!-- page: portal.html -->
 
-Next: something of known size, a QR code, which gives a page metres without waiting.
+Next: a hole of mini golf on the floor, with a ball the page rolls itself, putted by pulling back from it.

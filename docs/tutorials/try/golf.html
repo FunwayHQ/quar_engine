@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A hole of mini golf</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=77522b989e" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; flex-wrap: wrap; justify-content: center;
+      gap: 12px;
+    }
+    #aim {
+      flex-basis: 100%;
+      display: flex; justify-content: center; gap: 8px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    #aim button { padding: 12px 16px; min-width: 48px; }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <div id="aim" role="group" aria-label="Aim and putt" hidden>
+          <button id="left-btn" type="button"
+            aria-label="Aim left">&larr;</button>
+          <button id="softer-btn" type="button"
+            aria-label="Softer">&minus;</button>
+          <button id="putt-btn" type="button">Putt</button>
+          <button id="harder-btn" type="button"
+            aria-label="Harder">+</button>
+          <button id="right-btn" type="button"
+            aria-label="Aim right">&rarr;</button>
+        </div>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="again-btn" type="button" hidden>Again</button>
+        <button id="move-btn" type="button" hidden>Move</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>A hole of mini golf</h1>
+      <p>Put a hole on the floor, then putt the ball into its cup.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress, takeEvent,
+    } from '../../assets/quar-sdk.js?v=77522b989e';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Shadows on: the hole casts its own on the real floor.
+    renderer.shadowMap.enabled = true;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
+
+    // The ring that shows where the hole's tee would go.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // The hole, in metres. Its tee is at the group's origin, and its
+    // cup 1.3 m ahead, along -z. The felt is 2 cm thick.
+    const WIDE = 0.5;
+    const BACK = 0.15; // the felt behind the tee
+    const AHEAD = 1.45; // from the tee to the felt's far end
+    const FELT = 0.02;
+    const CUP = { x: 0, z: -1.3, radius: 0.054 };
+    const BALL = 0.02135; // a golf ball's radius
+    const hole = new THREE.Group();
+
+    // The felt: a rectangle with a round hole cut in it for the cup,
+    // made 2 cm thick. A shape is drawn in x and y; turned to lie
+    // flat, its y runs along -z, and its thickness up.
+    const felt = new THREE.Shape();
+    felt.moveTo(-WIDE / 2, -BACK);
+    felt.lineTo(WIDE / 2, -BACK);
+    felt.lineTo(WIDE / 2, AHEAD);
+    felt.lineTo(-WIDE / 2, AHEAD);
+    felt.closePath();
+    felt.holes.push(new THREE.Path()
+      .absarc(CUP.x, -CUP.z, CUP.radius, 0, Math.PI * 2, true));
+    const green = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(felt, {
+        depth: FELT, bevelEnabled: false, curveSegments: 32,
+      }).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({
+        color: 0x2f9e4f, roughness: 1,
+      }),
+    );
+    green.receiveShadow = true;
+    hole.add(green);
+
+    // The cup goes 10 cm down, below the floor. It is seen only
+    // through its hole in the felt: the felt hides the rest of it.
+    const DEEP = 0.1;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d1c });
+    const wall = new THREE.Mesh(
+      new THREE.CylinderGeometry(CUP.radius, CUP.radius, DEEP, 32, 1,
+        true), // open at both ends
+      dark.clone(),
+    );
+    wall.material.side = THREE.BackSide; // its inside
+    wall.position.set(CUP.x, FELT - DEEP / 2, CUP.z);
+    const bottom = new THREE.Mesh(
+      new THREE.CircleGeometry(CUP.radius, 32).rotateX(-Math.PI / 2),
+      dark,
+    );
+    bottom.position.set(CUP.x, FELT - DEEP, CUP.z);
+    hole.add(wall, bottom);
+
+    // The rails round the felt and a block across the middle: boxes
+    // of wood 6 cm high, each given by its corners on the floor,
+    // [x0, z0, x1, z1]. The ball bounces off them all alike.
+    const RAIL = 0.03;
+    const HIGH = 0.06;
+    const BOXES = [
+      // the rails: left, right, the far end, behind the tee
+      [-WIDE / 2 - RAIL, -AHEAD - RAIL, -WIDE / 2, BACK + RAIL],
+      [WIDE / 2, -AHEAD - RAIL, WIDE / 2 + RAIL, BACK + RAIL],
+      [-WIDE / 2, -AHEAD - RAIL, WIDE / 2, -AHEAD],
+      [-WIDE / 2, BACK, WIDE / 2, BACK + RAIL],
+      // the block across the middle
+      [-0.1, -0.75, 0.1, -0.65],
+    ];
+    const wood = new THREE.MeshStandardMaterial({
+      color: 0xc8935a, roughness: 0.7,
+    });
+    for (const [x0, z0, x1, z1] of BOXES) {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(x1 - x0, HIGH, z1 - z0), wood);
+      box.position.set((x0 + x1) / 2, HIGH / 2, (z0 + z1) / 2);
+      box.castShadow = true;
+      box.receiveShadow = true;
+      hole.add(box);
+    }
+
+    // A pennant on the far rail, behind the cup.
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.004, 0.004, 0.25, 8),
+      new THREE.MeshStandardMaterial({ color: 0xeeeeee }),
+    );
+    post.position.set(0, HIGH + 0.125, -AHEAD - RAIL / 2);
+    const pennant = new THREE.Mesh(
+      new THREE.ShapeGeometry(new THREE.Shape([
+        new THREE.Vector2(0, 0), new THREE.Vector2(0.09, -0.03),
+        new THREE.Vector2(0, -0.06),
+      ])),
+      new THREE.MeshStandardMaterial({
+        color: 0xe0393e, side: THREE.DoubleSide,
+      }),
+    );
+    pennant.position.y = 0.125; // at the top of the post
+    post.add(pennant);
+    post.castShadow = true;
+    pennant.castShadow = true;
+    hole.add(post);
+
+    // The hole's own light, which casts its shadows: a child of the
+    // hole, so that the light and the shadows go where it goes.
+    const sun = new THREE.DirectionalLight(0xffffff, 2);
+    sun.position.set(0.6, 2, 0.4);
+    sun.target.position.set(0, 0, -0.65);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, {
+      left: -1, right: 1, top: 1, bottom: -1, near: 0.5, far: 4,
+    });
+    hole.add(sun, sun.target);
+    // On the real floor, only the hole's shadow is drawn.
+    const shade = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 3).rotateX(-Math.PI / 2),
+      new THREE.ShadowMaterial({ opacity: 0.3 }),
+    );
+    shade.position.set(0, 0.001, -0.65);
+    shade.receiveShadow = true;
+    hole.add(shade);
+
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(BALL, 24, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, roughness: 0.3,
+      }),
+    );
+    ball.castShadow = true;
+    hole.add(ball);
+    // Where the ball is on the felt, in the hole's own axes, and how
+    // fast it rolls: metres, and metres a second.
+    const roll = { x: 0, z: 0, vx: 0, vz: 0 };
+    let strokes = 0;
+    let holed = false;
+    let sunk = 0; // how far it has dropped into the cup, 0 to 1
+    const moving = () => roll.vx !== 0 || roll.vz !== 0;
+
+    // The felt slows a rolling ball by the same amount each second;
+    // the rails and the block keep 70% of its speed into them; and a
+    // ball slower than 1.3 m/s over the cup drops in. Worked out in
+    // steps of 1/240 s, so that a fast ball cannot pass through a
+    // rail between two frames.
+    const SLOWING = 0.55; // m/s taken away each second
+    const KEEPS = 0.7;
+    const DROPS_BELOW = 1.3;
+    const STEP = 1 / 240;
+
+    function rollOn(seconds) {
+      for (let t = 0; t < seconds && !holed; t += STEP) {
+        const speed = Math.hypot(roll.vx, roll.vz);
+        if (speed === 0) return;
+        const slower = Math.max(0, speed - SLOWING * STEP) / speed;
+        roll.vx *= slower;
+        roll.vz *= slower;
+        roll.x += roll.vx * STEP;
+        roll.z += roll.vz * STEP;
+        for (const box of BOXES) bounceOff(box);
+        const off = Math.hypot(roll.x - CUP.x, roll.z - CUP.z);
+        if (off < CUP.radius && speed < DROPS_BELOW) holed = true;
+      }
+    }
+
+    // A box pushes the ball out of itself, from the point of the box
+    // nearest the ball's middle, where that is nearer than the ball's
+    // radius. The speed into the box is turned back, 70% of it kept;
+    // along the box, the ball rolls on.
+    function bounceOff([x0, z0, x1, z1]) {
+      const nx = Math.min(Math.max(roll.x, x0), x1);
+      const nz = Math.min(Math.max(roll.z, z0), z1);
+      const apart = Math.hypot(roll.x - nx, roll.z - nz);
+      if (apart >= BALL || apart === 0) return;
+      const ux = (roll.x - nx) / apart; // out of the box
+      const uz = (roll.z - nz) / apart;
+      roll.x = nx + ux * BALL;
+      roll.z = nz + uz * BALL;
+      const into = roll.vx * ux + roll.vz * uz;
+      if (into < 0) {
+        roll.vx -= (1 + KEEPS) * into * ux;
+        roll.vz -= (1 + KEEPS) * into * uz;
+      }
+    }
+
+    // Each frame: the ball rolled on and drawn where it is. In the
+    // cup, it goes to the cup's middle and drops in, in 0.25 s.
+    function showBall(seconds) {
+      rollOn(Math.min(seconds, 0.1)); // a long pause counts as 0.1 s
+      if (holed) sunk = Math.min(1, sunk + seconds * 4);
+      ball.position.set(
+        roll.x + (CUP.x - roll.x) * sunk,
+        FELT + BALL - DEEP * sunk,
+        roll.z + (CUP.z - roll.z) * sunk,
+      );
+    }
+
+    // The aim: a way (an angle about up, 0 straight along -z) and a
+    // strength from 0 to 1, drawn as a line from the ball, longer and
+    // redder the harder the putt.
+    const aim = { angle: 0, strength: 0.5 };
+    const line = new THREE.Mesh(
+      new THREE.BoxGeometry(0.006, 0.002, 1).translate(0, 0, -0.5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    hole.add(line);
+
+    function showAim(shown) {
+      line.visible = shown;
+      line.position.set(roll.x, FELT + 0.002, roll.z);
+      line.rotation.y = aim.angle;
+      line.scale.z = 0.1 + 0.6 * aim.strength;
+      const left = 1 - aim.strength;
+      line.material.color.setRGB(1, left, left);
+      const words = `Putt ${Math.round(aim.strength * 100)}%`;
+      if ($('putt-btn').textContent !== words) {
+        $('putt-btn').textContent = words;
+      }
+    }
+
+    // The hardest putt rolls 5.7 m on the felt, the softest 1 cm.
+    const SOFTEST = 0.1; // m/s
+    const HARDEST = 2.5;
+
+    function putt() {
+      if (!placed || holed || moving()) return;
+      const speed = SOFTEST + (HARDEST - SOFTEST) * aim.strength;
+      roll.vx = -Math.sin(aim.angle) * speed;
+      roll.vz = -Math.cos(aim.angle) * speed;
+      strokes += 1;
+    }
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=77522b989e');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=77522b989e',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=77522b989e',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // On the engine, sizes by the phone held 1.4 m above the floor.
+      phoneHeight: 1.4,
+    });
+
+    // Where a point of the page meets the ball's level on the felt,
+    // in the hole's own axes ([x, z]), along the line of sight
+    // through it; or null.
+    const toHole = new THREE.Matrix4();
+
+    function onTheFelt(clientX, clientY) {
+      const r = session.stage.getBoundingClientRect();
+      const sight = session.lineOfSight(
+        (clientX - r.left) / r.width, (clientY - r.top) / r.height);
+      if (!sight) return null;
+      toHole.copy(hole.matrixWorld).invert();
+      const from = new THREE.Vector3().fromArray(sight.origin)
+        .applyMatrix4(toHole);
+      const way = new THREE.Vector3().fromArray(sight.direction)
+        .transformDirection(toHole);
+      const t = (FELT + BALL - from.y) / way.y;
+      if (!(t > 0)) return null;
+      return [from.x + way.x * t, from.z + way.z * t];
+    }
+
+    // Where the ball is seen on the page, in its pixels; or null.
+    function ballOnThePage() {
+      const seen = session.seenAt(
+        ball.getWorldPosition(new THREE.Vector3()).toArray());
+      if (!seen) return null;
+      const r = session.stage.getBoundingClientRect();
+      return [r.left + seen[0] * r.width, r.top + seen[1] * r.height];
+    }
+
+    // A press on the ball (within 60 px of it), and a pull: the ball
+    // is aimed the other way, as hard as the pull is long, in full
+    // at 40% of the screen's shorter side. Letting go putts; let go
+    // within 12 px of where it began, it does not.
+    const stage = $('stage');
+    let pull = null; // { id, x, y } while a finger or the mouse pulls
+
+    stage.addEventListener('pointerdown', (event) => {
+      if (!placed || holed || moving() || pull) return;
+      if (event.target.closest('button')) return; // the page's own
+      const at = ballOnThePage();
+      if (!at) return;
+      const off = Math.hypot(event.clientX - at[0],
+        event.clientY - at[1]);
+      if (off > 60) return;
+      takeEvent(event); // the made-up room does not turn for it
+      pull = {
+        id: event.pointerId, x: event.clientX, y: event.clientY,
+      };
+      stage.setPointerCapture(event.pointerId);
+    }, { capture: true });
+
+    stage.addEventListener('pointermove', (event) => {
+      if (!pull || event.pointerId !== pull.id) return;
+      const r = stage.getBoundingClientRect();
+      const full = 0.4 * Math.min(r.width, r.height);
+      const length = Math.hypot(event.clientX - pull.x,
+        event.clientY - pull.y);
+      aim.strength = Math.min(1, length / full);
+      // The way: from where the pull is now to where it began, both
+      // on the felt.
+      const now = onTheFelt(event.clientX, event.clientY);
+      const began = onTheFelt(pull.x, pull.y);
+      if (!now || !began) return;
+      const dx = began[0] - now[0];
+      const dz = began[1] - now[1];
+      if (Math.hypot(dx, dz) > 1e-4) aim.angle = Math.atan2(-dx, -dz);
+    }, { capture: true });
+
+    function letGo(event, putting) {
+      if (!pull || event.pointerId !== pull.id) return;
+      const length = Math.hypot(event.clientX - pull.x,
+        event.clientY - pull.y);
+      pull = null;
+      if (putting && length > 12) putt();
+    }
+    stage.addEventListener('pointerup', (event) => letGo(event, true),
+      { capture: true });
+    stage.addEventListener('pointercancel',
+      (event) => letGo(event, false), { capture: true });
+
+    // The same without a pull: the aim turned 2 degrees a press, the
+    // strength 5% a press, and the putt. Left and right are as seen
+    // from where the phone is: looking back at the tee from beyond
+    // the ball, they are the other way round.
+    const turn = new THREE.Quaternion();
+
+    function turnAim(degrees) {
+      // The way the camera looks, in the hole's axes.
+      const look = new THREE.Vector3(0, 0, -1)
+        .applyQuaternion(camera.getWorldQuaternion(turn))
+        .applyQuaternion(hole.getWorldQuaternion(turn).invert());
+      const along = -Math.sin(aim.angle) * look.x
+        - Math.cos(aim.angle) * look.z;
+      const sign = along < 0 ? -1 : 1;
+      aim.angle += (sign * degrees * Math.PI) / 180;
+    }
+
+    $('left-btn').addEventListener('click', () => turnAim(2));
+    $('right-btn').addEventListener('click', () => turnAim(-2));
+    $('softer-btn').addEventListener('click', () => {
+      aim.strength = Math.max(0, aim.strength - 0.05);
+    });
+    $('harder-btn').addEventListener('click', () => {
+      aim.strength = Math.min(1, aim.strength + 0.05);
+    });
+    $('putt-btn').addEventListener('click', putt);
+
+    let hit = null; // where the tee would go, or null
+    let placed = false;
+
+    function place() {
+      if (!session.running || hit === null || placed) return;
+      hole.position.fromArray(hit.position);
+      // Turned about the vertical so that the tee is towards the
+      // person and the cup away: along the way the camera looks and
+      // the way the top of the screen points, together.
+      const facing = camera.getWorldQuaternion(turn);
+      const away = new THREE.Vector3(0, 1, -1)
+        .applyQuaternion(facing);
+      hole.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      hole.scale.setScalar(1);
+      scene.add(hole); // in the scene itself, not inside a group
+      session.hold(hole); // kept there as tracking corrects itself
+      placed = true;
+      again();
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+    }
+
+    // The ball back on the tee, aimed straight ahead.
+    function again() {
+      Object.assign(roll, { x: 0, z: 0, vx: 0, vz: 0 });
+      Object.assign(aim, { angle: 0, strength: 0.5 });
+      strokes = 0;
+      holed = false;
+      sunk = 0;
+    }
+
+    function takeUp() {
+      if (placed) {
+        session.release(hole);
+        scene.remove(hole);
+      }
+      placed = false;
+      pull = null;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+    }
+
+    // The world made larger or smaller (sized by the phone's height
+    // once the floor is found, then put in metres from the phone's
+    // motion): the session has made the hole as much larger, to keep
+    // its size against the room. A hole has a real size: it goes back
+    // to it, about its tee.
+    session.onRescale(() => {
+      if (placed) hole.scale.setScalar(1);
+    });
+
+    session.onFrame((frame) => {
+      if (placed) {
+        showBall(frame.delta);
+        showAim(!holed && !moving());
+      } else {
+        const landing = session.hitTest();
+        hit = landing && !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      $('place-btn').disabled = hit === null;
+      $('aim').hidden = !placed || holed;
+      $('again-btn').hidden = !holed;
+      for (const button of $('aim').querySelectorAll('button')) {
+        button.disabled = moving();
+      }
+      showHint();
+    });
+
+    function showHint() {
+      let words = '';
+      if (!placed) {
+        words = hit === null
+          ? 'Point at the floor and move the phone slowly '
+            + 'from side to side.'
+          : 'Place the hole: its tee goes where the ring is.';
+      } else if (holed) {
+        words = strokes === 1
+          ? 'A hole in one!'
+          : `In the cup in ${strokes} strokes.`;
+      } else if (pull) {
+        words = 'Let go to putt. Pull further for a harder putt.';
+      } else if (strokes === 0 && !moving()) {
+        words = 'Press the ball and pull back, away from where it '
+          + 'should go, then let go. The block is in the way: bank '
+          + 'the ball off a rail.';
+      } else if (!moving()) {
+        words = `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'} `
+          + 'so far. Putt again from where the ball lies.';
+      }
+      if ($('hint').textContent !== words) {
+        $('hint').textContent = words;
+      }
+      $('hint').hidden = words === '';
+    }
+
+    $('place-btn').addEventListener('click', place);
+    $('again-btn').addEventListener('click', again);
+    $('move-btn').addEventListener('click', takeUp);
+    // A new world: where the hole stood means nothing.
+    session.onReset(takeUp);
+    // Where the browser's AR hides the page (a headset), a trigger
+    // pull places the hole, then putts as aimed.
+    session.onSelect(() => {
+      if (session.can.overlay) return;
+      if (placed) putt();
+      else place();
+    });
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, hole, ball, aim,
+      golf: () => ({
+        placed, holed, strokes, moving: moving(), pulling: !!pull,
+        roll: { ...roll }, aim: { ...aim },
+      }),
+    };
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

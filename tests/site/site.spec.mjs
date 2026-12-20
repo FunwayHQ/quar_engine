@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -872,7 +872,7 @@ test.describe('read by anyone, quick to load', () => {
   /** The pages, by kind: the demos as their start screens show them. */
   const KINDS = {
     'the landing page and the tutorials': ['index.html', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`)],
-    'the comparisons': compared,
+    'the comparisons and how QUAR is built': [...compared, 'architecture/'],
     'the demos': DEMOS,
     'the tutorials\' finished pages': finished.map((name) => `tutorials/try/${name}`),
   };
@@ -883,7 +883,7 @@ test.describe('read by anyone, quick to load', () => {
     // A grid area named where the grid has none put the tutorials' index
     // heading on top of its text, and no other check could see it.
     test('stand their heading above their text, and a tutorial\'s finished page beside it', async ({ page }) => {
-      for (const address of ['tutorials/', `tutorials/${order[0]}.html`, ...compared]) {
+      for (const address of ['tutorials/', `tutorials/${order[0]}.html`, ...compared, 'architecture/']) {
         await page.goto(`/${address}`);
         const head = await page.locator('.lesson-head').boundingBox();
         const text = await page.locator('.lesson-text').boundingBox();
@@ -951,7 +951,7 @@ test.describe('being found', () => {
   const SITE = LANDING_QR_SAYS;
   const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** The pages to be found, as addresses from the site's root. */
-  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...COMPARISONS.map((name) => `compare/${name}.html`), ...DEMOS];
+  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...COMPARISONS.map((name) => `compare/${name}.html`), 'architecture/', ...DEMOS];
 
   /** The tags and structured data of the page `text`, read as a browser reads them (no script runs). */
   function readHead(page, text) {
@@ -1160,6 +1160,111 @@ test.describe('the comparisons', () => {
       expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
       expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
       expect(problems).toEqual([]);
+    });
+  }
+});
+
+// ---------------------------------------------------- how QUAR is built
+
+test.describe('how QUAR is built', () => {
+  const source = fs.readFileSync(path.join(repo, 'site', 'architecture.html'), 'utf8');
+  const checked = source.match(/^checked: (\d{4}-\d{2}-\d{2})$/m)[1];
+
+  test('the landing page links it, from how a frame becomes a pose and from its foot', async ({ page }) => {
+    await page.goto('/index.html');
+    await expect(page.locator('#how a[href="architecture/"]')).toHaveCount(1);
+    await expect(page.locator('.site-footer a[href="architecture/"]')).toHaveCount(1);
+  });
+
+  /** What is wrong with the drawings as laid out: words outside their box, boxes on boxes, words on a box not theirs, anything outside its drawing. */
+  function drawingProblems(page) {
+    return page.evaluate(() => {
+      const found = [];
+      const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+      const meet = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      for (const svg of document.querySelectorAll('svg.arch-svg')) {
+        const figure = svg.closest('figure').id;
+        const whole = { x: 0, y: 0, width: svg.viewBox.baseVal.width, height: svg.viewBox.baseVal.height };
+        const boxes = [...svg.querySelectorAll('g.arch-box, g.arch-pill')].map((group) => ({ group, rect: group.querySelector('rect').getBBox() }));
+        for (const { group, rect } of boxes) {
+          if (!inside(rect, whole)) found.push(`${figure}: a box outside the drawing: ${group.textContent}`);
+          const room = { x: rect.x + 6, y: rect.y + 3, width: rect.width - 12, height: rect.height - 6 };
+          for (const text of group.querySelectorAll('text')) {
+            if (!inside(text.getBBox(), room)) found.push(`${figure}: "${text.textContent}" overflows its box`);
+          }
+        }
+        const boxesAlone = boxes.filter(({ group }) => group.classList.contains('arch-box'));
+        for (let i = 0; i < boxesAlone.length; i++) {
+          for (let j = i + 1; j < boxesAlone.length; j++) {
+            if (meet(boxesAlone[i].rect, boxesAlone[j].rect)) found.push(`${figure}: boxes on each other: ${boxesAlone[i].group.textContent} / ${boxesAlone[j].group.textContent}`);
+          }
+        }
+        for (const text of svg.querySelectorAll('text.arch-label, text.arch-note, text.arch-band-label, text.arch-axis-name')) {
+          const where = text.getBBox();
+          if (!inside(where, whole)) found.push(`${figure}: "${text.textContent}" outside the drawing`);
+          // An axis is drawn in its panel, and so are its names.
+          if (text.classList.contains('arch-axis-name')) continue;
+          for (const { group, rect } of boxes) {
+            if (!group.contains(text) && meet(where, rect)) found.push(`${figure}: "${text.textContent}" on a box: ${group.textContent}`);
+          }
+        }
+      }
+      return found;
+    });
+  }
+
+  for (const [width, viewport] of [['a phone\'s width', null], ['a laptop\'s width', { width: 1366, height: 900 }]]) {
+    test.describe(`at ${width}`, () => {
+      if (viewport) test.use({ viewport, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+
+      test('its drawings are named, laid out clear of each other, and readable; the page does not scroll sideways', async ({ page, baseURL }) => {
+        const { problems, requests } = watch(page);
+        await page.goto('/architecture/');
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator('h1')).toHaveCount(1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+        // The day what it says was checked against the code: under its heading, and in its structured data.
+        await expect(page.locator('.lesson-head time')).toHaveAttribute('datetime', checked);
+        const data = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent());
+        expect(data['@type']).toBe('TechArticle');
+        expect(data.dateModified).toBe(checked);
+
+        // Six drawings, each a picture with a name and a description, in a
+        // box that can be scrolled from the keyboard, with a caption.
+        const drawings = page.locator('figure.arch-figure');
+        await expect(drawings).toHaveCount(6);
+        for (const figure of await drawings.all()) {
+          const svg = figure.locator('svg');
+          await expect(svg).toHaveAttribute('role', 'img');
+          const named = await svg.evaluate((element) => element.getAttribute('aria-labelledby').split(' ').map((id) => document.getElementById(id)?.textContent ?? ''));
+          for (const words of named) expect(words.length).toBeGreaterThan(10);
+          await expect(figure.locator('.arch-scroll')).toHaveAttribute('tabindex', '0');
+          expect((await figure.locator('figcaption').textContent()).length).toBeGreaterThan(20);
+          // Never shrunk below what can be read: its words at 12 px or more on the screen.
+          const smallest = await svg.evaluate((element) => {
+            const scale = element.getBoundingClientRect().width / element.viewBox.baseVal.width;
+            return Math.min(...[...element.querySelectorAll('text')].map((text) => parseFloat(getComputedStyle(text).fontSize) * scale));
+          });
+          expect(smallest).toBeGreaterThanOrEqual(12 * 0.98);
+        }
+        expect(await drawingProblems(page)).toEqual([]);
+
+        // Its links on the site lead somewhere; the repository's are files the checkout has.
+        const links = await page.locator('main a[href]').evaluateAll((all) => all.map((link) => link.href));
+        for (const link of new Set(links)) {
+          if (link.startsWith(baseURL)) {
+            expect((await page.request.get(link.replace(/#.*$/, ''))).status(), link).toBe(200);
+            continue;
+          }
+          const file = link.match(/^https:\/\/github\.com\/FunwayHQ\/quar_engine(?:\/(?:blob|tree)\/main\/([^#]+))?(?:#[\w-]+)?$/);
+          expect(file, link).not.toBeNull();
+          if (file[1]) expect(fs.existsSync(path.join(repo, file[1])), link).toBe(true);
+        }
+        expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+        expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+        expect(problems).toEqual([]);
+      });
     });
   }
 });
@@ -6956,6 +7061,505 @@ test.describe('Icewell, fishing through the ice', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await icewellNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Feltway, mini golf: nine holes on the floor, one at a time, putted by pulling back
+ * from the ball and letting go (`docs/golf-demo.html`, the rules in
+ * `quar-golf-game.js`, the drawing and the sounds in `quar-golf.js`).
+ * `quarDemo.golfNow()` gives the course, the aim and the ball; the rules
+ * themselves are checked in the page, where they run, by importing them.
+ */
+test.describe('Feltway, mini golf', () => {
+  // The processor draws the course and its shadow slowly at two pixels each: drawn at one.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const golfNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.golfNow === 'function');
+    return page.evaluate(() => window.quarDemo.golfNow());
+  };
+  /** A point of the hole in the world (its axes: x right, y up, z back towards the tee's side). */
+  const holeToWorld = (page, x, y, z) => page.evaluate(([x, y, z]) => window.quarDemo.course.toWorld(x, y, z).toArray(), [x, y, z]);
+  /** Where the ball is seen on the page, in its pixels. */
+  const ballOnPage = (page) => page.evaluate(() => {
+    const { session, course } = window.quarDemo;
+    const seen = session.seenAt(course.ballInWorld().toArray());
+    const r = session.stage.getBoundingClientRect();
+    return [r.left + seen[0] * r.width, r.top + seen[1] * r.height];
+  });
+  /** Until the ball rests again (or the hole is done), the rules let run. */
+  const rested = (page, timeout = 30_000) => page.waitForFunction(() => {
+    const now = window.quarDemo.golfNow();
+    return (now.resting && now.strokes > 0) || Boolean(now.card);
+  }, null, { timeout });
+  const PLACED_ON_THE_FLOOR = [[0.4, 0, 1.3], [0.4, -1.5, -0.6]];
+  const BEHIND_THE_TEE = async (page) => [await holeToWorld(page, 0, 0.9, 0.75), await holeToWorld(page, 0, 0, -0.6)];
+
+  test('the rules, in the page: every hole holed in a few putts, a gate pushes a ball at rest, the stream and off the felt cost a stroke, real walls and furniture bounce the ball back, six strokes and it is picked up, and the scorecard kept', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/golf-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    const found = await page.evaluate(async () => {
+      const { Golf, HOLES, PAR, Scorecard, MOST_STROKES } = await import(`./assets/quar-golf-game.js?v=${Date.now()}`);
+      const run = (game, seconds) => {
+        for (let t = 0; t < seconds && !game.done; t += 0.05) game.step(0.05);
+      };
+      const events = (game) => game.take().map((event) => event.type + (event.why ? `:${event.why}` : ''));
+      // Each hole, putted as the page aims it at first, a fan of putts about
+      // that tried on a copy of the hole, the one ending nearest the cup taken.
+      const scores = [];
+      for (let h = 0; h < HOLES.length; h += 1) {
+        const game = new Golf({ hole: h });
+        while (!game.done) {
+          const base = game.aim();
+          const suggested = game.suggestedStrength();
+          let best = null;
+          for (let degrees = -12; degrees <= 12; degrees += 3) {
+            for (let k = 0.6; k <= 1.61; k += 0.1) {
+              const a = (degrees * Math.PI) / 180;
+              const way = [base[0] * Math.cos(a) + base[1] * Math.sin(a), -base[0] * Math.sin(a) + base[1] * Math.cos(a)];
+              const trial = new Golf({ hole: h });
+              trial.time = game.time;
+              trial.placeBall(game.ball.x, game.ball.z);
+              trial.putt(way, Math.min(1, suggested * k));
+              for (let t = 0; t < 15 && !trial.done && !(trial.resting && t > 0.1); t += 0.05) trial.step(0.05);
+              const told = events(trial);
+              const ends = told.includes('holed') ? -1 : told.some((e) => e.startsWith('again')) ? 99
+                : Math.hypot(trial.ball.x - trial.hole.cup[0], trial.ball.z - trial.hole.cup[1]);
+              if (!best || ends < best.ends) best = { ends, way, strength: Math.min(1, suggested * k) };
+            }
+          }
+          game.putt(best.way, best.strength);
+          for (let t = 0; t < 15 && !game.done && !(game.resting && t > 0.1); t += 0.05) game.step(0.05);
+        }
+        scores.push(game.score);
+      }
+      // A gate slides into a ball resting in its way, and pushes it.
+      const gated = new Golf({ hole: 3 });
+      const gate = gated.hole.gates[0];
+      gated.placeBall(gate.at[0], gate.at[1] + 0.01);
+      run(gated, 6);
+      const pushed = Math.hypot(gated.ball.x - gate.at[0], gated.ball.z - gate.at[1] - 0.01);
+      // Into the stream, and off the back of the ramp: a stroke, and the ball back where it was putted from.
+      const wet = new Golf({ hole: 4 });
+      wet.putt([0, -1], 0.5);
+      run(wet, 10);
+      const stream = { told: events(wet), strokes: wet.strokes, penalties: wet.penalties, ball: [wet.ball.x, wet.ball.z] };
+      const hard = new Golf({ hole: 2 });
+      hard.putt([0, -1], 1);
+      run(hard, 10);
+      const off = { told: events(hard), strokes: hard.strokes, penalties: hard.penalties, ball: [hard.ball.x, hard.ball.z] };
+      // Rolling on the real floor beside the first hole towards a real wall, and towards a piece of furniture.
+      const side = HOLES[0].box.x1;
+      const towards = (surroundings) => {
+        const game = new Golf({ hole: 0 });
+        game.setSurroundings(surroundings);
+        game.placeBall(side + 0.06, -0.5);
+        game.from = [0, 0];
+        Object.assign(game.ball, { mode: 'rolling', off: true, offFor: 0, vx: 1.2, vz: 0 });
+        game.strokes = 1;
+        let furthest = -Infinity;
+        const knocks = [];
+        for (let t = 0; t < 1 && game.ball.mode !== 'rest'; t += 0.01) {
+          game.step(0.01);
+          furthest = Math.max(furthest, game.ball.x);
+          knocks.push(...game.take().filter((event) => event.type === 'knock').map((event) => event.what));
+        }
+        return { furthest, knocks };
+      };
+      const wall = towards({ walls: [[side + 0.4, 1, side + 0.4, -3]] });
+      const furniture = towards({ boxes: [{ x: side + 0.6, z: -0.5, halfX: 0.2, halfZ: 0.3, angle: 0.3 }] });
+      const nothing = towards({});
+      // Putted aside and softly, again and again: picked up at six.
+      const lost = new Golf({ hole: 0 });
+      let pickedUp = false;
+      for (let i = 0; i < 8 && !lost.done; i += 1) {
+        lost.putt([1, 0.2], 0.05);
+        run(lost, 10);
+        if (events(lost).includes('pickedUp')) pickedUp = true;
+      }
+      // The scorecard on a store of its own.
+      const kept = new Map();
+      const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) };
+      const card = new Scorecard(storage);
+      const notes = [card.noteHole(0, 3), card.noteHole(0, 2), card.noteHole(0, 4)];
+      const rounds = [card.noteRound([2, 3, 2, 2, 3, 2, 3, 3, 3]), card.noteRound([2, 2, 2, 2, 3, 2, 3, 3, 3])];
+      const again = new Scorecard(storage);
+      storage.setItem('quar-golf-card', 'not a card');
+      const unreadable = new Scorecard(storage);
+      return {
+        scores, par: PAR, pars: HOLES.map((hole) => hole.par), most: MOST_STROKES, pushed, stream, off, wall, furniture, nothing,
+        wallAt: side + 0.4, pickedUp, lostScore: lost.score, notes, rounds, kept: [again.holes[0], again.best.total, again.rounds], unreadable: unreadable.best,
+      };
+    });
+    // Every hole can be holed, none in more than par and one.
+    found.scores.forEach((score, i) => expect(score, `hole ${i + 1}`).toBeLessThanOrEqual(found.pars[i] + 1));
+    expect(found.pushed).toBeGreaterThan(0.005);
+    expect(found.stream.told).toEqual(['putt', 'splash', 'again:water']);
+    expect([found.stream.strokes, found.stream.penalties, found.stream.ball]).toEqual([2, 1, [0, 0]]);
+    expect(found.off.told.filter((told) => !['knock', 'lip', 'drop'].includes(told))).toEqual(['putt', 'off', 'again:off']);
+    expect([found.off.strokes, found.off.penalties, found.off.ball]).toEqual([2, 1, [0, 0]]);
+    // The wall stops the ball at its own radius from it; the furniture before its nearest face; with nothing there it rolls on further.
+    expect(found.wall.knocks).toContain('wall');
+    expect(found.wall.furthest).toBeLessThan(found.wallAt - 0.02);
+    expect(found.wall.furthest).toBeGreaterThan(found.wallAt - 0.03);
+    expect(found.furniture.knocks).toContain('furniture');
+    expect(found.nothing.knocks).toEqual([]);
+    expect(found.nothing.furthest).toBeGreaterThan(found.wallAt + 0.1);
+    expect([found.pickedUp, found.lostScore]).toEqual([true, found.most]);
+    expect(found.notes).toEqual([{ best: true, previous: null }, { best: true, previous: 3 }, { best: false, previous: 2 }]);
+    expect(found.rounds).toEqual([{ best: true, previous: null, total: 23 }, { best: true, previous: 23, total: 22 }]);
+    expect(found.kept).toEqual([2, 22, 2]);
+    expect(found.unreadable).toBe(null);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the first hole put down where its outline lands on the floor at its real size, putted by pulling back from the ball, holed; the aim\'s buttons and keys; the stream; the next hole risen in its place; the scorecard kept on the device; real walls found', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/golf-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // The wall ahead: no outline, nowhere to put it.
+    await page.waitForTimeout(1000);
+    expect((await golfNow(page)).ring).toBe(null);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // Looking down at the floor: the outline on it, 2 mm above it.
+    await setPreviewView(page, ...PLACED_ON_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the outline where hole 1 should be.');
+    const before = await golfNow(page);
+    expect(Math.abs(before.ring[1] + 1.498)).toBeLessThan(1e-6);
+    await page.click('#place-btn');
+    let now = await golfNow(page);
+    expect([now.placed, now.holds, now.located, now.scale, now.sizedBy, now.hole, now.strokes, now.visible]).toEqual([true, true, true, 1, 'metres', 0, 0, true]);
+    // The hole's footprint where the outline was, on the floor; its cup away from the phone.
+    const middle = await page.evaluate(() => window.quarDemo.course.middleOf(0));
+    const there = await holeToWorld(page, middle[0], 0, middle[1]);
+    expect(apart(there, [before.ring[0], -1.5, before.ring[2]])).toBeLessThan(1e-6);
+    const tee = await holeToWorld(page, 0, 0, 0);
+    const cup = await holeToWorld(page, 0, 0, -1);
+    expect(apart([cup[0], 0, cup[2]], [0.4, 0, 1.3])).toBeGreaterThan(apart([tee[0], 0, tee[2]], [0.4, 0, 1.3]));
+    await expect(page.locator('#hint')).toHaveText('A straight one to begin: as hard as it takes to reach the cup. Drag back from the ball, away from where it should go, and let go. Or use the arrow keys and Space.');
+    await expect(page.locator('#hole')).toHaveText('1 of 9');
+    await expect(page.locator('#strokes')).toHaveText('0, par 2');
+    // The real walls of the room, found and handed to the rules.
+    await expect.poll(() => golfNow(page).then((state) => state.walls)).toBeGreaterThan(0);
+    // Behind the tee, looking along the hole.
+    await setPreviewView(page, ...(await BEHIND_THE_TEE(page)));
+    await page.waitForTimeout(600);
+    // A mouse drag away from the ball turns the view, and putts nothing.
+    const turned = await page.evaluate(() => window.quarDemo.session.backendInUse.controls.yaw);
+    await dragTheRoom(page, 40, 0);
+    expect(await page.evaluate(() => window.quarDemo.session.backendInUse.controls.yaw)).not.toBeCloseTo(turned, 3);
+    expect((await golfNow(page)).strokes).toBe(0);
+    await setPreviewView(page, ...(await BEHIND_THE_TEE(page)));
+    await page.waitForTimeout(600);
+    // A pull too short to count putts nothing.
+    let ball = await ballOnPage(page);
+    await page.mouse.move(ball[0], ball[1]);
+    await page.mouse.down();
+    await page.mouse.move(ball[0], ball[1] + 8, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    expect((await golfNow(page)).strokes).toBe(0);
+    // Pulled back from the ball, straight down the screen: the aim shown
+    // straight along the hole, as hard as the pull is long; let go, it putts.
+    ball = await ballOnPage(page);
+    await page.mouse.move(ball[0], ball[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i += 1) await page.mouse.move(ball[0], ball[1] + i * 9);
+    now = await golfNow(page);
+    expect(now.pulling).toBe(true);
+    expect(apart(now.aim.shown.direction, [0, -1])).toBeLessThan(0.05);
+    const short = await page.evaluate(() => Math.min(window.quarDemo.session.stage.clientWidth, window.quarDemo.session.stage.clientHeight));
+    expect(now.aim.shown.strength).toBeCloseTo(90 / (0.42 * short), 2);
+    await expect(page.locator('#hint')).toHaveText('Let go to putt. Drag further for a harder putt, or back to the start to call it off.');
+    await expect(page.locator('#strength')).toHaveText(`${Math.round(now.aim.shown.strength * 100)}%`);
+    await page.screenshot({ path: testInfo.outputPath('golf-pull.png') });
+    await page.mouse.up();
+    await expect.poll(() => golfNow(page).then((state) => state.strokes)).toBe(1);
+    // Straight down the first hole at that: a hole in one.
+    await rested(page);
+    now = await golfNow(page);
+    expect(now.card).toEqual({ title: 'A hole in one!', words: 'Hole 1, First Putt: 1 stroke, par 2.', news: '' });
+    await expect(page.locator('#round')).toHaveText('-1');
+    await expect(page.locator('#aim-pad')).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('golf-holed.png') });
+    // The next hole rises where the first stood.
+    await page.click('#next-btn');
+    now = await golfNow(page);
+    expect([now.hole, now.strokes, now.changing, now.card]).toEqual([1, 0, true, null]);
+    await expect.poll(() => golfNow(page).then((state) => state.changing), { timeout: 15_000 }).toBe(false);
+    now = await golfNow(page);
+    const placedAt = now.root;
+    expect(apart(now.root, (await golfNow(page)).root)).toBe(0);
+    await expect(page.locator('#hole')).toHaveText('2 of 9');
+    await expect(page.locator('#hole-name')).toHaveText('2, The Dogleg, par 2');
+    // The buttons: Aim left turns the aim to the left as seen from behind the tee; Harder and Softer step its strength.
+    await setPreviewView(page, ...(await BEHIND_THE_TEE(page)));
+    await page.waitForTimeout(400);
+    const aimed = (await golfNow(page)).aim;
+    await page.click('#aim-left');
+    let after = (await golfNow(page)).aim;
+    const turn = Math.atan2(aimed.direction[0] * after.direction[1] - aimed.direction[1] * after.direction[0], aimed.direction[0] * after.direction[0] + aimed.direction[1] * after.direction[1]);
+    // To the left from behind (looking along -z) is towards -x: clockwise from above in these axes.
+    expect(turn * 180 / Math.PI).toBeCloseTo(-2, 3);
+    await page.click('#aim-right');
+    after = (await golfNow(page)).aim;
+    expect(apart(after.direction, aimed.direction)).toBeLessThan(1e-9);
+    await page.click('#harder-btn');
+    expect((await golfNow(page)).aim.strength).toBeCloseTo(aimed.strength + 0.04, 9);
+    await page.click('#softer-btn');
+    expect((await golfNow(page)).aim.strength).toBeCloseTo(aimed.strength, 9);
+    // The keys: the arrows aim and set the strength, and Space putts (with no control of the page's focused).
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('ArrowUp');
+    expect((await golfNow(page)).aim.strength).toBeCloseTo(aimed.strength + 0.04, 9);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowLeft');
+    expect(apart((await golfNow(page)).aim.direction, aimed.direction)).toBeGreaterThan(0.01);
+    await page.keyboard.press('ArrowRight');
+    expect(apart((await golfNow(page)).aim.direction, aimed.direction)).toBeLessThan(1e-9);
+    // The walk with the keys taken from the made-up room meanwhile: the view did not move.
+    expect(apart(await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray()), (await BEHIND_THE_TEE(page))[0])).toBeLessThan(1e-6);
+    await page.keyboard.press('Space');
+    await expect.poll(() => golfNow(page).then((state) => state.strokes)).toBe(1);
+    await rested(page);
+    // The stream: the fifth hole putted straight into it. A stroke added, the ball back on the tee.
+    await page.evaluate(() => window.quarDemo.playHole(5));
+    await setPreviewView(page, ...(await BEHIND_THE_TEE(page)));
+    await page.evaluate(() => window.quarDemo.putt([0, -1], 0.4));
+    await expect(page.locator('#hint')).toHaveText('In the stream: a stroke added. Play again from where you putted.', { timeout: 15_000 });
+    now = await golfNow(page);
+    expect([now.strokes, now.penalties, now.ball.x, now.ball.z]).toEqual([2, 1, 0, 0]);
+    await expect(page.locator('#strokes')).toHaveText('2, par 3');
+    // Held where it is while the eye walks.
+    await page.keyboard.down('d');
+    await page.waitForTimeout(600);
+    await page.keyboard.up('d');
+    now = await golfNow(page);
+    expect(apart(now.root, placedAt)).toBeLessThan(1e-6);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    // The scorecard: the first hole's 1 this round and as the best, then kept on the device.
+    await page.click('#scorecard-btn');
+    await expect(page.locator('#scorecard')).toBeVisible();
+    await expect(page.locator('#scorecard-rows tr')).toHaveCount(9);
+    await expect(page.locator('#scorecard-rows tr').first()).toHaveText(/1\. First Putt\s*2\s*1\s*1/);
+    await expect(page.locator('#total-par')).toHaveText('22');
+    await expect.poll(() => golfNow(page).then((state) => state.paused)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#scorecard')).toBeHidden();
+    await page.click('#move-btn');
+    now = await golfNow(page);
+    expect([now.placed, now.visible]).toEqual([false, false]);
+    await expect(page.locator('#place-btn')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    expect(await page.evaluate(() => window.quarDemo.scorecard.holes[0])).toBe(1);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the aim\'s buttons, the hole\'s card and the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes; the scorecard over them all', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/golf-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...PLACED_ON_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        card: box($('hole-card')),
+        pad: box($('aim-pad')),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, card, pad, others } = await boxes();
+          const clashes = [];
+          const onScreen = (id, at) => {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+          };
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            onScreen(id, at);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          for (const [name, at] of [['the card', card], ['the aim', pad]]) {
+            if (!at) continue;
+            onScreen(name, at);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${name} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`golf-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('putting', ['aim-left', 'aim-right', 'softer-btn', 'harder-btn', 'putt-btn', 'scorecard-btn', 'move-btn']);
+    // A hole done: its card.
+    await page.evaluate(() => window.quarDemo.putt([0, -1], 0.5));
+    await page.waitForFunction(() => Boolean(window.quarDemo.golfNow().card), null, { timeout: 30_000 });
+    await checkAll('holed', ['next-btn', 'card-scorecard-btn', 'scorecard-btn', 'move-btn']);
+    // The scorecard: over everything, opaque, and read as it should be.
+    await page.click('#card-scorecard-btn');
+    await expect(page.locator('#scorecard')).toBeVisible();
+    const found = await new AxeBuilder({ page }).include('#scorecard').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    await page.click('#scorecard-close');
+    await expect(page.locator('#scorecard')).toBeHidden();
+    await expect(page.locator('#scorecard-btn')).toBeFocused();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: the hole put down on the floor the engine finds, sized by the phone\'s height, putted with the button', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/golf-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => golfNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    let now = await golfNow(page);
+    expect([now.placed, now.holds, now.guess]).toEqual([true, true, null]);
+    await expect.poll(() => golfNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 60_000 }).toBe(true);
+    await expect.poll(() => golfNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, course } = window.quarDemo;
+      return session.aboveFloor(course.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor');
+    await page.click('.readout-more');
+    await expect(page.locator('#putt-btn')).toBeEnabled();
+    await page.click('#putt-btn');
+    await expect.poll(() => golfNow(page).then((state) => state.strokes)).toBe(1);
+    await page.click('#move-btn');
+    now = await golfNow(page);
+    expect(now.placed).toBe(false);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: the hole put down on the floor at its real size, putted, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/golf-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    const before = await golfNow(page);
+    expect(apart(before.ring, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await golfNow(page);
+    expect([placed.placed, placed.holds, placed.located, placed.scale, placed.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    const middle = await page.evaluate(() => window.quarDemo.course.middleOf(0));
+    expect(apart(await holeToWorld(page, middle[0], 0.002, middle[1]), before.ring)).toBeLessThan(1e-6);
+    await expect(page.locator('#hint')).toHaveText('A straight one to begin: as hard as it takes to reach the cup. Press the view and pull back, away from where the ball should go, then let go.');
+    await press(page, 'putt-btn');
+    await expect.poll(() => golfNow(page).then((state) => state.strokes)).toBe(1);
+    await rested(page);
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await golfNow(page);
+    expect(apart(after.root, placed.root)).toBeLessThan(0.001);
+    expect(after.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('golf-webxr.png') });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await golfNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the hole put down with the trigger where a controller points, the ball aimed where a controller points and putted with the trigger, the next hole from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/golf-demo.html');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => golfNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const placed = await golfNow(page);
+    expect([placed.holds, placed.scale, placed.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('A straight one to begin: as hard as it takes to reach the cup. Point a controller where the ball should go, and pull the trigger.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // A controller pointed at the cup aims the ball at it, as hard as it takes to roll there.
+    const cup = await page.evaluate(() => {
+      const { course, game } = window.quarDemo;
+      const [x, z] = game.hole.cup;
+      return course.toWorld(x, 0.02, z).toArray();
+    });
+    await aimController(page, 'right', cup, await handBelowTheEyes(page, 'right'));
+    await expect.poll(() => golfNow(page).then((state) => state.aim.shown.direction && apart(state.aim.shown.direction, [0, -1])), { timeout: 10_000 }).toBeLessThan(0.02);
+    const aimed = await golfNow(page);
+    expect(aimed.aim.shown.strength).toBeGreaterThan(0.3);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => golfNow(page).then((state) => state.strokes)).toBe(1);
+    await rested(page);
+    if ((await golfNow(page)).card) {
+      await expect.poll(() => panelWords(page).then((words) => words.includes('Next hole')), { timeout: 10_000 }).toBe(true);
+      await speaksOfNoPhone(page);
+      await pressOnPanel(page, 'Next hole');
+      await expect.poll(() => golfNow(page).then((state) => state.hole), { timeout: 10_000 }).toBe(1);
+    }
+    // Held where it is while the headset walks.
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    const walked = await golfNow(page);
+    expect(apart(walked.root, placed.root)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await golfNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
@@ -16885,6 +17489,11 @@ test.describe('the tutorials', () => {
       const lowest = (cells) => Math.min(...cells.map((cell) => cell[1]));
       await expect.poll(async () => lowest((await tableNow(page)).piece), { timeout: 5000 }).toBeLessThan(5);
 
+      // The fall held while the controls are tried: on a busy machine a
+      // piece fell to the floor and settled between two presses, and the
+      // next press moved the piece that came after it.
+      await page.evaluate(() => { window.well.step = () => {}; });
+
       // The buttons, from in front: right is the well's +x, away its -z.
       await setPiece(page, [[0, 5, 1]]);
       await page.getByRole('button', { name: 'Right', exact: true }).click();
@@ -16937,6 +17546,8 @@ test.describe('the tutorials', () => {
       await expect(page.locator('#score')).toHaveText('Score 1');
       expect(await page.evaluate(() => window.well.filled.every((filled) => filled === 0))).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('game-tutorial-preview.png') });
+      // The piece falls again.
+      await page.evaluate(() => { delete window.well.step; });
 
       // Asked to wait: the piece stays where it is until "Go on".
       await page.click('#pause-btn');
@@ -16956,8 +17567,10 @@ test.describe('the tutorials', () => {
       await expect(page.locator('#go-on-btn')).toBeVisible();
       await page.click('#go-on-btn');
       // The tracking lost: nothing falls until it is back, without a word.
-      await setPiece(page, [[1, 5, 1]]);
+      // Lost first, then the piece put high (put first, a busy machine once
+      // let it fall a cell before the page saw the tracking lost).
       await page.evaluate(() => Object.defineProperty(window.ar.session, 'tracking', { get: () => 'lost', configurable: true }));
+      await setPiece(page, [[1, 5, 1]]);
       await page.waitForTimeout(2000);
       expect((await tableNow(page)).piece).toEqual([[1, 5, 1]]);
       await page.evaluate(() => delete window.ar.session.tracking);
@@ -16965,26 +17578,37 @@ test.describe('the tutorials', () => {
 
       // From the far side of the table, looking back at the well: a drag to
       // the left slides the piece along +x, one up along +z.
+      // The eye put there through the made-up room's controls: walked by
+      // held keys, it went as far as the frames drawn let it (a step
+      // counts a tenth of a second at most), and on a busy machine it never
+      // reached the far side.
       await page.click('#pause-btn');
-      const keyFor = async (key, ms) => {
-        await page.keyboard.down(key);
-        await page.waitForTimeout(ms);
-        await page.keyboard.up(key);
-      };
-      await keyFor('KeyD', 1100);
-      await keyFor('KeyW', 2300);
-      await keyFor('KeyA', 1100);
-      await lookAtFromTheStore(page, [placed.position[0], placed.position[1] + 0.15, placed.position[2]]);
-      await lookAtFromTheStore(page, [placed.position[0], placed.position[1] + 0.15, placed.position[2]]);
+      const farSide = [placed.position[0], 0, placed.position[2] - 0.9];
+      await page.evaluate(({ eye, target }) => {
+        const { controls } = window.ar.session.backendInUse;
+        const d = target.map((v, i) => v - eye[i]);
+        for (let i = 0; i < 3; i += 1) controls.position[i] = eye[i];
+        controls.yaw = Math.atan2(-d[0], -d[2]);
+        controls.pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
+        controls.moved = true;
+      }, { eye: farSide, target: [placed.position[0], placed.position[1] + 0.15, placed.position[2]] });
+      await expect.poll(() => page.evaluate((eye) => {
+        const { camera } = window.ar.parts;
+        const at = camera.getWorldPosition(camera.position.clone());
+        return Math.hypot(...eye.map((v, i) => v - at.getComponent(i)));
+      }, farSide)).toBeLessThan(1e-6);
       const behind = await tableNow(page);
       expect(behind.camera[2]).toBeLessThan(placed.position[2] - 0.5);
       await page.click('#go-on-btn');
+      // The fall held again while the fingers are tried.
+      await page.evaluate(() => { window.well.step = () => {}; });
       await setPiece(page, [[1, 5, 1]]);
       await fingersOn(page, '#stage', oneFinger([cx + 25, cy], [cx - 25, cy], 5));
       expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[2, 1]]);
       await fingersOn(page, '#stage', oneFinger([cx, cy + 25], [cx, cy - 25], 5));
       expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[2, 2]]);
       await page.screenshot({ path: testInfo.outputPath('game-tutorial-far-side.png') });
+      await page.evaluate(() => { delete window.well.step; });
 
       // Played out: the top layer full where pieces come in, and the next piece has no room.
       await page.evaluate(() => {
@@ -18075,6 +18699,184 @@ test.describe('the tutorials', () => {
       await page.waitForTimeout(250);
     }
     expect((await doorwaySides(page)).inside).toBe(false);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  /** The mini golf page's own account: whether the hole is placed, the ball holed, the strokes, the ball rolling or pulled, where it lies and the aim. */
+  const golfState = (page) => page.evaluate(() => window.ar.golf());
+  /** A point of the hole (in its own axes, metres) in the world. */
+  const ofTheHole = (page, x, y, z) => page.evaluate(([x, y, z]) => window.ar.hole.localToWorld(new window.ar.THREE.Vector3(x, y, z)).toArray(), [x, y, z]);
+  /** Where the ball is seen on the page, in its pixels. */
+  const golfBallOnPage = (page) => page.evaluate(() => {
+    const { session, ball, THREE } = window.ar;
+    const seen = session.seenAt(ball.getWorldPosition(new THREE.Vector3()).toArray());
+    const r = session.stage.getBoundingClientRect();
+    return [r.left + seen[0] * r.width, r.top + seen[1] * r.height];
+  });
+  /** Until the ball has stopped rolling. */
+  const golfBallRests = (page) => expect.poll(() => golfState(page).then((state) => state.moving), { timeout: 20_000 }).toBe(false);
+
+  test('a hole of mini golf, in the made-up room: the hole on the floor, its cup away; pulled back from the ball, it putts the other way and comes back off the block; banked off a rail, a hole in one; the buttons aim and putt', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/golf.html?tracking=preview');
+    await start(page);
+    // The wall ahead: no ring.
+    await expect(page.locator('#hint')).toHaveText('Point at the floor and move the phone slowly from side to side.', { timeout: 10_000 });
+    // The tests' helpers move the made-up room's view through `quarDemo`.
+    await page.evaluate(() => { window.quarDemo = window.ar; });
+    // Looking down at the open floor to the left of the table.
+    await setPreviewView(page, [-1.5, 0, 1.0], [-1.5, -1.5, -0.2]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveText('Place the hole: its tee goes where the ring is.');
+    const ring = (await tutorialState(page)).ring;
+    await page.click('#place-btn');
+    const placed = await tutorialState(page);
+    expect(placed.held.length).toBe(1);
+    expect(apart(placed.held[0], ring)).toBeLessThan(1e-6);
+    expect(placed.held[0][1]).toBeCloseTo(-1.5, 3);
+    expect(placed.located).toEqual([true]);
+    // Its tee where the ring was, its cup 1.3 m on, away from the phone.
+    const cup = await ofTheHole(page, 0, 0, -1.3);
+    expect(cup[2]).toBeCloseTo(ring[2] - 1.3, 3);
+    expect(cup[0]).toBeCloseTo(ring[0], 3);
+    await expect(page.locator('#hint')).toHaveText('Press the ball and pull back, away from where it should go, then let go. The block is in the way: bank the ball off a rail.');
+    await expect(page.locator('#putt-btn')).toHaveText('Putt 50%');
+    await expect(page.locator('#aim')).toBeVisible();
+
+    // From behind the tee, looking along the hole: the ball pressed and
+    // pulled straight back, towards the phone.
+    await setPreviewView(page, await ofTheHole(page, 0, 0.9, 0.75), await ofTheHole(page, 0, 0, -0.6));
+    await page.waitForTimeout(300);
+    const yaw = await page.evaluate(() => window.ar.session.backendInUse.controls.yaw);
+    const at = await golfBallOnPage(page);
+    await page.mouse.move(at[0], at[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i += 1) await page.mouse.move(at[0], at[1] + i * 10);
+    const pulling = await golfState(page);
+    expect(pulling.pulling).toBe(true);
+    // Aimed straight along the hole, at the pull's length over 40% of the screen's shorter side.
+    expect(Math.abs(pulling.aim.angle)).toBeLessThan(0.03);
+    const shorter = await page.evaluate(() => Math.min(window.innerWidth, window.innerHeight));
+    expect(pulling.aim.strength).toBeCloseTo(60 / (0.4 * shorter), 2);
+    await expect(page.locator('#hint')).toHaveText('Let go to putt. Pull further for a harder putt.');
+    await page.screenshot({ path: testInfo.outputPath('golf-tutorial-pull.png') });
+    await page.mouse.up();
+    let state = await golfState(page);
+    expect([state.strokes, state.pulling]).toEqual([1, false]);
+    // The made-up room did not turn its view for the pull.
+    expect(await page.evaluate(() => window.ar.session.backendInUse.controls.yaw)).toBe(yaw);
+    // Straight at the block: it comes back off it, and rests short of it.
+    await golfBallRests(page);
+    state = await golfState(page);
+    expect(state.holed).toBe(false);
+    expect(state.roll.z).toBeGreaterThan(-0.65 + 0.021);
+    expect(Math.abs(state.roll.x)).toBeLessThan(0.01);
+    await expect(page.locator('#hint')).toHaveText('1 stroke so far. Putt again from where the ball lies.');
+
+    // Taken up and placed again where it was: the ball back on the tee.
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    await setPreviewView(page, [-1.5, 0, 1.0], [-1.5, -1.5, -0.2]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    state = await golfState(page);
+    expect([state.strokes, state.roll.x, state.roll.z]).toEqual([0, 0, 0]);
+    // Banked off the right rail: aimed at the cup's image in the rail
+    // (the rail's inner side less the ball's radius, x 0.22865), it holes in one.
+    await setPreviewView(page, await ofTheHole(page, 0, 0.9, 0.75), await ofTheHole(page, 0, 0, -0.6));
+    await page.evaluate(() => {
+      window.ar.aim.angle = Math.atan2(-2 * 0.22865, 1.3);
+      window.ar.aim.strength = 0.6;
+    });
+    await page.click('#putt-btn');
+    await expect(page.locator('#hint')).toHaveText('A hole in one!', { timeout: 20_000 });
+    await expect(page.locator('#again-btn')).toBeVisible();
+    await expect(page.locator('#aim')).toBeHidden();
+    state = await golfState(page);
+    expect([state.holed, state.strokes]).toEqual([true, 1]);
+    // Dropped into the cup, below the floor.
+    await expect.poll(() => page.evaluate(() => window.ar.ball.position.y)).toBeCloseTo(0.02 + 0.02135 - 0.1, 6);
+    await page.screenshot({ path: testInfo.outputPath('golf-tutorial-holed.png') });
+    await page.click('#again-btn');
+    state = await golfState(page);
+    expect([state.holed, state.strokes, state.roll.x, state.roll.z]).toEqual([false, 0, 0, 0]);
+
+    // The buttons: left and right 2 degrees each way as seen from behind
+    // the tee (left towards -x), softer and harder 5%, and Putt.
+    await page.click('#left-btn');
+    state = await golfState(page);
+    expect(state.aim.angle).toBeCloseTo((2 * Math.PI) / 180, 9);
+    const left = await ofTheHole(page, -Math.sin(state.aim.angle), 0, -Math.cos(state.aim.angle));
+    const origin = await ofTheHole(page, 0, 0, 0);
+    expect(left[0] - origin[0]).toBeLessThan(0);
+    await page.click('#right-btn');
+    expect((await golfState(page)).aim.angle).toBeCloseTo(0, 9);
+    await page.click('#harder-btn');
+    await expect(page.locator('#putt-btn')).toHaveText('Putt 55%');
+    await page.click('#softer-btn');
+    await page.click('#softer-btn');
+    await expect(page.locator('#putt-btn')).toHaveText('Putt 45%');
+    await page.click('#putt-btn');
+    expect((await golfState(page)).strokes).toBe(1);
+    await expect(page.locator('#aim button').first()).toBeDisabled();
+    await golfBallRests(page);
+    // Held where it is while the eye walks.
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('KeyD');
+    const walked = await tutorialState(page);
+    expect(apart(walked.held[0], placed.held[0])).toBeLessThan(1e-6);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a hole of mini golf, on the engine: the hole on level ground the engine has found, putted with the button', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/golf.html');
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => tutorialState(page).then((state) => [state.held.length, state.located[0]])).toEqual([1, true]);
+    const state = await tutorialState(page);
+    expect([state.backend, state.thread]).toEqual(['engine', 'worker']);
+    await page.click('#putt-btn');
+    expect((await golfState(page)).strokes).toBe(1);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a hole of mini golf, on the browser\'s own AR: the hole on the floor at its real size, putted, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/golf.html');
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await tutorialState(page);
+    expect([placed.backend, placed.units]).toEqual(['webxr', 'metres']);
+    expect(apart(placed.held[0], [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    expect(await page.evaluate(() => window.ar.hole.scale.toArray())).toEqual([1, 1, 1]);
+    // Looking straight down, its cup lies the way the top of the screen points: -z.
+    const along = await page.evaluate(() => new window.ar.THREE.Vector3(0, 0, -1).applyQuaternion(window.ar.hole.quaternion).toArray());
+    expect(along[2]).toBeLessThan(-0.999);
+    await press(page, 'putt-btn');
+    expect((await golfState(page)).strokes).toBe(1);
+    await golfBallRests(page);
+    await holdPhone(page, { x: 1.0, z: 0.6, down: 60 });
+    await page.waitForTimeout(1000);
+    const walked = await tutorialState(page);
+    expect(apart(walked.held[0], placed.held[0])).toBeLessThan(0.001);
+    expect(walked.located).toEqual([true]);
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await tutorialState(page)).held).toEqual([]);

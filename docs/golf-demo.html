@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/golf-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Feltway | QUAR Engine</title>
+  <meta name="description" content="Feltway, mini golf in AR in the phone&#x27;s browser: nine holes on your floor, one at a time, with a windmill, a loop and a stream. Pull back and let go to putt; your best scores are kept.">
+  <link rel="canonical" href="https://engine.quar.pro/golf-demo.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Feltway | QUAR Engine">
+  <meta property="og:description" content="Feltway, mini golf in AR in the phone&#x27;s browser: nine holes on your floor, one at a time, with a windmill, a loop and a stream. Pull back and let go to putt; your best scores are kept.">
+  <meta property="og:url" content="https://engine.quar.pro/golf-demo.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Feltway", "description": "Feltway, mini golf in AR in the phone's browser: nine holes on your floor, one at a time, with a windmill, a loop and a stream. Pull back and let go to putt; your best scores are kept.", "url": "https://engine.quar.pro/golf-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=77522b989e">
+  <style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The page's buttons in rows, the aim's above them. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* The aim: turn it, make it softer or harder, and putt. */
+    .aim-pad {
+      align-self: center;
+      display: grid;
+      grid-template-columns: repeat(2, auto) minmax(9rem, auto) repeat(2, auto);
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 16px;
+      background: rgba(19, 12, 34, 0.72);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    .aim-pad .btn {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .putt-side {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+
+    .strength {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--frame);
+      font-size: 0.8125rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .strength-bar {
+      position: relative;
+      flex: 1;
+      height: 10px;
+      border-radius: 5px;
+      overflow: hidden;
+      background: rgba(238, 240, 255, 0.16);
+    }
+
+    .strength-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: calc(100% * var(--share, 0));
+      border-radius: 5px;
+      background: linear-gradient(to right, #8fd18b, var(--amber) 70%, var(--coral));
+    }
+
+    /* A hole done, and the round. */
+    .hole-card {
+      align-self: center;
+      width: min(100%, 360px);
+      padding: 12px 16px 14px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.9);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      color: var(--frame);
+      text-align: center;
+    }
+
+    .hole-card h2 {
+      margin: 0 0 2px;
+      font-size: 1.375rem;
+      font-weight: 800;
+    }
+
+    .hole-card p {
+      margin: 0 0 8px;
+      color: var(--text);
+      font-size: 0.9375rem;
+    }
+
+    .hole-card .card-news {
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .hole-card .card-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    /* The scorecard, over the view. */
+    .scorecard {
+      position: absolute;
+      top: calc(var(--safe-top) + 64px);
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 80px);
+      max-width: 30rem;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px 12px;
+      border-radius: 14px;
+      background: #130c22;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      color: var(--frame);
+      z-index: 30;
+    }
+
+    .scorecard-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      margin-bottom: 8px;
+    }
+
+    .scorecard-head h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+
+    .scorecard-head p {
+      order: 3;
+      flex-basis: 100%;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .scorecard-body {
+      overflow: auto;
+    }
+
+    .scorecard table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .scorecard th,
+    .scorecard td {
+      padding: 5px 6px;
+      border-top: 1px solid rgba(238, 240, 255, 0.1);
+      text-align: center;
+    }
+
+    .scorecard th[scope='row'] {
+      text-align: left;
+      font-weight: 700;
+    }
+
+    .scorecard thead th {
+      border-top: none;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      font-weight: 700;
+    }
+
+    .scorecard tfoot th,
+    .scorecard tfoot td {
+      border-top: 2px solid rgba(238, 240, 255, 0.3);
+      font-weight: 800;
+    }
+
+    .scorecard tr.now th,
+    .scorecard tr.now td {
+      background: rgba(154, 79, 216, 0.25);
+    }
+
+    .scorecard .under { color: #8fe08b; }
+    .scorecard .over { color: var(--coral); }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    /* Narrow: the aim's buttons round the strength and Putt. */
+    @media (max-width: 420px) {
+      .aim-pad {
+        grid-template-columns: auto auto 1fr;
+        grid-template-areas:
+          'left right putt'
+          'softer harder putt';
+      }
+
+      #aim-left { grid-area: left; }
+      #aim-right { grid-area: right; }
+      #softer-btn { grid-area: softer; }
+      #harder-btn { grid-area: harder; }
+      .putt-side { grid-area: putt; }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      .hole-card {
+        width: min(100%, 470px);
+        padding: 8px 14px 10px;
+      }
+
+      .hole-card h2 {
+        font-size: 1.125rem;
+      }
+
+      .hole-card p {
+        margin-bottom: 4px;
+        font-size: 0.875rem;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Hole</dt><dd id="hole">1 of 9</dd></div>
+        <div><dt>Strokes</dt><dd id="strokes">0, par 2</dd></div>
+        <div><dt>Round</dt><dd id="round">Even</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>The hole</dt><dd id="hole-name">First Putt</dd></div>
+        <div><dt>The last putt</dt><dd id="last-putt">None yet</dd></div>
+        <div><dt>Real walls and furniture</dt><dd id="surroundings">None found yet</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Scorecard</dt><dd><button class="btn" type="button" id="forget-btn">Forget it</button></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Feltway is a mini golf course of this demo's own, nine holes of green felt on painted boards with wooden rails, drawn on this phone from simple shapes: nothing is downloaded for it. One hole is put down at a time; once it is played, the next rises where it stood, or press Move to put it somewhere else.</p>
+      <p>To putt, press anywhere on the view and pull back, away from where the ball should go, then let go: the further you pull, the harder the putt. Or turn the aim and set its strength with the buttons, and press Putt. A ball that leaves the felt rolls on your real floor, and bounces off the walls and furniture the tracking has found; once it stops, or rolls into the stream, it is played again from where it was putted, with a stroke added. After six strokes the ball is picked up.</p>
+      <p data-backend="engine">The course goes on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be a set distance below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. Once the floor is found, the course is drawn at its real size, taking the phone to be held 1.4 m above the floor; once the engine has measured distances from the phone's motion, it goes by those instead. The engine finds walls only once the phone has moved while looking at them, and never a bare one.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the course is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The sounds are made on this phone by the browser, not recorded. Your scorecard is kept on this device only.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <section class="scorecard" id="scorecard" hidden aria-labelledby="scorecard-title" data-xr-ui>
+      <div class="scorecard-head">
+        <h2 id="scorecard-title">Scorecard</h2>
+        <p id="scorecard-sum">No round played yet</p>
+        <button class="btn" type="button" id="scorecard-close">Close</button>
+      </div>
+      <div class="scorecard-body" tabindex="0" role="region" aria-label="Scores, hole by hole">
+        <table>
+          <thead>
+            <tr><th scope="col">Hole</th><th scope="col">Par</th><th scope="col">This round</th><th scope="col">Your best</th></tr>
+          </thead>
+          <tbody id="scorecard-rows"></tbody>
+          <tfoot>
+            <tr><th scope="row">All nine</th><td id="total-par">22</td><td id="total-now">0</td><td id="total-best">None</td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="hole-card" id="hole-card" hidden>
+        <h2 id="card-title">Par.</h2>
+        <p id="card-words"></p>
+        <p class="card-news" id="card-news" hidden></p>
+        <div class="card-buttons">
+          <button class="btn btn-primary" type="button" id="next-btn">Next hole</button>
+          <button class="btn" type="button" id="card-scorecard-btn" data-xr-panel="skip">Scorecard</button>
+        </div>
+      </div>
+      <div class="aim-pad" id="aim-pad" role="group" aria-label="Aim and putt" hidden>
+        <button class="btn" type="button" id="aim-left" aria-label="Aim left">◀︎</button>
+        <button class="btn" type="button" id="aim-right" aria-label="Aim right">▶︎</button>
+        <div class="putt-side">
+          <div class="strength">
+            <span class="strength-bar" aria-hidden="true"><span class="strength-fill" id="strength-fill"></span></span>
+            <span id="strength">45%</span>
+          </div>
+          <button class="btn btn-primary" type="button" id="putt-btn">Putt</button>
+        </div>
+        <button class="btn" type="button" id="softer-btn" aria-label="Softer">−</button>
+        <button class="btn" type="button" id="harder-btn" aria-label="Harder">+</button>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the hole here</button>
+        <button class="btn" type="button" id="scorecard-btn" data-xr-panel="skip" hidden>Scorecard</button>
+        <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      </div>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Feltway</h1>
+      <p class="start-lede">Mini golf on your floor, nine holes one at a time: green felt, wooden rails, a ramp, sliding gates, a stream with a bridge, a windmill and a loop. Pull back from the ball and let go to putt. Off the felt, the ball rolls on your real floor and bounces off your real walls.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=77522b989e" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth,
+    } from './assets/quar-demo.js?v=77522b989e';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=77522b989e';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=77522b989e';
+    import {
+      Course, GolfSounds, holeOutline, Golf, Scorecard, HOLES, PAR, MOST_STROKES, scoreWords, toPar, strengthFor,
+      VIEW_DISTANCE,
+    } from './assets/quar-golf.js?v=77522b989e';
+
+    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
+    const ASSUMED_FLOOR = 1.2;
+    /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
+    const PHONE_HEIGHT = 1.4;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the course.',
+    };
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 2800;
+    /** A pull this many pixels long, or shorter, putts nothing when let go. */
+    const PULL_DEAD_PX = 14;
+    /** A pull this share of the view's shorter side long is a putt at full strength. */
+    const PULL_FULL_SHARE = 0.42;
+    /** A mouse press this near the ball, in pixels, pulls it back; elsewhere it turns the made-up room. */
+    const MOUSE_NEAR_BALL_PX = 80;
+    /** Each press of Aim left or right turns the aim this far, in degrees; each of Softer or Harder changes the strength by this much. */
+    const TURN_STEP_DEG = 2;
+    const STRENGTH_STEP = 0.04;
+    /** A button held repeats after this long, this often (ms). */
+    const REPEAT_AFTER_MS = 380;
+    const REPEAT_EVERY_MS = 70;
+
+    const params = new URLSearchParams(location.search);
+    /** Begin at another hole (tests, and the console). */
+    const askedHole = (() => {
+      const asked = Number(params.get('hole'));
+      return Number.isInteger(asked) && asked >= 1 && asked <= HOLES.length ? asked - 1 : 0;
+    })();
+
+    let storage = null;
+    try {
+      storage = window.localStorage;
+    } catch {
+      // No store: the scorecard lasts this visit.
+    }
+
+    let THREE, session, camera, renderer, scene, course, reticle, outlines, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let holeIndex = askedHole;
+    let game = new Golf({ hole: holeIndex });
+    const card = new Scorecard(storage);
+    const sounds = new GolfSounds();
+    let round = HOLES.map(() => null);   // this round's score on each hole
+    let roundDone = false;
+    let news = null;                      // { words, until }
+    let paused = false;
+    let lastPutt = null;
+    // The aim: which way, in the hole's axes, and how hard.
+    let aimDir = [0, -1];
+    let strength = 0.4;
+    let pull = null;                      // a pull back under way
+    let headsetAim = null;                // where a controller points, on a headset
+    let walls = 0;
+    let boxes = 0;
+    let surroundingsAt = 0;
+    let forgetArmed = 0;
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function showOutline() {
+      for (const [i, pair] of outlines.entries()) {
+        pair.solid.visible = i === holeIndex && !assumed;
+        pair.dashed.visible = i === holeIndex && assumed;
+      }
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      showOutline();
+      reticle.visible = Boolean(hit);
+    }
+
+    /** The course with the hole's footprint where the outline is, its front towards the phone, held there. */
+    function place() {
+      if (placed || !canPlace()) return;
+      const root = course.root;
+      const turn = facing(hit.position);
+      const size = sizeFor(hit.distance);
+      const [mx, mz] = course.middleOf(holeIndex);
+      root.position.copy(hit.position).sub(new THREE.Vector3(mx, 0, mz).multiplyScalar(size).applyQuaternion(turn));
+      root.quaternion.copy(turn);
+      root.scale.setScalar(size);
+      light();
+      root.visible = true;
+      course.show(holeIndex);
+      game = new Golf({ hole: holeIndex });
+      resetAim();
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      surroundingsAt = 0;
+      sounds.wake();
+      sounds.play('rise', 0.8);
+      showPlaced();
+    }
+
+    function setOnGround(ground) {
+      growth.stop(course.root);
+      course.root.position.copy(ground.position);
+      course.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      course.fitShadow();
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      pull = null;
+      if (guesses) guesses.clear();
+      if (course) {
+        growth.stop(course.root);
+        session.release(course.root);
+        course.root.visible = false;
+      }
+      game = new Golf({ hole: holeIndex });
+      closeScorecard();
+      hideCard();
+      showPlaced();
+    }
+
+    // ---------------------------------------------------------------- the aim
+
+    /** Along the course's way to the cup, as hard as it takes to roll there on level felt. */
+    function resetAim() {
+      aimDir = game.aim();
+      strength = Math.max(0.08, game.suggestedStrength());
+    }
+
+    /** The camera's place in the hole's axes. */
+    function eyeInHole() {
+      camera.updateMatrixWorld();
+      course.root.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      return eye.applyMatrix4(course.root.matrixWorld.clone().invert());
+    }
+
+    /**
+     * Turns the aim left (positive) or right as it is seen from where the
+     * phone is: anticlockwise from above when the phone looks along the aim,
+     * the other way when it looks back along it.
+     */
+    function turnAim(degrees) {
+      const eye = eyeInHole();
+      const b = game.state().ball;
+      const along = (b.x - eye.x) * aimDir[0] + (b.z - eye.z) * aimDir[1];
+      const a = ((along >= 0 ? 1 : -1) * degrees * Math.PI) / 180;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      aimDir = [aimDir[0] * c + aimDir[1] * s, -aimDir[0] * s + aimDir[1] * c];
+      showAim();
+    }
+
+    function changeStrength(by) {
+      strength = Math.min(1, Math.max(0.02, strength + by));
+      showAim();
+    }
+
+    function putt(direction = aimDir, hard = strength) {
+      if (!placed || !game.resting || course.changing || paused) return false;
+      sounds.wake();
+      if (!game.putt(direction, hard)) return false;
+      lastPutt = { strength: hard };
+      pull = null;
+      showGame();
+      return true;
+    }
+
+    /** Where a line of sight through a point of the stage meets the level of the ball, in the hole's axes. */
+    function onTheLevel(x, y) {
+      const rect = session.stage.getBoundingClientRect();
+      const sight = session.lineOfSight((x - rect.left) / rect.width, (y - rect.top) / rect.height);
+      if (!sight) return null;
+      course.root.updateMatrixWorld();
+      const toHole = course.root.matrixWorld.clone().invert();
+      const origin = new THREE.Vector3().fromArray(sight.origin).applyMatrix4(toHole);
+      const way = new THREE.Vector3().fromArray(sight.direction).transformDirection(toHole);
+      const level = game.state().ball.y;
+      if (Math.abs(way.y) < 1e-4) return null;
+      const t = (level - origin.y) / way.y;
+      if (!(t > 0)) return null;
+      return [origin.x + way.x * t, origin.z + way.z * t];
+    }
+
+    /** Where the ball is seen on the stage, in the page's pixels. */
+    function ballOnStage() {
+      const seen = session.seenAt(course.ballInWorld().toArray());
+      if (!seen) return null;
+      const rect = session.stage.getBoundingClientRect();
+      return [rect.left + seen[0] * rect.width, rect.top + seen[1] * rect.height];
+    }
+
+    /** A pull back from where the press began: away from where it is pulled, as hard as it is long. */
+    function pulled(event) {
+      const dx = event.clientX - pull.x;
+      const dy = event.clientY - pull.y;
+      const pixels = Math.hypot(dx, dy);
+      const stage = session.stage;
+      const full = PULL_FULL_SHARE * Math.min(stage.clientWidth, stage.clientHeight);
+      pull.pixels = pixels;
+      pull.strength = Math.min(1, pixels / full);
+      if (pixels < PULL_DEAD_PX) return;
+      const from = onTheLevel(pull.x, pull.y);
+      const to = onTheLevel(event.clientX, event.clientY);
+      if (from && to) {
+        const way = [from[0] - to[0], from[1] - to[1]];
+        const length = Math.hypot(way[0], way[1]);
+        if (length > 1e-6) pull.direction = [way[0] / length, way[1] / length];
+      }
+    }
+
+    // ---------------------------------------------------------------- holes and the round
+
+    function holeDone(event) {
+      const index = holeIndex;
+      round[index] = event.score;
+      const best = card.noteHole(index, event.score);
+      sounds.score(event.score, event.par);
+      const hole = HOLES[index];
+      const last = index === HOLES.length - 1;
+      let roundNews = null;
+      if (last) {
+        roundDone = true;
+        const result = card.noteRound(round);
+        roundNews = result;
+        sounds.play('round', 0.8, sounds.context ? sounds.context.currentTime + 1.4 : null);
+      }
+      const strokes = event.score === 1 ? '1 stroke' : `${event.score} strokes`;
+      setText('card-title', event.strokes > MOST_STROKES || (event.score === MOST_STROKES && !game.holed) ? 'Picked up.' : scoreWords(event.score, event.par));
+      setText('card-words', `Hole ${index + 1}, ${hole.name}: ${strokes}, par ${hole.par}.`);
+      let words = '';
+      if (roundNews) {
+        const total = roundNews.total;
+        words = `The round: ${total} strokes, ${parWords(total - PAR)}.`;
+        if (roundNews.best && roundNews.previous !== null) words += ' Your best round yet!';
+      } else if (best.best && best.previous !== null) {
+        words = `Your best on this hole yet: it was ${best.previous}.`;
+      }
+      $('card-news').hidden = !words;
+      setText('card-news', words);
+      setText('next-btn', last ? 'Play again' : 'Next hole');
+      $('hole-card').hidden = false;
+      say(`${scoreWords(event.score, event.par)} ${strokes} on hole ${index + 1}.`);
+      showGame();
+    }
+
+    function parWords(off) {
+      if (off === 0) return 'level par';
+      return off > 0 ? `${off} over par` : `${-off} under par`;
+    }
+
+    /** The next hole rises where this one stood; after the ninth, the round begins again. */
+    function nextHole() {
+      if (!placed) return;
+      hideCard();
+      if (roundDone) {
+        roundDone = false;
+        round = HOLES.map(() => null);
+        holeIndex = 0;
+      } else {
+        holeIndex = (holeIndex + 1) % HOLES.length;
+      }
+      game = new Golf({ hole: holeIndex });
+      resetAim();
+      surroundingsAt = 0;
+      course.next(holeIndex);
+      sounds.play('rise', 0.8, sounds.context ? sounds.context.currentTime + 0.3 : null);
+      showScorecard();
+      showGame();
+    }
+
+    function hideCard() {
+      $('hole-card').hidden = true;
+    }
+
+    /** Whether a line on the floor, in the hole's axes, runs through the hole's own boards. */
+    function crossesTheHole(a, b) {
+      const { box } = HOLES[holeIndex];
+      const steps = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.02));
+      for (let i = 0; i <= steps; i += 1) {
+        const x = a.x + ((b.x - a.x) * i) / steps;
+        const z = a.z + ((b.z - a.z) * i) / steps;
+        if (x > box.x0 + 0.02 && x < box.x1 - 0.02 && z > box.z0 + 0.02 && z < box.z1 - 0.02) return true;
+      }
+      return false;
+    }
+
+    /**
+     * The real walls and furniture about the course, in its axes: walls the
+     * tracking has found (on a headset, its room's), each as the line where
+     * it meets the floor, a little longer than found; and a headset's
+     * furniture, each a box.
+     */
+    function surroundings() {
+      course.root.updateMatrixWorld();
+      const toHole = course.root.matrixWorld.clone().invert();
+      const scale = course.root.scale.x || 1;
+      const found = [];
+      const furniture = [];
+      for (const surface of session.surfaces) {
+        if (!surface.upright) continue;
+        const centre = new THREE.Vector3().fromArray(surface.centre).applyMatrix4(toHole);
+        const normal = new THREE.Vector3().fromArray(surface.normal).transformDirection(toHole);
+        const across = new THREE.Vector3(-normal.z, 0, normal.x);
+        if (across.lengthSq() < 1e-6) continue;
+        across.normalize();
+        let least = Infinity;
+        let most = -Infinity;
+        let lowest = Infinity;
+        for (let i = 0; i + 2 < surface.outline.length; i += 3) {
+          const corner = new THREE.Vector3(surface.outline[i], surface.outline[i + 1], surface.outline[i + 2]).applyMatrix4(toHole);
+          const along = corner.clone().sub(centre).dot(across);
+          least = Math.min(least, along);
+          most = Math.max(most, along);
+          lowest = Math.min(lowest, corner.y);
+        }
+        // A wall that reaches down towards the floor (not a shelf's front high up).
+        if (!(most > least) || lowest > 1.2) continue;
+        const reach = 0.3;
+        const a = centre.clone().addScaledVector(across, least - reach);
+        const b = centre.clone().addScaledVector(across, most + reach);
+        // Not one that cuts through the hole itself: a wall there is the tracking's mistake, or the course was put down through it.
+        if (crossesTheHole(a, b)) continue;
+        found.push([a.x, a.z, b.x, b.z]);
+      }
+      const turnBack = course.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+      for (const mesh of session.meshes ? session.meshes() : []) {
+        if (!mesh.box) continue;
+        const centre = new THREE.Vector3().fromArray(mesh.box.centre).applyMatrix4(toHole);
+        const half = new THREE.Vector3().fromArray(mesh.box.size).multiplyScalar(0.5 / scale);
+        if (centre.y - half.y > 0.3) continue;
+        const turn = turnBack.clone().multiply(new THREE.Quaternion().fromArray(mesh.box.rotation));
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
+        furniture.push({ x: centre.x, z: centre.z, halfX: half.x, halfZ: half.z, angle: Math.atan2(side.z, side.x) });
+      }
+      game.setSurroundings({ walls: found, boxes: furniture });
+      walls = found.length;
+      boxes = furniture.length;
+    }
+
+    // ---------------------------------------------------------------- what the page says
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function hear(events) {
+      sounds.hear(events);
+      for (const event of events) {
+        switch (event.type) {
+          case 'rest':
+            resetAim();
+            showAim();
+            break;
+          case 'again':
+            resetAim();
+            if (event.why === 'water') tell('In the stream: a stroke added. Play again from where you putted.');
+            else tell('Off the course: a stroke added. Play again from where you putted.');
+            say(event.why === 'water' ? 'In the stream.' : 'Off the course.');
+            break;
+          case 'lip': tell('It lipped out!'); break;
+          case 'loopSlip': tell('Not fast enough for the loop.'); break;
+          case 'loopDone': if (event.made) say('Round the loop!'); break;
+          case 'pickedUp': tell(`${MOST_STROKES} strokes: picked up.`); break;
+          case 'holed': vibrate(40); break;
+          case 'holeDone': holeDone(event); break;
+          default: break;
+        }
+      }
+    }
+
+    function vibrate(pattern) {
+      try {
+        if (navigator.vibrate) navigator.vibrate(pattern);
+      } catch {
+        // Not here.
+      }
+    }
+
+    /** The words for what is done with the hands here: a headset's controllers, a mouse in the made-up room, or fingers. */
+    const HANDS = {
+      touch: {
+        putt: 'Press the view and pull back, away from where the ball should go, then let go.',
+        pulling: 'Let go to putt. Pull further for a harder putt, or back to the start to call it off.',
+      },
+      mouse: {
+        putt: 'Drag back from the ball, away from where it should go, and let go. Or use the arrow keys and Space.',
+        pulling: 'Let go to putt. Drag further for a harder putt, or back to the start to call it off.',
+      },
+      headset: {
+        putt: 'Point a controller where the ball should go, and pull the trigger.',
+        pulling: '',
+      },
+    };
+
+    function hands() {
+      if (session.can.worldSpace) return HANDS.headset;
+      return session.backend === 'preview' ? HANDS.mouse : HANDS.touch;
+    }
+
+    function gameHint() {
+      if (news && performance.now() < news.until) return news.words;
+      if (course.changing || !$('hole-card').hidden) return '';
+      if (pull && pull.pixels >= PULL_DEAD_PX) return hands().pulling;
+      if (!game.resting) return '';
+      const state = game.state();
+      if (state.strokes === 0) return `${HOLES[holeIndex].tip} ${hands().putt}`;
+      return hands().putt;
+    }
+
+    function shownAim() {
+      if (pull && pull.pixels >= PULL_DEAD_PX && pull.direction) return { direction: pull.direction, strength: pull.strength, pulling: true };
+      if (headsetAim) return { direction: headsetAim.direction, strength: headsetAim.strength, pulling: false };
+      return { direction: aimDir, strength, pulling: false };
+    }
+
+    function showAim() {
+      const shown = shownAim();
+      $('strength-fill').style.setProperty('--share', shown.strength.toFixed(3));
+      setText('strength', `${Math.round(shown.strength * 100)}%`);
+    }
+
+    function showGame() {
+      const state = game.state();
+      const playing = placed && $('hole-card').hidden;
+      $('aim-pad').hidden = !playing;
+      const ready = playing && state.resting && !course.changing;
+      for (const id of ['aim-left', 'aim-right', 'softer-btn', 'harder-btn', 'putt-btn']) $(id).disabled = !ready;
+      setText('hole', `${holeIndex + 1} of ${HOLES.length}`);
+      setText('strokes', `${state.strokes}, par ${state.par}`);
+      setText('hole-name', `${holeIndex + 1}, ${state.name}, par ${state.par}`);
+      const played = round.filter((s) => s !== null);
+      const pars = round.reduce((sum, s, i) => sum + (s === null ? 0 : HOLES[i].par), 0);
+      const total = played.reduce((sum, s) => sum + s, 0);
+      setText('round', played.length ? (total - pars === 0 ? 'Even' : toPar(total, pars)) : 'Even');
+      showAim();
+    }
+
+    function showScorecard() {
+      const rows = $('scorecard-rows');
+      rows.replaceChildren();
+      let parSum = 0;
+      let nowSum = 0;
+      let bestSum = 0;
+      let bestAll = true;
+      for (const [i, hole] of HOLES.entries()) {
+        const row = document.createElement('tr');
+        if (placed && i === holeIndex && !roundDone) row.className = 'now';
+        const name = document.createElement('th');
+        name.scope = 'row';
+        name.textContent = `${i + 1}. ${hole.name}`;
+        const par = document.createElement('td');
+        par.textContent = String(hole.par);
+        const now = document.createElement('td');
+        now.textContent = round[i] === null ? '–' : String(round[i]);
+        if (round[i] !== null && round[i] !== hole.par) now.className = round[i] < hole.par ? 'under' : 'over';
+        const best = document.createElement('td');
+        best.textContent = card.holes[i] === null ? '–' : String(card.holes[i]);
+        row.append(name, par, now, best);
+        rows.append(row);
+        parSum += hole.par;
+        if (round[i] !== null) nowSum += round[i];
+        if (card.holes[i] === null) bestAll = false;
+        else bestSum += card.holes[i];
+      }
+      setText('total-par', String(parSum));
+      setText('total-now', round.some((s) => s !== null) ? String(nowSum) : '–');
+      setText('total-best', card.best ? String(card.best.total) : '–');
+      const rounds = card.rounds;
+      setText('scorecard-sum', card.best
+        ? `Best round ${card.best.total}, ${parWords(card.best.total - PAR)}. ${rounds} ${rounds === 1 ? 'round' : 'rounds'} played.`
+        : bestAll ? `Your best on every hole adds up to ${bestSum}.` : 'No round of nine played yet. Each hole keeps your best.');
+    }
+
+    function openScorecard() {
+      showScorecard();
+      $('scorecard').hidden = false;
+      $('scorecard-close').focus();
+    }
+
+    function closeScorecard() {
+      if ($('scorecard').hidden) return;
+      $('scorecard').hidden = true;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      if (guesses.waits(course.root)) return 'Guessed, until the floor under it is found';
+      if (sizedBy === 'metres') return 'Real size';
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor`;
+      return session.scaleFrom === 'scene' ? 'Guessed from the distance' : 'Guessed. Put it down again for its real size';
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('scorecard-btn').hidden = !placed;
+      $('move-btn').hidden = !placed;
+      showGame();
+      showWords();
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('last-putt', lastPutt ? `${Math.round(lastPutt.strength * 100)}% strength` : 'None yet');
+      const things = [];
+      if (walls) things.push(`${walls} ${walls === 1 ? 'wall' : 'walls'}`);
+      if (boxes) things.push(`${boxes} ${boxes === 1 ? 'piece' : 'pieces'} of furniture`);
+      setText('surroundings', things.length ? things.join(', ') : 'None found yet');
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    /**
+     * A headset: a controller pointing at the course aims the ball at where
+     * it points, as hard as it takes to roll there.
+     */
+    function readHeadset() {
+      headsetAim = null;
+      if (!session.can.worldSpace || !game.resting || course.changing) return;
+      const pointer = session.pointer();
+      if (!pointer) return;
+      course.root.updateMatrixWorld();
+      const toHole = course.root.matrixWorld.clone().invert();
+      const origin = new THREE.Vector3().fromArray(pointer.origin).applyMatrix4(toHole);
+      const way = new THREE.Vector3().fromArray(pointer.direction).transformDirection(toHole);
+      const b = game.state().ball;
+      if (way.y > -1e-3) return;
+      const t = (b.y - origin.y) / way.y;
+      if (!(t > 0)) return;
+      const x = origin.x + way.x * t - b.x;
+      const z = origin.z + way.z * t - b.z;
+      const distance = Math.hypot(x, z);
+      if (distance < 0.03) return;
+      headsetAim = { direction: [x / distance, z / distance], strength: Math.max(0.03, strengthFor(distance * 1.05 + 0.02)) };
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+      if (placed) {
+        // The game waits while the course is out of its place or out of
+        // sight, and while the scorecard is open.
+        paused = !session.located(course.root) || session.tracking === 'lost' || !$('scorecard').hidden;
+        if (now - surroundingsAt > 500) {
+          surroundingsAt = now;
+          surroundings();
+        }
+        readHeadset();
+        if (!paused && !course.changing) game.step(delta);
+        hear(game.take());
+        course.fitShadow();
+        course.update(paused ? 0 : delta, { game, aim: !paused && !course.changing && $('hole-card').hidden ? shownAim() : null });
+        sounds.update(paused ? null : game.state());
+        showGame();
+      }
+
+      if (tracked) {
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { aim: guesses.hint('course') || gameHint() } : {
+          aim: !hit ? 'Point the camera at the floor.'
+            : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+          otherwise: `Put the outline where hole ${holeIndex + 1} should be.`,
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true, far: 200, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+
+      course = new Course(THREE);
+      course.root.visible = false;
+      course.show(holeIndex, { rise: false });
+      scene.add(course.root);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+
+      reticle = new THREE.Group();
+      outlines = HOLES.map((_, i) => {
+        const pair = { solid: holeOutline(THREE, i), dashed: holeOutline(THREE, i, { dashed: true }) };
+        reticle.add(pair.solid, pair.dashed);
+        return pair;
+      });
+      showOutline();
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(course.root) || session.scaleFrom === 'scene') return;
+        growth.to(course.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // Where the browser shows its AR without the page over it (a
+      // headset), the trigger puts the hole down, then putts where the
+      // controller points, and goes on to the next hole.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) place();
+        else if (!$('hole-card').hidden) nextHole();
+        else if (headsetAim) putt(headsetAim.direction, headsetAim.strength);
+        else putt();
+      });
+
+      // Fingers on the view: a tap puts the hole down; a press pulled back
+      // and let go putts. With a mouse (the made-up room) a drag that
+      // starts near the ball pulls it back, and elsewhere turns the view.
+      const stage = session.stage;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running) return;
+        press = { id: event.pointerId, type: event.pointerType, at: performance.now(), x: event.clientX, y: event.clientY };
+        if (!placed || !game.resting || course.changing || paused || !$('hole-card').hidden) return;
+        if (event.pointerType === 'mouse') {
+          const ball = ballOnStage();
+          if (!ball || Math.hypot(ball[0] - event.clientX, ball[1] - event.clientY) > MOUSE_NEAR_BALL_PX) return;
+        }
+        takeEvent(event);
+        pull = { id: event.pointerId, x: event.clientX, y: event.clientY, pixels: 0, strength: 0, direction: null };
+        sounds.wake();
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!pull || event.pointerId !== pull.id) return;
+        takeEvent(event);
+        pulled(event);
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        if (pull && event.pointerId === pull.id) {
+          takeEvent(event);
+          pulled(event);
+          const done = pull;
+          pull = null;
+          press = null;
+          if (done.pixels >= PULL_DEAD_PX && done.direction) {
+            aimDir = done.direction;
+            strength = Math.max(0.02, done.strength);
+            putt(done.direction, done.strength);
+          }
+          return;
+        }
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (!session.running || placed) return;
+        if (isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) place();
+      }, true);
+      stage.addEventListener('pointercancel', () => {
+        press = null;
+        pull = null;
+      }, true);
+
+      // Its getters kept as getters: a new game is made for every hole.
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get course() { return course; },
+        get game() { return game; },
+        scorecard: card,
+        sounds,
+        guesses,
+        /** Putts as a person would (for tests and the console): `direction` in the hole's axes, `strength` 0 to 1. */
+        putt: (direction, hard) => putt(direction, hard),
+        /** Plays hole `number` (1 to 9) where the course stands. */
+        playHole: (number) => {
+          holeIndex = Math.max(0, Math.min(HOLES.length - 1, number - 1));
+          hideCard();
+          game = new Golf({ hole: holeIndex });
+          resetAim();
+          surroundingsAt = 0;
+          course.show(holeIndex, { rise: false });
+          showGame();
+        },
+        nextHole,
+        golfNow: () => {
+          const state = game.state();
+          return {
+            placed,
+            sizedBy,
+            holds: placed && session.holds(course.root),
+            located: placed && session.located(course.root),
+            visible: course.root.visible,
+            root: course.root.position.toArray(),
+            turn: course.root.quaternion.toArray(),
+            scale: course.root.scale.x,
+            ring: reticle.visible ? reticle.position.toArray() : null,
+            assumed,
+            guess: !placed || !fromGuess ? null : guesses.waits(course.root) ? 'waiting' : 'set',
+            paused,
+            changing: course.changing,
+            aim: { direction: aimDir.slice(), strength, shown: shownAim() },
+            pulling: Boolean(pull && pull.pixels >= PULL_DEAD_PX),
+            ballInWorld: course.ballInWorld().toArray(),
+            round: round.slice(),
+            card: $('hole-card').hidden ? null : { title: $('card-title').textContent, words: $('card-words').textContent, news: $('card-news').hidden ? '' : $('card-news').textContent },
+            walls,
+            boxes,
+            drawn: course.state(),
+            ...state,
+          };
+        },
+      }));
+
+      // The soft room made, and everything the course draws made ready,
+      // behind the start screen, so that putting it down does not stand
+      // the page still.
+      const warmUp = () => {
+        try {
+          course.warmUp(renderer, scene, camera);
+        } catch {
+          // Made ready as it is first drawn, then.
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+
+    /** A button that acts at once when pressed and again and again while it is held; a click without a pointer (a key, a headset's panel) acts once. */
+    function repeating(button, act) {
+      let timer = null;
+      let pressed = false;
+      const stop = () => {
+        clearTimeout(timer);
+        timer = null;
+      };
+      button.addEventListener('pointerdown', (event) => {
+        if (button.disabled || event.button > 0) return;
+        pressed = true;
+        act();
+        stop();
+        const again = () => {
+          act();
+          timer = setTimeout(again, REPEAT_EVERY_MS);
+        };
+        timer = setTimeout(again, REPEAT_AFTER_MS);
+      });
+      for (const end of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) button.addEventListener(end, stop);
+      button.addEventListener('click', (event) => {
+        if (pressed) {
+          pressed = false;
+          return;
+        }
+        act();
+      });
+    }
+
+    repeating($('aim-left'), () => turnAim(TURN_STEP_DEG));
+    repeating($('aim-right'), () => turnAim(-TURN_STEP_DEG));
+    repeating($('softer-btn'), () => changeStrength(-STRENGTH_STEP));
+    repeating($('harder-btn'), () => changeStrength(STRENGTH_STEP));
+    $('putt-btn').addEventListener('click', () => putt());
+
+    $('place-btn').addEventListener('click', place);
+    $('next-btn').addEventListener('click', nextHole);
+    $('move-btn').addEventListener('click', () => {
+      if (course) takeUp();
+    });
+    $('scorecard-btn').addEventListener('click', openScorecard);
+    $('card-scorecard-btn').addEventListener('click', openScorecard);
+    $('scorecard-close').addEventListener('click', () => {
+      closeScorecard();
+      $('scorecard-btn').focus();
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.on = !sounds.on;
+      if (sounds.on) sounds.wake();
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+    $('forget-btn').addEventListener('click', () => {
+      const now = performance.now();
+      if (now > forgetArmed) {
+        forgetArmed = now + 4000;
+        setText('forget-btn', 'Press again to forget');
+        setTimeout(() => {
+          if (performance.now() >= forgetArmed) setText('forget-btn', 'Forget it');
+        }, 4100);
+        return;
+      }
+      forgetArmed = 0;
+      card.clear();
+      setText('forget-btn', 'Forgotten');
+      showScorecard();
+    });
+
+    // The keyboard: the arrows aim and set the strength, Space or Enter putts, Escape closes the scorecard.
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('scorecard').hidden) {
+        closeScorecard();
+        return;
+      }
+      if (!placed || isThePages(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
+      const keys = {
+        ArrowLeft: () => turnAim(TURN_STEP_DEG),
+        ArrowRight: () => turnAim(-TURN_STEP_DEG),
+        ArrowUp: () => changeStrength(STRENGTH_STEP),
+        ArrowDown: () => changeStrength(-STRENGTH_STEP),
+      };
+      if (keys[event.key]) {
+        // Taken before the made-up room walks with it.
+        event.preventDefault();
+        event.stopPropagation();
+        if (game.resting) keys[event.key]();
+      } else if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (!$('hole-card').hidden) nextHole();
+        else putt();
+      }
+    }, true);
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+    showScorecard();
+  </script>
+</body>
+</html>

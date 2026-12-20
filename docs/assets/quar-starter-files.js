@@ -5,7 +5,7 @@
 export const STARTER_FILES = [
  {
   "path": "index.html",
-  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>QUAR starter</title>\n  <style>\n    html { background: #130c22; color: #eef0ff; font: 17px/1.55 system-ui, sans-serif; }\n    body { max-width: 38rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }\n    h1 { font-size: 1.75rem; margin: 0 0 0.75rem; }\n    a { color: #cdb2f5; }\n    li { margin: 0.4rem 0; }\n    li a { display: inline-block; padding: 0.3rem 0; }\n    p { color: #d9d3e8; }\n    code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; color: #eef0ff; }\n  </style>\n</head>\n<body>\n  <h1>QUAR starter</h1>\n  <p>The finished page of each of the QUAR tutorials. Open one on a phone over HTTPS, or on this computer with <code>?tracking=preview</code> after its address to try it in a made-up room. README.txt says how to serve this folder.</p>\n  <ol>\n      <li><a href=\"first-page.html\">Your first AR page</a></li>\n      <li><a href=\"floors-and-tables.html\">Floors and tables</a></li>\n      <li><a href=\"model.html\">A model of your own</a></li>\n      <li><a href=\"gestures.html\">Move, turn and size with your fingers</a></li>\n      <li><a href=\"looking-real.html\">Looking like it's there</a></li>\n      <li><a href=\"walls.html\">Walls</a></li>\n      <li><a href=\"coaching-and-measuring.html\">Coaching, and real sizes</a></li>\n      <li><a href=\"coaching-of-your-own.html\">Coaching of your own</a></li>\n      <li><a href=\"portal.html\">A door to the sea</a></li>\n      <li><a href=\"qr-code.html\">A tower on a QR code</a></li>\n      <li><a href=\"picture.html\">A picture, or a label round a bottle</a></li>\n      <li><a href=\"photos-and-video.html\">Photos and video</a></li>\n      <li><a href=\"meadow.html\">Fast on a slow phone</a></li>\n      <li><a href=\"aframe.html\">The same in A-Frame</a></li>\n      <li><a href=\"engine.html\">The engine by itself</a></li>\n  </ol>\n  <p>The tutorials themselves: <a href=\"https://engine.quar.pro/tutorials/\">engine.quar.pro/tutorials</a></p>\n</body>\n</html>\n"
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>QUAR starter</title>\n  <style>\n    html { background: #130c22; color: #eef0ff; font: 17px/1.55 system-ui, sans-serif; }\n    body { max-width: 38rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }\n    h1 { font-size: 1.75rem; margin: 0 0 0.75rem; }\n    a { color: #cdb2f5; }\n    li { margin: 0.4rem 0; }\n    li a { display: inline-block; padding: 0.3rem 0; }\n    p { color: #d9d3e8; }\n    code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; color: #eef0ff; }\n  </style>\n</head>\n<body>\n  <h1>QUAR starter</h1>\n  <p>The finished page of each of the QUAR tutorials. Open one on a phone over HTTPS, or on this computer with <code>?tracking=preview</code> after its address to try it in a made-up room. README.txt says how to serve this folder.</p>\n  <ol>\n      <li><a href=\"first-page.html\">Your first AR page</a></li>\n      <li><a href=\"floors-and-tables.html\">Floors and tables</a></li>\n      <li><a href=\"model.html\">A model of your own</a></li>\n      <li><a href=\"gestures.html\">Move, turn and size with your fingers</a></li>\n      <li><a href=\"looking-real.html\">Looking like it's there</a></li>\n      <li><a href=\"walls.html\">Walls</a></li>\n      <li><a href=\"coaching-and-measuring.html\">Coaching, and real sizes</a></li>\n      <li><a href=\"coaching-of-your-own.html\">Coaching of your own</a></li>\n      <li><a href=\"portal.html\">A door to the sea</a></li>\n      <li><a href=\"golf.html\">A hole of mini golf</a></li>\n      <li><a href=\"qr-code.html\">A tower on a QR code</a></li>\n      <li><a href=\"picture.html\">A picture, or a label round a bottle</a></li>\n      <li><a href=\"photos-and-video.html\">Photos and video</a></li>\n      <li><a href=\"meadow.html\">Fast on a slow phone</a></li>\n      <li><a href=\"aframe.html\">The same in A-Frame</a></li>\n      <li><a href=\"engine.html\">The engine by itself</a></li>\n  </ol>\n  <p>The tutorials themselves: <a href=\"https://engine.quar.pro/tutorials/\">engine.quar.pro/tutorials</a></p>\n</body>\n</html>\n"
  },
  {
   "path": "first-page.html",
@@ -42,6 +42,10 @@ export const STARTER_FILES = [
  {
   "path": "portal.html",
   "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A door to the sea</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      bottom: calc(env(safe-area-inset-bottom) + 96px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #actions {\n      position: absolute; left: 0; right: 0;\n      bottom: calc(env(safe-area-inset-bottom) + 28px);\n      display: flex; justify-content: center; gap: 12px;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"hint\" hidden></p>\n      <div id=\"actions\" hidden>\n        <button id=\"place-btn\" type=\"button\" disabled>Place</button>\n        <button id=\"move-btn\" type=\"button\" hidden>Move</button>\n      </div>\n    </div>\n\n    <div id=\"start\">\n      <h1>A door to the sea</h1>\n      <p>Stand a doorway on the floor, then walk through it.</p>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import {\n      ARSession, preferenceFromAddress, threadFromAddress,\n    } from './quar/quar-sdk.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    // A stencil buffer: Three.js gives the canvas none unless asked.\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true, stencil: true,\n    });\n    // Materials may be cut off by planes of their own.\n    renderer.localClippingEnabled = true;\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2));\n    const sun = new THREE.DirectionalLight(0xffffff, 1.5);\n    sun.position.set(1, 3, 2);\n    scene.add(sun);\n    // The sea's haze, the colour of the water at the horizon. The fog\n    // is the scene's: what stands in the room is told not to take it\n    // (fog: false).\n    scene.fog = new THREE.FogExp2(0x3a93a5, 0.1);\n\n    // The ring that shows where the doorway would stand.\n    const ring = new THREE.Mesh(\n      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),\n      new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }),\n    );\n    ring.visible = false;\n    scene.add(ring);\n\n    // The doorway: 80 cm wide and 2 m high, in a frame. Its foot is\n    // at the group's origin, and its front faces +z.\n    const WIDE = 0.8;\n    const HIGH = 2.0;\n    const door = new THREE.Group();\n    const wood = new THREE.MeshStandardMaterial({\n      color: 0xe8dcc4, fog: false,\n    });\n    for (const [w, h, x, y] of [\n      [0.08, HIGH, -0.44, HIGH / 2],   // the left post\n      [0.08, HIGH, 0.44, HIGH / 2],    // the right post\n      [0.96, 0.08, 0, HIGH + 0.04],    // the head\n    ]) {\n      const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.12),\n        wood);\n      part.position.set(x, y, 0);\n      door.add(part);\n    }\n\n    // The doorway's mask: a box the size of the opening and 10 cm\n    // deep, behind it. It draws no colour and no depth: only a 1 into\n    // the stencil buffer, wherever its inside is seen. From in front,\n    // the inside of the box is seen through the opening, and only there.\n    const box = new THREE.BoxGeometry(WIDE, HIGH, 0.1);\n    box.translate(0, HIGH / 2, -0.05);\n    const mask = new THREE.Mesh(\n      box,\n      new THREE.MeshBasicMaterial({\n        side: THREE.BackSide, // its inside\n        colorWrite: false,\n        depthWrite: false,\n        stencilWrite: true,\n        stencilRef: 1,\n        stencilFunc: THREE.AlwaysStencilFunc,\n        stencilZPass: THREE.ReplaceStencilOp, // write the 1\n      }),\n    );\n    mask.renderOrder = 1; // after the frame, before the sea\n    door.add(mask);\n\n    // The sea, in a group drawn after the mask: a group's renderOrder\n    // counts for everything inside it.\n    const sea = new THREE.Group();\n    sea.renderOrder = 2;\n    door.add(sea);\n    // The plane the sea is cut off at.\n    const plane = new THREE.Plane();\n    const seaMaterials = [];\n\n    // A material of the sea: drawn only where the stencil holds a 1,\n    // and only beyond the plane.\n    function ofTheSea(material) {\n      material.stencilWrite = true; // turns the stencil test on\n      material.stencilRef = 1;\n      material.stencilFunc = THREE.EqualStencilFunc;\n      material.clippingPlanes = [plane];\n      seaMaterials.push(material);\n      return material;\n    }\n\n    // Water all round: a ball seen from inside, dark below, light above.\n    const ball = new THREE.SphereGeometry(30, 32, 16);\n    const deep = new THREE.Color(0x05324a);\n    const light = new THREE.Color(0x52c4d8);\n    const colours = [];\n    for (let i = 0; i < ball.attributes.position.count; i += 1) {\n      const up = ball.attributes.position.getY(i) / 30; // -1 to 1\n      const colour = deep.clone().lerp(light, (up + 1) / 2);\n      colours.push(colour.r, colour.g, colour.b);\n    }\n    ball.setAttribute('color',\n      new THREE.Float32BufferAttribute(colours, 3));\n    const water = new THREE.Mesh(ball, ofTheSea(\n      new THREE.MeshBasicMaterial({\n        vertexColors: true, side: THREE.BackSide,\n        depthWrite: false, fog: false,\n      }),\n    ));\n    water.renderOrder = -1; // first in the sea, behind everything in it\n    sea.add(water);\n\n    // Sand, pale under the water, with rocks and kelp on it, behind\n    // the doorway and round it.\n    const sand = new THREE.Mesh(\n      new THREE.CircleGeometry(25, 48).rotateX(-Math.PI / 2),\n      ofTheSea(new THREE.MeshStandardMaterial({ color: 0x9ccbbf })),\n    );\n    sea.add(sand);\n    const stone = ofTheSea(new THREE.MeshStandardMaterial({\n      color: 0x4d6f6c, flatShading: true,\n    }));\n    for (const [x, z, size] of [[-1.1, -2.4, 0.45], [1.4, -3.2, 0.6],\n      [0.2, -6.4, 0.9], [-2.4, -4.6, 0.8], [2.1, 1.8, 0.6],\n      [-2.8, 0.8, 0.7], [3.0, -0.6, 0.8]]) {\n      const rock = new THREE.Mesh(\n        new THREE.DodecahedronGeometry(size, 1), stone);\n      rock.position.set(x, size * 0.2, z);\n      rock.scale.y = 0.6;\n      sea.add(rock);\n    }\n    const kelp = [];\n    const green = ofTheSea(new THREE.MeshStandardMaterial({\n      color: 0x4f8a3c, side: THREE.DoubleSide,\n    }));\n    for (const [x, z, high] of [[-1.4, -2.0, 2.4], [-0.8, -2.7, 2.0],\n      [1.7, -2.4, 2.6], [1.9, -3.0, 2.2], [-1.9, 1.4, 2.5],\n      [2.6, 0.6, 2.2], [-2.6, -1.2, 2.8]]) {\n      const blade = new THREE.Mesh(\n        new THREE.PlaneGeometry(0.12, high).translate(0, high / 2, 0),\n        green);\n      blade.position.set(x, 0, z);\n      sea.add(blade);\n      kelp.push(blade);\n    }\n\n    // Fish swimming round behind the doorway: a body and a tail each,\n    // the tail a child of the body. (Meshes, not groups: a group\n    // inside the sea would start a renderOrder of its own.)\n    const body = new THREE.SphereGeometry(0.1, 16, 8)\n      .scale(0.35, 0.6, 1.4);\n    const tail = new THREE.ConeGeometry(0.06, 0.1, 4)\n      .rotateX(Math.PI / 2).scale(0.25, 1, 1).translate(0, 0, -0.17);\n    const scales = ofTheSea(new THREE.MeshStandardMaterial({\n      color: 0xf2a03d, roughness: 0.4,\n    }));\n    const fish = [];\n    for (let i = 0; i < 12; i += 1) {\n      const one = new THREE.Mesh(body, scales);\n      one.add(new THREE.Mesh(tail, scales));\n      sea.add(one);\n      fish.push(one);\n    }\n\n    function swim(seconds) {\n      fish.forEach((one, i) => {\n        const a = seconds * 0.35 + i * 0.2;\n        const r = 1.6 + 0.25 * Math.sin(i * 2.3);\n        one.position.set(\n          0.3 + r * Math.cos(a),\n          1.1 + 0.35 * Math.sin(i * 1.7),\n          -4.4 + r * Math.sin(a),\n        );\n        // Facing the way it swims: round the ring.\n        one.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a));\n      });\n      kelp.forEach((blade, i) => {\n        blade.rotation.z = 0.12 * Math.sin(seconds * 0.8 + i);\n      });\n    }\n\n    const session = await ARSession.create({\n      renderer, scene, camera,\n      stage: $('stage'),\n      engine: async () => {\n        const engine = await import('./quar/pkg/quar_engine.js');\n        await engine.default({\n          module_or_path: './quar/pkg/quar_engine_bg.wasm',\n        });\n        return engine;\n      },\n      engineWorker: './quar/quar-engine-worker.js',\n      prefer: preferenceFromAddress(),\n      engineThread: threadFromAddress(),\n      // On the engine, sizes by the phone held 1.4 m above the floor.\n      phoneHeight: 1.4,\n    });\n\n    // Which side of the door the camera is on, in the door's own\n    // coordinates: in front of it z is more than 0, behind it less.\n    let inside = false; // in the sea\n    let last = null; // where the camera was a frame ago\n    const eye = new THREE.Vector3();\n\n    function cross() {\n      door.updateWorldMatrix(true, false);\n      door.worldToLocal(camera.getWorldPosition(eye));\n      if (last !== null && (last.z > 0) !== (eye.z > 0)) {\n        // Where it passed the door's plane: in the opening?\n        const f = last.z / (last.z - eye.z);\n        const x = last.x + (eye.x - last.x) * f;\n        const y = last.y + (eye.y - last.y) * f;\n        if (Math.abs(x) < WIDE / 2 && y > 0 && y < HIGH) {\n          inside = eye.z < 0; // through from the front: into the sea\n        }\n      }\n      last = eye.clone();\n    }\n\n    const UP = new THREE.Vector3(0, 1, 0);\n\n    // The mask, the sea's stencil test and its plane, for the side\n    // the camera is on.\n    function setSides() {\n      // In the sea, the mask is in front of the door's plane.\n      mask.scale.z = inside ? -1 : 1;\n      // Behind the door, in the room: no doorway and no sea.\n      mask.visible = inside || eye.z > 0;\n      sea.visible = mask.visible;\n      for (const material of seaMaterials) {\n        material.stencilFunc = inside\n          ? THREE.NotEqualStencilFunc // everywhere but the doorway\n          : THREE.EqualStencilFunc; // only in the doorway\n      }\n      if (inside) {\n        plane.set(UP, 1e6); // far below: nothing is cut off\n      } else {\n        // Cut off at the door's plane; kept behind it.\n        const back = new THREE.Vector3(0, 0, -1)\n          .transformDirection(door.matrixWorld);\n        const at = door.getWorldPosition(new THREE.Vector3());\n        plane.setFromNormalAndCoplanarPoint(back, at);\n      }\n    }\n\n    let hit = null; // where the doorway would stand, or null\n    let placed = false;\n\n    session.onFrame(() => {\n      if (placed) {\n        cross();\n        setSides();\n        swim(performance.now() / 1000);\n      } else {\n        const landing = session.hitTest();\n        hit = landing && !landing.upright ? landing : null;\n        ring.visible = hit !== null;\n        if (hit) ring.position.fromArray(hit.position);\n      }\n      $('place-btn').disabled = hit === null;\n      showHint();\n    });\n\n    function showHint() {\n      let words = '';\n      if (!placed) {\n        if (hit === null) {\n          words = 'Point at the floor and move the phone slowly '\n            + 'from side to side.';\n        }\n      } else if (inside) {\n        words = 'You are in the sea. Turn round: the room is through '\n          + 'the doorway. Walk back through it to leave.';\n      } else if (eye.z > 0) {\n        words = 'Walk through the doorway into the sea.';\n      } else {\n        words = 'This is the back of the doorway. Go round to its front.';\n      }\n      if ($('hint').textContent !== words) $('hint').textContent = words;\n      $('hint').hidden = words === '';\n    }\n\n    function place() {\n      if (!session.running || hit === null || placed) return;\n      door.position.fromArray(hit.position);\n      // Turned about the vertical so that its front faces the person:\n      // back along the way the camera looks and the way the top of the\n      // screen points, together. Looking straight down at the floor,\n      // the first says nothing, and the second says it all.\n      const turn = camera.getWorldQuaternion(new THREE.Quaternion());\n      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);\n      door.rotation.set(0, Math.atan2(-away.x, -away.z), 0);\n      scene.add(door); // in the scene itself, not inside a group\n      session.hold(door); // kept there as the tracking corrects itself\n      placed = true;\n      inside = false;\n      last = null;\n      ring.visible = false;\n      $('place-btn').hidden = true;\n      $('move-btn').hidden = false;\n    }\n\n    function takeUp() {\n      if (placed) {\n        session.release(door);\n        scene.remove(door);\n      }\n      placed = false;\n      inside = false;\n      hit = null;\n      $('place-btn').hidden = false;\n      $('move-btn').hidden = true;\n    }\n\n    $('place-btn').addEventListener('click', place);\n    $('move-btn').addEventListener('click', takeUp);\n    // A new world: where the doorway stood means nothing.\n    session.onReset(takeUp);\n    // Where the browser's AR hides the page (a headset), a tap or a\n    // trigger pull on the view places the doorway.\n    session.onSelect(() => {\n      if (!session.can.overlay) place();\n    });\n\n    window.ar = {\n      THREE, renderer, scene, camera, session, door, mask, sea,\n      seaMaterials,\n      sides: () => ({ placed, inside, eye: eye.toArray() }),\n    };\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        await session.start(); // first, while the tap still counts\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n      $('actions').hidden = false;\n    });\n    $('start-btn').disabled = false;\n\n    session.onEnd(() => {\n      takeUp();\n      $('start').hidden = false;\n      $('actions').hidden = true;\n      $('hint').hidden = true;\n      $('start-btn').disabled = false;\n    });\n    session.onError((err) => {\n      console.error(err);\n      $('hint').textContent = 'Tracking stopped. Reload to start.';\n      $('hint').hidden = false;\n    });\n  </script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "golf.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A hole of mini golf</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      top: calc(env(safe-area-inset-top) + 16px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #actions {\n      position: absolute; left: 0; right: 0;\n      bottom: calc(env(safe-area-inset-bottom) + 28px);\n      display: flex; flex-wrap: wrap; justify-content: center;\n      gap: 12px;\n    }\n    #aim {\n      flex-basis: 100%;\n      display: flex; justify-content: center; gap: 8px;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    #aim button { padding: 12px 16px; min-width: 48px; }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"hint\" hidden></p>\n      <div id=\"actions\" hidden>\n        <div id=\"aim\" role=\"group\" aria-label=\"Aim and putt\" hidden>\n          <button id=\"left-btn\" type=\"button\"\n            aria-label=\"Aim left\">&larr;</button>\n          <button id=\"softer-btn\" type=\"button\"\n            aria-label=\"Softer\">&minus;</button>\n          <button id=\"putt-btn\" type=\"button\">Putt</button>\n          <button id=\"harder-btn\" type=\"button\"\n            aria-label=\"Harder\">+</button>\n          <button id=\"right-btn\" type=\"button\"\n            aria-label=\"Aim right\">&rarr;</button>\n        </div>\n        <button id=\"place-btn\" type=\"button\" disabled>Place</button>\n        <button id=\"again-btn\" type=\"button\" hidden>Again</button>\n        <button id=\"move-btn\" type=\"button\" hidden>Move</button>\n      </div>\n    </div>\n\n    <div id=\"start\">\n      <h1>A hole of mini golf</h1>\n      <p>Put a hole on the floor, then putt the ball into its cup.</p>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import {\n      ARSession, preferenceFromAddress, threadFromAddress, takeEvent,\n    } from './quar/quar-sdk.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true,\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    // Shadows on: the hole casts its own on the real floor.\n    renderer.shadowMap.enabled = true;\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));\n\n    // The ring that shows where the hole's tee would go.\n    const ring = new THREE.Mesh(\n      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),\n      new THREE.MeshBasicMaterial({ color: 0xffffff }),\n    );\n    ring.visible = false;\n    scene.add(ring);\n\n    // The hole, in metres. Its tee is at the group's origin, and its\n    // cup 1.3 m ahead, along -z. The felt is 2 cm thick.\n    const WIDE = 0.5;\n    const BACK = 0.15; // the felt behind the tee\n    const AHEAD = 1.45; // from the tee to the felt's far end\n    const FELT = 0.02;\n    const CUP = { x: 0, z: -1.3, radius: 0.054 };\n    const BALL = 0.02135; // a golf ball's radius\n    const hole = new THREE.Group();\n\n    // The felt: a rectangle with a round hole cut in it for the cup,\n    // made 2 cm thick. A shape is drawn in x and y; turned to lie\n    // flat, its y runs along -z, and its thickness up.\n    const felt = new THREE.Shape();\n    felt.moveTo(-WIDE / 2, -BACK);\n    felt.lineTo(WIDE / 2, -BACK);\n    felt.lineTo(WIDE / 2, AHEAD);\n    felt.lineTo(-WIDE / 2, AHEAD);\n    felt.closePath();\n    felt.holes.push(new THREE.Path()\n      .absarc(CUP.x, -CUP.z, CUP.radius, 0, Math.PI * 2, true));\n    const green = new THREE.Mesh(\n      new THREE.ExtrudeGeometry(felt, {\n        depth: FELT, bevelEnabled: false, curveSegments: 32,\n      }).rotateX(-Math.PI / 2),\n      new THREE.MeshStandardMaterial({\n        color: 0x2f9e4f, roughness: 1,\n      }),\n    );\n    green.receiveShadow = true;\n    hole.add(green);\n\n    // The cup goes 10 cm down, below the floor. It is seen only\n    // through its hole in the felt: the felt hides the rest of it.\n    const DEEP = 0.1;\n    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d1c });\n    const wall = new THREE.Mesh(\n      new THREE.CylinderGeometry(CUP.radius, CUP.radius, DEEP, 32, 1,\n        true), // open at both ends\n      dark.clone(),\n    );\n    wall.material.side = THREE.BackSide; // its inside\n    wall.position.set(CUP.x, FELT - DEEP / 2, CUP.z);\n    const bottom = new THREE.Mesh(\n      new THREE.CircleGeometry(CUP.radius, 32).rotateX(-Math.PI / 2),\n      dark,\n    );\n    bottom.position.set(CUP.x, FELT - DEEP, CUP.z);\n    hole.add(wall, bottom);\n\n    // The rails round the felt and a block across the middle: boxes\n    // of wood 6 cm high, each given by its corners on the floor,\n    // [x0, z0, x1, z1]. The ball bounces off them all alike.\n    const RAIL = 0.03;\n    const HIGH = 0.06;\n    const BOXES = [\n      // the rails: left, right, the far end, behind the tee\n      [-WIDE / 2 - RAIL, -AHEAD - RAIL, -WIDE / 2, BACK + RAIL],\n      [WIDE / 2, -AHEAD - RAIL, WIDE / 2 + RAIL, BACK + RAIL],\n      [-WIDE / 2, -AHEAD - RAIL, WIDE / 2, -AHEAD],\n      [-WIDE / 2, BACK, WIDE / 2, BACK + RAIL],\n      // the block across the middle\n      [-0.1, -0.75, 0.1, -0.65],\n    ];\n    const wood = new THREE.MeshStandardMaterial({\n      color: 0xc8935a, roughness: 0.7,\n    });\n    for (const [x0, z0, x1, z1] of BOXES) {\n      const box = new THREE.Mesh(\n        new THREE.BoxGeometry(x1 - x0, HIGH, z1 - z0), wood);\n      box.position.set((x0 + x1) / 2, HIGH / 2, (z0 + z1) / 2);\n      box.castShadow = true;\n      box.receiveShadow = true;\n      hole.add(box);\n    }\n\n    // A pennant on the far rail, behind the cup.\n    const post = new THREE.Mesh(\n      new THREE.CylinderGeometry(0.004, 0.004, 0.25, 8),\n      new THREE.MeshStandardMaterial({ color: 0xeeeeee }),\n    );\n    post.position.set(0, HIGH + 0.125, -AHEAD - RAIL / 2);\n    const pennant = new THREE.Mesh(\n      new THREE.ShapeGeometry(new THREE.Shape([\n        new THREE.Vector2(0, 0), new THREE.Vector2(0.09, -0.03),\n        new THREE.Vector2(0, -0.06),\n      ])),\n      new THREE.MeshStandardMaterial({\n        color: 0xe0393e, side: THREE.DoubleSide,\n      }),\n    );\n    pennant.position.y = 0.125; // at the top of the post\n    post.add(pennant);\n    post.castShadow = true;\n    pennant.castShadow = true;\n    hole.add(post);\n\n    // The hole's own light, which casts its shadows: a child of the\n    // hole, so that the light and the shadows go where it goes.\n    const sun = new THREE.DirectionalLight(0xffffff, 2);\n    sun.position.set(0.6, 2, 0.4);\n    sun.target.position.set(0, 0, -0.65);\n    sun.castShadow = true;\n    sun.shadow.mapSize.set(1024, 1024);\n    Object.assign(sun.shadow.camera, {\n      left: -1, right: 1, top: 1, bottom: -1, near: 0.5, far: 4,\n    });\n    hole.add(sun, sun.target);\n    // On the real floor, only the hole's shadow is drawn.\n    const shade = new THREE.Mesh(\n      new THREE.PlaneGeometry(2.4, 3).rotateX(-Math.PI / 2),\n      new THREE.ShadowMaterial({ opacity: 0.3 }),\n    );\n    shade.position.set(0, 0.001, -0.65);\n    shade.receiveShadow = true;\n    hole.add(shade);\n\n    const ball = new THREE.Mesh(\n      new THREE.SphereGeometry(BALL, 24, 16),\n      new THREE.MeshStandardMaterial({\n        color: 0xffffff, roughness: 0.3,\n      }),\n    );\n    ball.castShadow = true;\n    hole.add(ball);\n    // Where the ball is on the felt, in the hole's own axes, and how\n    // fast it rolls: metres, and metres a second.\n    const roll = { x: 0, z: 0, vx: 0, vz: 0 };\n    let strokes = 0;\n    let holed = false;\n    let sunk = 0; // how far it has dropped into the cup, 0 to 1\n    const moving = () => roll.vx !== 0 || roll.vz !== 0;\n\n    // The felt slows a rolling ball by the same amount each second;\n    // the rails and the block keep 70% of its speed into them; and a\n    // ball slower than 1.3 m/s over the cup drops in. Worked out in\n    // steps of 1/240 s, so that a fast ball cannot pass through a\n    // rail between two frames.\n    const SLOWING = 0.55; // m/s taken away each second\n    const KEEPS = 0.7;\n    const DROPS_BELOW = 1.3;\n    const STEP = 1 / 240;\n\n    function rollOn(seconds) {\n      for (let t = 0; t < seconds && !holed; t += STEP) {\n        const speed = Math.hypot(roll.vx, roll.vz);\n        if (speed === 0) return;\n        const slower = Math.max(0, speed - SLOWING * STEP) / speed;\n        roll.vx *= slower;\n        roll.vz *= slower;\n        roll.x += roll.vx * STEP;\n        roll.z += roll.vz * STEP;\n        for (const box of BOXES) bounceOff(box);\n        const off = Math.hypot(roll.x - CUP.x, roll.z - CUP.z);\n        if (off < CUP.radius && speed < DROPS_BELOW) holed = true;\n      }\n    }\n\n    // A box pushes the ball out of itself, from the point of the box\n    // nearest the ball's middle, where that is nearer than the ball's\n    // radius. The speed into the box is turned back, 70% of it kept;\n    // along the box, the ball rolls on.\n    function bounceOff([x0, z0, x1, z1]) {\n      const nx = Math.min(Math.max(roll.x, x0), x1);\n      const nz = Math.min(Math.max(roll.z, z0), z1);\n      const apart = Math.hypot(roll.x - nx, roll.z - nz);\n      if (apart >= BALL || apart === 0) return;\n      const ux = (roll.x - nx) / apart; // out of the box\n      const uz = (roll.z - nz) / apart;\n      roll.x = nx + ux * BALL;\n      roll.z = nz + uz * BALL;\n      const into = roll.vx * ux + roll.vz * uz;\n      if (into < 0) {\n        roll.vx -= (1 + KEEPS) * into * ux;\n        roll.vz -= (1 + KEEPS) * into * uz;\n      }\n    }\n\n    // Each frame: the ball rolled on and drawn where it is. In the\n    // cup, it goes to the cup's middle and drops in, in 0.25 s.\n    function showBall(seconds) {\n      rollOn(Math.min(seconds, 0.1)); // a long pause counts as 0.1 s\n      if (holed) sunk = Math.min(1, sunk + seconds * 4);\n      ball.position.set(\n        roll.x + (CUP.x - roll.x) * sunk,\n        FELT + BALL - DEEP * sunk,\n        roll.z + (CUP.z - roll.z) * sunk,\n      );\n    }\n\n    // The aim: a way (an angle about up, 0 straight along -z) and a\n    // strength from 0 to 1, drawn as a line from the ball, longer and\n    // redder the harder the putt.\n    const aim = { angle: 0, strength: 0.5 };\n    const line = new THREE.Mesh(\n      new THREE.BoxGeometry(0.006, 0.002, 1).translate(0, 0, -0.5),\n      new THREE.MeshBasicMaterial({ color: 0xffffff }),\n    );\n    hole.add(line);\n\n    function showAim(shown) {\n      line.visible = shown;\n      line.position.set(roll.x, FELT + 0.002, roll.z);\n      line.rotation.y = aim.angle;\n      line.scale.z = 0.1 + 0.6 * aim.strength;\n      const left = 1 - aim.strength;\n      line.material.color.setRGB(1, left, left);\n      const words = `Putt ${Math.round(aim.strength * 100)}%`;\n      if ($('putt-btn').textContent !== words) {\n        $('putt-btn').textContent = words;\n      }\n    }\n\n    // The hardest putt rolls 5.7 m on the felt, the softest 1 cm.\n    const SOFTEST = 0.1; // m/s\n    const HARDEST = 2.5;\n\n    function putt() {\n      if (!placed || holed || moving()) return;\n      const speed = SOFTEST + (HARDEST - SOFTEST) * aim.strength;\n      roll.vx = -Math.sin(aim.angle) * speed;\n      roll.vz = -Math.cos(aim.angle) * speed;\n      strokes += 1;\n    }\n\n    const session = await ARSession.create({\n      renderer, scene, camera,\n      stage: $('stage'),\n      engine: async () => {\n        const engine = await import('./quar/pkg/quar_engine.js');\n        await engine.default({\n          module_or_path: './quar/pkg/quar_engine_bg.wasm',\n        });\n        return engine;\n      },\n      engineWorker: './quar/quar-engine-worker.js',\n      prefer: preferenceFromAddress(),\n      engineThread: threadFromAddress(),\n      // On the engine, sizes by the phone held 1.4 m above the floor.\n      phoneHeight: 1.4,\n    });\n\n    // Where a point of the page meets the ball's level on the felt,\n    // in the hole's own axes ([x, z]), along the line of sight\n    // through it; or null.\n    const toHole = new THREE.Matrix4();\n\n    function onTheFelt(clientX, clientY) {\n      const r = session.stage.getBoundingClientRect();\n      const sight = session.lineOfSight(\n        (clientX - r.left) / r.width, (clientY - r.top) / r.height);\n      if (!sight) return null;\n      toHole.copy(hole.matrixWorld).invert();\n      const from = new THREE.Vector3().fromArray(sight.origin)\n        .applyMatrix4(toHole);\n      const way = new THREE.Vector3().fromArray(sight.direction)\n        .transformDirection(toHole);\n      const t = (FELT + BALL - from.y) / way.y;\n      if (!(t > 0)) return null;\n      return [from.x + way.x * t, from.z + way.z * t];\n    }\n\n    // Where the ball is seen on the page, in its pixels; or null.\n    function ballOnThePage() {\n      const seen = session.seenAt(\n        ball.getWorldPosition(new THREE.Vector3()).toArray());\n      if (!seen) return null;\n      const r = session.stage.getBoundingClientRect();\n      return [r.left + seen[0] * r.width, r.top + seen[1] * r.height];\n    }\n\n    // A press on the ball (within 60 px of it), and a pull: the ball\n    // is aimed the other way, as hard as the pull is long, in full\n    // at 40% of the screen's shorter side. Letting go putts; let go\n    // within 12 px of where it began, it does not.\n    const stage = $('stage');\n    let pull = null; // { id, x, y } while a finger or the mouse pulls\n\n    stage.addEventListener('pointerdown', (event) => {\n      if (!placed || holed || moving() || pull) return;\n      if (event.target.closest('button')) return; // the page's own\n      const at = ballOnThePage();\n      if (!at) return;\n      const off = Math.hypot(event.clientX - at[0],\n        event.clientY - at[1]);\n      if (off > 60) return;\n      takeEvent(event); // the made-up room does not turn for it\n      pull = {\n        id: event.pointerId, x: event.clientX, y: event.clientY,\n      };\n      stage.setPointerCapture(event.pointerId);\n    }, { capture: true });\n\n    stage.addEventListener('pointermove', (event) => {\n      if (!pull || event.pointerId !== pull.id) return;\n      const r = stage.getBoundingClientRect();\n      const full = 0.4 * Math.min(r.width, r.height);\n      const length = Math.hypot(event.clientX - pull.x,\n        event.clientY - pull.y);\n      aim.strength = Math.min(1, length / full);\n      // The way: from where the pull is now to where it began, both\n      // on the felt.\n      const now = onTheFelt(event.clientX, event.clientY);\n      const began = onTheFelt(pull.x, pull.y);\n      if (!now || !began) return;\n      const dx = began[0] - now[0];\n      const dz = began[1] - now[1];\n      if (Math.hypot(dx, dz) > 1e-4) aim.angle = Math.atan2(-dx, -dz);\n    }, { capture: true });\n\n    function letGo(event, putting) {\n      if (!pull || event.pointerId !== pull.id) return;\n      const length = Math.hypot(event.clientX - pull.x,\n        event.clientY - pull.y);\n      pull = null;\n      if (putting && length > 12) putt();\n    }\n    stage.addEventListener('pointerup', (event) => letGo(event, true),\n      { capture: true });\n    stage.addEventListener('pointercancel',\n      (event) => letGo(event, false), { capture: true });\n\n    // The same without a pull: the aim turned 2 degrees a press, the\n    // strength 5% a press, and the putt. Left and right are as seen\n    // from where the phone is: looking back at the tee from beyond\n    // the ball, they are the other way round.\n    const turn = new THREE.Quaternion();\n\n    function turnAim(degrees) {\n      // The way the camera looks, in the hole's axes.\n      const look = new THREE.Vector3(0, 0, -1)\n        .applyQuaternion(camera.getWorldQuaternion(turn))\n        .applyQuaternion(hole.getWorldQuaternion(turn).invert());\n      const along = -Math.sin(aim.angle) * look.x\n        - Math.cos(aim.angle) * look.z;\n      const sign = along < 0 ? -1 : 1;\n      aim.angle += (sign * degrees * Math.PI) / 180;\n    }\n\n    $('left-btn').addEventListener('click', () => turnAim(2));\n    $('right-btn').addEventListener('click', () => turnAim(-2));\n    $('softer-btn').addEventListener('click', () => {\n      aim.strength = Math.max(0, aim.strength - 0.05);\n    });\n    $('harder-btn').addEventListener('click', () => {\n      aim.strength = Math.min(1, aim.strength + 0.05);\n    });\n    $('putt-btn').addEventListener('click', putt);\n\n    let hit = null; // where the tee would go, or null\n    let placed = false;\n\n    function place() {\n      if (!session.running || hit === null || placed) return;\n      hole.position.fromArray(hit.position);\n      // Turned about the vertical so that the tee is towards the\n      // person and the cup away: along the way the camera looks and\n      // the way the top of the screen points, together.\n      const facing = camera.getWorldQuaternion(turn);\n      const away = new THREE.Vector3(0, 1, -1)\n        .applyQuaternion(facing);\n      hole.rotation.set(0, Math.atan2(-away.x, -away.z), 0);\n      hole.scale.setScalar(1);\n      scene.add(hole); // in the scene itself, not inside a group\n      session.hold(hole); // kept there as tracking corrects itself\n      placed = true;\n      again();\n      ring.visible = false;\n      $('place-btn').hidden = true;\n      $('move-btn').hidden = false;\n    }\n\n    // The ball back on the tee, aimed straight ahead.\n    function again() {\n      Object.assign(roll, { x: 0, z: 0, vx: 0, vz: 0 });\n      Object.assign(aim, { angle: 0, strength: 0.5 });\n      strokes = 0;\n      holed = false;\n      sunk = 0;\n    }\n\n    function takeUp() {\n      if (placed) {\n        session.release(hole);\n        scene.remove(hole);\n      }\n      placed = false;\n      pull = null;\n      hit = null;\n      $('place-btn').hidden = false;\n      $('move-btn').hidden = true;\n    }\n\n    // The world made larger or smaller (sized by the phone's height\n    // once the floor is found, then put in metres from the phone's\n    // motion): the session has made the hole as much larger, to keep\n    // its size against the room. A hole has a real size: it goes back\n    // to it, about its tee.\n    session.onRescale(() => {\n      if (placed) hole.scale.setScalar(1);\n    });\n\n    session.onFrame((frame) => {\n      if (placed) {\n        showBall(frame.delta);\n        showAim(!holed && !moving());\n      } else {\n        const landing = session.hitTest();\n        hit = landing && !landing.upright ? landing : null;\n        ring.visible = hit !== null;\n        if (hit) ring.position.fromArray(hit.position);\n      }\n      $('place-btn').disabled = hit === null;\n      $('aim').hidden = !placed || holed;\n      $('again-btn').hidden = !holed;\n      for (const button of $('aim').querySelectorAll('button')) {\n        button.disabled = moving();\n      }\n      showHint();\n    });\n\n    function showHint() {\n      let words = '';\n      if (!placed) {\n        words = hit === null\n          ? 'Point at the floor and move the phone slowly '\n            + 'from side to side.'\n          : 'Place the hole: its tee goes where the ring is.';\n      } else if (holed) {\n        words = strokes === 1\n          ? 'A hole in one!'\n          : `In the cup in ${strokes} strokes.`;\n      } else if (pull) {\n        words = 'Let go to putt. Pull further for a harder putt.';\n      } else if (strokes === 0 && !moving()) {\n        words = 'Press the ball and pull back, away from where it '\n          + 'should go, then let go. The block is in the way: bank '\n          + 'the ball off a rail.';\n      } else if (!moving()) {\n        words = `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'} `\n          + 'so far. Putt again from where the ball lies.';\n      }\n      if ($('hint').textContent !== words) {\n        $('hint').textContent = words;\n      }\n      $('hint').hidden = words === '';\n    }\n\n    $('place-btn').addEventListener('click', place);\n    $('again-btn').addEventListener('click', again);\n    $('move-btn').addEventListener('click', takeUp);\n    // A new world: where the hole stood means nothing.\n    session.onReset(takeUp);\n    // Where the browser's AR hides the page (a headset), a trigger\n    // pull places the hole, then putts as aimed.\n    session.onSelect(() => {\n      if (session.can.overlay) return;\n      if (placed) putt();\n      else place();\n    });\n\n    window.ar = {\n      THREE, renderer, scene, camera, session, hole, ball, aim,\n      golf: () => ({\n        placed, holed, strokes, moving: moving(), pulling: !!pull,\n        roll: { ...roll }, aim: { ...aim },\n      }),\n    };\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        await session.start(); // first, while the tap still counts\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n      $('actions').hidden = false;\n    });\n    $('start-btn').disabled = false;\n\n    session.onEnd(() => {\n      takeUp();\n      $('start').hidden = false;\n      $('actions').hidden = true;\n      $('hint').hidden = true;\n      $('start-btn').disabled = false;\n    });\n    session.onError((err) => {\n      console.error(err);\n      $('hint').textContent = 'Tracking stopped. Reload to start.';\n      $('hint').hidden = false;\n    });\n  </script>\n</body>\n</html>\n"
  },
  {
   "path": "qr-code.html",
@@ -189,7 +193,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=5f88016b55"
+  "url": "../assets/quar-sdk.js?v=77522b989e"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -197,11 +201,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=5f88016b55"
+  "url": "../pkg/quar_engine.js?v=77522b989e"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=5f88016b55"
+  "url": "../pkg/quar_engine_bg.wasm?v=77522b989e"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -209,7 +213,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=5f88016b55"
+  "url": "../assets/vendor/three.module.min.js?v=77522b989e"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -217,7 +221,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=5f88016b55"
+  "url": "../assets/vendor/aframe.min.js?v=77522b989e"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -225,11 +229,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=5f88016b55"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=77522b989e"
  },
  {
   "path": "vendor/RoomEnvironment.min.js",
-  "url": "../assets/vendor/RoomEnvironment.min.js?v=5f88016b55"
+  "url": "../assets/vendor/RoomEnvironment.min.js?v=77522b989e"
  },
  {
   "path": "picture.jpg",
@@ -267,7 +271,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=5f88016b55"
+  "url": "../assets/vendor/three.module.min.js?v=77522b989e"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -275,7 +279,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=5f88016b55"
+  "url": "../assets/quar-face.js?v=77522b989e"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -283,7 +287,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=5f88016b55"
+  "url": "../assets/quar-hands.js?v=77522b989e"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -345,7 +349,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=5f88016b55"
+  "url": "../assets/quar-sdk.js?v=77522b989e"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -353,11 +357,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=5f88016b55"
+  "url": "../pkg/quar_engine.js?v=77522b989e"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=5f88016b55"
+  "url": "../pkg/quar_engine_bg.wasm?v=77522b989e"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -365,7 +369,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=5f88016b55"
+  "url": "../assets/vendor/three.module.min.js?v=77522b989e"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -373,7 +377,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=5f88016b55"
+  "url": "../assets/quar-sky.js?v=77522b989e"
  },
  {
   "path": "quar/quar-sky.d.ts",
@@ -427,7 +431,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=5f88016b55"
+  "url": "../assets/quar-sdk.js?v=77522b989e"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -435,11 +439,11 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=5f88016b55"
+  "url": "../pkg/quar_engine.js?v=77522b989e"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=5f88016b55"
+  "url": "../pkg/quar_engine_bg.wasm?v=77522b989e"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -447,7 +451,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=5f88016b55"
+  "url": "../assets/vendor/three.module.min.js?v=77522b989e"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -455,7 +459,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/Pass.min.js",
-  "url": "../assets/vendor/Pass.min.js?v=5f88016b55"
+  "url": "../assets/vendor/Pass.min.js?v=77522b989e"
  },
  {
   "path": "vendor/spark/2.4.0/spark.module.min.js",
@@ -537,7 +541,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/load.js",
-  "url": "../assets/quar-engine/load.js?v=5f88016b55"
+  "url": "../assets/quar-engine/load.js?v=77522b989e"
  },
  {
   "path": "quar-engine/load.d.ts",
@@ -545,11 +549,11 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/worker.js",
-  "url": "../assets/quar-engine/worker.js?v=5f88016b55"
+  "url": "../assets/quar-engine/worker.js?v=77522b989e"
  },
  {
   "path": "quar-engine/dist/quar-sdk.esm.js",
-  "url": "../assets/quar-engine/quar-sdk.esm.js?v=5f88016b55"
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=77522b989e"
  },
  {
   "path": "quar-engine/dist/quar-sdk.d.ts",
@@ -557,7 +561,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/dist/quar-react.js",
-  "url": "../assets/quar-engine/quar-react.js?v=5f88016b55"
+  "url": "../assets/quar-engine/quar-react.js?v=77522b989e"
  },
  {
   "path": "quar-engine/dist/quar-react.d.ts",
@@ -565,7 +569,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=5f88016b55"
+  "url": "../pkg/quar_engine.js?v=77522b989e"
  },
  {
   "path": "quar-engine/engine/quar_engine.d.ts",
@@ -573,7 +577,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=5f88016b55"
+  "url": "../pkg/quar_engine_bg.wasm?v=77522b989e"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",
@@ -647,7 +651,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/load.js",
-  "url": "../assets/quar-engine/load.js?v=5f88016b55"
+  "url": "../assets/quar-engine/load.js?v=77522b989e"
  },
  {
   "path": "quar-engine/load.d.ts",
@@ -655,11 +659,11 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/worker.js",
-  "url": "../assets/quar-engine/worker.js?v=5f88016b55"
+  "url": "../assets/quar-engine/worker.js?v=77522b989e"
  },
  {
   "path": "quar-engine/dist/quar-sdk.esm.js",
-  "url": "../assets/quar-engine/quar-sdk.esm.js?v=5f88016b55"
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=77522b989e"
  },
  {
   "path": "quar-engine/dist/quar-sdk.d.ts",
@@ -667,7 +671,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/dist/quar-react.js",
-  "url": "../assets/quar-engine/quar-react.js?v=5f88016b55"
+  "url": "../assets/quar-engine/quar-react.js?v=77522b989e"
  },
  {
   "path": "quar-engine/dist/quar-react.d.ts",
@@ -675,7 +679,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=5f88016b55"
+  "url": "../pkg/quar_engine.js?v=77522b989e"
  },
  {
   "path": "quar-engine/engine/quar_engine.d.ts",
@@ -683,7 +687,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=5f88016b55"
+  "url": "../pkg/quar_engine_bg.wasm?v=77522b989e"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",

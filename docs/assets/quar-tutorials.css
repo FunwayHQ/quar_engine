@@ -24,7 +24,7 @@
    column: the areas are named only where they exist, since an area a grid
    lacks puts everything named for it in one cell, on top of each other. */
 @media (min-width: 64rem) {
-  .lesson:not(.index, .compare) {
+  .lesson:not(.index, .compare, .architecture) {
     grid-template-columns: minmax(0, 40rem) 17rem;
     grid-template-areas:
       "head try"
@@ -34,21 +34,21 @@
     align-items: start;
   }
 
-  .lesson:not(.index, .compare) > .lesson-head {
+  .lesson:not(.index, .compare, .architecture) > .lesson-head {
     grid-area: head;
   }
 
-  .lesson:not(.index, .compare) > .try {
+  .lesson:not(.index, .compare, .architecture) > .try {
     grid-area: try;
     position: sticky;
     top: 1.5rem;
   }
 
-  .lesson:not(.index, .compare) > .lesson-text {
+  .lesson:not(.index, .compare, .architecture) > .lesson-text {
     grid-area: text;
   }
 
-  .lesson:not(.index, .compare) > .lesson-steps {
+  .lesson:not(.index, .compare, .architecture) > .lesson-steps {
     grid-area: steps;
   }
 }
@@ -413,6 +413,170 @@
   .compare .lesson-text tr > :first-child {
     width: 20%;
   }
+}
+
+/* ------------------------------------------------- how QUAR is built */
+
+/* The page on how QUAR is built: text at the reading measure, its drawings
+   as wide as the page lets them be. */
+.architecture .lesson-text {
+  max-width: 46rem;
+}
+
+@media (min-width: 64rem) {
+  .architecture .lesson-text {
+    max-width: none;
+  }
+
+  .architecture .lesson-text > :not(.arch-figure) {
+    max-width: 46rem;
+  }
+}
+
+.lesson-text > .arch-figure {
+  margin: 2rem 0 2.5rem;
+}
+
+/* A drawing never shrinks below what can be read (its smallest words, 12.5
+   of its 820 units, at 12 px): on a phone it scrolls sideways inside its
+   own box, and the page does not. */
+.arch-scroll {
+  overflow-x: auto;
+  border-radius: 14px;
+}
+
+.arch-scroll:focus-visible {
+  outline: 2px solid var(--lilac);
+  outline-offset: 4px;
+}
+
+.arch-svg {
+  display: block;
+  width: 100%;
+  min-width: 50rem;
+  max-width: 58rem;
+  height: auto;
+  font-family: var(--font);
+}
+
+.arch-figure figcaption {
+  max-width: 46rem;
+  margin-top: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+/* The drawings' parts: their sizes are the drawing's own units. */
+.arch-band rect {
+  fill: var(--ink-raised);
+  fill-opacity: 0.45;
+  stroke: var(--ink-line);
+}
+
+.arch-band-label {
+  fill: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.arch-box rect {
+  fill: var(--ink-raised);
+  stroke: var(--violet);
+  stroke-width: 1.5;
+}
+
+.arch-box.engine rect {
+  fill: color-mix(in srgb, var(--violet-lo) 24%, var(--ink));
+  stroke: var(--violet-hi);
+}
+
+.arch-box.theirs rect,
+.arch-box.browser rect {
+  fill: var(--ink);
+  stroke: var(--muted);
+  stroke-opacity: 0.7;
+}
+
+.arch-box.maybe rect {
+  stroke-dasharray: 6 4;
+}
+
+.arch-title {
+  fill: var(--frame);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.arch-line {
+  fill: var(--text);
+  font-size: 13px;
+}
+
+.arch-box.theirs .arch-line,
+.arch-box.browser .arch-line {
+  fill: var(--muted);
+}
+
+.arch-code {
+  font-family: var(--mono);
+  font-size: 0.94em;
+}
+
+.arch-note {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.arch-pill rect {
+  fill: var(--ink);
+  stroke: var(--ink-line);
+}
+
+.arch-pill text {
+  fill: var(--lilac);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.arch-arrow {
+  fill: none;
+  stroke: var(--lilac);
+  stroke-width: 1.6;
+}
+
+.arch-arrow.maybe {
+  stroke-dasharray: 6 4;
+}
+
+.arch-head {
+  fill: var(--lilac);
+}
+
+.arch-label {
+  fill: var(--lilac);
+  font-size: 12.5px;
+  paint-order: stroke;
+  stroke: var(--ink);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+
+.arch-axis {
+  stroke: var(--lilac);
+  stroke-width: 2.2;
+}
+
+.arch-axis-head,
+.arch-origin {
+  fill: var(--lilac);
+}
+
+.arch-axis-name {
+  fill: var(--frame);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 /* The tutorials in their order: the numbers are the sequence. */

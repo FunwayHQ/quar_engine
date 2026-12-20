@@ -12,8 +12,9 @@
  * armchair, heart, lungs, Glasswell's for its own video (glass-place,
  * glass-play, glass-clear, glass-round, glass-close), Skidway's for its
  * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round), and
- * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed) (all of
- * them if none is named). With --stills, a
+ * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed), and
+ * Feltway's (golf-place, golf-putt, golf-next, golf-round) (all of them if
+ * none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import fs from 'node:fs';
@@ -1265,6 +1266,271 @@ const ICE_SHOTS = {
 };
 
 Object.assign(SHOTS, ICE_SHOTS);
+
+// ----------------------------------------------------------------- Feltway
+
+/**
+ * Where Feltway's holes are put down: the outline's middle on the open
+ * floor to the left of the table, its tee towards the back wall, so that
+ * a hole 2.25 m long runs along -z clear of the table's legs.
+ */
+const GOLF_AT = [-1.75, -1.5, -0.9];
+const GOLF_FROM = [-1.75, -0.2, 1.15];
+/** The Loop (hole 8), holed in one: straight along it, as hard as 0.8 (a window of 0.76 to 0.86 and half a degree either way, in Node). */
+const LOOP_ACE = { direction: [0, -1], strength: 0.8 };
+
+/**
+ * Feltway opened in the made-up room at hole `hole` (1 to 9), and (unless
+ * `place` is false) the hole put down where its outline lands, from `from`.
+ */
+async function openFeltway(browser, { hole = 8, place = true, from = GOLF_FROM } = {}) {
+  const { context, page } = await openRoom(browser, 'golf-demo.html', `&hole=${hole}`);
+  await runFrames(page, 20, () => setView(page, aim(from, GOLF_AT)));
+  await until(page, () => !document.getElementById('place-btn').disabled && !document.getElementById('place-btn').hidden, { what: 'the floor under the outline', tries: 600 });
+  if (place) {
+    await press(page, 'place-btn');
+    await until(page, () => window.quarDemo.golfNow().placed && !window.quarDemo.golfNow().changing, { what: 'the hole' });
+  }
+  return { context, page };
+}
+
+/** A point of the hole (its own axes) in the world. */
+function holePoint(page, local) {
+  return page.evaluate((local) => window.quarDemo.course.toWorld(...local).toArray(), local);
+}
+
+/** The round as it stands, for the shots' notes. */
+function golfNow(page) {
+  return page.evaluate(() => {
+    const now = window.quarDemo.golfNow();
+    return { hole: now.name, strokes: now.strokes, holed: now.holed, resting: now.resting, done: now.done, card: now.card && now.card.title, ball: now.ballInWorld.map((v) => +v.toFixed(3)), scale: now.scale };
+  });
+}
+
+/**
+ * Where a finger goes down and where it lets go to putt `direction` (in the
+ * hole's axes) as hard as `strength`, from the view as it is: down on the
+ * ball, let go on the felt's level behind it, as far away as the page takes
+ * for that strength (`PULL_FULL_SHARE` of the stage's shorter side). The
+ * page reads the way from where the two meet the ball's level, so both are
+ * put there exactly.
+ */
+function pullFor(page, direction, strength) {
+  return page.evaluate(({ direction, strength }) => {
+    const { session, course, game } = window.quarDemo;
+    const rect = session.stage.getBoundingClientRect();
+    const onPage = (x, y, z) => {
+      const seen = session.seenAt(course.toWorld(x, y, z).toArray());
+      return seen && [rect.left + seen[0] * rect.width, rect.top + seen[1] * rect.height];
+    };
+    const ball = game.state().ball;
+    const from = onPage(ball.x, ball.y, ball.z);
+    const want = strength * 0.42 * Math.min(rect.width, rect.height);
+    let near = 0;
+    let far = 3;
+    let to = from;
+    for (let i = 0; i < 60; i += 1) {
+      const k = (near + far) / 2;
+      const there = onPage(ball.x - direction[0] * k, ball.y, ball.z - direction[1] * k);
+      // Out of sight (behind the eye) is too far.
+      if (there && Math.hypot(there[0] - from[0], there[1] - from[1]) < want) {
+        near = k;
+        to = there;
+      } else far = k;
+    }
+    const pixels = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (Math.abs(pixels - want) > 1) throw new Error(`a pull of ${want.toFixed(0)} px does not fit the view (${pixels.toFixed(0)} px)`);
+    return { from, to, pixels };
+  }, { direction, strength });
+}
+
+/** The card after a hole, shown with its buttons (the rest of the chrome stays hidden). */
+const SHOW_HOLE_CARD = '#actions, #hole-card, #hole-card * { visibility: visible !important; } #actions > :not(#hole-card) { visibility: hidden !important; }';
+
+const GOLF_SHOTS = {
+  /** The Loop's outline on the floor, put down on the third beat, the hole rising out of the floor; the view comes down behind the tee. */
+  async 'golf-place'(browser, stills) {
+    const { context, page } = await openFeltway(browser, { place: false });
+    const settled = [GOLF_FROM[0] + 0.05, GOLF_FROM[1] - 0.05, GOLF_FROM[2] - 0.04];
+    const behind = [-1.62, -0.74, 0.88];
+    const look = [GOLF_AT[0], GOLF_AT[1], GOLF_AT[2] - 0.1];
+    const view = (t) => {
+      const s = easeInOut((t - 1.6) / 2.4);
+      const eye = lerp3(lerp3(GOLF_FROM, settled, Math.min(1, t / 1.6)), behind, s);
+      return aim(eye, lerp3(GOLF_AT, look, s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'golf-place',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 1.0, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.3, 0.9, 1.3, 1.7, 2.5, 3.5, 4.3],
+      note: { page: 'golf-demo.html?tracking=preview&hole=8', at: GOLF_AT, placedAt: 1.0 },
+    });
+    console.log(`  golf-place: ${JSON.stringify(await golfNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * Behind the ball: a finger presses it and pulls back, holds, and lets go;
+   * the ball runs up the funnel, round the loop and into the cup, and the
+   * card says a hole in one. The cut starts the clip so that the ball drops
+   * on the downbeat ten seconds into the video (`holedAt` in its note).
+   */
+  async 'golf-putt'(browser, stills) {
+    const { context, page } = await openFeltway(browser);
+    await page.addStyleTag({ content: SHOW_HOLE_CARD });
+    const tee = await holePoint(page, [0, 0.02, 0]);
+    const loop = await holePoint(page, [0, 0.06, -0.95]);
+    const cup = await holePoint(page, [0.08, 0.02, -1.8]);
+    // Low behind the tee for the pull, held still while the finger is down;
+    // then up and along beside the hole as the ball runs, ending over the cup.
+    // The ball low in the picture with the finger below it, the loop above
+    // (the cut shows the lower four fifths of the picture, the words at the top).
+    const pullEye = [tee[0] + 0.02, tee[1] + 0.53, tee[2] + 0.85];
+    const pullLook = await holePoint(page, [0, 0, -0.64]);
+    const endEye = [cup[0] + 0.32, cup[1] + 0.62, cup[2] + 0.72];
+    // Let go here, the ball drops about 1.33 s later: just after 6 s, which
+    // the cut puts on 10 s (puttIn in edit.mjs).
+    const RELEASE = 4.7;
+    const view = (t) => {
+      if (t < RELEASE) {
+        const s = easeInOut(t / 1.4);
+        return aim([pullEye[0], pullEye[1] + 0.06 * (1 - s), pullEye[2] + 0.1 * (1 - s)], pullLook);
+      }
+      const s = easeInOut((t - RELEASE) / 2.4);
+      return aim(lerp3(pullEye, endEye, s), lerp3(pullLook, cup, s));
+    };
+    await runFrames(page, 6, () => setView(page, view(0)));
+    await runFrames(page, 50, () => setView(page, view(1.4)));
+    const { from, to } = await pullFor(page, LOOP_ACE.direction, LOOP_ACE.strength);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    let releasedAt = null;
+    let holedAt = null;
+    const actions = [
+      // Down on the ball, pulled back over a second, held, let go.
+      ...gesture(page, 1.9, RELEASE, (s) => { const k = easeInOut(Math.min(1, s / 0.45)); return [[lerp(from[0], to[0], k), lerp(from[1], to[1], k)]]; }, (s) => s),
+    ];
+    for (let i = 0; i < 9 * FPS; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          const { strokes, holed } = await page.evaluate(() => window.quarDemo.game.state());
+          // Read before this frame is drawn: what is seen in it happened in the frame before.
+          // The pull lets go in an action before these, so it is read in its own frame.
+          if (releasedAt === null && strokes > 0) releasedAt = t;
+          if (holedAt === null && holed) holedAt = t - 1 / FPS;
+        },
+      });
+    }
+    await film(page, {
+      name: 'golf-putt',
+      seconds: 9,
+      view,
+      actions,
+      stills: stills && [0.5, 1.8, 2.6, 3.6, 4.6, 4.9, 5.2, 5.5, 5.8, 6.2, 7.0, 8.0, 8.9],
+      note: { page: 'golf-demo.html?tracking=preview&hole=8', at: GOLF_AT, putt: LOOP_ACE },
+    });
+    const now = await golfNow(page);
+    console.log(`  golf-putt: let go at ${releasedAt?.toFixed(3)} s, into the cup at ${holedAt?.toFixed(3)} s; ${JSON.stringify(now)}`);
+    if (holedAt === null || now.strokes !== 1) throw new Error('the putt was not a hole in one');
+    const notes = path.join(SHOTS_FOLDER, 'golf-putt.json');
+    if (!stills) fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(fs.readFileSync(notes, 'utf8')), releasedAt, holedAt }, null, 2));
+    await context.close();
+  },
+
+  /**
+   * The Loop holed in one (putted through the page, off camera), its card;
+   * a finger presses Next hole on the third beat, the Loop sinks into the
+   * floor and the Hilltop rises where it stood.
+   */
+  async 'golf-next'(browser, stills) {
+    const { context, page } = await openFeltway(browser);
+    await page.addStyleTag({ content: SHOW_HOLE_CARD });
+    // From behind the tee and well above it, the whole hole upright in the
+    // picture (the cut shows its lower four fifths, the card at the foot).
+    const middle = await holePoint(page, [0.05, 0, -1.0]);
+    const look = await holePoint(page, [0.05, 0, -1.25]);
+    const eye = [middle[0] + 0.2, middle[1] + 1.15, middle[2] + 1.45];
+    const view = (t) => aim([eye[0] - 0.06 * easeInOut(t / 4.5), eye[1] - 0.05 * easeInOut(t / 4.5), eye[2] - 0.1 * easeInOut(t / 4.5)], look);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    await page.evaluate(({ direction, strength }) => window.quarDemo.putt(direction, strength), LOOP_ACE);
+    await until(page, () => Boolean(window.quarDemo.golfNow().card), { what: 'the card', frames: 2 });
+    await runFrames(page, 20, () => setView(page, view(0)));
+    const next = await middleOf(page, 'next-btn');
+    await film(page, {
+      name: 'golf-next',
+      seconds: 4.5,
+      view,
+      actions: [
+        { at: 0.43, run: () => fingertips(page, [next]) },
+        { at: 0.6, run: () => press(page, 'next-btn') },
+        { at: 0.77, run: () => fingertips(page, []) },
+      ],
+      stills: stills && [0.2, 0.7, 1.0, 1.3, 1.6, 1.9, 2.4, 3.2, 4.3],
+      note: { page: 'golf-demo.html?tracking=preview&hole=8', at: GOLF_AT, next: 0.6 },
+    });
+    console.log(`  golf-next: ${JSON.stringify(await golfNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * The Windmill: walked round from in front of it to its side while a
+   * putt (on the second beat) goes up to its door. The strength is chosen
+   * in the page from the game as it stands, trying each on a copy of it
+   * stepped as the page's clock steps it, so that the ball goes through.
+   */
+  async 'golf-round'(browser, stills) {
+    const { context, page } = await openFeltway(browser, { hole: 7 });
+    // From in front of it round to its right (the open floor towards the
+    // table), high enough to see over its roof to the cup as the ball comes.
+    const mill = await holePoint(page, [0, 0.05, -1.35]);
+    const radius = 1.6;
+    const height = 1.0;
+    const at = (degrees) => {
+      const a = (degrees * Math.PI) / 180;
+      return [mill[0] + radius * Math.sin(a), mill[1] + height, mill[2] + radius * Math.cos(a)];
+    };
+    const view = (t) => aim(at(20 + 45 * easeInOut(t / 4.5)), mill);
+    await runFrames(page, 30, () => setView(page, view(0)));
+    const PUTT_AT = 0.5;
+    const putt = async () => {
+      const chosen = await page.evaluate(async ({ frames }) => {
+        const { Golf } = await import('./assets/quar-golf-game.js');
+        const { game } = window.quarDemo;
+        const tries = [];
+        for (let strength = 0.56; strength <= 0.9; strength += 0.01) {
+          const trial = new Golf({ hole: game.hole.index });
+          trial.time = game.time;
+          trial.putt([0, -1], strength);
+          let holed = false;
+          for (let i = 0; i < 120 && !holed; i += 1) {
+            trial.step(frames[i % frames.length]);
+            holed = trial.take().some((event) => event.type === 'holed');
+          }
+          if (holed) tries.push(+strength.toFixed(2));
+        }
+        const strength = tries.length ? tries[Math.floor(tries.length / 2)] : 0.66;
+        window.quarDemo.putt([0, -1], strength);
+        return { strength, holing: tries };
+      }, { frames: [0.033, 0.033, 0.034] });
+      console.log(`  golf-round: putted as hard as ${chosen.strength} (holed in trials at ${chosen.holing.join(', ') || 'none'})`);
+    };
+    await film(page, {
+      name: 'golf-round',
+      seconds: 4.5,
+      view,
+      actions: [{ at: PUTT_AT, run: putt }],
+      stills: stills && [0.2, 0.7, 0.9, 1.1, 1.3, 1.5, 1.7, 1.9, 2.2, 2.6, 3.4, 4.3],
+      note: { page: 'golf-demo.html?tracking=preview&hole=7', at: GOLF_AT, putt: PUTT_AT },
+    });
+    console.log(`  golf-round: ${JSON.stringify(await golfNow(page))}`);
+    await context.close();
+  },
+};
+
+Object.assign(SHOTS, GOLF_SHOTS);
 
 /** One take of the toy ship (A-Frame) on the table, from `from` drifting to `to`. */
 async function shipTake(browser, stills, name, from, to) {

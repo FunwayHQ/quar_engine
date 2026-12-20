@@ -1185,6 +1185,46 @@ On a Quest, in its browser: does the trigger cut the hole where the
 controller points, then drop, hop and strike? Does holding the grip reel
 in, and does turning the right thumbstick round?
 
+### 40. Feltway, mini golf on your floor (either phone, then a Quest)
+
+New on 2026-12-20 and not yet tried on a phone or a headset: nine holes
+of mini golf put down on your floor one at a time, and the tutorial "A
+hole of mini golf". Checked in the made-up room, on the engine there, and
+on an emulated phone and headset.
+
+<https://engine.quar.pro/golf-demo.html>
+
+- Find a stretch of open floor about 2.5 m long and a metre wide. Point
+  the phone at it, move it a little until the outline lands, then press
+  **Put the hole here**. Does it lie flat on the floor at a sensible size (the first
+  hole is about 1.8 m long)? Walk along it: does it stay put?
+- Press the view and pull back, away from the cup, then let go. Is the
+  pull comfortable, and is it clear how hard the putt will be before you
+  let go (the dotted line and the strength)? Does the ball roll as you
+  expect, slowing on the felt, off the rails?
+- Try the buttons instead: aim left and right, softer and harder, then
+  **Putt**. Is the ball, 4.3 cm across, easy to see from where you stand?
+- Hole it. Does the card say the score, and does **Next hole** bring the
+  next one up where the last stood? Play on through the gates, the
+  stream, the windmill and the loop: is any hole too hard, or unfair?
+- Putt hard off the side of a hole that has no rail, or towards a wall.
+  Does the ball roll on across your floor, and stop at your wall? Is it
+  then put back where you putted from, with a stroke added?
+- Open **Scorecard**: after closing the page and coming back, are your
+  best scores still there?
+- Is it smooth (under **More**, the frames a second), and are the sounds
+  right (**Sounds** under **More**: on unless switched off)?
+
+<https://engine.quar.pro/tutorials/try/golf.html>
+
+- The tutorial's one hole: can you bank the ball off a rail round the
+  block into the cup? Is the ball easy to press to begin a pull?
+
+On a Quest, in its browser: does the trigger put the hole down where the
+controller points? Point a controller at the felt where the ball should
+go: does the dotted line follow it, and does the trigger putt it there?
+Does the panel's **Next hole** bring the next one up?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

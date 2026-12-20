@@ -1,7 +1,7 @@
 ---
 title: Tutorials
 summary: AR pages for the browser, a step at a time, in JavaScript, A-Frame or React: your own 3D model, a splat, things on floors, walls, codes, pictures, faces, hands, the sky. For web developers new to AR.
-order: first-page, floors-and-tables, model, gestures, looking-real, splat, walls, coaching-and-measuring, coaching-of-your-own, portal, qr-code, picture, photos-and-video, fast, testing, faces, hands, sky, aframe, react, game, engine, with-claude, with-codex
+order: first-page, floors-and-tables, model, gestures, looking-real, splat, walls, coaching-and-measuring, coaching-of-your-own, portal, golf, qr-code, picture, photos-and-video, fast, testing, faces, hands, sky, aframe, react, game, engine, with-claude, with-codex
 ---
 
 Each tutorial ends in a finished page, written for an iPhone and an Android phone alike. You need a phone, a computer with a text editor, and some JavaScript. A little [Three.js](https://threejs.org/) helps, but the tutorials explain what they use of it.

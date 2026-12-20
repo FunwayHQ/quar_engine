@@ -192,6 +192,80 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **How QUAR is built** (2026-12-20, `engine.quar.pro/architecture/`; the
+  user's words: "a detailed technical architecture of Quar engine and Quar
+  SDK and how the relate to each other", "the diagram for the website"). A
+  page of the site with six drawings and their text: the layers (your page,
+  the SDK and its session, the three back ends, the engine's four handles
+  and the browser), the optional modules for faces, hands and the sky
+  (where each one's frames come from, its model in MediaPipe, what it makes
+  of it; asked for by the user once the first drawing showed them in one
+  box: "I don't see face, hand and sky modules"), one frame through the 6DoF tracker, the two threads of
+  the engine back end on Chromium, one world on every back end, and how it
+  reaches a page. The drawings are SVG written into the page by
+  `scripts/site_architecture.py` from `site/architecture.html`, coloured by
+  `quar-tutorials.css` in the site's palette and fonts, and scroll sideways
+  inside their own boxes on a phone, their smallest words at 12 px. Linked
+  from the landing page (how a frame becomes a pose, and its foot) and from
+  the foot of the reading pages; listed in the sitemap and `llms.txt`, its
+  structured data a `TechArticle` dated by when it was checked against the
+  code. The site tests check its drawings' layout (words inside their boxes,
+  no box on another, nothing outside its drawing), its names for screen
+  readers, axe at both widths and its links.
+- **Feltway, mini golf on your floor** (2026-12-20, phase 16 round 2;
+  the user's choices: one hole at a time, "Pull back and let go", a
+  classic toy course, a scorecard kept on the device, the ball off real
+  walls and furniture, sounds, a tutorial, and the name, for which a
+  search found no game; `golf-demo.html`, `quar-golf.js` (the drawing and
+  sounds, 62 KB, 18 KB gzipped), `quar-golf-game.js` (the rules, no
+  Three.js, 46 KB, 13 KB gzipped)). Nine holes of the demo's own design,
+  par 22, each 1.8 to 2.5 m long, laid on the floor where an outline lands
+  and played in turn; the next rises where the last stood, or **Move**
+  puts it elsewhere: First Putt, The Dogleg, Up the Ramp, The Gates (two
+  gates that slide across), Over the Stream (a bridge, and water that costs
+  a stroke), Bumpers (rubber posts), The Windmill (its sails turning across
+  the way in), The Loop (steel, gone round only fast enough), The Hilltop.
+  Green felt on painted boards, wooden rails, a ball and a cup of a real
+  golf ball's and cup's size (42.7 and 108 mm), made in code. The ball is
+  worked out in steps of 1/480 s: slowed by each surface, pulled down
+  slopes (5/7 of gravity along them), off rails, blocks, posts and moving
+  gates and sails, dropping off an edge, round the loop, into the cup only
+  if it falls far enough over it (else it lips out). **Off the felt it
+  rolls on the real floor** and off the walls the tracking has found (a
+  wall that crosses the hole's own boards is left out) and a Quest's
+  furniture; once it stops there, or in the stream, it is a stroke and
+  played again from where it was putted. Six strokes and it is picked up.
+  To putt, press the view and pull back, away from where the ball should
+  go, then let go (full strength at 42% of the view's shorter side; with a
+  mouse, a press within 80 px of the ball, elsewhere the made-up room
+  turns); or **Aim left**, **Aim right** (2 degrees), **Softer**,
+  **Harder** (4%) and **Putt**, which repeat when held, and the arrows and
+  Space (WCAG 2.1's 2.5.1). A card after each hole (its words, the strokes
+  against par, the best kept), and a scorecard kept on the device
+  (`quar-golf-card`: each hole's best, the best round, the rounds played).
+  Sounds made in the page as they play (the putter's tock, the ball
+  rolling on felt, wood, steel or the floor, knocks, the cup's rattle, a
+  lip out, a splash, the loop's whoosh, a tune for each score), from the
+  first tap, a switch under **More**. On a headset a controller pointing
+  at the course aims the ball at where it points, as hard as it takes to
+  roll there, and the trigger putts; the panel has the rest. Six site
+  tests: the rules in the page (every hole within par and one by a fan of
+  trial putts, the gates, the stream, off the felt, a real wall, furniture,
+  picked up, the scorecard), the made-up room, seven phone sizes with axe,
+  the engine, IWER as a phone and as a headset.
+  - **The tutorial "A hole of mini golf"** (`site/tutorials/golf.md`,
+    page `golf.html`, after the door to the sea): one hole with a block
+    across its middle to bank round, its felt a shape with the cup cut out,
+    the cup seen only through its hole, its own light and shadow; a ball the
+    page rolls itself (slowed, off the boxes by the nearest point, into the
+    cup under 1.3 m/s); putted by pulling back from the ball
+    (`session.lineOfSight`, `session.seenAt`, `takeEvent`) and by buttons
+    that do the same. In the starter. Three site tests (the made-up room:
+    a pull that comes back off the block, a hole in one banked off the
+    rail, the buttons; the engine; IWER).
+  Neither tried on a phone or a headset (`documentation/PHONE-CHECKS.md`,
+  check 40).
+
 - **Icewell, fishing through the ice** (2026-12-20, phase 16 round 1;
   the user's choices: an ice-fishing hole, "Swipe, strike, reel", a catch
   log, and the name; `icewell.html`, `quar-icewell.js` (the drawing and

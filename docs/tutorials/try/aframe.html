@@ -9,7 +9,7 @@
   <!-- On an iPhone, A-Frame links a home-screen icon from its own
        server unless the page has one. -->
   <link rel="apple-touch-icon" href="data:,">
-  <script src="../../assets/vendor/aframe.min.js?v=5f88016b55"></script>
+  <script src="../../assets/vendor/aframe.min.js?v=77522b989e"></script>
   <style>
     html, body {
       margin: 0; height: 100%;
@@ -92,19 +92,19 @@
     import {
       registerAFrame, aframeSession, Coaching,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=5f88016b55';
+    } from '../../assets/quar-sdk.js?v=77522b989e';
 
     // First, before anything is awaited: A-Frame starts its scene once
     // the page has loaded, and must know the components by then.
     registerAFrame(AFRAME, {
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=5f88016b55');
+        const engine = await import('../../pkg/quar_engine.js?v=77522b989e');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=5f88016b55',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=77522b989e',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=5f88016b55',
+      engineWorker: '../../assets/quar-engine-worker.js?v=77522b989e',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });

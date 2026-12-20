@@ -56,6 +56,24 @@ function strikeIn() {
   return 0.77;
 }
 
+/**
+ * Where Feltway's putt shot begins in its clip, so that the ball drops into
+ * the cup on 10 s, the downbeat where the music plunks and the bells ring:
+ * shots-room.mjs notes in shots/golf-putt.json when the ball went in
+ * (`holedAt`, seconds into the clip; the shot starts at 4 s). 0 until it has
+ * been filmed (let go at 4.63 s, in the cup about 1.37 s later).
+ */
+function puttIn() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  try {
+    const { holedAt } = JSON.parse(fs.readFileSync(path.join(out, 'shots', 'golf-putt.json'), 'utf8'));
+    if (Number.isFinite(holedAt)) return Math.max(0, Math.round((holedAt - 6) * 30) / 30);
+  } catch {
+    // Not filmed yet.
+  }
+  return 0;
+}
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -294,6 +312,57 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Feltway's own video (2026-12-20; made as Icewell's was: upright, 30 s,
+   * a theme of its own, the game first and QUAR last, and the card ending on
+   * the demo's own address). Its music is Feltway's theme
+   * (music/feltway.js, `music/render.mjs --theme feltway`), 120 beats a
+   * minute: a bar is 2 s. The Loop is put down on the third beat (1 s) with
+   * a pop; a finger presses the ball at 5.9 s and pulls back while the slide
+   * whistle rises, and lets go at about 8.67 s with the putter's tock; the
+   * ball runs round the loop and drops into the cup on the downbeat of bar 6
+   * (10 s), where the bells for a hole in one ring and the beat comes in
+   * (the putt shot's `in` is put there from golf-putt.json: `puttIn`); Next
+   * hole is pressed at 12.6 s and the Hilltop rises; the Windmill is putted
+   * at 16.5 s while the eye walks round it; the end card comes on the
+   * arrival, bar 13 (24 s), with the game's fanfare.
+   */
+  feltway: {
+    name: 'feltway',
+    file: 'feltway',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'feltway-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'golf-place', in: 0 }], wordsAt: 'top', tag: ROOM, what: 'The outline on the floor, the Loop put down on the third beat and rising out of the floor, the view coming down behind its tee' },
+      // Cropped from the foot of the phone's picture (the finger's pull, then the card), the words at the top.
+      { start: 4, end: 12, layout: 'full', clips: [{ clip: 'golf-putt', in: puttIn(), y: 480 }], wordsAt: 'top', tag: ROOM, what: 'A finger presses the ball and pulls back, and lets go; round the loop and into the cup on the downbeat at 10 s: a hole in one' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'golf-next', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: 'Next hole pressed: the Loop sinks into the floor and the Hilltop rises where it stood' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'golf-round', in: 0 }], wordsAt: 'top', tag: ROOM, what: 'The Windmill, walked round while a putt goes through its door' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Feltway: mini golf on your floor.' },
+      { start: 4, end: 8.5, text: 'Pull back from the ball, and let go.' },
+      { start: 8.5, end: 12, text: 'Round the loop, and in!' },
+      { start: 12, end: 16, text: 'Nine holes, one at a time.' },
+      { start: 16, end: 20, text: 'Walk round it: it stays put.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Play a round in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/golf-demo.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -314,6 +383,7 @@ export const GEOMETRY = {
 GEOMETRY.glasswell = GEOMETRY.vertical;
 GEOMETRY.skidway = GEOMETRY.vertical;
 GEOMETRY.icewell = GEOMETRY.vertical;
+GEOMETRY.feltway = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

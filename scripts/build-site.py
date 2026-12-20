@@ -21,7 +21,9 @@ Five things are kept in step here, in this order.
    texts, their finished pages as the site serves them, and the list of what
    the starter zip holds (docs/assets/quar-starter-files.js). With them, in
    the same reading layout, the comparisons with other engines (site/compare/,
-   built by scripts/site_compare.py).
+   built by scripts/site_compare.py), and the page on how QUAR is built, its
+   drawings with it (site/architecture.html, built by
+   scripts/site_architecture.py into docs/architecture/index.html).
 
 4. What the pages say about themselves (scripts/site_found.py): each page's
    description, its address, its link preview and its structured data;
@@ -53,6 +55,7 @@ import re
 import sys
 
 import measuring_sheet
+import site_architecture
 import site_compare
 import site_found
 import site_tutorials
@@ -331,11 +334,12 @@ def found_files():
     demos.sort(key=lambda demo: demo[1].lower())
     tutorials = [(f"tutorials/{name}.html", title, summary) for name, title, summary in site_tutorials.listing(ROOT)]
     compared = [(f"compare/{name}.html", title, about) for name, title, about in site_compare.listing(ROOT)]
-    paths = ["", "tutorials/"] + [path for path, _, _ in tutorials + compared] + [name for name, _, _ in demos]
+    built = site_architecture.listing(ROOT)
+    paths = ["", "tutorials/"] + [path for path, _, _ in tutorials + compared + built] + [name for name, _, _ in demos]
     intro = (SITE / "llms.md").read_text(encoding="utf-8")
     return {
         DOCS / "sitemap.xml": site_found.sitemap(paths),
-        DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, compared, demos),
+        DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, compared, demos, built),
         DOCS / "robots.txt": site_found.robots_txt(),
         DOCS / "CNAME": site_found.cname(),
         DOCS / "assets" / "quar-measuring-sheet.svg": measuring_sheet.sheet_svg(site_found.SITE_URL),
@@ -370,6 +374,11 @@ def main():
     except (site_tutorials.TutorialError, site_found.FoundError) as error:
         print(f"site/compare: {error}")
         return 1
+    try:
+        built = site_architecture.build(ROOT)
+    except (site_tutorials.TutorialError, site_found.FoundError) as error:
+        print(f"site/architecture.html: {error}")
+        return 1
 
     # A page in docs/ with the demos' shell but no source would quietly stay
     # as it is for ever.
@@ -377,7 +386,11 @@ def main():
         if path.name != "index.html" and path not in generated:
             print(f"docs/{path.name} has no source in site/demos. Add one, or remove the page.")
             return 1
-    for folder, made, source in (("tutorials", tutorials, "site/tutorials"), ("compare", compared, "site/compare")):
+    for folder, made, source in (
+        ("tutorials", tutorials, "site/tutorials"),
+        ("compare", compared, "site/compare"),
+        ("architecture", built, "site/architecture.html"),
+    ):
         for path in sorted((DOCS / folder).rglob("*.html")):
             if path not in made:
                 print(f"docs/{path.relative_to(DOCS)} has no source in {source}. Add one, or remove the page.")
@@ -399,6 +412,7 @@ def main():
         return 1
     wanted.update(tutorials)
     wanted.update(compared)
+    wanted.update(built)
 
     tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})
     stale = []

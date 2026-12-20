@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>The engine by itself</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=5f88016b55" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=77522b989e" } }
   </script>
   <style>
     html, body {
@@ -72,7 +72,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=5f88016b55';
+    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=77522b989e';
 
     const $ = (id) => document.getElementById(id);
     const video = $('camera');
@@ -86,7 +86,7 @@
     const LONGEST = 640;
 
     // The engine is loaded before the tap, so the tap can start at once.
-    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=5f88016b55' });
+    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=77522b989e' });
 
     const renderer = new THREE.WebGLRenderer({
       canvas: $('scene'), alpha: true, antialias: true,

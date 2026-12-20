@@ -194,6 +194,25 @@ def comparison_tags(path, page_title, headline, description, published, checked)
     return head_tags(path, page_title, description, "article", data)
 
 
+def architecture_tags(path, page_title, headline, description, published, checked):
+    """The page on how QUAR is built. `page_title`: its <title>; `headline`: its h1;
+    `published` and `checked`: days as YYYY-MM-DD, the second when what it says was
+    last checked against the code."""
+    data = {
+        "@type": "TechArticle",
+        "headline": headline,
+        "description": description,
+        "url": SITE_URL + path,
+        "inLanguage": "en",
+        "datePublished": published,
+        "dateModified": checked,
+        "author": HOLDER,
+        "about": {"@type": "SoftwareSourceCode", "name": SITE_NAME, "codeRepository": REPOSITORY},
+        "isPartOf": site(),
+    }
+    return head_tags(path, page_title, description, "article", data)
+
+
 NOT_INDEXED = '  <meta name="robots" content="noindex">\n'
 
 
@@ -222,12 +241,13 @@ def cname():
     return host[:-1]
 
 
-def llms_txt(intro, tutorials, compared, demos):
-    """`intro`: site/llms.md as it stands; the rest: (path, title, description), listed under their headings."""
+def llms_txt(intro, tutorials, compared, demos, built=()):
+    """`intro`: site/llms.md as it stands; the rest: (path, title, description), listed under their headings
+    (`built`: the page on how QUAR is built, first)."""
     if not intro.startswith("# "):
         raise FoundError("site/llms.md: it should open with `# ` and the site's name")
     parts = [intro.rstrip("\n")]
-    for heading, pages in (("Tutorials", tutorials), ("Comparisons", compared), ("Demos", demos)):
+    for heading, pages in (("How it is built", built), ("Tutorials", tutorials), ("Comparisons", compared), ("Demos", demos)):
         if pages:
             parts += ["", f"## {heading}", ""]
             parts += [f"- [{title}]({SITE_URL}{path}): {description}" for path, title, description in pages]

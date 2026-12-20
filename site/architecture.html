@@ -1,0 +1,94 @@
+---
+title: How QUAR Engine is built: the engine, the SDK and your page
+heading: How QUAR is built
+summary: A tracker written in Rust and run as WebAssembly, a TypeScript SDK round it, and your page on top: six drawings of how they fit together, from a camera frame to a thing that stays on your floor.
+description: The architecture of QUAR Engine: its tracker in Rust, run as WebAssembly, the TypeScript SDK and its AR session round it, and how a page on Three.js, A-Frame or React uses the two.
+published: 2026-12-20
+checked: 2026-12-20
+---
+<p>QUAR comes in two parts. <strong>The engine</strong> is a tracker written in Rust and compiled to one WebAssembly module, 318 KB as the site sends it. It takes the camera's frames and the phone's sensor readings, and gives back where the camera is, a map of the room, the floors, tables and walls in it, and places that stay put. <strong>The SDK</strong> is TypeScript round it, made into the package <code>quar-engine</code>: an AR session that a page is written against once, and that runs on the engine, on the browser's own AR where the phone or headset has it, or in a made-up room at a desk.</p>
+
+<p>In the drawings QUAR's own parts are outlined in violet, the engine's filled, and other projects' and the browser's in grey; a dashed box is optional, occasional or still to come. In the first drawing an arrow points from what uses to what is used; in the others it follows the work. The landing page tells some of this more gently, in <a href="../#how">how a frame becomes a pose</a>.</p>
+
+<h2 id="layers">The layers</h2>
+
+<!-- figure: layers -->
+<figcaption>From the top: your page, the SDK, the back end the session runs on, and the engine and the browser under them.</figcaption>
+
+<p><strong>Your page</strong> draws with Three.js, whether it is written with Three.js itself, with A-Frame or with React Three Fiber. The SDK imports none of Three.js when it runs: the page hands it its own renderer, scene and camera, so that one copy of Three.js draws everything. A-Frame's scenes use the session through components (<code>quar-ar</code> on the scene, <code>quar-hold</code>, <code>quar-reticle</code> and four more), and React through its own layer, <code>quar-engine/react</code>.</p>
+
+<p><strong>The session</strong>, <code>ARSession</code>, is what a page speaks to: start it from a tap, hear about each frame, ask what the middle of the view lands on, hold what is placed, list the surfaces found, take a photo. Everything it reports is in one world, whichever back end runs (see <a href="#world">below</a>). Beside it stand the pieces most pages want: <code>Gestures</code> moves, turns and sizes a placed thing with the fingers; <code>Coaching</code> says what to do next, one thing at a time; <code>XRPanel</code> puts the page's controls in a headset's view; <code>RoomOccluder</code> lets the room a headset knows hide what stands behind its walls and furniture; <code>TargetAnchor</code> places a QR code or picture of known size; <code>DistanceCheck</code> sets the session's distances against a printed code.</p>
+
+<p><strong>The back end</strong> is chosen when the session starts. Where the browser offers its own AR (<code>immersive-ar</code> in WebXR: ARCore on Android, a headset's browser), the session takes it, and falls back to the engine if it is refused; elsewhere, an iPhone among them, it runs the engine. The address can choose (<code>?tracking=engine</code>, <code>webxr</code> or <code>preview</code>). The preview is a made-up room for working at a desk: it tracks nothing, and says nothing about how a page fares on a phone.</p>
+
+<p><strong>The optional modules</strong> find faces, hands and the sky. They stand beside the session rather than in it: see <a href="#modules">below</a>.</p>
+
+<p><strong>The engine</strong> offers four handles. The 6DoF tracker is the one the session drives. The QR code and picture detectors are called by the pages that look for codes and pictures, with the camera's picture the session hands them, on either back end. The lighting estimator is used by the lighting demo. Under them is plain Rust, with no dependencies but those that bind it to JavaScript and serde: its own linear algebra, corner detector, optical flow and solvers.</p>
+
+<h2 id="modules">Faces, hands and the sky</h2>
+
+<!-- figure: modules -->
+<figcaption>The three optional modules: where each one's frames come from, the model that looks at them, and what the module makes of it.</figcaption>
+
+<p>Three files sit beside the SDK's session: <code>quar-face.js</code> for faces, <code>quar-hands.js</code> for hands and <code>quar-sky.js</code> for the sky. A page loads only the ones it uses, and neither the engine nor <code>quar-sdk.js</code> holds any of their work. Each is handed the page's own Three.js where it draws, as the session is.</p>
+
+<p><strong>Where their frames come from.</strong> The face module has a session of its own, <code>FaceSession</code>, shaped like the AR session: it starts the front camera from a tap and shows its picture mirrored, as in a mirror. The hands module has no session of its own: it rides on the AR session (the back camera), on a face session made with no faces (the front camera), or on both, and looks at whichever gives it frames. The sky module rides on the AR session; on the browser's own AR it needs the camera's picture, which only some phones hand over.</p>
+
+<p><strong>The models</strong> run in Google's MediaPipe, version 0.10.35, hosted with the site and run on the page itself, on the graphics chip or else the processor. From version 1.0 on, MediaPipe sends Google metrics from the visitor's browser; 0.10.35 is the last release that does not. Faces and hands use Google's own landmarkers. The sky uses 8th Wall's open model, the one their sky effects ran on, with the metadata MediaPipe asks for written into it.</p>
+
+<p><strong>What each makes of it.</strong> A face is placed from MediaPipe's own pose, its 478 points in metres as on an average face. A hand is fitted onto the lines of sight through its 21 points, filtered so that a still hand stays still, and its forearm is found and measured in the picture, so that a watch's strap goes round the arm. The sky is carried from one look to the next by the camera's turn, and mapped all round, so that what comes into view as the phone turns is drawn before the model has looked at it. Each gives the page ways to put things on what it found, and A-Frame components for the same.</p>
+
+<h2 id="frame">One frame through the engine</h2>
+
+<!-- figure: frame -->
+<figcaption>What the 6DoF tracker does with each frame. Step 7 runs only while the tracker has lost its place.</figcaption>
+
+<p><strong>The sensors go in raw</strong>, as the browser gives them, never turned or reordered by the page. Browsers disagree on the gyroscope's axes, and its readings come some tens of milliseconds before the frame that shows the same motion, so the engine weighs every way of reading it against the picture's own matches, and uses it only once one way explains them. A gyroscope it has accepted settles how the camera turned, and leads the search for each point through a turn too brisk for the picture alone.</p>
+
+<p><strong>The map</strong> is what keeps a placed thing still. Points seen from two places far enough apart are placed in it, each with a piece of the picture around it and a description to know it by; from then on the camera is wherever makes the mapped points fall where they are seen. Points that leave the view stay in the map, and are taken up again when they come back, drawn as they should look from where the camera now is.</p>
+
+<p><strong>A map has parts.</strong> What is mapped after the picture was lost, or a swing of the arm smeared it, is a part of its own, and when two parts are seen together the younger is carried over into the older, its scale put right with it. When a walk round a room comes back to where it began, the correction is shared out along the walk, so that what was placed early on moves little. Where nothing near the expected place is found, the tracker looks for its map anywhere in the picture, and while it is adrift it finds its place again from the picture alone.</p>
+
+<p><strong>From the map come</strong> the floors, table tops and walls, looked for every six frames, and what a line of sight lands on. Which way is up comes from the orientation sensor, carried into the tracker's world. Metres come from the accelerometer: its readings, integrated twice, are set against the tracker's positions over stretches of two seconds, and once four stretches agree the world is made the right size. Anchors belong to the part of the map they were placed on, and move whenever the tracker puts that part right.</p>
+
+<h2 id="threads">Two threads</h2>
+
+<!-- figure: threads -->
+<figcaption>The engine back end on Chromium's browsers: the page hands over frames and readings, a worker tracks, and the page draws.</figcaption>
+
+<p>A browser hands a busy page no sensor readings. On a slow Android phone with the tracker on the page, the gyroscope's readings came five or six times a second instead of sixty, too few to be used; with the tracker in a worker they came sixty times a second, and the gyroscope was used. So on Chromium's browsers the session runs the tracker in a worker, and the page keeps to the camera, the sensors and the drawing.</p>
+
+<p>The page hands over each camera frame unread, as a <code>VideoFrame</code>, and the worker reads it. Readings and frames go through one queue, in the order they came, so the tracker hears what it would on the page; a frame that comes while the worker is busy is let go. The worker answers with the frame's result, and the page answers questions between frames (a hit test, an anchor just placed) from the last one. The camera's picture is drawn with the pose of the frame it came with, so that the picture and what is drawn over it move together.</p>
+
+<p>Safari keeps the tracker on the page. Where a worker has not loaded the engine within 15 seconds, the tracker runs on the page; where it cannot read the camera's frames, the page reads them and hands it pixels.</p>
+
+<h2 id="world">One world on every back end</h2>
+
+<!-- figure: world -->
+<figcaption>The engine's axes, flipped, then turned level: the world a page places things in, whichever back end runs.</figcaption>
+
+<p>The engine works in the axes of computer vision, its origin where the camera was in the first frame. The session flips them into Three.js's, then turns them so that up, as the orientation sensor tells the engine, is +y, and the way the phone first faced is ahead. Everything it reports in a frame, poses, hits, surfaces and held things, goes through the same turn, and it is made again whenever the engine learns better which way is up. The browser's own AR gives a world of the same shape, already in metres; the made-up room is drawn in it.</p>
+
+<p>One camera cannot measure distance, so until the accelerometer has measured metres the engine's units are its own, a typical point of the scene taken to be 1.5 away. A page can say how high the phone is held instead, and sizes then go by that once the floor is found. <code>units</code> says which (<code>assumed</code> or <code>metres</code>), <code>scaleFrom</code> what sizes go by, and <code>onRescale</code> tells a page when the world was made larger or smaller under it.</p>
+
+<h2 id="delivery">How it reaches a page</h2>
+
+<!-- figure: delivery -->
+<figcaption>From the repository to a page: the builds, and the four ways a page gets them.</figcaption>
+
+<p><code>wasm-pack</code> builds the crate into <code>docs/pkg/</code>, and rollup builds the SDK into <code>docs/assets/quar-sdk.js</code>, one file with no imports, which the demos, the tutorials and the skill's starter pages load. The SDK's type check fails if a wrapper's idea of the engine no longer fits the engine's own types, so the two cannot drift apart unnoticed.</p>
+
+<p>The site is GitHub Pages, serving <code>docs/</code> as it is committed. The tutorials' zips are put together in the reader's browser from the site's own files, so that what a reader downloads is what the tutorials run. The Claude Code plugin's <code>get-quar.mjs</code> copies the bundle, the engine and Three.js (and A-Frame, if asked) into a site's folder, all from one commit. The package <code>quar-engine</code> is packed with the engine in it, and has not been published to npm yet: the React tutorial's project carries it as a folder meanwhile.</p>
+
+<h2 id="kept-apart">In the repository, not connected</h2>
+
+<p>Some of the crate is library code, with tests of its own, that the tracker does not call: bundle adjustment (<code>src/optimization/</code>), IMU preintegration, a Kalman filter, a position stabiliser and RANSAC filtering of optical flow. A local bundle adjustment over the last five keyframes was tried at each new keyframe and left out: it gained nothing measurable on the simulated rooms or the recordings from a phone.</p>
+
+<h2 id="read-more">Where to read more</h2>
+
+<ul>
+<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/src/tracker">src/tracker/</a>: the tracker, its map and everything it finds in it.</li>
+<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its three back ends.</li>
+<li><a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>, and the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> for building it all from source.</li>
+<li><a href="../tutorials/">The tutorials</a>, from a first page to things on floors, tables, walls, codes and pictures.</li>
+</ul>
