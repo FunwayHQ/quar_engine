@@ -36,13 +36,17 @@ All notable changes to QUAR Engine are documented in this file.
     splat out to √5 of its spread (`maxStdDev`; √8 unless told), where it
     is 8% as opaque as at its middle: three eighths of the pixels each
     splat covered are left out, and no difference can be seen.
-  - On a phone (a screen without a mouse), a splat of more than 500,000
+  - On a phone (a screen without a mouse), a splat of more than 250,000
     splats is drawn lighter: once it has loaded, Spark makes a version of
     it in a worker in which neighbouring small splats are merged into
     larger ones (`createLodSplats`), drawing every splat meanwhile, and
-    then draws no more than 500,000 (`lodSplatCount`), none under 2
+    then draws no more than 250,000 (`lodSplatCount`), none under 2
     pixels across (`lodRenderScale`). Spark's own default on an iPhone is
-    1.5 million, so these splats were never drawn lighter before.
+    1.5 million, so these splats were never drawn lighter before. It was
+    500,000 at first; on the iPhone 13 Pro the statue was then drawn 20
+    or 21 times a second (17 in full), and 37 to 41 at 250,000, which the
+    user chose (2026-12-20). Close up, 250,000 is coarser: a woven fabric
+    blotchy, fine carving soft.
   - The demo's "Full detail" switch under More draws every splat again,
     and the choice is kept on the device (`quar-splat-detail`;
     `?detail=full` or `?detail=lite` in the address); More says how many

@@ -13528,7 +13528,7 @@ test.describe('Gaussian splats', () => {
       expect(problems).toEqual([]);
     });
 
-    // On a phone a splat of more than 500,000 splats is drawn lighter: the
+    // On a phone a splat of more than 250,000 splats is drawn lighter: the
     // plant has 128,411, so the test lowers the threshold and Spark's
     // budget to 60,000 to see it done.
     test('drawn lighter on a phone: a large splat made lighter once it has loaded, drawn within the budget with its pot still there, Full detail every splat again, the choice kept on the device and the address heard', async ({ page, baseURL, browser }) => {
@@ -13541,7 +13541,7 @@ test.describe('Gaussian splats', () => {
       await tall.goto('/splat-demo.html?tracking=preview');
       await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
       expect(await tall.evaluate(() => window.quarDemo.renderer.getPixelRatio())).toBe(1.5);
-      await expect(tall.locator('#drawing')).toHaveText("1.5 pixels to the page's; each splat out to 2.24 of its spread; lighter, at most 500,000");
+      await expect(tall.locator('#drawing')).toHaveText("1.5 pixels to the page's; each splat out to 2.24 of its spread; lighter, at most 250,000");
       // The address's switches, for telling on a phone what costs what.
       const drawing = () => tall.evaluate(() => {
         const { spark, renderer, LIGHTER } = window.quarDemo;
@@ -13562,12 +13562,12 @@ test.describe('Gaussian splats', () => {
       expect(await page.evaluate(() => {
         const { spark, renderer } = window.quarDemo;
         return { reach: spark.maxStdDev, budget: spark.lodSplatCount, least: spark.lodRenderScale, pixels: renderer.getPixelRatio() };
-      })).toEqual({ reach: Math.sqrt(5), budget: 500_000, least: 2, pixels: 1 });
+      })).toEqual({ reach: Math.sqrt(5), budget: 250_000, least: 2, pixels: 1 });
       // A phone (no mouse): lighter, but the plant is under the threshold.
       let state = await splatNow(page);
       expect([state.detail, state.lighter, state.making, state.drawn]).toEqual(['lighter', false, false, state.count]);
       // Under More, which shows once started.
-      await expect(page.locator('#detail')).toHaveText('every splat: under 500,000');
+      await expect(page.locator('#detail')).toHaveText('every splat: under 250,000');
       await expect(page.locator('#detail-btn')).toHaveAttribute('aria-checked', 'false');
       // Over a threshold of 60,000: made lighter in Spark's worker, then
       // drawn within a budget of as many.
@@ -16735,12 +16735,12 @@ test.describe('the tutorials', () => {
       await expect(page.locator('#sheet')).toBeHidden();
 
       // Spark told how to draw large splats lightly, and the plant drawn
-      // lighter as a splat of more than 500,000 splats is on a phone: its
+      // lighter as a splat of more than 250,000 splats is on a phone: its
       // threshold and Spark's budget lowered to 60,000 for the test.
       expect(await page.evaluate(() => {
         const { spark, renderer } = window.ar;
         return { reach: spark.maxStdDev, budget: spark.lodSplatCount, least: spark.lodRenderScale, pixels: renderer.getPixelRatio() };
-      })).toEqual({ reach: Math.sqrt(5), budget: 500_000, least: 2, pixels: 1 });
+      })).toEqual({ reach: Math.sqrt(5), budget: 250_000, least: 2, pixels: 1 });
       expect(await page.evaluate(() => Boolean(window.ar.splat.packedSplats.lodSplats))).toBe(false);
       await page.evaluate(() => {
         window.ar.spark.lodSplatCount = 60_000;
@@ -16752,7 +16752,7 @@ test.describe('the tutorials', () => {
         return lighter.pot && lighter.pot.alpha > 0.9 && lighter.pot.r - lighter.pot.b > 40;
       }, { timeout: 120_000 }).toBe(true);
       await page.evaluate(() => {
-        window.ar.spark.lodSplatCount = 500_000;
+        window.ar.spark.lodSplatCount = 250_000;
       });
 
       // A PLY of the test's own, read on this device: placed afresh, its

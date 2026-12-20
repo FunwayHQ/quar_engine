@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A splat of your own", "description": "A Gaussian splat stood on the floor at its real size: a potted plant, or a splat of your own in PLY or SPZ, turned upright, sized, with a soft shadow painted under it, and in photos.", "url": "https://engine.quar.pro/tutorials/splat.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 6, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=4f8f6984b8">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=4f8f6984b8">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=4f8f6984b8">
+  <link rel="stylesheet" href="../assets/quar.css?v=169d25a4dd">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=169d25a4dd">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=169d25a4dd">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -79,7 +79,7 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);</code></pre></figu
 <p>Then the <code>SparkRenderer</code>, told how to draw large splats lightly. Each splat is a soft blob whose colour fades from its middle outwards; Spark draws it out to √8 times its spread unless told, where it is under 2% as opaque as at its middle. Out to √5 it stops at 8%: no difference can be seen, and three eighths of the pixels each splat covers are left out. The other two settings are for a splat drawn lighter, below.</p>
 <figure class="cut"><figcaption>splat.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// On a phone, a splat of more than this many splats is drawn</span>
 <span class="note">// lighter: no more than this many, small ones merged.</span>
-const LIGHTER_ABOVE = 500_000;
+const LIGHTER_ABOVE = 250_000;
 const onAPhone =
   !matchMedia('(hover: hover) and (pointer: fine)').matches;
 <span class="note">// Spark draws every splat in the scene, sorted for the camera:</span>
@@ -320,7 +320,7 @@ $('close-btn').addEventListener('click', () =&gt; {
 <ul><li>Crop what you do not need before you put a splat on a page: the floor it was scanned on, the room behind it, the haze round it. Most splat apps and trainers can.</li><li>Keep the number of splats down: a few hundred thousand is plenty for one thing on a floor. Scans of whole rooms run to millions.</li><li>Draw without smoothed edges, at most one and a half pixels to the page's, and without each splat's faint rim, as this page does (above).</li></ul>
 <h3 id="drawing-a-large-splat-lighter">Drawing a large splat lighter</h3>
 <p>Two splats captured from real things, a statue and a corner of an office lounge, of 788,946 and 850,939 splats, were drawn 13 times a second on an iPhone 13 Pro, where 30 is smooth. Spark can draw such a splat lighter: it makes a second version of it, a tree in which neighbouring small splats are merged into larger ones, and draws no more than <code>lodSplatCount</code> of them for each view, choosing finer ones near the camera and coarser ones far off or where they are tiny on the screen, none under <code>lodRenderScale</code> pixels across. Spark calls this level of detail.</p>
-<p>On a phone, this page draws a splat of more than 500,000 splats that way. The lighter version is made after the splat has loaded, in a worker, while every splat is drawn; once it is made, a few seconds later, Spark draws it by itself:</p>
+<p>On a phone, this page draws a splat of more than 250,000 splats that way. The lighter version is made after the splat has loaded, in a worker, while every splat is drawn; once it is made, a few seconds later, Spark draws it by itself:</p>
 <figure class="cut"><figcaption>splat.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A large splat on a phone: Spark makes a lighter version of it</span>
 <span class="note">// in a worker, neighbouring small splats merged into larger</span>
 <span class="note">// ones, and draws that once it is made; every splat meanwhile.</span>
@@ -328,7 +328,7 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
   if (!onAPhone || mesh.numSplats &lt;= above) return;
   await mesh.createLodSplats();
 }</code></pre></figure>
-<p>On a laptop's Intel graphics chip, at an iPhone 13 Pro's screen size and with the splat filling the view, a frame of those two splats took 63 to 71 ms at two pixels to the page's and in full, 40 to 41 ms at one and a half without the faint rims, and 25 to 30 ms drawn lighter as well. Close up, fine texture such as a woven fabric can sparkle a little as you move, where merged splats change from one view to the next. On a computer the page draws every splat; to draw lighter there too, leave out <code>onAPhone</code>. <code>SplatMesh</code>'s option <code>lod: true</code> makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.</p>
+<p>On the iPhone 13 Pro the statue was then drawn 17 times a second in full at one and a half pixels, 20 or 21 times drawn lighter to 500,000 splats, and 37 to 41 times to 250,000: the number of splats drawn is what costs a phone its time, more than the pixels. Fewer is coarser close up: a woven fabric turns blotchy and fine carving soft. Choose <code>LIGHTER_ABOVE</code> by your splat, and by the phones you want it smooth on. On a computer the page draws every splat; to draw lighter there too, leave out <code>onAPhone</code>. <code>SplatMesh</code>'s option <code>lod: true</code> makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.</p>
 <h2 id="try-it">Try it</h2>
 <p>In the made-up room (<code>?tracking=preview</code>) the world is in metres from the start. Walk back with S, drag the view down to the floor in front of the table, and click the view, or Place: the plant stands there at its real size. Walk round it with A and D, and drag the view to keep it in sight. Turn the wheel over it to size it, take a photo, then choose a splat of your own, and change which way is up until it stands.</p>
 <p>On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. On the QUAR engine its size is a guess until the floor is found, and the words at the top say so.</p>
@@ -524,7 +524,7 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
 
     <span class="note">// On a phone, a splat of more than this many splats is drawn</span>
     <span class="note">// lighter: no more than this many, small ones merged.</span>
-    const LIGHTER_ABOVE = 500_000;
+    const LIGHTER_ABOVE = 250_000;
     const onAPhone =
       !matchMedia('(hover: hover) and (pointer: fine)').matches;
     <span class="note">// Spark draws every splat in the scene, sorted for the camera:</span>
@@ -923,6 +923,6 @@ async function lighten(mesh, above = LIGHTER_ABOVE) {
       </nav>
     </div>
   </footer>
-  <script type="module" src="../assets/quar-starter.js?v=4f8f6984b8"></script>
+  <script type="module" src="../assets/quar-starter.js?v=169d25a4dd"></script>
 </body>
 </html>

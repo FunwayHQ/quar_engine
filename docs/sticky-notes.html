@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Sticky notes on walls", "description": "Sticky notes on your walls in the phone's browser: written in a React form, stuck where you point, and kept in a list beside the view. Made with React and React Three Fiber on QUAR.", "url": "https://engine.quar.pro/sticky-notes.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=4f8f6984b8">
+  <link rel="stylesheet" href="assets/quar.css?v=169d25a4dd">
   <style>
     .actions {
       flex-direction: column;
@@ -343,10 +343,10 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=4f8f6984b8",
-      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=4f8f6984b8",
-      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=4f8f6984b8",
-      "quar-engine": "./assets/quar-sdk.js?v=4f8f6984b8"
+      "three": "./assets/vendor/three.module.min.js?v=169d25a4dd",
+      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=169d25a4dd",
+      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=169d25a4dd",
+      "quar-engine": "./assets/quar-sdk.js?v=169d25a4dd"
     }
   }
   </script>
@@ -355,8 +355,8 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=4f8f6984b8';
-    import { startStickyNotes, onTheWall, keptName } from './assets/quar-sticky-notes.js?v=4f8f6984b8';
+    } from './assets/quar-demo.js?v=169d25a4dd';
+    import { startStickyNotes, onTheWall, keptName } from './assets/quar-sticky-notes.js?v=169d25a4dd';
 
     // The React app: its canvas in the stage, its form and list in the
     // footer. The session is made by QUAR's React layer from the canvas's

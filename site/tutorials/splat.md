@@ -109,11 +109,11 @@ Drawing costs most where splats lie many deep across much of the screen. On a la
 
 Two splats captured from real things, a statue and a corner of an office lounge, of 788,946 and 850,939 splats, were drawn 13 times a second on an iPhone 13 Pro, where 30 is smooth. Spark can draw such a splat lighter: it makes a second version of it, a tree in which neighbouring small splats are merged into larger ones, and draws no more than `lodSplatCount` of them for each view, choosing finer ones near the camera and coarser ones far off or where they are tiny on the screen, none under `lodRenderScale` pixels across. Spark calls this level of detail.
 
-On a phone, this page draws a splat of more than 500,000 splats that way. The lighter version is made after the splat has loaded, in a worker, while every splat is drawn; once it is made, a few seconds later, Spark draws it by itself:
+On a phone, this page draws a splat of more than 250,000 splats that way. The lighter version is made after the splat has loaded, in a worker, while every splat is drawn; once it is made, a few seconds later, Spark draws it by itself:
 
 <!-- code: splat.html#lighter -->
 
-On a laptop's Intel graphics chip, at an iPhone 13 Pro's screen size and with the splat filling the view, a frame of those two splats took 63 to 71 ms at two pixels to the page's and in full, 40 to 41 ms at one and a half without the faint rims, and 25 to 30 ms drawn lighter as well. Close up, fine texture such as a woven fabric can sparkle a little as you move, where merged splats change from one view to the next. On a computer the page draws every splat; to draw lighter there too, leave out `onAPhone`. `SplatMesh`'s option `lod: true` makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.
+On the iPhone 13 Pro the statue was then drawn 17 times a second in full at one and a half pixels, 20 or 21 times drawn lighter to 500,000 splats, and 37 to 41 times to 250,000: the number of splats drawn is what costs a phone its time, more than the pixels. Fewer is coarser close up: a woven fabric turns blotchy and fine carving soft. Choose `LIGHTER_ABOVE` by your splat, and by the phones you want it smooth on. On a computer the page draws every splat; to draw lighter there too, leave out `onAPhone`. `SplatMesh`'s option `lod: true` makes the lighter version while the file is read instead, which keeps the splat off the screen a few seconds longer.
 
 ## Try it
 

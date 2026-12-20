@@ -263,8 +263,8 @@ splat: yes
       <p>Move it with one finger on it: it slides along the floor or table under your finger, and onto another. Turn it with two fingers anywhere on the view, and pinch them together or apart to make it smaller or larger, from a tenth of its real size to ten times. As the pinch passes its real size it stops there for a moment; Real size puts it back. With a mouse, in the made-up room: drag it to move it, hold Shift and drag to turn it, and turn the wheel over it to size it.</p>
       <p>The turn and size buttons do what two fingers do, a press at a time: Turn left and Turn right turn it 15 degrees, and Smaller and Larger make it a fifth smaller or a quarter larger, stopping at its real size on the way. Move takes it up, to place it somewhere else: placed again, it keeps the size you chose.</p>
       <p>Your splat: a .ply or .spz file, as trainers and capture apps write them. It is read on this device and goes nowhere: nothing is uploaded. Apps do not agree on which way is up, nor on units: if your splat stands on its head or lies on its side, change Up is; one with no units is shown 1 m across its longest side, to be sized by hand. It stands on the lowest of its splats, faint strays left out.</p>
-      <p>On a phone, a splat of more than 500,000 splats is drawn lighter: once it has loaded, Spark makes a version of it in which neighbouring small splats are merged into larger ones, and draws no more than 500,000 of them, merging more of them where they are far off or tiny on the screen. Until that is made, a few seconds after it loads, every splat is drawn. Fine textures can sparkle a little close up; Full detail draws every splat again, and this device remembers which you chose. Every splat is drawn at most 1.5 pixels to each of the page's, and without its faintest rim.</p>
-      <p>It has been seen on an iPhone and on an Android phone (on the browser's own AR), by eye. Two splats of about 800,000 splats each were drawn 13 times a second on an iPhone 13 Pro before they were drawn lighter; how smoothly they are drawn now has not been measured on a phone.</p>
+      <p>On a phone, a splat of more than 250,000 splats is drawn lighter: once it has loaded, Spark makes a version of it in which neighbouring small splats are merged into larger ones, and draws no more than 250,000 of them, merging more of them where they are far off or tiny on the screen. Until that is made, a few seconds after it loads, every splat is drawn. Close up it is coarser than the splat itself; Full detail draws every splat again, and this device remembers which you chose. Every splat is drawn at most 1.5 pixels to each of the page's, and without its faintest rim.</p>
+      <p>It has been seen on an iPhone and on an Android phone (on the browser's own AR), by eye. A splat of about 800,000 splats was drawn 13 times a second on an iPhone 13 Pro before it was drawn lighter, and 37 to 41 times a second drawn lighter to 250,000 (20 or 21 to 500,000).</p>
       <p data-backend="engine">The splat goes on level ground the engine has found under the ring: a floor or a table top. Once the engine has found the floor, it is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is, and the size you give it with your fingers is kept as a share of that guess.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the splat is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -375,13 +375,15 @@ splat: yes
      * into larger ones and draws no more than this many, the merged ones
      * where they are far off or tiny on the screen. Two splats of 788,946
      * and 850,939 splats (2026-12-19) were drawn 13 times a second on an
-     * iPhone 13 Pro; on this Mac's Intel chip, at that phone's size and
-     * filling the view, a frame took 63 to 71 ms as they were drawn then,
-     * 25 to 30 ms as they are drawn here, lighter (`draw-cost.mjs` in
-     * tests/site/splat/). `above` may be changed from the console, or by the
-     * tests: `applyDetail()` then.
+     * iPhone 13 Pro. There the statue was then drawn 17 times a second in
+     * full at 1.5 pixels, 20 or 21 to 500,000 and 37 to 41 to 250,000
+     * (2026-12-20): the number drawn is what costs a phone's time. On this
+     * Mac's Intel chip, at that phone's size and filling the view, 250,000
+     * took 17 to 23 ms a frame, 500,000 25 to 30 and every splat 63 to 71
+     * as drawn before (`draw-cost.mjs` in tests/site/splat/). `above` may
+     * be changed from the console, or by the tests: `applyDetail()` then.
      */
-    const LIGHTER = { above: Math.round(fromAddress('budget', 10_000, 1e7) ?? 500_000) };
+    const LIGHTER = { above: Math.round(fromAddress('budget', 10_000, 1e7) ?? 250_000) };
     /** Drawn lighter, Spark leaves out splats under this many pixels across, merged into larger ones. */
     const LIGHTER_LEAST_PX = 2;
     /**

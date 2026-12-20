@@ -19,9 +19,10 @@
  *
  * `--light` draws as the splat demo and the tutorial's page do (2026-12-19):
  * at most 1.5 device pixels to each of the page's, each splat out to √5 of
- * its spread, and a splat of more than 500,000 splats drawn lighter (Spark's
+ * its spread, and a splat of more than 250,000 splats drawn lighter (Spark's
  * level of detail: its lighter version made once it has loaded, then no
- * more than 500,000 drawn, none under 2 pixels across). `--fill` frames each
+ * more than 250,000 drawn, none under 2 pixels across; 500,000 until
+ * 2026-12-20). `--fill` frames each
  * splat by the box of its splats' middles instead (the middle 98% each way),
  * its longest side taking 80% of the view's height, then 40%, from 20
  * degrees above its middle: for splats of any size, a room's corner too.
@@ -79,7 +80,7 @@ const fovY = aspect < 1 ? 70 : (2 * Math.atan(Math.tan((35 * Math.PI) / 180) / a
 const camera = new THREE.PerspectiveCamera(fovY, aspect, 0.01, 50);
 // As the splat demo draws (--light): a splat of more than LIGHTER_ABOVE
 // splats drawn lighter, no more than as many.
-const LIGHTER_ABOVE = 500_000;
+const LIGHTER_ABOVE = 250_000;
 const spark = new SparkRenderer(light ? { renderer, maxStdDev: Math.sqrt(5), lodSplatCount: LIGHTER_ABOVE, lodRenderScale: 2 } : { renderer });
 scene.add(spark);
 // The demo's "Up is": the turn that stands a splat upright.
@@ -204,7 +205,7 @@ try {
     const far = await measure(farther);
     const near = await measure(nearer);
     const ms = (t) => `${t.median.toFixed(1)} ms (90th percentile ${t.p90.toFixed(1)})`;
-    const lighter = LIGHT && count > 500_000 ? `, made lighter in ${(lighterMs / 1000).toFixed(1)} s` : '';
+    const lighter = LIGHT && count > LIGHTER_ABOVE ? `, made lighter in ${(lighterMs / 1000).toFixed(1)} s` : '';
     console.log(`${path.basename(file)}: ${count} splats, ${(fs.statSync(file).size / 1e6).toFixed(2)} MB, ${box.map((v) => v.toFixed(2)).join(' by ')}${lighter}; ${words(farther)} ${ms(far)}; ${words(nearer)} ${ms(near)}`);
     if (SHOT && i === 0) {
       await page.evaluate((distance) => window.still(distance), farther);

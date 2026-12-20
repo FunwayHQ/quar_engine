@@ -1064,10 +1064,11 @@ anchors. On a phone none of it should show.
 
 New on 2026-12-19, after the office lounge and the statue splats you were
 sent (about 800,000 splats each) were drawn 13 times a second on the
-iPhone 13 Pro. On a phone, a splat of more than 500,000 splats is now
+iPhone 13 Pro. On a phone, a splat of more than 250,000 splats is now
 drawn lighter: a few seconds after it loads, Spark makes a version in
 which neighbouring small splats are merged, and draws no more than
-500,000 of them. Every splat is also drawn at 1.5 pixels to the page's
+250,000 of them (500,000 until 2026-12-20, when you chose 250,000 from the
+readings below). Every splat is also drawn at 1.5 pixels to the page's
 (it was 2) and without its faint rim. On this Mac at the iPhone's screen
 size, the two went from 63 to 71 ms a frame to 25 to 30 with the splat
 filling the view. Not tried on a phone.
@@ -1076,7 +1077,7 @@ filling the view. Not tried on a phone.
 
 - Start, choose **Your splat** and one of the two, and set **Up is** to
   Y down. Place it, then open **More**. Does **Full detail** say "being
-  made lighter" at first, then "lighter: 499,9… of its … drawn" a few
+  made lighter" at first, then "lighter: 249,9… of its … drawn" a few
   seconds later? How many seconds?
 - Walk round it with **More** open. How many frames a second does it say
   now (13 before)? Is it smooth to the eye?
@@ -1094,7 +1095,8 @@ On the A51 (Chrome, the browser's AR): the same, if it holds a splat that
 large at all.
 
 **What the iPhone said** (2026-12-19, the statue): 20 to 21 frames a second
-drawn lighter, 17 with Full detail on (13 before the round). The lighter
+drawn lighter, 17 with Full detail on (13 before the round), and nothing
+sparkled as you moved. The lighter
 drawing gained less there than on this Mac, where it halved the time a
 frame: the phone's time goes on something it hardly touches.
 
@@ -1119,6 +1121,18 @@ the frames a second once they settle:
    little harder.
 6. <https://engine.quar.pro/splat-demo.html?pixels=1&budget=250000&reach=2>:
    all three, and how it looks.
+
+What it said (2026-12-20, the iPhone 13 Pro, the statue): 1. 60 frames a
+second; 2. the plant 60; 3. one pixel 30; 4. 250,000 splats 37 to 41;
+5. the tighter edge 16 to 22 (no gain); 6. all three 15 to 25, read last,
+with the phone likely warm. The number of splats drawn is what costs the
+time there, then the pixels; the camera and the tracker do not.
+
+**Again at 250,000** (since 2026-12-20, on <https://engine.quar.pro/splat-demo.html>
+with nothing added): both splats, Full detail off. Does **More** say
+"lighter: 249,9… of its … drawn"? The frames a second (37 to 41 at
+`?budget=250000`), and how coarse they look at the distance you would
+show them from.
 
 ## When something goes wrong
 
