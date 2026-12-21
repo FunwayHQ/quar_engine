@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -6700,6 +6700,13 @@ test.describe('Icewell, fishing through the ice', () => {
     game.step = function stepAndStrike(dt) {
       step.call(game, dt);
       if (struck) {
+        // A headset's trigger held for two of the game's frames: IWER reads
+        // its buttons once a frame, and a press let go sooner than the next
+        // frame on a busy machine was never seen (the fish swam off).
+        if (struck.held !== undefined && (struck.held += 1) >= 2) {
+          window.xrDevice.controllers.right.updateButtonValue('trigger', 0);
+          delete struck.held;
+        }
         if (struck.at) done();
         return;
       }
@@ -6714,7 +6721,7 @@ test.describe('Icewell, fishing through the ice', () => {
         else if (how === 'key') document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
         else {
           window.xrDevice.controllers.right.updateButtonValue('trigger', 1);
-          setTimeout(() => window.xrDevice.controllers.right.updateButtonValue('trigger', 0), 60);
+          struck.held = 0;
         }
         done();
       });
@@ -7650,6 +7657,603 @@ test.describe('Feltway, mini golf', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await golfNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the domino run', () => {
+  // The processor draws the dominoes and their shadows slowly at two pixels each: drawn at one.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const dominoNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.dominoNow === 'function');
+    return page.evaluate(() => window.quarDemo.dominoNow());
+  };
+  /** A point of the run in the world (its axes: y up, +z towards where the phone stood when it was placed). */
+  const runToWorld = (page, x, y, z) => page.evaluate(([x, y, z]) => {
+    const { set, THREE } = window.quarDemo;
+    set.root.updateMatrixWorld();
+    return set.root.localToWorld(new THREE.Vector3(x, y, z)).toArray();
+  }, [x, y, z]);
+  /** Where a point of the world is seen on the page, in its pixels. */
+  const onPage = (page, point) => page.evaluate((point) => {
+    const { session } = window.quarDemo;
+    const seen = session.seenAt(point);
+    const r = session.stage.getBoundingClientRect();
+    return [r.left + seen[0] * r.width, r.top + seen[1] * r.height];
+  }, point);
+  /** The middle of a domino as it stands, in the world. */
+  const dominoMiddle = async (page, index) => {
+    const d = (await dominoNow(page)).dominoes[index];
+    return runToWorld(page, d.x, d.y + 0.032, d.z);
+  };
+  /** Until the run has fallen and come to rest (`replayed`: the slow replay of it). */
+  const settledNow = (page, { replayed = false, timeout = 90_000 } = {}) => page.waitForFunction((replayed) => {
+    const now = window.quarDemo.dominoNow();
+    return Boolean(now.settled) && !now.moving && Boolean(now.settled.replayed) === replayed;
+  }, replayed, { timeout });
+  /** The mouse pressed at the first point (page pixels), drawn through the rest a step at a time, and let go. */
+  const drawWithTheMouse = async (page, points) => {
+    await page.mouse.move(...points[0]);
+    await page.mouse.down();
+    for (const point of points.slice(1)) await page.mouse.move(...point, { steps: 4 });
+    await page.mouse.up();
+  };
+  /** Points from `from`, by `[dx, dy]` page pixels at a time. */
+  const along = (from, [dx, dy], count) => Array.from({ length: count + 1 }, (_, k) => [from[0] + dx * k, from[1] + dy * k]);
+  /**
+   * How light each domino's face is drawn where its middle is seen: the
+   * lightest channel in a square 7 pixels across there, read from a
+   * picture of the stage with the page's own controls hidden. A lacquered
+   * face, lit, is light; drawn from a blank picture it came out near black.
+   */
+  const facesLight = async (page, indices) => {
+    const seen = [];
+    for (const index of indices) seen.push(await onPage(page, await dominoMiddle(page, index)));
+    const style = await page.addStyleTag({ content: '#readout, #details, #hint, #actions, #dock, .viewfinder, .capture-rail { visibility: hidden !important; }' });
+    const png = (await page.screenshot()).toString('base64');
+    await style.evaluate((tag) => tag.remove());
+    return page.evaluate(async ({ png, seen }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [image.width, image.height];
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const scale = image.width / window.innerWidth;
+      return seen.map(([x, y]) => {
+        const data = ctx.getImageData(Math.round(x * scale) - 3, Math.round(y * scale) - 3, 7, 7).data;
+        let most = 0;
+        for (let i = 0; i < data.length; i += 4) most = Math.max(most, data[i], data[i + 1], data[i + 2]);
+        return most;
+      });
+    }, { png, seen });
+  };
+  /** In the made-up room, looking down at the floor ahead from a little behind where the view began. */
+  const LOOKING_DOWN = [[0, 0, 0.3], [0, -1.5, -0.9]];
+
+  test('the rules, in the page: dominoes stood evenly along a line, round a bend and a sharp corner, all falling; a fork falls both ways; stairs carry the run up onto a box and down; each finale struck; a push in the middle; undone a step at a time; the same fall again to the last digit; no more than 500', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/domino-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    const found = await page.evaluate(async () => {
+      const { Run, SPACING, MOST, DOMINO } = await import(`./assets/quar-domino-game.js?v=${Date.now()}`);
+      const line = (ax, az, bx, bz, n = 100) => Array.from({ length: n + 1 }, (_, k) => [ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+      const arc = (cx, cz, r, a0, a1, n = 200) => Array.from({ length: n + 1 }, (_, k) => {
+        const a = a0 + ((a1 - a0) * k) / n;
+        return [cx + r * Math.cos(a), cz + r * Math.sin(a)];
+      });
+      const draw = (run, points) => {
+        run.beginStroke(...points[0]);
+        for (const point of points.slice(1)) run.extendStroke(...point);
+        return run.endStroke();
+      };
+      const rest = (run, seconds = 20) => {
+        const told = [];
+        for (let t = 0; t < seconds && (t < 0.1 || run.moving); t += 1 / 60) {
+          run.step(1 / 60);
+          told.push(...run.take().map((event) => event.type));
+        }
+        return [...new Set(told)];
+      };
+      const fall = (run) => {
+        run.take();
+        run.tipStarts();
+        return rest(run);
+      };
+      const gaps = (run) => run.dominoes.slice(1).map((d, i) => Math.hypot(d.x - run.dominoes[i].x, d.z - run.dominoes[i].z));
+      const out = { spacing: SPACING, most: MOST, height: DOMINO.height };
+      // A straight line 60 cm long, a bend and a sharp corner: every domino falls.
+      const straight = new Run();
+      out.straight = { stood: draw(straight, line(0, 0, 0.6, 0)), gaps: gaps(straight), facing: straight.dominoes.every((d) => Math.abs(d.fx - 1) < 1e-9) };
+      out.straight.told = fall(straight);
+      out.straight.state = straight.state();
+      const bend = new Run();
+      draw(bend, [...line(0, 0, 0.3, 0), ...arc(0.3, 0.12, 0.12, -Math.PI / 2, Math.PI / 2)]);
+      fall(bend);
+      out.bend = bend.state();
+      const corner = new Run();
+      draw(corner, [...line(0, 0, 0.3, 0), ...line(0.3, 0, 0.3, 0.3)]);
+      fall(corner);
+      out.corner = corner.state();
+      // A fork: two ends, and both branches fall.
+      const fork = new Run();
+      draw(fork, line(0, 0, 0.3, 0));
+      const forked = fork.addFork();
+      out.fork = { added: forked.length, ends: fork.ends.length, apart: Math.hypot(...[0, 1].map((k) => fork.dominoes[fork.ends[0]][['x', 'z'][k]] - fork.dominoes[fork.ends[1]][['x', 'z'][k]])) };
+      fall(fork);
+      out.fork.state = fork.state();
+      // Stairs: up onto a block and down again; all fall.
+      const stairs = new Run();
+      draw(stairs, line(0, 0, 0.3, 0));
+      out.stairs = { added: stairs.addStairs().length, blocks: stairs.blocks.length, highest: Math.max(...stairs.dominoes.map((d) => d.y)), last: stairs.dominoes[stairs.count - 1].y };
+      fall(stairs);
+      out.stairs.state = stairs.state();
+      // Each finale on the end of a line, struck by the last domino.
+      out.finales = {};
+      for (const kind of ['bell', 'ball', 'flag']) {
+        const run = new Run();
+        draw(run, line(0, 0, 0.3, 0));
+        const added = run.addFinale(kind);
+        const told = fall(run);
+        out.finales[kind] = { added: Array.isArray(added), ends: run.ends.length, told, state: run.state() };
+      }
+      // Nothing to add to, and something in the way.
+      out.nothing = new Run().addFork();
+      const blocked = new Run();
+      draw(blocked, line(0, 0, 0.3, 0));
+      const end = blocked.current;
+      draw(blocked, line(0.4, -0.15, 0.4, 0.15));
+      blocked.current = end;
+      out.blocked = blocked.addStairs();
+      // A push in the middle: what is behind stands.
+      const middle = new Run();
+      draw(middle, line(0, 0, 0.6, 0));
+      middle.take();
+      out.middle = { pushed: middle.tip(7), again: middle.tip(7) };
+      rest(middle);
+      out.middle.state = middle.state();
+      out.middle.behind = middle.dominoes.slice(0, 7).every((d) => d.turn === 0);
+      // Undone a step at a time: the flag, the stairs, the line.
+      const undone = new Run();
+      const counts = [];
+      draw(undone, line(0, 0, 0.3, 0));
+      counts.push(undone.count);
+      undone.addStairs();
+      counts.push(undone.count);
+      undone.addFinale('flag');
+      counts.push(undone.count);
+      const back = [];
+      while (undone.undo()) back.push([undone.count, undone.blocks.length, undone.finales.length]);
+      out.undo = { counts, back, state: undone.state() };
+      // The same fall again: stood up and tipped as it was, it falls the same way to the last digit.
+      const again = new Run();
+      draw(again, [...line(0, 0, 0.3, 0), ...arc(0.3, 0.12, 0.12, -Math.PI / 2, Math.PI / 2)]);
+      again.addFork();
+      again.addFinale('ball');
+      fall(again);
+      const first = { turns: again.dominoes.map((d) => d.turn), ball: JSON.stringify(again.ballPlace()), settled: again.settled };
+      out.cannot = again.addFork();
+      out.replayStarts = again.replay();
+      const during = again.state();
+      const told = rest(again);
+      out.replay = {
+        during: [during.replaying, during.moving, during.fallen, during.building],
+        same: first.turns.every((turn, i) => turn === again.dominoes[i].turn),
+        ball: first.ball === JSON.stringify(again.ballPlace()),
+        seconds: [first.settled.seconds, again.settled.seconds],
+        replayed: [Boolean(first.settled.replayed), again.settled.replayed],
+        told,
+      };
+      again.standUp();
+      out.stoodUp = again.state();
+      // No more than 500.
+      const most = new Run();
+      const points = [];
+      for (let row = 0; row < 14; row += 1) points.push(...line(row % 2 ? 1.6 : 0, row * 0.12, row % 2 ? 0 : 1.6, row * 0.12, 200));
+      draw(most, points);
+      out.full = { count: most.count, fork: most.addFork(), stroke: most.beginStroke(0, 2) };
+      return out;
+    });
+    // Evenly spaced along the line, facing along it, and every one falls, each hitting the next.
+    expect(found.straight.stood).toBeGreaterThan(13);
+    for (const gap of found.straight.gaps) expect(Math.abs(gap - found.spacing)).toBeLessThan(1e-6);
+    expect(found.straight.facing).toBe(true);
+    expect(found.straight.told).toEqual(expect.arrayContaining(['tip', 'hit', 'fell', 'settled']));
+    expect(found.straight.state.fallen).toBe(found.straight.state.count);
+    expect(found.straight.state.seconds).toBeGreaterThan(0.3);
+    expect(found.bend.fallen).toBe(found.bend.count);
+    expect(found.corner.fallen).toBe(found.corner.count);
+    expect([found.fork.added, found.fork.ends]).toEqual([14, 2]);
+    expect(found.fork.apart).toBeGreaterThan(0.1);
+    expect(found.fork.state.fallen).toBe(found.fork.state.count);
+    // The stairs go up onto a block and come down again.
+    expect(found.stairs.blocks).toBeGreaterThan(0);
+    expect(found.stairs.highest).toBeGreaterThan(0.04);
+    expect(found.stairs.last).toBe(0);
+    expect(found.stairs.state.fallen).toBe(found.stairs.state.count);
+    expect(found.finales.bell.told).toContain('bell');
+    expect(found.finales.ball.told).toEqual(expect.arrayContaining(['ball', 'ballStop']));
+    expect(found.finales.flag.told).toContain('flag');
+    for (const [kind, { added, ends, state }] of Object.entries(found.finales)) {
+      expect([added, ends, state.fallen, state.finales], kind).toEqual([true, 0, state.count, [{ kind, struck: true }]]);
+    }
+    expect([found.nothing, found.blocked]).toEqual(['end', 'room']);
+    expect([found.middle.pushed, found.middle.again]).toEqual([true, false]);
+    expect(found.middle.behind).toBe(true);
+    expect(found.middle.state.fallen).toBe(found.middle.state.count - 7);
+    expect(found.undo.counts[1]).toBeGreaterThan(found.undo.counts[0]);
+    expect(found.undo.back).toEqual([[found.undo.counts[1], found.undo.back[0][1], 0], [found.undo.counts[0], 0, 0], [0, 0, 0]]);
+    expect(found.undo.back[0][1]).toBeGreaterThan(0);
+    expect([found.undo.state.ends, found.undo.state.starts, found.undo.state.actions]).toEqual([[], [], []]);
+    // The fall again, the same to the last digit.
+    expect([found.cannot, found.replayStarts]).toEqual(['end', true]);
+    expect(found.replay.during).toEqual([true, true, 0, false]);
+    expect([found.replay.same, found.replay.ball]).toEqual([true, true]);
+    expect(found.replay.seconds[1]).toBe(found.replay.seconds[0]);
+    expect(found.replay.replayed).toEqual([false, true]);
+    expect(found.replay.told).toEqual(expect.arrayContaining(['ball', 'ballStop', 'settled']));
+    expect([found.stoodUp.fallen, found.stoodUp.building, found.stoodUp.replaying, found.stoodUp.finales]).toEqual([0, true, false, [{ kind: 'ball', struck: false }]]);
+    expect(found.full).toEqual({ count: found.most, fork: 'full', stroke: false });
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: a line drawn across the floor stands dominoes along it, drawn on from the arrow; a fork, stairs, a bell and a ball; undone; tipped over, all fall and the bell rings; replayed slowly to the same fall; stood up and a domino clicked; Space; held while walking; cleared', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/domino-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // The wall ahead: nothing level, nothing to draw on.
+    await page.waitForTimeout(1000);
+    let now = await dominoNow(page);
+    expect([now.ring, now.ready, now.placed]).toEqual([null, false, false]);
+    await expect(page.locator('#hint')).toHaveText('Point the camera at the floor.');
+    await expect(page.locator('#actions')).toBeHidden();
+    // Looking down at the floor: the ring on it, and how to draw.
+    await setPreviewView(page, ...LOOKING_DOWN);
+    await expect.poll(() => dominoNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Drag across the floor to stand dominoes along the line. Drag above the floor to look round.');
+    const ring = (await dominoNow(page)).ring;
+    expect(Math.abs(ring[1] + 1.498)).toBeLessThan(1e-6);
+    // A line drawn from the ring, to the left: the run put down where it began, at its real size, facing the phone.
+    const from = await onPage(page, ring);
+    const view = await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray());
+    await drawWithTheMouse(page, along(from, [-15, 0], 10));
+    now = await dominoNow(page);
+    expect([now.placed, now.holds, now.located, now.visible, now.scale, now.sizedBy, now.drawing]).toEqual([true, true, true, true, 1, 'metres', false]);
+    expect(apart(now.root, [ring[0], -1.5, ring[2]])).toBeLessThan(0.01);
+    const towards = await runToWorld(page, 0, 0, 1);
+    const back = [view[0] - now.root[0], view[2] - now.root[2]];
+    expect(((towards[0] - now.root[0]) * back[0] + (towards[2] - now.root[2]) * back[1]) / Math.hypot(...back)).toBeGreaterThan(0.99);
+    const first = now.count;
+    expect(first).toBeGreaterThan(5);
+    for (const [i, d] of now.dominoes.slice(1).entries()) expect(Math.abs(apart([d.x, d.z], [now.dominoes[i].x, now.dominoes[i].z]) - 0.04)).toBeLessThan(1e-6);
+    expect(now.starts).toEqual([0]);
+    await expect(page.locator('#count')).toHaveText(String(first));
+    await expect(page.locator('#fallen')).toHaveText('None');
+    await expect(page.locator('#hint')).toHaveText('Drag on from the arrow, or add a piece there. Then tip it over, or click a domino to push it.');
+    for (const id of ['pieces', 'undo-btn', 'clear-btn', 'tip-btn']) await expect(page.locator(`#${id}`)).toBeVisible();
+    for (const id of ['replay-btn', 'stand-btn']) await expect(page.locator(`#${id}`)).toBeHidden();
+    // Its faces drawn from their pictures: lacquer, light, not black.
+    const pictures = await page.evaluate(() => {
+      const { set, renderer } = window.quarDemo;
+      return Object.entries(set.materials).filter(([, material]) => material.map).map(([name, material]) => {
+        const { image } = material.map;
+        const pixel = [...image.getContext('2d').getImageData(4, 4, 1, 1).data];
+        return [name, pixel[3] > 0, material.map.version === renderer.properties.get(material.map).__version];
+      });
+    });
+    for (const [name, painted, uploaded] of pictures) expect([name, painted, uploaded]).toEqual([name, true, true]);
+    for (const light of await facesLight(page, [1, 3, 5])) expect(light).toBeGreaterThan(90);
+    // Drawn on from the arrow: the same line goes on.
+    const end = now.end;
+    await drawWithTheMouse(page, along(await onPage(page, await runToWorld(page, end.x, 0, end.z)), [0, 12], 8));
+    now = await dominoNow(page);
+    expect(now.count).toBeGreaterThan(first + 3);
+    expect(now.starts).toEqual([0]);
+    // The pieces at the arrow: a fork, stairs on one branch and a bell at their end, a ball on the other.
+    await page.click('#fork-btn');
+    await expect(page.locator('#said')).toHaveText('Fork added.');
+    now = await dominoNow(page);
+    expect(now.ends.length).toBe(2);
+    await page.click('#stairs-btn');
+    await expect(page.locator('#said')).toHaveText('Stairs added.');
+    now = await dominoNow(page);
+    expect(now.blocks).toBeGreaterThan(0);
+    expect(Math.max(...now.dominoes.map((d) => d.y))).toBeGreaterThan(0.04);
+    await page.click('#bell-btn');
+    await page.click('#ball-btn');
+    now = await dominoNow(page);
+    expect([now.ends, now.finales]).toEqual([[], [{ kind: 'bell', struck: false }, { kind: 'ball', struck: false }]]);
+    await expect(page.locator('#pieces')).toBeHidden();
+    // Undone: the ball away, the arrow and the pieces back; then the ball again.
+    await page.click('#undo-btn');
+    await expect(page.locator('#said')).toHaveText('Taken away.');
+    now = await dominoNow(page);
+    expect([now.ends.length, now.finales.length]).toEqual([1, 1]);
+    await expect(page.locator('#pieces')).toBeVisible();
+    await page.click('#ball-btn');
+    const built = await dominoNow(page);
+    await expect(page.locator('#count')).toHaveText(String(built.count));
+    // Tipped over: every domino falls, the bell rings and the ball rolls; the words say so.
+    await page.click('#tip-btn');
+    await expect(page.locator('#tip-btn')).toBeHidden();
+    await settledNow(page);
+    now = await dominoNow(page);
+    expect([now.fallen, now.finales]).toEqual([built.count, [{ kind: 'bell', struck: true }, { kind: 'ball', struck: true }]]);
+    const seconds = now.settled.seconds;
+    await expect(page.locator('#hint')).toHaveText(`All ${built.count} fell in ${seconds.toFixed(1)} s, and the bell rang and the ball rolled.`);
+    await expect(page.locator('#fallen')).toHaveText('All');
+    for (const id of ['replay-btn', 'stand-btn', 'clear-btn']) await expect(page.locator(`#${id}`)).toBeVisible();
+    for (const id of ['tip-btn', 'undo-btn', 'pieces']) await expect(page.locator(`#${id}`)).toBeHidden();
+    const fell = now.dominoes.map((d) => d.turn);
+    await page.screenshot({ path: testInfo.outputPath('domino-fallen.png') });
+    // Replayed slowly: the same fall, to the last digit, at a quarter of the speed.
+    const began = Date.now();
+    await page.click('#replay-btn');
+    now = await dominoNow(page);
+    expect([now.replaying, now.moving, now.fallen]).toEqual([true, true, 0]);
+    await expect(page.locator('#replay-btn')).toBeHidden();
+    await expect(page.locator('#hint')).toHaveText('Again, at a quarter of the speed.');
+    await settledNow(page, { replayed: true });
+    const took = (Date.now() - began) / 1000;
+    expect(took).toBeGreaterThan(3 * seconds);
+    now = await dominoNow(page);
+    expect(now.dominoes.map((d) => d.turn)).toEqual(fell);
+    expect(now.settled.seconds).toBe(seconds);
+    await expect(page.locator('#hint')).toHaveText(`All ${built.count} fell in ${seconds.toFixed(1)} s, and the bell rang and the ball rolled. That was a quarter of the speed.`);
+    await expect(page.locator('#replay-btn')).toBeVisible();
+    // Stood up, then a domino near the start clicked: it and those after it fall, those before it stand.
+    await page.click('#stand-btn');
+    await expect(page.locator('#said')).toHaveText('Stood up again.');
+    now = await dominoNow(page);
+    expect([now.fallen, now.building, now.finales]).toEqual([0, true, [{ kind: 'bell', struck: false }, { kind: 'ball', struck: false }]]);
+    await expect(page.locator('#tip-btn')).toBeVisible();
+    await page.mouse.click(...(await onPage(page, await dominoMiddle(page, 3))));
+    await expect(page.locator('#said')).toHaveText('Pushed over.');
+    await settledNow(page);
+    now = await dominoNow(page);
+    expect(now.dominoes.slice(0, 3).map((d) => d.turn)).toEqual([0, 0, 0]);
+    expect(now.fallen).toBe(built.count - 3);
+    expect(now.count).toBe(built.count);
+    // Space tips it over, and once it has fallen, plays it again slowly.
+    await page.click('#stand-btn');
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Space');
+    await expect.poll(() => dominoNow(page).then((state) => state.fallen), { timeout: 10_000 }).toBeGreaterThan(0);
+    await settledNow(page);
+    await page.keyboard.press('Space');
+    await expect.poll(() => dominoNow(page).then((state) => state.replaying)).toBe(true);
+    // Held where it is while the eye walks.
+    const placedAt = (await dominoNow(page)).root;
+    await page.keyboard.down('d');
+    await page.waitForTimeout(600);
+    await page.keyboard.up('d');
+    now = await dominoNow(page);
+    expect(apart(now.root, placedAt)).toBeLessThan(1e-6);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    // Cleared: nothing left, the ring back.
+    await settledNow(page, { replayed: true });
+    await page.click('#clear-btn');
+    await expect(page.locator('#said')).toHaveText('Cleared.');
+    now = await dominoNow(page);
+    expect([now.placed, now.visible, now.count, now.blocks, now.finales]).toEqual([false, false, 0, 0, []]);
+    await expect(page.locator('#actions')).toBeHidden();
+    // A line undone takes the run up again.
+    await setPreviewView(page, ...LOOKING_DOWN);
+    await expect.poll(() => dominoNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    await drawWithTheMouse(page, along(await onPage(page, (await dominoNow(page)).ring), [15, 0], 6));
+    expect((await dominoNow(page)).placed).toBe(true);
+    await page.click('#undo-btn');
+    now = await dominoNow(page);
+    expect([now.placed, now.count]).toEqual([false, 0]);
+    // The sound switch under More.
+    await page.click('.readout-more');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'true');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#sound')).toHaveText('Off', { timeout: 5_000 });
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the pieces and the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, building and fallen', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/domino-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...LOOKING_DOWN);
+    await expect.poll(() => dominoNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    await drawWithTheMouse(page, along(await onPage(page, (await dominoNow(page)).ring), [-15, 0], 10));
+    expect((await dominoNow(page)).placed).toBe(true);
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`domino-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('building', ['fork-btn', 'stairs-btn', 'bell-btn', 'ball-btn', 'flag-btn', 'undo-btn', 'clear-btn', 'tip-btn']);
+    await page.evaluate(() => window.quarDemo.tipItOver());
+    await settledNow(page);
+    await checkAll('fallen', ['replay-btn', 'stand-btn', 'clear-btn']);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing drawn until the floor is found and sizes are known; then a line drawn with a finger stands dominoes on the floor found, sized by the phone\'s height, and they fall', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/domino-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => dominoNow(page).then((state) => state.ready), { timeout: 90_000 }).toBe(true);
+    const ring = (await dominoNow(page)).ring;
+    const from = await onPage(page, ring);
+    await fingersOn(page, '#stage', [along(from, [-10, 0], 12)]);
+    let now = await dominoNow(page);
+    expect([now.placed, now.holds, now.sizedBy, now.scale]).toEqual([true, true, 'height', 1]);
+    expect(now.count).toBeGreaterThan(3);
+    await expect.poll(() => dominoNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, set } = window.quarDemo;
+      return session.aboveFloor(set.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor');
+    await page.click('.readout-more');
+    await page.click('#tip-btn');
+    await settledNow(page);
+    now = await dominoNow(page);
+    expect(now.fallen).toBe(now.count);
+    await page.click('#clear-btn');
+    expect((await dominoNow(page)).placed).toBe(false);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: a line drawn on the floor at its real size, tipped over, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/domino-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(() => dominoNow(page).then((state) => state.ready), { timeout: 10_000 }).toBe(true);
+    const ring = (await dominoNow(page)).ring;
+    expect(apart(ring, [0.5, -1.548, 0.5])).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Draw a line across the floor with your finger: dominoes stand along it.');
+    // Fingers on the stage: this tests the page's logic, not the browser's overlay, which IWER has none of.
+    await fingersOn(page, '#stage', [along(await onPage(page, ring), [10, 0], 12)]);
+    const placed = await dominoNow(page);
+    expect([placed.placed, placed.holds, placed.located, placed.scale, placed.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(apart(placed.root, [ring[0], -1.55, ring[2]])).toBeLessThan(0.02);
+    expect(placed.count).toBeGreaterThan(3);
+    await expect(page.locator('#hint')).toHaveText('Draw on from the arrow, or add a piece there. Then tip it over, or tap a domino to push it.');
+    await press(page, 'flag-btn');
+    await press(page, 'tip-btn');
+    await settledNow(page);
+    let now = await dominoNow(page);
+    expect([now.fallen, now.finales]).toEqual([now.count, [{ kind: 'flag', struck: true }]]);
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    now = await dominoNow(page);
+    expect(apart(now.root, placed.root)).toBeLessThan(0.001);
+    expect(now.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('domino-webxr.png') });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await dominoNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: a line drawn with the trigger held where a controller points; tipped, replayed and stood up from the panel; a domino pushed with the trigger; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/domino-demo.html');
+    await pointController(page, 'right', { x: 0.3, z: 0.5 });
+    await expect.poll(() => dominoNow(page).then((state) => state.ready), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Hold a trigger and draw across the floor: dominoes stand along the line.');
+    await speaksOfNoPhone(page);
+    // The trigger held while the controller sweeps along the floor.
+    await holdTrigger(page, 'right', true);
+    for (let k = 1; k <= 8; k += 1) {
+      await pointController(page, 'right', { x: 0.3 + 0.05 * k, z: 0.5 });
+      await page.waitForTimeout(150);
+    }
+    await holdTrigger(page, 'right', false);
+    await expect.poll(() => dominoNow(page).then((state) => state.drawing)).toBe(false);
+    const placed = await dominoNow(page);
+    expect([placed.placed, placed.holds, placed.scale, placed.sizedBy]).toEqual([true, true, 1, 'metres']);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.02);
+    expect(apart([placed.root[0], placed.root[2]], [0.3, 0.5])).toBeLessThan(0.02);
+    expect(placed.count).toBeGreaterThan(6);
+    await expect(page.locator('#hint')).toHaveText('Draw on from the arrow, or add a piece there. Then tip it over, or pull a trigger on a domino to push it.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // From the panel: tipped over, replayed slowly, stood up.
+    await expect.poll(() => panelWords(page).then((words) => words.includes('Tip it over')), { timeout: 10_000 }).toBe(true);
+    await pressOnPanel(page, 'Tip it over');
+    await settledNow(page);
+    expect((await dominoNow(page)).fallen).toBe(placed.count);
+    await expect.poll(() => panelWords(page).then((words) => words.includes('Replay slowly')), { timeout: 10_000 }).toBe(true);
+    await pressOnPanel(page, 'Replay slowly');
+    await expect.poll(() => dominoNow(page).then((state) => state.replaying)).toBe(true);
+    await settledNow(page, { replayed: true });
+    await expect.poll(() => panelWords(page).then((words) => words.includes('Stand them up')), { timeout: 10_000 }).toBe(true);
+    await pressOnPanel(page, 'Stand them up');
+    await expect.poll(() => dominoNow(page).then((state) => state.building && state.fallen === 0)).toBe(true);
+    // The trigger pulled on the third domino: it and those after it fall.
+    await aimController(page, 'right', await dominoMiddle(page, 2), await handBelowTheEyes(page, 'right'));
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await settledNow(page);
+    let now = await dominoNow(page);
+    expect(now.dominoes.slice(0, 2).map((d) => d.turn)).toEqual([0, 0]);
+    expect(now.fallen).toBe(placed.count - 2);
+    // Held where it is while the headset walks.
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    now = await dominoNow(page);
+    expect(apart(now.root, placed.root)).toBeLessThan(0.001);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await dominoNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

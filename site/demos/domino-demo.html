@@ -1,0 +1,804 @@
+title: Tumbleline
+lede: Draw a line across your floor with a finger, and dominoes stand along it. Fork it, carry it up a flight of steps, end it with a bell, a ball or a flag, then tip the first one over and watch it all fall. Then watch it again, at a quarter of the speed.
+description: Tumbleline, a domino run in AR in the phone's browser: draw a line across your floor and dominoes stand along it. Add forks, steps, a bell, a ball and a flag, tip it over, and watch it again slowly.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The page's buttons in rows: the pieces above, the run's below. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    /* The pieces that go on at the arrow. */
+    .pieces {
+      align-self: center;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 16px;
+      background: rgba(19, 12, 34, 0.72);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    .pieces[hidden] {
+      display: none;
+    }
+
+    .pieces .label {
+      padding: 0 4px;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      font-weight: 700;
+    }
+
+    .pieces .btn,
+    .actions .row .btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    /* Narrow: the pieces' caption on a line of its own. */
+    @media (max-width: 420px) {
+      .pieces .label {
+        flex-basis: 100%;
+        text-align: center;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Dominoes</dt><dd id="count">0</dd></div>
+        <div><dt>Fallen</dt><dd id="fallen">None</dd></div>
+        <div><dt>Time</dt><dd id="time">0.0 s</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>The run</dt><dd id="run-words">Nothing yet</dd></div>
+        <div><dt>The last fall</dt><dd id="last-fall">None yet</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The dominoes are this demo's own, lacquered in the site's colours, drawn on this phone from simple shapes: nothing is downloaded for them. Each is 6.4 cm tall, and they stand 4 cm apart, the way a line is drawn; a turn sharper than a domino can pass on is cut inside. Up to 500 stand at once.</p>
+      <p>A line drawn from near the end with the arrow carries the run on from there. Fork splits it in two, Stairs carries it up four steps of wood and down again, and a bell, a ball on a ramp or a flag ends it. Undo takes the last line or piece away. Tip it over pushes the first domino of every line, or tap one to push that one alone. Once everything has fallen, Replay slowly stands them up and plays the same fall again at a quarter of the speed.</p>
+      <p data-backend="engine">The run goes on level ground the engine has found under the ring, at its real size, taking the phone to be held 1.4 m above the floor until the engine has measured distances from the phone's motion; until the floor is found, move the phone a step to the side while it looks at it.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the dominoes are their real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The sounds are made on this phone by the browser, not recorded.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="pieces" id="pieces" role="group" aria-labelledby="pieces-label" hidden>
+        <span class="label" id="pieces-label">Add at the arrow</span>
+        <button class="btn" type="button" id="fork-btn">Fork</button>
+        <button class="btn" type="button" id="stairs-btn">Stairs</button>
+        <button class="btn" type="button" id="bell-btn">Bell</button>
+        <button class="btn" type="button" id="ball-btn">Ball</button>
+        <button class="btn" type="button" id="flag-btn">Flag</button>
+      </div>
+      <div class="row" id="run-row" hidden>
+        <button class="btn" type="button" id="undo-btn">Undo</button>
+        <button class="btn" type="button" id="clear-btn">Clear</button>
+        <button class="btn btn-primary" type="button" id="tip-btn">Tip it over</button>
+        <button class="btn btn-primary" type="button" id="replay-btn" hidden>Replay slowly</button>
+        <button class="btn" type="button" id="stand-btn" hidden>Stand them up</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, Growth,
+    } from './assets/quar-demo.js?v=0';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=0';
+
+    /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
+    const PHONE_HEIGHT = 1.4;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the dominoes.',
+    };
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 3200;
+    /** The replay's pace: a quarter of the time. */
+    const REPLAY_SPEED = 0.25;
+    /** A line is drawn only where it meets the floor this near the eye, in metres. */
+    const REACH_M = 6;
+
+    const PIECE_WORDS = {
+      fork: 'Fork', stairs: 'Stairs', bell: 'Bell', ball: 'Ball', flag: 'Flag',
+    };
+
+    let THREE, session, camera, renderer, scene, set, reticle, coaching, up;
+    let growth, light;
+    const run = new Run();
+    const sounds = new DominoSounds();
+    let hit = null;                       // level ground under the ring, before the run is placed
+    let placed = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let news = null;                      // { words, until }
+    let paused = false;
+    let press = null;                     // a finger or the mouse drawing
+    let headsetPress = null;              // a controller drawing
+    let lastFall = null;
+
+    function canDraw() {
+      return Boolean(hit) && session.scaleFrom !== 'scene' && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    // ---------------------------------------------------------------- placing
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
+        reticle.quaternion.copy(facing(hit.position));
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      reticle.visible = Boolean(hit);
+    }
+
+    /** Its +z towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    /** The run put down where its first line begins (a point of the world), facing the phone, held there. */
+    function placeAt(point) {
+      const root = set.root;
+      root.position.copy(point);
+      root.quaternion.copy(facing(point));
+      root.scale.setScalar(1);
+      root.updateMatrixWorld(true);
+      light();
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      reticle.visible = false;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      press = null;
+      headsetPress = null;
+      run.clear();
+      if (set) {
+        growth.stop(set.root);
+        session.release(set.root);
+        set.root.visible = false;
+        set.sync(run);
+      }
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    /**
+     * Where a line of sight meets the floor: before the run is placed, the
+     * level of the ground under the ring; after, the run's own floor. Gives
+     * the point in the world, in the run's axes, and how far along the line.
+     */
+    function floorAlong(originArray, directionArray) {
+      const origin = new THREE.Vector3().fromArray(originArray);
+      const way = new THREE.Vector3().fromArray(directionArray).normalize();
+      if (!placed) {
+        if (!hit) return null;
+        const level = hit.position.dot(up);
+        const rate = way.dot(up);
+        if (rate > -1e-3) return null;
+        const t = (level - origin.dot(up)) / rate;
+        if (!(t > 0) || t > REACH_M) return null;
+        return { world: origin.addScaledVector(way, t), at: null, distance: t };
+      }
+      set.root.updateMatrixWorld();
+      const toRun = set.root.matrixWorld.clone().invert();
+      const o = origin.clone().applyMatrix4(toRun);
+      const w = way.clone().transformDirection(toRun);
+      if (w.y > -1e-3) return null;
+      const t = -o.y / w.y;
+      if (!(t > 0)) return null;
+      const local = o.addScaledVector(w, t);
+      const world = local.clone().applyMatrix4(set.root.matrixWorld);
+      const distance = world.distanceTo(origin);
+      if (distance > REACH_M) return null;
+      return { world, at: [local.x, local.z], distance };
+    }
+
+    /** Where a point of the stage (page pixels) is seen on the floor. */
+    function floorUnder(x, y) {
+      const rect = session.stage.getBoundingClientRect();
+      const sight = session.lineOfSight((x - rect.left) / rect.width, (y - rect.top) / rect.height);
+      return sight ? floorAlong(sight.origin, sight.direction) : null;
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    /** A line begun where a press meets the floor: the run placed there first if it is not yet. */
+    function beginLine(found) {
+      if (!run.building || run.count >= MOST) return false;
+      if (!placed) {
+        if (!canDraw()) return false;
+        placeAt(found.world);
+        found = { ...found, at: [0, 0] };
+      }
+      sounds.wake();
+      return run.beginStroke(found.at[0], found.at[1]);
+    }
+
+    function drawOn(found) {
+      if (found && found.at && run.stroke) run.extendStroke(found.at[0], found.at[1]);
+    }
+
+    /** The line done; a run with nothing in it is taken up again. */
+    function endLine() {
+      const stood = run.endStroke();
+      if (!run.count && !run.blocks.length && !run.finales.length) takeUp();
+      return stood;
+    }
+
+    /** A tap: the standing domino under it pushed over. */
+    function tipAlong(origin, direction) {
+      if (!placed) return false;
+      const index = set.dominoAlong(run, origin, direction);
+      if (index === null) return false;
+      sounds.wake();
+      if (!run.tip(index)) return false;
+      say('Pushed over.');
+      showControls();
+      return true;
+    }
+
+    function tipItOver() {
+      if (!placed || !run.count || !run.building) return;
+      sounds.wake();
+      if (run.tipStarts()) say('Tipped over.');
+      showControls();
+    }
+
+    function replaySlowly() {
+      if (!placed || run.moving) return;
+      sounds.wake();
+      if (run.replay()) tell('Again, at a quarter of the speed.');
+      showControls();
+    }
+
+    function standUp() {
+      if (!placed) return;
+      run.standUp();
+      say('Stood up again.');
+      showControls();
+    }
+
+    function addPiece(kind) {
+      if (!placed || run.stroke) return;
+      sounds.wake();
+      const done = kind === 'fork' ? run.addFork() : kind === 'stairs' ? run.addStairs() : run.addFinale(kind);
+      if (Array.isArray(done)) {
+        say(`${PIECE_WORDS[kind]} added.`);
+      } else if (done === 'room') {
+        tell(`No room for the ${PIECE_WORDS[kind].toLowerCase()} there: something stands in its way.`);
+      } else if (done === 'full') {
+        tell(`There are ${MOST} dominoes already: no more will stand.`);
+      } else {
+        tell('Draw a line first: pieces go on at the arrow, at its end.');
+      }
+      showControls();
+    }
+
+    function undo() {
+      if (!placed) return;
+      if (run.undo()) {
+        say('Taken away.');
+        if (!run.count && !run.blocks.length && !run.finales.length) takeUp();
+      }
+      showControls();
+    }
+
+    function clearAll() {
+      if (!placed) return;
+      takeUp();
+      say('Cleared.');
+    }
+
+    // ---------------------------------------------------------------- a headset
+
+    /**
+     * On a headset a trigger held with its ray on the floor draws, as a
+     * finger does; a short pull on a standing domino pushes it over. Taken
+     * only where a headset's own pointers press, never a phone's screen,
+     * whose presses come to the page as fingers.
+     */
+    const taker = {
+      meets(ray) {
+        if (!session.can.worldSpace) return null;
+        if (!placed && !canDraw()) return null;
+        const found = floorAlong(ray.origin, ray.direction);
+        return found ? found.distance : null;
+      },
+      pressStart(ray) {
+        const found = floorAlong(ray.origin, ray.direction);
+        headsetPress = { id: ray.id, at: performance.now(), drew: false };
+        if (found && beginLine(found)) headsetPress.drew = true;
+        return true;
+      },
+      pressEnd(id, ray, completed) {
+        if (!headsetPress || headsetPress.id !== id) return;
+        const done = headsetPress;
+        headsetPress = null;
+        const stood = done.drew ? endLine() : 0;
+        if (!stood && completed && ray && performance.now() - done.at < 600) tipAlong(ray.origin, ray.direction);
+        showControls();
+      },
+    };
+
+    function readHeadset() {
+      if (!headsetPress || !headsetPress.drew) return;
+      const pointer = session.pointers().find((p) => p.id === headsetPress.id);
+      if (!pointer) return;
+      drawOn(floorAlong(pointer.origin, pointer.direction));
+    }
+
+    // ---------------------------------------------------------------- what the page says
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+      say(words);
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function hear(events) {
+      sounds.hear(events);
+      for (const event of events) {
+        switch (event.type) {
+          case 'stood': set.stood(event.index); break;
+          case 'bell': say('The bell rang.'); break;
+          case 'ball': say('The ball rolls away.'); break;
+          case 'flag': say('The flag went up.'); break;
+          case 'settled': settled(event); break;
+          default: break;
+        }
+      }
+    }
+
+    function settled(event) {
+      const finales = event.finales.map((kind) => ({ bell: 'the bell rang', ball: 'the ball rolled', flag: 'the flag went up' }[kind]));
+      const time = `${event.seconds.toFixed(1)} s`;
+      let words = event.fallen === event.of
+        ? `All ${event.of} fell in ${time}`
+        : `${event.fallen} of ${event.of} fell in ${time}`;
+      if (finales.length) words += `, and ${finales.join(' and ')}`;
+      words += '.';
+      if (!event.replayed) lastFall = words;
+      tell(event.replayed ? `${words} That was a quarter of the speed.` : words);
+      showControls();
+      showWords();
+    }
+
+    /** The words for what is done with the hands here: a headset's controllers, a mouse in the made-up room, or fingers. */
+    const HANDS = {
+      touch: {
+        draw: 'Draw a line across the floor with your finger: dominoes stand along it.',
+        more: 'Draw on from the arrow, or add a piece there. Then tip it over, or tap a domino to push it.',
+      },
+      mouse: {
+        draw: 'Drag across the floor to stand dominoes along the line. Drag above the floor to look round.',
+        more: 'Drag on from the arrow, or add a piece there. Then tip it over, or click a domino to push it.',
+      },
+      headset: {
+        draw: 'Hold a trigger and draw across the floor: dominoes stand along the line.',
+        more: 'Draw on from the arrow, or add a piece there. Then tip it over, or pull a trigger on a domino to push it.',
+      },
+    };
+
+    function hands() {
+      if (session.can.worldSpace) return HANDS.headset;
+      return session.backend === 'preview' ? HANDS.mouse : HANDS.touch;
+    }
+
+    function runHint() {
+      if (news && performance.now() < news.until) return news.words;
+      if (run.stroke) return run.count >= MOST ? `That is ${MOST} dominoes: no more will stand.` : '';
+      if (run.moving) return run.replaying ? 'Again, at a quarter of the speed.' : '';
+      if (run.building) return run.count ? hands().more : hands().draw;
+      if (run.settled) return 'Replay slowly to watch it again, or stand them up to change the run.';
+      return '';
+    }
+
+    function showControls() {
+      const building = placed && run.building && !run.stroke;
+      const end = building ? run.endFor() : null;
+      $('pieces').hidden = !end || run.count >= MOST;
+      $('run-row').hidden = !placed;
+      $('undo-btn').hidden = !building;
+      $('undo-btn').disabled = !run.actions.length;
+      $('tip-btn').hidden = !building;
+      $('tip-btn').disabled = !run.count;
+      const fallen = placed && !run.building;
+      $('replay-btn').hidden = !(fallen && !run.moving && run.tips.length);
+      $('stand-btn').hidden = !fallen;
+    }
+
+    function runWords() {
+      if (!placed || !run.count) return 'Nothing yet';
+      const actions = run.actions.map((action) => (action.type === 'finale' ? action.kind : action.type));
+      const count = (type) => actions.filter((a) => a === type).length;
+      const parts = [`${run.count} ${run.count === 1 ? 'domino' : 'dominoes'}`];
+      const lines = run.starts.length;
+      if (lines > 1) parts.push(`${lines} lines`);
+      for (const [type, one, many] of [['fork', 'a fork', 'forks'], ['stairs', 'a flight of stairs', 'flights of stairs']]) {
+        const n = count(type);
+        if (n) parts.push(n === 1 ? one : `${n} ${many}`);
+      }
+      for (const kind of ['bell', 'ball', 'flag']) if (count(kind)) parts.push(`a ${kind}`);
+      return parts.join(', ');
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      if (sizedBy === 'metres') return 'Real size';
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor`;
+      return 'Guessed';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('run-words', runWords());
+      setText('last-fall', lastFall || 'None yet');
+    }
+
+    function showRun() {
+      const state = run.state();
+      setText('count', String(state.count));
+      setText('fallen', state.fallen ? (state.fallen === state.count ? 'All' : String(state.fallen)) : 'None');
+      setText('time', `${state.seconds.toFixed(1)} s`);
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+      }
+      if (placed) {
+        // Nothing falls while the run is out of its place or out of sight.
+        paused = !session.located(set.root) || session.tracking === 'lost';
+        readHeadset();
+        const slow = run.replaying ? REPLAY_SPEED : 1;
+        const moving = run.moving;
+        if (!paused) run.step(delta * slow);
+        hear(run.take());
+        set.sync(run);
+        set.fitShadow();
+        sounds.rate = run.replaying ? 0.72 : 1;
+        set.update(paused ? 0 : delta, run, {
+          line: run.stroke ? run.stroke.points : null,
+          end: run.building && !run.stroke ? run.endFor() : null,
+          slow,
+        });
+        sounds.update(paused ? null : run.ballPlace());
+        if (moving !== run.moving) showControls();
+        showRun();
+      }
+
+      if (tracked) {
+        // On a headset coaching speaks a headset's words of its own.
+        const words = session.can.worldSpace ? {} : COACHING_WORDS;
+        coaching.options = placed
+          ? { depth: false, words }
+          : { surfaces: 'level', metres: true, words };
+        showHint(coaching.update(), placed ? { aim: runHint() } : {
+          aim: !hit ? 'Point the camera at the floor.'
+            : session.scaleFrom === 'scene' ? 'Finding the floor, to know the dominoes\' size: move the phone a step to the side.' : '',
+          otherwise: hands().draw,
+        });
+      }
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true, far: 200, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      up = new THREE.Vector3(0, 1, 0);
+
+      set = new DominoSet(THREE);
+      set.root.visible = false;
+      scene.add(set.root);
+      growth = new Growth(session);
+
+      reticle = aimMark(THREE);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || session.scaleFrom === 'scene') return;
+        growth.to(set.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.takePresses(taker);
+
+      // Fingers on the view: a line drawn across the floor stands dominoes
+      // along it; a tap on a standing domino pushes it over. With a mouse
+      // (the made-up room) a drag that starts on the floor draws, and one
+      // above it turns the view.
+      const stage = session.stage;
+      const along = (event) => (typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : []);
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running || press) return;
+        const found = floorUnder(event.clientX, event.clientY);
+        if (!found) return;
+        if (event.pointerType === 'mouse' && event.button > 0) return;
+        takeEvent(event);
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY, drew: false };
+        if (run.building) press.drew = beginLine(found);
+        sounds.wake();
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        takeEvent(event);
+        if (!press.drew) return;
+        const moves = along(event);
+        for (const move of moves.length ? moves : [event]) drawOn(floorUnder(move.clientX, move.clientY));
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        takeEvent(event);
+        const done = press;
+        press = null;
+        if (done.drew) drawOn(floorUnder(event.clientX, event.clientY));
+        const stood = done.drew ? endLine() : 0;
+        if (!stood && isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) {
+          const rect = stage.getBoundingClientRect();
+          const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+          if (sight) tipAlong(sight.origin, sight.direction);
+        }
+        showControls();
+      }, true);
+      stage.addEventListener('pointercancel', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        press = null;
+        endLine();
+        showControls();
+      }, true);
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        run,
+        get set() { return set; },
+        sounds,
+        /** A line drawn through points of the run's floor, in its axes (for tests and the console). */
+        drawLine: (points) => {
+          if (!placed || !run.building) return 0;
+          if (!run.beginStroke(points[0][0], points[0][1])) return 0;
+          for (const [x, z] of points.slice(1)) run.extendStroke(x, z);
+          const stood = run.endStroke();
+          showControls();
+          return stood;
+        },
+        addPiece,
+        tipItOver,
+        replaySlowly,
+        standUp,
+        undo,
+        dominoNow: () => {
+          const state = run.state();
+          return {
+            placed,
+            ready: canDraw(),
+            sizedBy,
+            holds: placed && session.holds(set.root),
+            located: placed && session.located(set.root),
+            visible: set.root.visible,
+            root: set.root.position.toArray(),
+            turn: set.root.quaternion.toArray(),
+            scale: set.root.scale.x,
+            ring: reticle.visible ? reticle.position.toArray() : null,
+            paused,
+            drawing: Boolean(press || headsetPress),
+            end: run.endFor(),
+            dominoes: run.dominoes.map((d) => ({ x: d.x, y: d.y, z: d.z, fx: d.fx, fz: d.fz, turn: d.turn, fell: d.fell })),
+            drawn: set.state(),
+            step: STEP_S,
+            ...state,
+          };
+        },
+      }));
+
+      // The soft room made, and everything the run draws made ready,
+      // behind the start screen, so that the first line does not stand
+      // the page still.
+      const warmUp = () => {
+        try {
+          set.warmUp(renderer, scene, camera);
+        } catch {
+          // Made ready as it is first drawn, then.
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        set.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+
+    for (const kind of ['fork', 'stairs', 'bell', 'ball', 'flag']) {
+      $(`${kind}-btn`).addEventListener('click', () => addPiece(kind));
+    }
+    $('undo-btn').addEventListener('click', undo);
+    $('clear-btn').addEventListener('click', clearAll);
+    $('tip-btn').addEventListener('click', tipItOver);
+    $('replay-btn').addEventListener('click', replaySlowly);
+    $('stand-btn').addEventListener('click', standUp);
+    $('sound-btn').addEventListener('click', () => {
+      sounds.on = !sounds.on;
+      if (sounds.on) sounds.wake();
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+
+    // The keyboard: Space or Enter tips it over, or plays it again slowly once it has fallen.
+    document.addEventListener('keydown', (event) => {
+      if (!placed || isThePages(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (run.building) tipItOver();
+        else if (!run.moving) replaySlowly();
+      }
+    }, true);
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+</script>

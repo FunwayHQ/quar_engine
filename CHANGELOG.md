@@ -26,6 +26,12 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Icewell's headset test struck with a trigger too short to be seen**
+  (2026-12-20): the test held the emulated trigger for 60 ms, and IWER
+  reads its buttons once a frame; on a busy machine the press fell between
+  two frames, the fish swam off, and the test waited for its strike until
+  it timed out (once in three runs on its own). The trigger is now held for
+  two of the game's frames: six runs of six passed.
 - **What the comparison with 8th Wall says of QUAR's size** (2026-12-20):
   the AR session is about 140 KB gzipped (it said 85) and the engine about
   320 KB (it said 300).
@@ -201,6 +207,46 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Tumbleline, a domino run on your floor** (2026-12-20; the user's
+  choices: a path drawn with a finger, a finale, splits and stairs, a
+  slow-motion replay, sounds, no tutorial, and the name, for which a search
+  found no game; `domino-demo.html`, `quar-domino.js` (the drawing and
+  sounds, 40 KB, 12 KB gzipped), `quar-domino-game.js` (the rules, no
+  Three.js, 43 KB, 12 KB gzipped)). A finger dragged across the floor
+  stands dominoes along the line as it goes, 4 cm apart (6.4 by 3.2 by
+  1 cm, lacquered in the site's colours in bands of five, with pips), a
+  turn sharper than 28 degrees between two eased, none nearer than 3 cm to
+  another; a line begun within 8 cm of the end with the arrow carries the
+  run on from there, and up to 500 stand. At the arrow: **Fork** (two
+  branches of seven, 38 degrees out each way), **Stairs** (four steps of
+  beech 1.5 cm each up onto a box, four dominoes along its top, and four
+  down), and three finales: a **Bell** on a gallows rung by a paddle, a
+  **Ball** (a marble on a block, knocked down its ramp to roll across the
+  floor) and a **Flag** raised up its pole. **Undo** takes the last line
+  or piece away, **Clear** everything. **Tip it over** pushes the first
+  domino of every line; a tap (a click, a headset's short trigger pull)
+  pushes the one it meets. **The fall is worked out in the page**, in
+  steps of 1/240 s: each domino has one way to move, its turn about the
+  front edge of its base, under gravity, slowed a little, pushing and
+  pushed where it meets another or a step's edge. **Replay slowly** stands
+  them up and plays the same pushes again at a quarter of the speed: the
+  same fall to the last digit. **Stand them up** to change the run. Each
+  domino clicks as it hits the next, louder as it falls faster; a tick
+  climbs a scale as dominoes are stood; the bell, the ball's roll and the
+  flag have their own; made in the page as they play, from the first tap,
+  a switch under **More**. Placing: the run goes down where the first
+  line begins, on level ground, at its real size (on the engine only on
+  level ground the engine has found, sized by the phone held 1.4 m above
+  the floor until distances are measured); it waits while the tracking has
+  lost it. On a headset a trigger held while the controller sweeps the
+  floor draws, and the panel has the buttons. A graphics context lost and
+  given back (headless Chromium does so as a page starts) left the
+  dominoes' faces black, their pictures blank: they are painted again from
+  their painting functions when the context comes back. Six site tests:
+  the rules in the page (a line, a bend, a corner, a fork, stairs, each
+  finale, a push in the middle, undo, the same fall again, no more than
+  500), the made-up room, seven phone sizes with axe, the engine, IWER as
+  a phone and as a headset.
 - **Places on a map, a fourth optional module** (2026-12-20,
   `docs/assets/quar-geo.js` and `quar-geo.d.ts`, built from
   `sdk/src/modules/geo/`; 65 KB, 19 KB gzipped; the user's choices: "Build

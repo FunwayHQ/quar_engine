@@ -1275,6 +1275,39 @@ asks for the motion sensors too).
 Whatever you see, under **More** read "Compass", "GPS" and "North from"
 before closing the page: they say what the module heard.
 
+### 42. Tumbleline, a domino run (either phone, then a Quest)
+
+New on 2026-12-20 and not yet tried on a phone or a headset: dominoes
+stood along a line drawn across your floor, then tipped over. Checked in
+the made-up room, on the engine there, and on an emulated phone and
+headset.
+
+<https://engine.quar.pro/domino-demo.html>
+
+- Find a stretch of open floor a metre or two across. Point the phone at
+  it until the ring lands (on the iPhone, move it a step to the side first,
+  so that the floor is found), then draw a line across the floor with a
+  finger. Do dominoes stand along it as your finger goes, 4 cm apart, the
+  size of real dominoes (6.4 cm tall)? Walk round them: do they stay put?
+- Draw on from the arrow at the end of the line, round a bend. Then add a
+  **Fork**, **Stairs** on one branch and a **Bell**, **Ball** or **Flag**
+  at the end of each. Is it clear where each piece goes (the arrow), and
+  does **Undo** take the last one away?
+- Press **Tip it over**. Does every domino fall, round the bend, up and
+  down the stairs and along both branches, and does the bell ring, the
+  ball roll off its ramp, the flag go up? Does the click of each domino
+  sound right, faster as the run speeds up?
+- Press **Replay slowly**: does it fall the same way again, at a quarter
+  of the speed? Then **Stand them up**, and tap one domino in the middle:
+  do only that one and those after it fall?
+- Is it smooth (under **More**, the frames a second), with 200 dominoes or
+  more?
+
+On a Quest, in its browser: hold the trigger and sweep the controller
+across the floor. Do dominoes stand along where it points? Does the
+panel's **Tip it over** tip them, and does a short pull of the trigger on
+one domino push it?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did
