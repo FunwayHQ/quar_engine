@@ -74,6 +74,34 @@ function puttIn() {
   return 0;
 }
 
+/**
+ * Where the kite's shots begin in their clips (shots-camera.mjs notes in
+ * shots/kite-flight-hd.json and kite-delta-hd.json when the kite was
+ * launched and when it snagged, seconds into the clip): the diamond
+ * launched on the third beat (1 s), snagged in the trees on the downbeat at
+ * 10 s, and the delta launched on bar 8's third beat (15 s). Until filmed,
+ * what the choreography aims at.
+ */
+function kiteIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const read = (name) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  const at = (seconds) => Math.max(0, Math.round(seconds * 30) / 30);
+  const flight = read('kite-flight-hd');
+  const delta = read('kite-delta-hd');
+  return {
+    launch: Number.isFinite(flight.launchedAt) ? at(flight.launchedAt - 1) : 0.2,
+    snag: Number.isFinite(flight.snaggedAt) ? at(flight.snaggedAt - 2) : 8.2,
+    delta: Number.isFinite(delta.launchedAt) ? at(delta.launchedAt - 1) : 0.05,
+  };
+}
+const KITE = kiteIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -363,6 +391,57 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * The kite's own video (2026-12-21; made as Feltway's was: upright, 30 s,
+   * a theme of its own, the kite first and QUAR last, and the card ending on
+   * the demo's own address). Filmed in the park's panorama, the only sky the
+   * tests have (the made-up room has none), so every kite shot is tagged so.
+   * Its music is the kite's theme (music/kite.js, `music/render.mjs --theme
+   * kite`), 120 beats a minute: a bar is 2 s. Launch is pressed on the third
+   * beat (1 s) with the kite's rush; the phone twisted left at about 4.5 s
+   * and right at about 6.3 s, the flute gliding with each swoop; the kite
+   * turned down at 8.4 s and snagged in the trees on the downbeat of bar 6
+   * (10 s), where the twigs crack and the beat comes in (the second shot's
+   * `in` is put there from kite-flight-hd.json: `kiteIns`); its card at
+   * 12.2 s with the page's chime; the delta launched at 15 s and lifted by a
+   * gust at 17.5 s; the end card on the arrival, bar 13 (24 s), with the
+   * page's chime for a record.
+   */
+  kite: {
+    name: 'kite',
+    file: 'kite',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'kite-theme-30s.wav',
+    shots: [
+      // Cropped low in the phone's picture (its buttons and the twist; the snag's from its foot, for the card), the words at the top.
+      { start: 0, end: 8, layout: 'full', clips: [{ clip: 'kite-flight-hd', in: KITE.launch, y: 360 }], wordsAt: 'top', tag: PARK, what: 'Launch pressed on the third beat; the diamond climbing into the sky over the park; the phone twisted left and the kite swooping left, then right' },
+      { start: 8, end: 14, layout: 'full', clips: [{ clip: 'kite-flight-hd', in: KITE.snag, y: 480 }], wordsAt: 'top', tag: PARK, what: 'The kite turned down into the trees, snagged on the downbeat at 10 s, and its card' },
+      { start: 14, end: 20, layout: 'full', clips: [{ clip: 'kite-delta-hd', in: KITE.delta, y: 360 }], wordsAt: 'top', tag: PARK, what: 'The delta chosen and launched on the third beat; a gust lifts it, and a twist sweeps it across' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Fly a kite in the real sky.' },
+      { start: 4, end: 8, text: 'Twist the phone to steer it.' },
+      { start: 8, end: 12, text: 'Real trees catch it.' },
+      { start: 12, end: 16, text: 'How long can you keep it up?' },
+      { start: 16, end: 20, text: 'Three kites. Gusts. A shifting wind.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Fly a kite in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/kite-demo.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -384,6 +463,7 @@ GEOMETRY.glasswell = GEOMETRY.vertical;
 GEOMETRY.skidway = GEOMETRY.vertical;
 GEOMETRY.icewell = GEOMETRY.vertical;
 GEOMETRY.feltway = GEOMETRY.vertical;
+GEOMETRY.kite = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {
