@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Duskjar", "description": "Duskjar, catching fireflies in AR in the phone's browser: stand a jar in your room, dusk falls, and you pinch fireflies out of the air with your own hand and carry them to the jar.", "url": "https://engine.quar.pro/duskjar.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab7f6249bb">
+  <link rel="stylesheet" href="assets/quar.css?v=a408e47a5c">
   <style>
     /* While the hand model loads: a jar filling with lights as the files
        come, beside how far they have come. */
@@ -422,18 +422,18 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab7f6249bb" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a408e47a5c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, Growth, handsOptions, DemoError,
-    } from './assets/quar-demo.js?v=ab7f6249bb';
-    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=ab7f6249bb';
+    } from './assets/quar-demo.js?v=a408e47a5c';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=a408e47a5c';
     import {
       Duskjar, DuskSounds, Meadow, FireflyLog, KINDS, KIND_BY_ID, LoadingJar, jarMark, drawFirefly, ROUND_SECONDS, JAR,
-    } from './assets/quar-fireflies.js?v=ab7f6249bb';
+    } from './assets/quar-fireflies.js?v=a408e47a5c';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
@@ -1039,7 +1039,7 @@
     }).then(async (prepared) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       try {
-        handsModule = await import('./assets/quar-hands.js?v=ab7f6249bb');
+        handsModule = await import('./assets/quar-hands.js?v=a408e47a5c');
       } catch (err) {
         throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
       }

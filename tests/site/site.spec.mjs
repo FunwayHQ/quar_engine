@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -10469,6 +10469,514 @@ test.describe('bees in your wall', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await beesNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Stillmere, a koi pond sunk into the floor (`docs/stillmere.html`, the
+ * rules in `quar-koi-pond.js`, the drawing and the sounds in
+ * `quar-koi.js`): the water drawn only through the stones' opening by the
+ * stencil, rings where it is tapped, koi that come to look and bolt from a
+ * finger right over them, rain on a switch. `quarDemo.stillmereNow()` gives
+ * where it stands and the pond's state; the rules are checked in the page,
+ * where they run, by importing them.
+ */
+test.describe('Stillmere, a koi pond', () => {
+  // One pixel per pixel: the processor draws the water's light and ten koi.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const pondNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.stillmereNow === 'function');
+    return page.evaluate(() => window.quarDemo.stillmereNow());
+  };
+  /** Looking down at open floor beside the made-up room's table, 1.5 m ahead. */
+  const AT_THE_FLOOR = [[1.6, 0, 0.8], [1.6, -1.5, -0.7]];
+  /** Standing over the pond, looking down into it. */
+  const overThePond = (root) => [[root[0], root[1] + 1.2, root[2] + 0.8], [root[0], root[1] - 0.1, root[2] - 0.05]];
+  /**
+   * A point of the page over the water, in CSS pixels, with nothing of the
+   * page over it, as near the middle of the view as there is one: `{ x, y, at }`
+   * (`at` where it meets the water, in the pond's axes), or null.
+   */
+  const waterOnPage = (page) => page.evaluate(() => {
+    const { session, koi } = window.quarDemo;
+    const rect = session.stage.getBoundingClientRect();
+    for (let ring = 0; ring <= 0.3; ring += 0.03) {
+      for (let a = 0; a < Math.PI * 2; a += ring ? 0.5 : 7) {
+        const fx = 0.5 + Math.cos(a) * ring;
+        const fy = 0.5 + Math.sin(a) * ring;
+        const x = rect.left + fx * rect.width;
+        const y = rect.top + fy * rect.height;
+        const under = document.elementFromPoint(x, y);
+        if (!under || under.closest('button, .readout, .hint, .actions, .dock, .said, .details')) continue;
+        const sight = session.lineOfSight(fx, fy);
+        const at = koi.waterAlong(sight.origin, sight.direction);
+        if (at) return { x, y, at };
+      }
+    }
+    return null;
+  });
+
+  test('the rules in the page: a tap rings the water in a train of rings and the koi come to look; one right under a finger bolts and comes back; a stroke; the rain; the same pond from the same seed', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const rules = await import('./assets/quar-koi-pond.js');
+      const { Pond, BOLT_NEAR, BOLT_DEPTH, WATER_Y, MOST_DROPS, insidePond } = rules;
+      const run = (pond, seconds, each) => {
+        const events = [];
+        for (let i = 0; i < Math.round(seconds * 60); i += 1) {
+          pond.step(1 / 60);
+          events.push(...pond.take());
+          if (each) each(pond);
+        }
+        return events;
+      };
+      const out = [];
+      for (const seed of [3, 7, 11]) {
+        const pond = new Pond({ seed });
+        run(pond, 2);
+        const still = pond.state().waves;
+        // A place no koi is near enough, or shallow enough, to bolt from.
+        let spot = null;
+        for (let x = -0.6; x <= 0.6 && !spot; x += 0.03) {
+          for (let z = -0.45; z <= 0.45 && !spot; z += 0.03) {
+            if (!insidePond(x, z, 0.12)) continue;
+            if (pond.koi.every((k) => k.depth() >= BOLT_DEPTH || Math.min(Math.hypot(k.head()[0] - x, k.head()[1] - z), Math.hypot(k.x - x, k.z - z)) > BOLT_NEAR + k.length * 0.5 + 0.02)) spot = [x, z];
+          }
+        }
+        const tapped = pond.tap(...spot);
+        const tapEvents = pond.take().map((event) => event.type);
+        // The water where it was tapped bobs a few times; the ring reaches 30 cm out.
+        const there = [];
+        const ring = [];
+        run(pond, 1.5, (p) => {
+          there.push(p.ripples.heightAt(...spot));
+          let most = 0;
+          for (let a = 0; a < Math.PI * 2; a += 0.2) {
+            const x = spot[0] + Math.cos(a) * 0.3;
+            const z = spot[1] + Math.sin(a) * 0.3;
+            if (insidePond(x, z, 0.02)) most = Math.max(most, Math.abs(p.ripples.heightAt(x, z)));
+          }
+          ring.push(most);
+        });
+        let flips = 0;
+        for (let i = 1; i < 30; i += 1) if (Math.sign(there[i]) !== Math.sign(there[i - 1]) && Math.abs(there[i]) > 1e-5) flips += 1;
+        const lively = pond.state().waves;
+        run(pond, 5);
+        const looked = pond.state();
+        const heads = pond.koi.filter((k) => k.mode === 'look' && k.look && k.look.arrived).map((k) => Math.hypot(k.head()[0] - spot[0], k.head()[1] - spot[1]));
+        run(pond, 20);
+        const calm = pond.state();
+        // A koi right under a finger, near the surface, bolts and comes back to look there.
+        const koi = pond.koi[0];
+        koi.y = WATER_Y - 0.1;
+        const head = koi.head();
+        const bolt = pond.tap(...head);
+        const boltMode = koi.mode;
+        run(pond, 0.6);
+        const fled = Math.hypot(koi.x - head[0], koi.z - head[1]);
+        const back = run(pond, 4.2).filter((event) => event.type === 'back' && event.id === koi.id).length;
+        const backTo = koi.look && [koi.mode, koi.look.x - head[0], koi.look.z - head[1]];
+        // A finger drawn over a koi near the surface: it darts away; none comes to look.
+        run(pond, 12);
+        const other = pond.koi.find((k) => k.mode !== 'bolt');
+        other.y = WATER_Y - 0.08;
+        const before = pond.ripples.heightAt(other.x, other.z);
+        const stroked = pond.stroke(other.x, other.z);
+        const strokeEvents = pond.take().map((event) => event.type);
+        const strokeDip = before - pond.ripples.heightAt(other.x, other.z);
+        // Rain: drops in the air, landing on the water and the pads; then it stops.
+        pond.setRain(true);
+        const rained = run(pond, 3);
+        const raining = pond.state();
+        pond.setRain(false);
+        const stopped = run(pond, 3);
+        const t = pond.state().time;
+        pond.step(1);
+        out.push({
+          seed, still, tapped, tapEvents, flips, ringAt: ring.findIndex((v) => v > 1e-4), lively,
+          looking: looked.looking, heads, calm: calm.waves,
+          bolt, boltMode, fled, back, backTo,
+          stroked, strokeEvents, strokeDip,
+          rain: {
+            level: raining.rainLevel, drops: raining.drops, landed: rained.filter((e) => e.type === 'drop').length,
+            onPads: rained.filter((e) => e.type === 'drop' && e.onPad).length, told: rained.filter((e) => e.type === 'rain').map((e) => e.on),
+            after: pond.state().drops, level0: pond.state().rainLevel, toldOff: stopped.filter((e) => e.type === 'rain').map((e) => e.on),
+          },
+          longFrame: pond.state().time - t,
+          padsInside: pond.pads.every((pad) => insidePond(pad.x, pad.z, 0)),
+          koiInside: pond.koi.every((k) => insidePond(k.x, k.z, 0) && k.y < WATER_Y && k.y > rules.bedAt(k.x, k.z)),
+        });
+      }
+      const a = new Pond({ seed: 5 });
+      const b = new Pond({ seed: 5 });
+      const c = new Pond({ seed: 6 });
+      for (const pond of [a, b, c]) run(pond, 10);
+      return {
+        out,
+        MOST_DROPS,
+        same: a.koi.every((k, i) => k.x === b.koi[i].x && k.z === b.koi[i].z && k.y === b.koi[i].y && k.heading === b.koi[i].heading),
+        other: a.koi.some((k, i) => k.x !== c.koi[i].x),
+        span: rules.spanWords(1),
+        words: [rules.koiWords({ koi: 10, looking: 3, coming: 2, bolting: 1, resting: 0 }), rules.koiWords({ koi: 10, looking: 0, coming: 0, bolting: 0, resting: 2 }), rules.koiWords({ koi: 10, looking: 0, coming: 0, bolting: 0, resting: 0 })],
+      };
+    });
+    for (const one of result.out) {
+      const what = `seed ${one.seed}`;
+      expect(one.still, what).toBeLessThan(2e-4);
+      expect(one.tapped, what).toEqual({ bolted: 0, coming: 10 });
+      expect(one.tapEvents, what).toEqual(['tap', 'look']);
+      // A finger dipped in bobs the water: its height there changes sign again and again.
+      expect(one.flips, what).toBeGreaterThanOrEqual(3);
+      // The ring travels about a third of a metre a second.
+      expect(one.ringAt, what).toBeGreaterThan(30);
+      expect(one.ringAt, what).toBeLessThan(75);
+      expect(one.lively, what).toBeGreaterThan(one.still * 3);
+      // Within six and a half seconds the koi are there, round where it was tapped.
+      expect(one.looking, what).toBeGreaterThanOrEqual(2);
+      for (const d of one.heads) expect(d, what).toBeLessThan(0.35);
+      expect(one.calm, what).toBeLessThan(one.lively);
+      expect(one.bolt.bolted, what).toBeGreaterThanOrEqual(1);
+      expect(one.boltMode, what).toBe('bolt');
+      expect(one.fled, what).toBeGreaterThan(0.12);
+      expect(one.back, what).toBe(1);
+      expect(one.backTo[0], what).toBe('look');
+      expect(Math.hypot(one.backTo[1], one.backTo[2]), what).toBeLessThan(0.02);
+      expect(one.stroked.bolted, what).toBeGreaterThanOrEqual(1);
+      expect(one.strokeEvents, what).toEqual(['bolt']);
+      // The water pressed down where the finger passed.
+      expect(one.strokeDip, what).toBeGreaterThan(0.001);
+      expect(one.rain.level, what).toBe(1);
+      expect(one.rain.drops, what).toBeGreaterThan(5);
+      expect(one.rain.drops, what).toBeLessThanOrEqual(result.MOST_DROPS);
+      expect(one.rain.landed, what).toBeGreaterThan(80);
+      expect(one.rain.onPads, what).toBeGreaterThan(0);
+      expect(one.rain.onPads, what).toBeLessThan(one.rain.landed / 2);
+      expect([one.rain.told, one.rain.toldOff], what).toEqual([[true], [false]]);
+      expect([one.rain.after, one.rain.level0], what).toEqual([0, 0]);
+      expect(one.longFrame, what).toBeCloseTo(0.25, 6);
+      expect([one.padsInside, one.koiInside], what).toEqual([true, true]);
+    }
+    expect([result.same, result.other]).toEqual([true, true]);
+    expect(result.span).toMatch(/^1\.\d\d by 1\.\d m$/);
+    expect(result.words).toEqual(['10 koi: 3 looking, 2 coming to look, 1 startled', '10 koi, 2 resting', '10 koi, cruising']);
+  });
+
+  test('in the made-up room: sunk where the outline lands on the floor at its real size, the water drawn through the opening; a click rings it and the koi come to look; a finger drawn through it; the rain; held while walking; nothing compiled after the start; the sound and the lighter drawing switched; moved', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/stillmere.html?tracking=preview&seed=3&detail=full');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // Everything the pond and its outline draw was compiled on the start
+    // screen: no program is made from here on (counted at the end).
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+
+    // The wall ahead: no outline, nothing to sink.
+    await page.waitForTimeout(800);
+    expect((await pondNow(page)).ring).toBeNull();
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect(page.locator('#hint')).toHaveText('Point the camera at the floor.');
+
+    // Looking down at the floor beside the table: the outline on it.
+    await setPreviewView(page, ...AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Sink the pond where the outline is.');
+    const before = await pondNow(page);
+    expect(apart(before.ring, [1.6, -1.498, -0.7])).toBeLessThan(0.01);
+    await page.click('#place-btn');
+    await expect(page.locator('#play-row')).toBeVisible();
+    const sunk = await pondNow(page);
+    expect([sunk.placed, sunk.holds, sunk.located, sunk.visible, sunk.scale, sunk.sizedBy, sunk.guess]).toEqual([true, true, true, true, 1, 'metres', null]);
+    expect(apart(sunk.root, [1.6, -1.5, -0.7])).toBeLessThan(0.01);
+    // Its front (+z) towards where the phone stood, level.
+    const front = await page.evaluate(() => {
+      const { THREE, koi } = window.quarDemo;
+      return [new THREE.Vector3(0, 0, 1).applyQuaternion(koi.root.quaternion).toArray(), new THREE.Vector3(0, 1, 0).applyQuaternion(koi.root.quaternion).toArray()];
+    });
+    expect(front[0][2]).toBeGreaterThan(0.99);
+    expect(front[1][1]).toBeGreaterThan(0.9999);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText(/^Real size: 1\.\d\d by 1\.\d m$/);
+    await page.click('.readout-more');
+    await expect(page.locator('#hint')).toHaveText('Tap the water: the koi come up to look. Draw a finger through it to leave ripples.', { timeout: 10_000 });
+    await expect.poll(async () => (await pondNow(page)).drawn.drawn.koi).toBe(10);
+
+    // Over the pond: the water and the koi drawn through the opening.
+    await setPreviewView(page, ...overThePond(sunk.root));
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('stillmere-preview-sunk.png') });
+    // The pond's materials draw only where the opening has set the stencil.
+    const stencils = await page.evaluate(() => {
+      const { koi } = window.quarDemo;
+      const named = (name) => koi.root.getObjectByName(name);
+      return ['water', 'bed', 'koi'].map((name) => {
+        const mesh = named(name);
+        return [name, mesh.material.stencilFunc, mesh.renderOrder > named('mouth').renderOrder];
+      });
+    });
+    for (const [name, func, after] of stencils) expect([name, func, after]).toEqual([name, 514, true]);
+
+    // A click on the water: rings there, and the koi come to look.
+    const water = await waterOnPage(page);
+    expect(water).not.toBeNull();
+    await page.mouse.click(water.x, water.y);
+    await expect.poll(async () => (await pondNow(page)).pond.taps).toBe(1);
+    const tapped = await pondNow(page);
+    expect(Math.hypot(tapped.lastTap.x - water.at[0], tapped.lastTap.z - water.at[1])).toBeLessThan(0.01);
+    expect(tapped.pond.waves).toBeGreaterThan(5e-4);
+    await expect(page.locator('#said')).toHaveText(/(koi (is|are) coming to look|darted away from your finger)/);
+    await expect.poll(async () => (await pondNow(page)).pond.looking, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect(page.locator('#looking')).toHaveText(/^\d+$/);
+    await page.screenshot({ path: testInfo.outputPath('stillmere-preview-looking.png') });
+
+    // A finger drawn across the water (a touch's pointer events, made in the page): pushes left along it.
+    const stroked = await page.evaluate(() => {
+      const { session, pond } = window.quarDemo;
+      const stage = session.stage;
+      const r = stage.getBoundingClientRect();
+      const at = (type, fx) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: r.left + r.width * fx, clientY: r.top + r.height * 0.55, bubbles: true, cancelable: true }));
+      const taps = pond.taps;
+      const disturb = pond.ripples.disturb.bind(pond.ripples);
+      let pushes = 0;
+      pond.ripples.disturb = (...args) => {
+        pushes += 1;
+        return disturb(...args);
+      };
+      at('pointerdown', 0.35);
+      for (let fx = 0.37; fx <= 0.65; fx += 0.02) at('pointermove', fx);
+      at('pointerup', 0.65);
+      delete pond.ripples.disturb;
+      return { pushes, taps: pond.taps - taps };
+    });
+    expect(stroked.pushes).toBeGreaterThan(5);
+    expect(stroked.taps).toBe(0);
+
+    // The rain, from its switch: drops falling and splashing, then stopping.
+    await page.click('#rain-btn');
+    await expect(page.locator('#rain-btn')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#said')).toHaveText('Rain is coming.');
+    await expect(page.locator('#rain')).toHaveText('Raining', { timeout: 20_000 });
+    await expect.poll(async () => (await pondNow(page)).drawn.drawn.drops).toBeGreaterThan(0);
+    await expect.poll(async () => (await pondNow(page)).drawn.drawn.splashes).toBeGreaterThan(0);
+    await page.screenshot({ path: testInfo.outputPath('stillmere-preview-rain.png') });
+    await page.click('#rain-btn');
+    await expect(page.locator('#rain-btn')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#rain')).toHaveText('Off', { timeout: 20_000 });
+
+    // Walking round it: it stays where it was sunk.
+    await setPreviewView(page, [sunk.root[0] - 1.4, 0, sunk.root[2] + 0.4], sunk.root);
+    await page.waitForTimeout(600);
+    const walked = await pondNow(page);
+    expect(apart(walked.root, sunk.root)).toBeLessThan(1e-6);
+    expect(walked.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('stillmere-preview-side.png') });
+
+    // Nothing was compiled for the outline, the sinking, the taps or the rain: made ready on the start screen.
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+
+    // The sound off and on, and the lighter drawing and back, under More.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    expect((await pondNow(page)).sound.on).toBe(false);
+    await page.click('#sound-btn');
+    expect((await pondNow(page)).sound.on).toBe(true);
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Lighter: the water and the light drawn more simply');
+    expect((await pondNow(page)).detail).toBe('lite');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-koi-detail'))).toBe('lite');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Full');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-koi-detail'))).toBe('full');
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('.readout-more');
+
+    // Moved: filled in again, the outline back.
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    const moved = await pondNow(page);
+    expect([moved.placed, moved.visible]).toEqual([false, false]);
+    await expect(page.locator('#said')).toHaveText('The pond is filled in again. Sink it where the outline is.');
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, before and after sinking', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/stillmere.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`stillmere-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_FLOOR);
+    };
+    await checkAll('sinking', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('sunk', ['rain-btn', 'move-btn']);
+    // Over 3.6 s after sinking it the page has judged its frames: on the
+    // processor here it may have chosen the lighter drawing, and kept that.
+    await page.waitForTimeout(4000);
+    const chosen = (await pondNow(page)).detail;
+    console.log(`stillmere: the page chose to draw in ${chosen} detail`);
+    if (chosen === 'lite') expect(await page.evaluate(() => window.localStorage.getItem('quar-koi-detail'))).toBe('lite');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: sunk once the outline lies on level ground the engine has found, at its real size by the phone\'s height; the water tapped', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/stillmere.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => pondNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    let now = await pondNow(page);
+    expect([now.placed, now.holds, now.guess]).toEqual([true, true, null]);
+    await expect.poll(() => pondNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 60_000 }).toBe(true);
+    await expect.poll(() => pondNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, koi } = window.quarDemo;
+      return session.aboveFloor(koi.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText(/^Real size if the phone is held 1\.4 m above the floor: 1\.\d\d by 1\.\d m$/);
+    await page.click('.readout-more');
+    // The middle of the view is on the water: a tap there rings it.
+    await expect.poll(() => page.evaluate(() => {
+      const { quarDemo } = window;
+      return Boolean(quarDemo.tapAlong(quarDemo.session.lineOfSight(0.5, 0.5)));
+    }), { timeout: 15_000 }).toBe(true);
+    now = await pondNow(page);
+    expect(now.pond.taps).toBeGreaterThan(0);
+    await page.click('#move-btn');
+    expect((await pondNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: sunk into the floor at its real size, the water tapped along the middle of the view and the koi coming to look, the rain, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/stillmere.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    const before = await pondNow(page);
+    expect(apart(before.ring, [0.5, -1.548, 0.5])).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const sunk = await pondNow(page);
+    expect([sunk.placed, sunk.holds, sunk.located, sunk.scale, sunk.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(sunk.root[1] + 1.55)).toBeLessThan(0.02);
+    const result = await page.evaluate(() => window.quarDemo.tapAlong(window.quarDemo.session.lineOfSight(0.5, 0.5)));
+    expect(result).not.toBeNull();
+    await expect.poll(async () => (await pondNow(page)).pond.looking, { timeout: 30_000 }).toBeGreaterThan(0);
+    await press(page, 'rain-btn');
+    await expect(page.locator('#rain')).toHaveText('Raining', { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('stillmere-webxr.png') });
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await pondNow(page);
+    expect(apart(walked.root, sunk.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await pondNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: sunk with the trigger where a controller points, the water tapped with it, the rain from the panel; nothing said of a phone; held while the headset walks, gone when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/stillmere.html?seed=3');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to sink the pond where the outline is.');
+    await pullTrigger(page, 'right');
+    await expect.poll(() => pondNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const sunk = await pondNow(page);
+    expect([sunk.holds, sunk.scale, sunk.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(Math.abs(sunk.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Point a controller at the water and pull the trigger: the koi come up to look.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // The controller still points at the middle of the pond: the trigger rings the water there.
+    await pullTrigger(page, 'right');
+    await expect.poll(() => pondNow(page).then((state) => state.pond.taps), { timeout: 10_000 }).toBe(1);
+    const tapped = await pondNow(page);
+    expect(Math.hypot(tapped.lastTap.x, tapped.lastTap.z)).toBeLessThan(0.1);
+    await pressOnPanel(page, 'Rain');
+    await expect.poll(() => pondNow(page).then((state) => state.pond.rain), { timeout: 10_000 }).toBe(true);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    const walked = await pondNow(page);
+    expect(apart(walked.root, sunk.root)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await pondNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
 });

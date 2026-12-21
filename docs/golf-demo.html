@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Feltway", "description": "Feltway, mini golf in AR in the phone's browser: nine holes on your floor, one at a time, with a windmill, a loop and a stream. Pull back and let go to putt; your best scores are kept.", "url": "https://engine.quar.pro/golf-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab7f6249bb">
+  <link rel="stylesheet" href="assets/quar.css?v=a408e47a5c">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -428,20 +428,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab7f6249bb" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a408e47a5c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth,
-    } from './assets/quar-demo.js?v=ab7f6249bb';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=ab7f6249bb';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ab7f6249bb';
+    } from './assets/quar-demo.js?v=a408e47a5c';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a408e47a5c';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=a408e47a5c';
     import {
       Course, GolfSounds, holeOutline, Golf, Scorecard, HOLES, PAR, MOST_STROKES, scoreWords, toPar, strengthFor,
       VIEW_DISTANCE,
-    } from './assets/quar-golf.js?v=ab7f6249bb';
+    } from './assets/quar-golf.js?v=a408e47a5c';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;

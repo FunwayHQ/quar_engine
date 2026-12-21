@@ -1457,6 +1457,36 @@ phone nothing should change: a quick look is enough.
 - In a desktop browser, does "No phone to hand? Try it in a made-up room"
   still open the room on the page?
 
+### 48. Stillmere, a koi pond (either phone, then a Quest)
+
+New on 2026-12-21 and not yet tried on a phone: a koi pond sunk into the
+floor, edged with stones, with ten koi, water lilies, striders and rain
+on a switch. Checked in the made-up room, on the engine there, and on an
+emulated phone and headset.
+
+<https://engine.quar.pro/stillmere.html>
+
+Indoors, on a floor with something on it (a rug's pattern, boards, a
+shoe), with a metre and a half of open floor.
+
+- On the engine, after a step to the side with the floor in view, does
+  the outline lie on the floor (solid, not dashed)? Does **Sink the pond
+  here** sink it there without a pause, at about 1.4 by 1 m?
+- Does the pond look sunk into the floor as you walk round it and lean
+  over it, the water and the koi only inside the stones?
+- Tap the water: do the rings spread from under your finger, and do the
+  koi come to look where you tapped? Tap right over a koi near the top:
+  does it dart away and come back?
+- Draw a finger through the water: does it leave a wake behind it?
+- **Rain**: do the drops ring the water and tap on the lily pads? Can
+  you hear the rain, the drops and the taps (speaker or headphones)?
+- Is it smooth (under **More**, the frames a second), and did the page
+  choose the lighter drawing by itself (under **More**, "Drawing")?
+
+On a Quest, after `headset.md`'s first steps: does the trigger sink the
+pond where the controller points, and does a pull on the water bring
+the koi? Is **Rain** on the panel?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

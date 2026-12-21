@@ -300,6 +300,55 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Stillmere, a koi pond** (2026-12-21; the user's words: "a high end
+  koi pond on the floor in ar ... with the ripples under the tap point";
+  their choices: sunk into the floor, koi that come to look and bolt if
+  touched right over them, rain on a switch, water lilies, small life,
+  sounds, the name Stillmere (a search found no game by it), and no
+  tutorial; `stillmere.html`, `quar-koi.js` (the drawing and the sounds,
+  120 KB, 32 KB gzipped), `quar-koi-pond.js` (the pond's rules, no
+  Three.js, 42 KB, 12 KB gzipped)). On the AR session, a pond 1.42 by
+  1.0 m is sunk where its outline lands on level ground, at its real
+  size where sizes are known (on the engine by the phone held 1.4 m
+  above the floor until metres are measured), and set on the floor the
+  engine finds under it where it was put down on a floor taken to be
+  there (`GuessedFloor`). **Drawn only through the opening by the
+  stencil buffer**, as Icewell's hole is: a ring of coping stones and
+  mortar round it, a wall and a bed of pebbles going down to 42 cm,
+  boulders, weeds and an iris. **The water is a wave field worked out on
+  the page** (`Ripples`: the wave equation on a grid of 1.25 cm cells,
+  its edge the pond's own outline), drawn with its slopes bending what is
+  seen through it, caustics on the bed and the koi, and the room's soft
+  light reflected. **A tap** rings the water from under the finger in a
+  train of rings (five pushes, fading) along the line of sight to it; a
+  finger drawn through it leaves a wake; the rain rings it drop by drop
+  and ticks on the lily pads. **Ten koi** of ten varieties (Kohaku,
+  Taisho Sanke, Showa, Tancho, Yamabuki Ogon, Platinum Ogon, Asagi,
+  Chagoi, Kujaku, Shusui), each its own length and boldness, cruise,
+  rest and turn at the walls; a tap brings those within reach hurrying
+  over to look where it was (`SWIM.come`, easing as they come near), and
+  one right under the finger darts away and comes back to look. Eight
+  lily pads that bob on the waves, two lilies and a bud, three water
+  striders that skate off a finger, bubbles, pollen and a leaf drifting
+  on a slow current. **Sounds** (`PondSounds`, Web Audio, made as they
+  play, from the first tap; a switch under "More"): a garden's air with
+  a bird far off now and then, water lapping, a finger's bloop, a koi's
+  smack and rush, bubbles, rain with plinks on the water and ticks on
+  the pads, and thunder far off as it begins. The frames are judged
+  after sinking and a typical one over 45 ms draws it lighter
+  (`quar-koi-detail`, `?detail=full|lite`, a switch under "More"); every
+  part, and the outline, is made and its program compiled on the start
+  screen, so that sinking it compiles nothing. On a headset the trigger
+  sinks it where a controller points, then rings the water where its ray
+  meets it. `window.quarDemo.stillmereNow()` for the tests. Not tried on
+  a phone or a headset, and the page says so. Site tests (the describe
+  block "Stillmere, a koi pond"): the rules in the page (rings from a
+  tap, koi coming to look and arriving, one bolting and coming back, a
+  stroke, the rain, the same pond from the same seed), the made-up room
+  (sunk at the outline, the water drawn through the stencil, a click and
+  a finger, the rain, held while walking, nothing compiled after the
+  start, the sound and the lighter drawing, Move), seven phone sizes
+  with axe, the engine, IWER as a phone and as a headset.
 - **A kite in the real sky** (2026-12-21; the user's choices: steered by
   rolling the phone, snagged on real trees, gusts and a shifting wind,
   three kites to choose, records kept, sounds, and no tutorial;

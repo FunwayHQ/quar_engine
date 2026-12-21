@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>My first AR page</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=ab7f6249bb" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=a408e47a5c" } }
   </script>
   <style>
     html, body {
@@ -63,7 +63,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=ab7f6249bb';
+    } from '../../assets/quar-sdk.js?v=a408e47a5c';
 
     const $ = (id) => document.getElementById(id);
 
@@ -93,15 +93,15 @@
       stage: $('stage'),
       // QUAR's engine, loaded only where it is the one that runs.
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=ab7f6249bb');
+        const engine = await import('../../pkg/quar_engine.js?v=a408e47a5c');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=ab7f6249bb',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=a408e47a5c',
         });
         return engine;
       },
       // On Chrome the engine runs in this worker, off the page's
       // main thread.
-      engineWorker: '../../assets/quar-engine-worker.js?v=ab7f6249bb',
+      engineWorker: '../../assets/quar-engine-worker.js?v=a408e47a5c',
       // ?tracking=engine, webxr or preview in the address chooses;
       // otherwise the browser's own AR, where it has one.
       prefer: preferenceFromAddress(),
