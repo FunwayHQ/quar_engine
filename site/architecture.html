@@ -4,7 +4,7 @@ heading: How QUAR is built
 summary: A tracker written in Rust and run as WebAssembly, a TypeScript SDK round it, and your page on top: six drawings of how they fit together, from a camera frame to a thing that stays on your floor.
 description: The architecture of QUAR Engine: its tracker in Rust, run as WebAssembly, the TypeScript SDK and its AR session round it, and how a page on Three.js, A-Frame or React uses the two.
 published: 2026-12-20
-checked: 2026-12-20
+checked: 2026-12-21
 ---
 <p>QUAR comes in two parts. <strong>The engine</strong> is a tracker written in Rust and compiled to one WebAssembly module, 318 KB as the site sends it. It takes the camera's frames and the phone's sensor readings, and gives back where the camera is, a map of the room, the floors, tables and walls in it, and places that stay put. <strong>The SDK</strong> is TypeScript round it, made into the package <code>quar-engine</code>: an AR session that a page is written against once, and that runs on the engine, on the browser's own AR where the phone or headset has it, or in a made-up room at a desk.</p>
 
@@ -19,7 +19,7 @@ checked: 2026-12-20
 
 <p><strong>The session</strong>, <code>ARSession</code>, is what a page speaks to: start it from a tap, hear about each frame, ask what the middle of the view lands on, hold what is placed, list the surfaces found, take a photo. Everything it reports is in one world, whichever back end runs (see <a href="#world">below</a>). Beside it stand the pieces most pages want: <code>Gestures</code> moves, turns and sizes a placed thing with the fingers; <code>Coaching</code> says what to do next, one thing at a time; <code>XRPanel</code> puts the page's controls in a headset's view; <code>RoomOccluder</code> lets the room a headset knows hide what stands behind its walls and furniture; <code>TargetAnchor</code> places a QR code or picture of known size; <code>DistanceCheck</code> sets the session's distances against a printed code.</p>
 
-<p><strong>The back end</strong> is chosen when the session starts. Where the browser offers its own AR (<code>immersive-ar</code> in WebXR: ARCore on Android, a headset's browser), the session takes it, and falls back to the engine if it is refused; elsewhere, an iPhone among them, it runs the engine. The address can choose (<code>?tracking=engine</code>, <code>webxr</code> or <code>preview</code>). The preview is a made-up room for working at a desk: it tracks nothing, and says nothing about how a page fares on a phone.</p>
+<p><strong>The back end</strong> is chosen when the session starts. Where the browser offers its own AR (<code>immersive-ar</code> in WebXR: ARCore on Android, a headset's browser), the session takes it, and falls back to the engine if it is refused; elsewhere, an iPhone among them, it runs the engine. The address can choose (<code>?tracking=engine</code>, <code>webxr</code>, <code>preview</code> or <code>vr</code>). The preview is a made-up room for working at a desk: it tracks nothing, and says nothing about how a page fares on a phone. Where a headset's browser has VR and no AR of its own (Safari on Apple Vision Pro), the session draws that room all round in a VR view (<code>immersive-vr</code>), aimed by looking and pinching; it has been tried only on an emulated headset.</p>
 
 <p><strong>The optional modules</strong> find faces, hands and the sky, and lay the session's world on the map. They stand beside the session rather than in it: see <a href="#modules">below</a>, and <a href="#places">places on a map</a>.</p>
 
@@ -94,7 +94,7 @@ checked: 2026-12-20
 
 <ul>
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/src/tracker">src/tracker/</a>: the tracker, its map and everything it finds in it.</li>
-<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its three back ends.</li>
+<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its four back ends.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>, and the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> for building it all from source.</li>
 <li><a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a>: a note on how the engine comes to trust a phone's gyroscope.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/modules">sdk/src/modules/</a>: the four optional modules, faces, hands, the sky and the map.</li>

@@ -15615,6 +15615,421 @@ test.describe('the Quest\'s own room', () => {
   });
 });
 
+// ------------------------------------------- in VR, looking and pinching
+
+/**
+ * A headset whose browser has VR and no AR of its own, as Apple Vision Pro's
+ * Safari has, giving a Mac's user agent as it does: IWER's Quest 3 with its
+ * controllers and `immersive-ar` taken away, and a look-and-pinch of the
+ * tests' own (`window.pinch.start()`, `window.pinch.end()`, `.state`): a
+ * 'transient-pointer' input source along where the head looks, as visionOS
+ * gives one while a pinch lasts. IWER emulates no such source; this one is
+ * put among the headset's inputs, which IWER asks for its events once a
+ * frame: its `selectstart` comes two frames after `start` (the source is
+ * listed first), its `select` and `selectend` the frame after `end`.
+ * `window.xrDevice` is the headset; `window.xrAskedFor` the session asked
+ * for, `[mode, options]`. No room of the headset's own: the page draws
+ * the made-up room.
+ */
+async function visionWithWebXR(page) {
+  EMULATED.add(page);
+  await page.addInitScript({ path: path.join(IWER_FILES, 'iwer', 'build', 'iwer.min.js') });
+  await page.addInitScript(() => {
+    const headset = {
+      ...IWER.metaQuest3,
+      name: 'A headset with VR and no AR',
+      controllerConfig: undefined,
+      supportedSessionModes: ['inline', 'immersive-vr'],
+      supportedFeatures: ['viewer', 'local', 'local-floor', 'bounded-floor'],
+      environmentBlendModes: { 'immersive-vr': 'opaque' },
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+    };
+    const device = new IWER.XRDevice(headset, { stereoEnabled: true });
+    device.installRuntime({ forceInstall: true });
+    window.xrDevice = device;
+    // IWER reads every input's gamepad as a session ends, listed or not.
+    const pinch = {
+      connected: false,
+      inputSource: { gamepad: null },
+      state: 'idle',
+      onFrameStart(frame) {
+        const send = (type) => frame.session.dispatchEvent(new IWER.XRInputSourceEvent(type, { frame, inputSource: this.inputSource }));
+        if (this.state === 'begin') {
+          this.state = 'start';
+        } else if (this.state === 'start') {
+          send('selectstart');
+          this.state = 'held';
+        } else if (this.state === 'release') {
+          send('select');
+          send('selectend');
+          this.connected = false;
+          this.state = 'idle';
+        }
+      },
+    };
+    device.controllers.pinch = pinch;
+    window.pinch = {
+      start() {
+        if (pinch.state !== 'idle') return;
+        pinch.inputSource = new IWER.XRInputSource('none', 'transient-pointer', ['generic-hand-select'], new IWER.XRSpace(device.viewerSpace));
+        pinch.connected = true;
+        pinch.state = 'begin';
+      },
+      end() {
+        if (pinch.state === 'held') pinch.state = 'release';
+      },
+      get state() {
+        return pinch.state;
+      },
+    };
+    const xr = navigator.xr;
+    const requestSession = xr.requestSession.bind(xr);
+    xr.requestSession = async (...args) => {
+      window.xrAskedFor = [args[0], args[1] ?? null];
+      const session = await requestSession(...args);
+      window.xrSession = session;
+      return session;
+    };
+    window.panelInView = () => {
+      if (window.quarDemo?.panel) return window.quarDemo.panel;
+      let found = null;
+      const roots = [document.querySelector('a-scene')?.object3D, window.quarDemo?.scene, window.quarDemo?.store?.parts?.scene, window.ar?.parts?.scene];
+      for (const root of roots) {
+        root?.traverse((part) => {
+          if (part.name === 'quar-xr-panel') found = part.userData.panel;
+        });
+      }
+      return found;
+    };
+  });
+}
+
+/** The head turned where it stands: `pitch` degrees up (down where negative), then `yaw` degrees to the left. */
+async function lookInVR(page, { pitch = 0, yaw = 0 } = {}) {
+  await page.evaluate(({ pitch, yaw }) => {
+    const p = (pitch * Math.PI) / 360;
+    const y = (yaw * Math.PI) / 360;
+    // About up first, then about the head's own right.
+    window.xrDevice.quaternion.set(Math.cos(y) * Math.sin(p), Math.sin(y) * Math.cos(p), -Math.sin(y) * Math.sin(p), Math.cos(y) * Math.cos(p));
+  }, { pitch, yaw });
+}
+
+/** Where the head is in the session's world (the back end's own record of the viewer's pose). */
+function eyeInVR(page) {
+  return page.evaluate(() => window.quarDemo.session.backendInUse.viewer.p);
+}
+
+/** The head turned to look at `at`, in the session's world, from where it is. */
+async function lookAtInVR(page, at) {
+  const eye = await eyeInVR(page);
+  const [x, y, z] = at.map((v, i) => v - eye[i]);
+  await lookInVR(page, { pitch: (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI, yaw: (Math.atan2(-x, -z) * 180) / Math.PI });
+}
+
+/**
+ * The head turned `pitch` degrees down from where it stands, until the
+ * made-up room's floor is found and the middle of the view lands on it.
+ */
+async function seeTheFloorInVR(page, pitch = -50) {
+  await lookInVR(page, { pitch });
+  await expect.poll(() => page.evaluate(() => {
+    const { session } = window.quarDemo;
+    const hit = session.hitTest(0.5, 0.5);
+    return session.surfaces.some((surface) => surface.label === 'floor') && Boolean(hit) && Math.abs(hit.position[1] + 1.5) < 0.01;
+  }), { timeout: 15_000 }).toBe(true);
+}
+
+/** A pinch begun (`down`) and heard, or let go and heard. */
+async function holdPinch(page, down) {
+  await page.evaluate((down) => (down ? window.pinch.start() : window.pinch.end()), down);
+  await page.waitForFunction((down) => window.pinch.state === (down ? 'held' : 'idle'), down, { timeout: 10_000 });
+}
+
+/** A quick pinch: the fingers meet and part. */
+async function pinchInVR(page) {
+  await holdPinch(page, true);
+  await holdPinch(page, false);
+}
+
+/** Words that speak of a phone in the hand, or of a controller, neither of which a look-and-pinch has. */
+const NOT_LOOKING_WORDS = /\b(phones?|cameras?|taps?|fingers?|swipes?|triggers?|controllers?)\b/i;
+
+test.describe('in VR, aimed by looking and pinching', () => {
+  test('hit testing: offered as VR, the made-up room in both eyes, the ring where the head looks, a marker placed by a pinch and held, the start screen back when the VR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await visionWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/hit-testing.html');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room, in VR');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    expect(await page.evaluate(() => window.xrAskedFor)).toEqual(['immersive-vr', { optionalFeatures: ['local-floor'] }]);
+    const state = () => page.evaluate(() => {
+      const { session, renderer, scene } = window.quarDemo;
+      let ring = null;
+      let ray = null;
+      scene.traverse((part) => {
+        if (part.geometry && part.geometry.type === 'RingGeometry' && part.parent === scene) ring = part;
+        if (part.geometry && part.geometry.type === 'CylinderGeometry') ray = part;
+      });
+      const markers = [];
+      scene.traverse((part) => {
+        if (part.geometry && part.geometry.type === 'ConeGeometry') markers.push({ at: part.parent.position.toArray(), holds: session.holds(part.parent) });
+      });
+      return {
+        backend: session.backend,
+        units: session.units,
+        can: session.can,
+        eyes: renderer.xr.isPresenting ? renderer.xr.getCamera().cameras.length : 0,
+        surfaces: session.surfaces.map((surface) => surface.label).sort(),
+        pointer: session.pointer(),
+        rayShown: Boolean(ray && ray.parent.visible),
+        ring: ring && ring.visible ? ring.position.toArray() : null,
+        markers,
+      };
+    });
+    await expect.poll(async () => (await state()).eyes, { timeout: 10_000 }).toBe(2);
+    const begun = await state();
+    expect([begun.backend, begun.units]).toEqual(['vr', 'metres']);
+    expect(begun.can).toMatchObject({ surfaces: true, anchors: true, worldSpace: true, overlay: false, cameraPicture: false, photo: false, video: false, light: false });
+    // The wall ahead, 4.5 m from where the head began.
+    await expect.poll(async () => (await state()).surfaces, { timeout: 10_000 }).toContain('wall');
+    // Looking 50 degrees down: the floor found, the ring on it where the
+    // head looks, 1.5 m below where the session began.
+    await seeTheFloorInVR(page);
+    await expect.poll(async () => (await state()).ring?.[1] ?? null, { timeout: 10_000 }).toBeCloseTo(-1.5, 1);
+    const eye = await eyeInVR(page);
+    const down = await state();
+    expect(down.surfaces).toContain('floor');
+    expect(down.pointer).toBeNull();
+    expect(Math.abs(down.ring[2] - (eye[2] - (eye[1] + 1.5) / Math.tan((50 * Math.PI) / 180)))).toBeLessThan(0.01);
+    // A pinch places a marker there. While the fingers meet, the aim is
+    // along where the head looked, marked transient, and no ray is drawn.
+    await holdPinch(page, true);
+    const pinching = await state();
+    expect(pinching.pointer.transient).toBe(true);
+    expect(pinching.rayShown).toBe(false);
+    await holdPinch(page, false);
+    await expect(page.locator('#placed')).toHaveText('1', { timeout: 10_000 });
+    const [marker] = (await state()).markers;
+    expect(apartBy(marker.at, down.ring)).toBeLessThan(0.02);
+    expect(marker.holds).toBe(true);
+    // Held where it is while the head turns to the table: 75 cm up.
+    await lookAtInVR(page, [0.3, -0.75, -1.6]);
+    await expect(page.locator('#aim')).toHaveText('75 cm up', { timeout: 10_000 });
+    const [still] = (await state()).markers;
+    expect(apartBy(still.at, marker.at)).toBeLessThan(1e-6);
+    // The person leaves the VR view: the start screen again.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('your own 3D model: the armchair placed by a pinch, moved by a pinch held while the head turns, made larger by looking at the panel and pinching, its words of looking', async ({ page }) => {
+    test.setTimeout(180_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/model-demo.html');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const modelNow = () => page.evaluate(() => window.quarDemo.modelNow());
+    await seeTheFloorInVR(page, -40);
+    await expect.poll(async () => (await modelNow()).ring?.[1] ?? null, { timeout: 15_000 }).toBeCloseTo(-1.5, 1);
+    expect(await page.locator('#hint').textContent()).not.toMatch(NOT_LOOKING_WORDS);
+    // Placed on the floor off to the right, clear of the table and of the
+    // panel, which stands ahead and a little below the eyes (looked at
+    // steeply down, a gaze passes through it, and the panel takes the
+    // pinch, as it would on a headset).
+    await lookInVR(page, { pitch: -28, yaw: -35 });
+    await expect.poll(async () => {
+      const { ring } = await modelNow();
+      return Boolean(ring) && Math.abs(ring[1] + 1.5) < 0.01 && ring[0] > 1.2;
+    }, { timeout: 15_000 }).toBe(true);
+    await pinchInVR(page);
+    await expect.poll(async () => (await modelNow()).placed, { timeout: 20_000 }).toBe(true);
+    const placed = await modelNow();
+    expect(placed.at[1]).toBeCloseTo(-1.5, 3);
+    expect(placed.share).toBe(1);
+    // Told how to move it in words of looking and pinching.
+    await expect(page.locator('#hint')).toHaveText(/Pinch it and move your hand to move it/, { timeout: 10_000 });
+    expect(await page.locator('#hint').textContent()).not.toMatch(NOT_LOOKING_WORDS);
+    // Pinched where the head looks at it, then the head turned 20 degrees
+    // further right with the fingers held: it goes along the floor to where
+    // the head then looks.
+    await lookAtInVR(page, [placed.at[0], -0.8, placed.at[2]]);
+    await page.waitForTimeout(300);
+    await holdPinch(page, true);
+    const eye = await eyeInVR(page);
+    for (let turned = 4; turned <= 20; turned += 4) {
+      const a = (-turned * Math.PI) / 180;
+      const [dx, dz] = [placed.at[0] - eye[0], placed.at[2] - eye[2]];
+      await lookAtInVR(page, [eye[0] + dx * Math.cos(a) + dz * Math.sin(a), -0.8, eye[2] - dx * Math.sin(a) + dz * Math.cos(a)]);
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(300);
+    await holdPinch(page, false);
+    await expect.poll(async () => (await modelNow()).at[0], { timeout: 10_000 }).toBeGreaterThan(placed.at[0] + 0.4);
+    const moved = await modelNow();
+    expect(moved.at[1]).toBeCloseTo(-1.5, 3);
+    expect(moved.holds).toBe(true);
+    // Larger on the panel: looked at from the head, and pinched.
+    const larger = await placeOnPanel(page, 'Larger');
+    await lookAtInVR(page, larger);
+    await page.waitForTimeout(300);
+    await pinchInVR(page);
+    await expect.poll(async () => (await modelNow()).share, { timeout: 10_000 }).toBeCloseTo(1.25, 6);
+    // Nothing moved by the press on the panel.
+    expect(apartBy((await modelNow()).at, moved.at)).toBeLessThan(1e-6);
+    expect(problems).toEqual([]);
+  });
+
+  test('Skidway: the track put down by a pinch, the kart driven towards where the head looks while a pinch is held, letting go using no pick-up', async ({ page }) => {
+    test.setTimeout(180_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/kart-demo.html?seed=4');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const kartNow = () => page.evaluate(() => window.quarDemo.kartNow());
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(async () => (await kartNow()).placed, { timeout: 20_000 }).toBe(true);
+    await expect(page.locator('#hint')).toContainText('hold a pinch and your kart drives towards where you look', { timeout: 10_000 });
+    const before = (await kartNow()).yours;
+    // The head looking ahead of the kart and to its side, a pinch held.
+    await lookInVR(page, { pitch: -35 });
+    await page.waitForTimeout(500);
+    await holdPinch(page, true);
+    await expect.poll(async () => (await kartNow()).input.throttle, { timeout: 10_000 }).toBeGreaterThan(0.5);
+    await expect.poll(async () => apartBy((await kartNow()).yours, before), { timeout: 20_000 }).toBeGreaterThan(0.1);
+    await holdPinch(page, false);
+    await page.waitForTimeout(500);
+    expect((await kartNow()).input.use).toBeFalsy();
+    expect(problems).toEqual([]);
+  });
+
+  test('Icewell: the ice cut by a pinch, the jig let down by one, a fish struck by one at the bite, and reeled while a pinch is held', async ({ page }) => {
+    test.setTimeout(180_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/icewell.html?seed=3');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const phase = () => page.evaluate(() => window.quarDemo.game.state().phase);
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.icewellNow().placed), { timeout: 20_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Pinch to let the jig down.', { timeout: 10_000 });
+    // A copperside sent to the jig: it bites once the jig is down. At the
+    // bite the game is held still (a person's reaction against a busy
+    // machine's frames) while a pinch goes through, as a person would pinch.
+    await page.evaluate(() => window.quarDemo.offer('copperside', 26));
+    const struck = page.evaluate(() => new Promise((resolve) => {
+      const { game } = window.quarDemo;
+      const step = Object.getPrototypeOf(game).step;
+      let bite = null;
+      game.step = function stepAndPinch(dt) {
+        if (bite) {
+          if (window.pinch.state === 'held') window.pinch.end();
+          if (bite.released && window.pinch.state === 'idle') {
+            delete game.step;
+            resolve({ hint: bite.hint, phase: game.state().phase });
+          }
+          if (window.pinch.state === 'release') bite.released = true;
+          return;
+        }
+        step.call(game, dt);
+        const state = game.state();
+        if (!state.visitor || state.visitor.state !== 'biting') return;
+        bite = { released: false };
+        queueMicrotask(() => {
+          bite.hint = document.getElementById('hint').textContent;
+          window.pinch.start();
+        });
+      };
+    }));
+    await pinchInVR(page);
+    await expect.poll(phase, { timeout: 10_000 }).not.toBe('idle');
+    const bite = await struck;
+    expect(bite.hint).toBe('Now! Pinch to strike.');
+    expect(bite.phase).toBe('fighting');
+    await expect(page.locator('#hint')).toHaveText(/Hold a pinch to reel/, { timeout: 10_000 });
+    // A pinch held reels at the held rate.
+    await holdPinch(page, true);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.game.state().reel), { timeout: 10_000 }).toBeCloseTo(0.72, 2);
+    await holdPinch(page, false);
+    expect(problems).toEqual([]);
+  });
+
+  test('the A-Frame scene, sticky notes in React and the kite start in VR too, and a page that needs the camera\'s picture runs on the engine', async ({ page }) => {
+    test.setTimeout(240_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    for (const address of ['/aframe-demo.html', '/sticky-notes.html', '/kite-demo.html']) {
+      await page.goto(address);
+      await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      await expect(page.locator('#backend')).toHaveText('A made-up room, in VR');
+      expect((await page.evaluate(() => window.xrAskedFor))[0]).toBe('immersive-vr');
+      // The page's controls in the view.
+      await expect.poll(() => page.evaluate(() => Boolean(window.panelInView()?.shown)), { timeout: 15_000 }).toBe(true);
+      await page.evaluate(() => window.xrSession.end());
+      await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    }
+    // The QR anchor reads the camera's picture, which a VR view has none of.
+    await page.goto('/qr-tracking-demo.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await expect(page.locator('#start-btn')).not.toHaveText('Start in VR');
+    await expect(page.locator('#backend')).toHaveText('The QUAR engine');
+    expect(problems).toEqual([]);
+  });
+
+  test('on a Quest\'s own AR, asked for VR: the made-up room in VR, aimed with a controller whose ray is drawn, a marker placed with its trigger', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html?tracking=vr');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room, in VR');
+    // The floor found by looking down at it; then the right controller,
+    // 30 cm below the eyes and 10 cm ahead, pointing at the floor 1.2 m
+    // ahead (`aimController` takes places from the eyes where the headset
+    // began).
+    await seeTheFloorInVR(page);
+    const eye = await eyeInVR(page);
+    await aimController(page, 'right', [0, -1.5 - eye[1], -1.2], [0.12, -0.3, -0.1]);
+    const state = () => page.evaluate(() => {
+      const { session, scene } = window.quarDemo;
+      let ray = null;
+      scene.traverse((part) => {
+        if (part.geometry && part.geometry.type === 'CylinderGeometry') ray = part;
+      });
+      const hit = session.hitTest();
+      return { pointer: session.pointer(), rayShown: Boolean(ray && ray.parent.visible), hit: hit && hit.position };
+    });
+    await expect.poll(async () => (await state()).pointer?.hand ?? null, { timeout: 10_000 }).toBe('right');
+    const aimed = await state();
+    expect(aimed.pointer.transient).toBeUndefined();
+    expect(aimed.rayShown).toBe(true);
+    expect(aimed.hit[1]).toBeCloseTo(-1.5, 3);
+    expect(Math.abs(aimed.hit[2] - (eye[2] - 1.2))).toBeLessThan(0.02);
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#placed')).toHaveText('1', { timeout: 10_000 });
+    expect(await page.locator('#hint').textContent()).not.toMatch(/\bpinch/i);
+    expect(problems).toEqual([]);
+  });
+});
+
 // -------------------------------------------------- the made-up room, at a desk
 
 /**

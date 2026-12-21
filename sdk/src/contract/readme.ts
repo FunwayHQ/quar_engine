@@ -241,7 +241,7 @@ export async function theSession(): Promise<void> {
   };
   const another = await ARSession.create(options);
   const webxr: boolean = await ARSession.supportsWebXR();
-  const backend: 'engine' | 'webxr' | 'preview' = another.backend;
+  const backend: 'engine' | 'webxr' | 'preview' | 'vr' = another.backend;
   const units: 'metres' | 'assumed' = another.units;
   const can: ARCapabilities = another.can;
   const { surfaces, anchors, light, cameraPicture, overlay } = can;
@@ -436,8 +436,19 @@ export async function atADesk(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     renderer, scene, camera, stage,
     prefer: 'preview', // or preferenceFromAddress(), with ?tracking=preview
   });
-  const backend: 'preview' | 'engine' | 'webxr' = session.backend;
+  const backend: 'preview' | 'engine' | 'webxr' | 'vr' = session.backend;
   void backend;
+}
+
+/** "In VR: the made-up room all round". */
+export async function inVR(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, stage: HTMLElement): Promise<void> {
+  const inVR = await ARSession.supportsVR(); // say "Start in VR" before the tap
+  const session = await ARSession.create({
+    renderer, scene, camera, stage,
+    prefer: 'vr', // or 'auto': VR by itself where the browser has no AR
+  });
+  const transient: boolean | undefined = session.pointer()?.transient;
+  void [inVR, transient];
 }
 
 /** "A-Frame". */

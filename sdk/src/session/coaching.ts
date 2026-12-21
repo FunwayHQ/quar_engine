@@ -11,7 +11,7 @@
  */
 
 import type { Object3D } from 'three';
-import type { ARBackendName, ARCapabilities, ARSurface, ARTrackingState, EngineDetails } from './types';
+import type { ARBackendName, ARCapabilities, ARPointer, ARSurface, ARTrackingState, EngineDetails } from './types';
 import { tooFastFor } from './turning';
 
 /**
@@ -113,6 +113,12 @@ export interface CoachingState {
    * of looking and pointing rather than of a phone. False where left out.
    */
   worldSpace?: boolean;
+  /**
+   * A headset aimed by looking and pinching, with no controller: the made-up
+   * room in VR (Apple Vision Pro's way). Coaching then speaks of looking
+   * rather than of pointing a controller. False where left out.
+   */
+  gaze?: boolean;
   /** A headset whose room seems not to be set up (`ARSession.roomEmpty`). False where left out. */
   roomEmpty?: boolean;
 }
@@ -134,6 +140,8 @@ export interface CoachedSession {
   readonly trackingRate?: number | null;
   /** A headset's room seems not to be set up (`ARSession.roomEmpty`); without it, never. */
   readonly roomEmpty?: boolean;
+  /** The controller or hand aimed with (`ARSession.pointer`): in VR without one, coaching speaks of looking. */
+  pointer?(): ARPointer | null;
 }
 
 /** The usual words for each topic. */
@@ -165,6 +173,13 @@ const HEADSET_SURFACE_WORDS = {
   level: 'Point a controller at the floor or a table.',
   upright: 'Point a controller at a wall.',
   any: 'Point a controller at a floor, a table or a wall.',
+} as const;
+
+/** The usual words for the surfaces wanted, by kind, on a headset aimed by looking (`CoachingState.gaze`). */
+const GAZE_SURFACE_WORDS = {
+  level: 'Look at the floor or a table.',
+  upright: 'Look at a wall.',
+  any: 'Look at a floor, a table or a wall.',
 } as const;
 
 /** The usual words for the surfaces wanted, by kind. */
@@ -217,6 +232,7 @@ export function coachingState(session: CoachedSession): CoachingState {
   }
   let unlocated = 0;
   for (const object of held) if (!session.located(object)) unlocated += 1;
+  const ray = session.backend === 'vr' ? session.pointer?.() ?? null : null;
   return {
     backend: session.backend,
     tracking: session.tracking,
@@ -232,6 +248,7 @@ export function coachingState(session: CoachedSession): CoachingState {
     turnRate: session.turnRate ?? null,
     trackingRate: session.trackingRate ?? null,
     worldSpace: session.can.worldSpace ?? false,
+    gaze: session.backend === 'vr' && (!ray || ray.transient === true),
     roomEmpty: session.roomEmpty ?? false,
   };
 }
@@ -291,7 +308,9 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
     if (state.tracking === 'lost' || state.tracking === 'limited') return advice('detail', COACHING_WORDS.detail);
   } else if (state.tracking === 'starting' || state.tracking === 'lost') {
     return advice('slowly', headset ? HEADSET_COACHING_WORDS.slowly! : COACHING_WORDS.slowly);
-  } else if (state.tracking === 'limited') {
+  } else if (state.tracking === 'limited' && state.backend !== 'vr') {
+    // (In VR, limited is a headset that follows turns and not steps: the
+    // room is made up, and more detail would change nothing.)
     return advice('detail', headset ? HEADSET_COACHING_WORDS.detail! : LIMITED_IN_XR);
   }
 
@@ -306,7 +325,7 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
   if (kind && headset && state.roomEmpty) return advice('room', HEADSET_COACHING_WORDS.room!);
   if (kind && state.surfacesReported) {
     const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
-    if (found === 0) return advice('surfaces', (headset ? HEADSET_SURFACE_WORDS : SURFACE_WORDS)[kind]);
+    if (found === 0) return advice('surfaces', (headset ? (state.gaze ? GAZE_SURFACE_WORDS : HEADSET_SURFACE_WORDS) : SURFACE_WORDS)[kind]);
   }
 
   // Distances: only while the engine waits for the motion or measures. Where

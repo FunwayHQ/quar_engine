@@ -50,7 +50,7 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, wallAxes, showHint, Coaching,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, wallAxes, showHint, Coaching, inTheMadeUpRoom,
     } from './assets/quar-demo.js?v=0';
     import { SurfaceOutlines } from './assets/quar-sdk.js?v=0';
 
@@ -70,7 +70,7 @@ three: yes
     function restsOn(landing) {
       if (!landing) return 'Nothing';
       if (!landing.upright) return 'A floor or a table top';
-      if (landing.kind === 'surface' && session.backend === 'preview') return 'A wall of the made-up room';
+      if (landing.kind === 'surface' && inTheMadeUpRoom(session)) return 'A wall of the made-up room';
       if (landing.kind === 'surface') return session.backend === 'webxr' ? 'A wall the browser found' : `A wall the engine found (${landing.points} points)`;
       return 'A wall, past what is mapped of it';
     }

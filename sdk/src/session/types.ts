@@ -21,15 +21,21 @@ import type { WasmTracker6DoF } from '../ar/Tracker6DoF';
 
 export type { Quat, Vec3 };
 
-/** Which back end runs the session: the engine, the browser's own AR, or the desktop preview's made-up room. */
-export type ARBackendName = 'engine' | 'webxr' | 'preview';
+/**
+ * Which back end runs the session: the engine, the browser's own AR, the
+ * desktop preview's made-up room, or that room all round in a headset's VR
+ * view ('vr': where the browser has VR but no AR, as on Apple Vision Pro).
+ */
+export type ARBackendName = 'engine' | 'webxr' | 'preview' | 'vr';
 
 /**
  * Which back end to prefer: the browser's own AR where it has it ('auto'),
  * or one in particular. 'preview' is a made-up room for working on a page
- * at a desk, never chosen by 'auto'.
+ * at a desk, never chosen by 'auto'. 'vr' is that room in a headset's VR
+ * view, chosen by 'auto' only in a WebKit browser with VR and no AR (Apple
+ * Vision Pro's Safari).
  */
-export type ARPreference = 'auto' | 'engine' | 'webxr' | 'preview';
+export type ARPreference = 'auto' | 'engine' | 'webxr' | 'preview' | 'vr';
 
 /**
  * Where the engine's tracker runs: on the page's main thread, in a worker,
@@ -65,8 +71,11 @@ export interface ARSessionOptions {
   /** The engine, for the engine back end (a module as wasm-bindgen gives it, initialised, or a function that loads it). */
   engine?: EngineSource;
   /**
-   * 'auto' (the default): WebXR where the browser offers AR, the engine
-   * elsewhere. 'preview': the made-up room, at a desk.
+   * 'auto' (the default): WebXR where the browser offers AR; the made-up
+   * room in VR where a WebKit browser offers VR and no AR (Apple Vision
+   * Pro); the engine elsewhere. 'preview': the made-up room, at a desk.
+   * 'vr': the made-up room in a headset's VR view (the preview where the
+   * browser has none).
    */
   prefer?: ARPreference;
   /**
@@ -341,6 +350,12 @@ export interface ARPointer {
    * to its end (`pointers()`, `takePresses`).
    */
   id: number;
+  /**
+   * A look-and-pinch's ray (WebXR's 'transient-pointer', as on Apple Vision
+   * Pro): from where the eyes are, along where they looked as the fingers
+   * met, then moving with the hand until they part. No ray is drawn for it.
+   */
+  transient?: boolean;
 }
 
 /**

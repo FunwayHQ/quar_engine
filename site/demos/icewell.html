@@ -486,7 +486,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth,
+      landingOn, GuessedFloor, Growth, aimedByLooking,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -837,9 +837,17 @@ three: yes
         strike: 'Now! Pull the trigger to strike.',
         wind: 'Hold the grip to reel, or turn the right thumbstick round. Ease off when the meter goes red.',
       },
+      // A headset aimed by looking and pinching (VR without controllers).
+      gaze: {
+        drop: 'Pinch to let the jig down.',
+        hop: 'Pinch now and then to make the jig hop: fish come to look.',
+        strike: 'Now! Pinch to strike.',
+        wind: 'Hold a pinch to reel. Let go when the meter goes red.',
+      },
     };
 
     function hands() {
+      if (aimedByLooking(session)) return HANDS.gaze;
       if (session.can.worldSpace) return HANDS.headset;
       return session.backend === 'preview' ? HANDS.mouse : HANDS.touch;
     }
@@ -1057,7 +1065,8 @@ three: yes
       const xr = renderer.xr.getSession && renderer.xr.getSession();
       if (!xr || !session.can.worldSpace) return;
       headset.pointer = session.pointer();
-      let gripped = false;
+      // Looking and pinching: a pinch held reels in (a fight takes no select).
+      let gripped = Boolean(headset.pointer && headset.pointer.transient);
       let stick = null;
       for (const source of xr.inputSources) {
         const pad = source.gamepad;

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lungs and smoking", "description": "A pair of lungs in AR, in the phone's browser: what forty years of smoking does to them, and what stopping does and does not undo. A teaching sketch.", "url": "https://engine.quar.pro/lungs-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=f2fa16d86d">
+  <link rel="stylesheet" href="assets/quar.css?v=ab7f6249bb">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the lungs are placed. It and the photo and record
@@ -358,16 +358,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f2fa16d86d" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab7f6249bb" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=f2fa16d86d';
+    } from './assets/quar-demo.js?v=ab7f6249bb';
     import {
       buildLungKit, LungDisplay, lungState, stageWords, prepareRenderer,
-    } from './assets/quar-lungs.js?v=f2fa16d86d';
+    } from './assets/quar-lungs.js?v=ab7f6249bb';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 25;

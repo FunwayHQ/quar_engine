@@ -105,6 +105,7 @@ export {
 } from './distanceCheck';
 export type { DistanceMeasure, PictureSeenFrom, QrReading, SeenCode } from './distanceCheck';
 export { webxrSupported } from './webxr/WebXRBackend';
+export { vrInsteadOfAR, vrSupported, webKitAgent } from './vr/VRBackend';
 export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';
 
 // The engine's path, for pages that drive the engine themselves.

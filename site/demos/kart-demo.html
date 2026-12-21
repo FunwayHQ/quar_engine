@@ -307,7 +307,7 @@ three: yes
       </dl>
       <p>Two toy race tracks of this demo's own design, drawn on this phone from simple shapes: nothing is downloaded for them. The circuit is about 2.2 m long and 1.4 m wide; the figure of eight, about 1.7 m long and 1.1 m wide, crosses itself on a bridge. Choose one before you place it. The karts are closed toy racers about 10 cm long, with dark glass and no one to be seen inside.</p>
       <p>You drive the violet kart, number 7, from outside, as you would a remote-control car. The left stick goes: push it up to drive on, pull it down to brake and then go back. The right stick steers, as far as you push it, to the kart's own left and right: when it comes towards you, its right is your left. Held right over at speed, the steering throws the kart into a drift; so does holding Drift while you steer. The longer a drift lasts, the bigger the boost it pays out when it ends: orange sparks, then violet. The pads with chevrons give a boost, and the violet gems a pick-up: a turbo, a shield, or oil to drop behind you.</p>
-      <p>Before a race you can drive round as you like while the rivals wait in the paddock. A race is three laps of the circuit, or four of the figure of eight, against three rivals that drive themselves. Your best lap on each track is kept as a ghost: a see-through kart that drives it again from the start of each of your laps, which nothing touches. Forget it here to set a new one. With a keyboard, the arrow keys or W A S D drive, Space drifts and Enter uses the pick-up. On a headset, the left controller's thumbstick goes and the right one steers, either grip drifts, and the trigger uses the pick-up.</p>
+      <p>Before a race you can drive round as you like while the rivals wait in the paddock. A race is three laps of the circuit, or four of the figure of eight, against three rivals that drive themselves. Your best lap on each track is kept as a ghost: a see-through kart that drives it again from the start of each of your laps, which nothing touches. Forget it here to set a new one. With a keyboard, the arrow keys or W A S D drive, Space drifts and Enter uses the pick-up. On a headset, the left controller's thumbstick goes and the right one steers, either grip drifts, and the trigger uses the pick-up. Where a headset is aimed by looking and pinching, a pinch held drives your kart towards where you look, and a quick pinch uses the pick-up.</p>
       <p>It has not yet been tried on a phone: how smoothly it runs there is not known.</p>
       <p data-backend="engine">The track goes down on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. A track put down on the dashed outline is moved onto the floor once the engine finds it under it, staying where you see it. The track is drawn at its real size once the engine knows sizes, from the floor's distance below the phone, taken to be held 1.4 m up, or from distances it measures as the phone moves; until then it is drawn as large as a track of that size would look from where you stand.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the track is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
@@ -357,7 +357,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, onAHeadset,
+      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking,
     } from './assets/quar-demo.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
     import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=0';
@@ -411,6 +411,10 @@ three: yes
     const keys = { throttle: 0, steer: 0, held: new Set() };
     let driftHeld = false;
     let gamepad = { throttle: 0, steer: 0, drift: false };
+    /** When the pinch held now began (a headset aimed by looking), or null. */
+    let pinchSince = null;
+    /** A pinch held longer than this drives; a quicker one uses the pick-up. */
+    const QUICK_PINCH_MS = 300;
 
     function driving() {
       const from = [sticks, keys, gamepad];
@@ -528,10 +532,32 @@ three: yes
 
     /**
      * A headset's controllers, as a transmitter: the left thumbstick goes
-     * and backs, the right one steers, a grip drifts.
+     * and backs, the right one steers, a grip drifts. A headset aimed by
+     * looking and pinching (VR without controllers) has no sticks: while a
+     * pinch is held, your kart drives towards where you look on the floor,
+     * slower as it comes near, and rolls to a stop when you let go.
      */
     function readGamepads() {
       gamepad = { throttle: 0, steer: 0, drift: false };
+      const ray = session.pointer();
+      if (ray && ray.transient) {
+        pinchSince ??= performance.now();
+        const at = placed && performance.now() - pinchSince > QUICK_PINCH_MS ? session.hitTest() : null;
+        if (at) {
+          const [x, z] = set.toSet(new THREE.Vector3(...at.position));
+          const dx = x - race.you.x;
+          const dz = z - race.you.z;
+          const apart = Math.hypot(dx, dz);
+          if (apart > 0.05) {
+            // A heading points along (cos θ, -sin θ), as the race has it.
+            const turn = Math.atan2(-dz, dx) - race.you.heading;
+            gamepad.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(turn), Math.cos(turn)) * 2.6));
+            gamepad.throttle = Math.min(1, 0.3 + apart / 0.4);
+          }
+        }
+      } else {
+        pinchSince = null;
+      }
       const xr = renderer && renderer.xr.getSession && renderer.xr.getSession();
       if (!xr) return;
       for (const source of xr.inputSources) {
@@ -957,7 +983,9 @@ three: yes
         if (!placedWords) {
           if (waiting === 'lost') placedWords = 'The race waits until the track is back in view.';
           else if (state.phase === 'practice') {
-            placedWords = onAHeadset()
+            placedWords = aimedByLooking(session)
+              ? 'Drive round as you like: hold a pinch and your kart drives towards where you look; a quick pinch uses a pick-up. Start the race when you are ready.'
+              : onAHeadset()
               ? 'Drive round as you like: the left thumbstick goes, the right one steers. Start the race when you are ready.'
               : 'Drive round as you like: the left stick goes, the right one steers. Start the race when you are ready.';
           }
@@ -1044,7 +1072,8 @@ three: yes
         if (session.can.overlay) return;
         sounds.begin();
         if (!placed) place();
-        else race.input.use = true;
+        // (A pinch held to drive is let go with a select too: only a quick one uses the pick-up.)
+        else if (pinchSince === null || performance.now() - pinchSince <= QUICK_PINCH_MS) race.input.use = true;
       });
       Object.assign(window.quarDemo, {
         set,

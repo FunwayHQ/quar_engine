@@ -202,10 +202,11 @@ def layers():
         "session: directly, through the A-Frame components, or through the React layer. Beside it stand "
         "four optional modules, each a file of its own: quar-face.js for faces, quar-hands.js for hands, "
         "quar-sky.js for the sky and quar-geo.js for places on a map, which also asks the browser itself for "
-        "the phone's GPS and compass. The session runs on one of three back "
+        "the phone's GPS and compass. The session runs on one of four back "
         "ends, chosen when it starts: the engine back end, which uses QUAR's engine in WebAssembly and the "
         "browser's camera and motion sensors; the WebXR back end, which uses the browser's own AR through "
-        "the WebXR Device API; and the preview, a made-up room for a desk. The engine offers four handles: "
+        "the WebXR Device API; the preview, a made-up room for a desk; and VR, the same room drawn all round "
+        "in a headset's VR view through WebXR, for a headset whose browser has no AR. The engine offers four handles: "
         "the 6DoF tracker, the QR code detector, the image target detector and the lighting estimator.",
     )
     slot = [12, 214, 416, 618]
@@ -237,8 +238,8 @@ def layers():
                        ["QUAR's own tracker, for a", "phone with a camera; in a", "worker on Chromium's browsers"])
     webxr_end = f.box(ends[1], 440, end_w, "The WebXR back end",
                       ["the browser's own AR: ARCore", "on Android, or a headset's", "own browser"])
-    preview_end = f.box(ends[2], 440, end_w, "The preview",
-                        ["a made-up room drawn behind", "the page, for a desk; it", "tracks nothing"])
+    preview_end = f.box(ends[2], 440, end_w, "The preview, or VR",
+                        ["a made-up room, behind the", "page at a desk, or all round", "in a headset's VR view"])
 
     f.arrow([(three.middle, three.bottom), (three.middle, session.top)], "directly", (three.middle + 10, 216))
     f.arrow([(aframe.middle, aframe.bottom), (aframe.middle, components.top)])
@@ -260,7 +261,7 @@ def layers():
     # Its name stands clear of the line that comes down the right edge.
     f.band(420, 640, 400, 360, "The browser", "end", at=session.right)
     sensors = f.box(432, 676, 166, "Camera, sensors", ["`getUserMedia`,", "`devicemotion`, …"], "browser")
-    webxr = f.box(610, 676, 164, "WebXR", ["`immersive-ar`, hit", "tests, anchors, …"], "browser")
+    webxr = f.box(610, 676, 164, "WebXR", ["`immersive-ar` or", "`-vr`, hit tests, …"], "browser")
     f.box(432, 764, 342, "WebGL, WebAssembly, workers", ["what every back end draws and runs on"], "browser")
     where = f.box(432, 862, 342, "GPS, compass", ["`geolocation`, `deviceorientationabsolute`"], "browser")
 

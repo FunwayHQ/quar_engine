@@ -303,7 +303,7 @@ react: yes
 <script>
     import * as THREE from 'three';
     import {
-      $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, inTheMadeUpRoom,
     } from './assets/quar-demo.js?v=0';
     import { startStickyNotes, onTheWall, keptName } from './assets/quar-sticky-notes.js?v=0';
 
@@ -326,7 +326,7 @@ react: yes
     function restsOn(landing) {
       if (!landing) return 'Nothing';
       if (!landing.upright) return 'A floor or a table top';
-      if (landing.kind === 'surface' && session.backend === 'preview') return 'A wall of the made-up room';
+      if (landing.kind === 'surface' && inTheMadeUpRoom(session)) return 'A wall of the made-up room';
       if (landing.kind === 'surface') return session.backend === 'webxr' ? 'A wall the browser found' : `A wall the engine found (${landing.points} points)`;
       return 'A wall, past what is mapped of it';
     }

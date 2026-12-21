@@ -1026,7 +1026,7 @@ class Geo {
         this.lastFix = null;
         this.forget();
         this.lastError = null;
-        const standIn = this.standIn && (this.standIn.always || this.session.backend === 'preview');
+        const standIn = this.standIn && (this.standIn.always || this.session.backend === 'preview' || this.session.backend === 'vr');
         this.standingIn = !!standIn;
         if (this.standingIn) {
             this.setState('waiting');
@@ -1471,7 +1471,7 @@ class Geo {
         else
             this.alignment.setCompass(null);
         const session = this.session;
-        const sure = session.backend === 'webxr' || session.backend === 'preview'
+        const sure = session.backend === 'webxr' || session.backend === 'preview' || session.backend === 'vr'
             ? 0.01
             : session.units === 'metres'
                 ? 0.1

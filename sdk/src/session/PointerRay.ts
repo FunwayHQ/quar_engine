@@ -62,7 +62,8 @@ export class PointerRay {
   /** Follow the pointer the session aims with, to where `hitTest()` lands; hidden where there is none. */
   update(session: PointerSource): void {
     const ray = session.pointer();
-    if (!ray) {
+    // A look-and-pinch's ray starts between the eyes: nothing to draw.
+    if (!ray || ray.transient) {
       this.object.visible = false;
       return;
     }

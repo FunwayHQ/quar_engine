@@ -186,6 +186,17 @@ describe('the advice a session calls for', () => {
     expect(topic(adviceFor(engine({ worldSpace: true, turnRate: TOO_FAST_DEG_PER_S + 30 })))).toBe('tooFast');
   });
 
+  it('in VR aimed by looking and pinching, speaks of looking', () => {
+    const vr = (extra: Partial<CoachingState> = {}) => webxr({ backend: 'vr', worldSpace: true, gaze: true, ...extra });
+    expect(adviceFor(vr(), { surfaces: 'level' })?.words).toBe('Look at the floor or a table.');
+    expect(adviceFor(vr(), { surfaces: 'upright' })?.words).toBe('Look at a wall.');
+    expect(adviceFor(vr(), { surfaces: 'any' })?.words).toBe('Look at a floor, a table or a wall.');
+    // The room never loses its place for want of detail.
+    expect(adviceFor(vr({ tracking: 'limited' }))).toBeNull();
+    // With a controller to aim, as a headset's AR.
+    expect(adviceFor(vr({ gaze: false }), { surfaces: 'level' })?.words).toBe('Point a controller at the floor or a table.');
+  });
+
   it('uses the page\'s own words where it gives them', () => {
     const advice = adviceFor(engine({ held: 1, unlocated: 1 }), { words: { lookBack: 'Point the camera back at the picture.' } });
     expect(advice?.words).toBe('Point the camera back at the picture.');
@@ -223,10 +234,18 @@ describe('a session as coaching reads it', () => {
       turnRate: 35,
       trackingRate: 8.5,
       worldSpace: false,
+      gaze: false,
       roomEmpty: false,
     });
     // A headset's view: says so.
     expect(coachingState({ ...session, backend: 'webxr', can: { surfaces: true, worldSpace: true } }).worldSpace).toBe(true);
+    // In VR: aimed by looking until a controller points, and while a look-and-pinch lasts.
+    const inVR = { ...session, backend: 'vr' as const, can: { surfaces: true, worldSpace: true } };
+    const ray = { id: 1, origin: [0, 0, 0] as [number, number, number], direction: [0, 0, -1] as [number, number, number], hand: 'right' as const };
+    expect(coachingState({ ...inVR, pointer: () => null }).gaze).toBe(true);
+    expect(coachingState({ ...inVR, pointer: () => ({ ...ray, transient: true }) }).gaze).toBe(true);
+    expect(coachingState({ ...inVR, pointer: () => ray }).gaze).toBe(false);
+    expect(coachingState({ ...session, backend: 'webxr', pointer: () => null }).gaze).toBe(false);
     // A session that does not say how fast the phone turns never asks to slow down.
     const { turnRate: _unsaid, ...older } = session;
     expect(coachingState(older).turnRate).toBeNull();

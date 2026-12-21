@@ -1,8 +1,10 @@
 /**
  * Draws the desktop preview's made-up room with WebGL, on a canvas of its
  * own that stands behind the page's canvas as the camera's picture does on
- * a phone. Everything in it is painted here: no picture is downloaded, and
- * no copy of Three.js is needed.
+ * a phone; or, in a headset's VR view, on the renderer's own context, into
+ * each eye's view before Three.js draws the scene (`drawView`).
+ * Everything in it is painted here: no picture is downloaded, and no copy
+ * of Three.js is needed.
  */
 
 import { ARSessionError } from '../errors';
@@ -501,8 +503,11 @@ export function roomProjection(projection: ArrayLike<number>, out: Float32Array 
 }
 
 export class RoomPainter {
+  /** The canvas drawn on: its own, or the context's it was given. */
   readonly canvas: HTMLCanvasElement;
-  private readonly gl: WebGLRenderingContext;
+  private readonly gl: WebGLRenderingContext | WebGL2RenderingContext;
+  /** Drawn on another's context (the renderer's, in a headset's VR view): its state is the owner's, and put back by the owner. */
+  private readonly shared: boolean;
   private readonly batches: Batch[] = [];
   private program: WebGLProgram | null = null;
   private place: {
@@ -518,12 +523,25 @@ export class RoomPainter {
   private lost = false;
   private readonly projection = new Float32Array(16);
 
-  constructor() {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl', { alpha: false, antialias: true, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+  /**
+   * On a canvas of its own; or, given a context (the renderer's), on that
+   * one: the room is then drawn into whatever is bound (`drawView`), and the
+   * owner of the context takes stock of its state afterwards (Three.js's
+   * `renderer.resetState()`).
+   */
+  constructor(context?: WebGLRenderingContext | WebGL2RenderingContext) {
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = context ?? null;
+    let canvas: HTMLCanvasElement;
+    if (gl) {
+      canvas = gl.canvas as HTMLCanvasElement;
+    } else {
+      canvas = document.createElement('canvas');
+      gl = canvas.getContext('webgl', { alpha: false, antialias: true, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+    }
     if (!gl) throw new ARSessionError('This browser cannot draw the made-up room: it has no WebGL.');
     this.canvas = canvas;
     this.gl = gl;
+    this.shared = Boolean(context);
     const faces = buildRoom();
     // In order: what lies on other surfaces after them, what shows through last.
     const names = [...faces.byLook.keys()].sort((a, b) => Number(LOOKS[a].over) - Number(LOOKS[b].over) || Number(LOOKS[a].blend) - Number(LOOKS[b].blend));
@@ -533,8 +551,8 @@ export class RoomPainter {
       const painted = document.createElement('canvas');
       painted.width = look.size;
       painted.height = look.size;
-      const context = painted.getContext('2d');
-      if (context) look.paint(context, look.size, sequence((seed += 101)));
+      const context2d = painted.getContext('2d');
+      if (context2d) look.paint(context2d, look.size, sequence((seed += 101)));
       this.batches.push({ look, vertices: new Float32Array(faces.byLook.get(name) ?? []), canvas: painted, texture: null, buffer: null });
     }
     canvas.addEventListener('webglcontextlost', this.contextLost);
@@ -544,17 +562,66 @@ export class RoomPainter {
 
   /** The drawing buffer's size in pixels. */
   resize(width: number, height: number): void {
+    if (this.shared) return;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
   }
 
   /** Draw the room as the camera with this projection (as Three.js keeps it) and view sees it. */
   draw(projection: ArrayLike<number>, view: Float32Array): void {
-    const { gl, place, program } = this;
-    if (this.lost || !place || !program) return;
+    const { gl } = this;
+    if (this.lost || !this.place || !this.program) return;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0.86, 0.85, 0.83, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.drawRoom(projection, view);
+  }
+
+  /**
+   * On a shared context: everything in the framebuffer bound cleared (its
+   * colour to the room's, its depth and stencil as new), with what the
+   * owner may have left set that a clear or the room's drawing heeds set
+   * as the room wants it. Call once a frame, before `drawView`. Whether the
+   * room can be drawn.
+   */
+  clearShared(): boolean {
+    const { gl } = this;
+    if (this.lost || !this.place || !this.program || gl.isContextLost()) return false;
+    const two = isWebGL2(gl) ? gl : null;
+    two?.bindVertexArray(null);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    if (two) two.disable(two.RASTERIZER_DISCARD);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(true);
+    gl.stencilMask(0xff);
+    gl.depthRange(0, 1);
+    gl.blendEquation(gl.FUNC_ADD);
+    gl.clearColor(0.86, 0.85, 0.83, 1);
+    gl.clearDepth(1);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    return true;
+  }
+
+  /**
+   * One view of the room into the framebuffer bound, within `viewport`
+   * (x, y, width, height in its pixels), without clearing: a headset's eye.
+   * `projection` is the view's own (the room's depth range is put in it),
+   * `view` the world to the eye.
+   */
+  drawView(projection: ArrayLike<number>, view: Float32Array, viewport: readonly [number, number, number, number]): void {
+    if (this.lost || !this.place || !this.program) return;
+    const { gl } = this;
+    gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    this.drawRoom(projection, view);
+  }
+
+  private drawRoom(projection: ArrayLike<number>, view: Float32Array): void {
+    const { gl, place, program } = this;
+    if (!place || !program) return;
     gl.useProgram(program);
     gl.uniformMatrix4fv(place.projection, false, roomProjection(projection, this.projection));
     gl.uniformMatrix4fv(place.view, false, view);
@@ -596,6 +663,13 @@ export class RoomPainter {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.disable(gl.POLYGON_OFFSET_FILL);
+    if (this.shared) {
+      // The default vertex array as it was found.
+      gl.disableVertexAttribArray(place.position);
+      gl.disableVertexAttribArray(place.normal);
+      gl.disableVertexAttribArray(place.uv);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    }
   }
 
   dispose(): void {
@@ -605,10 +679,14 @@ export class RoomPainter {
     for (const batch of this.batches) {
       if (batch.buffer) gl.deleteBuffer(batch.buffer);
       if (batch.texture) gl.deleteTexture(batch.texture);
+      batch.buffer = null;
+      batch.texture = null;
     }
     if (this.program) gl.deleteProgram(this.program);
     this.program = null;
     this.place = null;
+    // Another's context and canvas are the owner's to keep.
+    if (this.shared) return;
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     this.canvas.remove();
   }
@@ -646,6 +724,22 @@ export class RoomPainter {
       sun: gl.getUniformLocation(program, 'sun'),
     };
     const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (this.shared) {
+      // Pictures read as they are, whatever the owner left set for its own.
+      const two = isWebGL2(gl) ? gl : null;
+      if (two) {
+        two.bindBuffer(two.PIXEL_UNPACK_BUFFER, null);
+        two.pixelStorei(two.UNPACK_ROW_LENGTH, 0);
+        two.pixelStorei(two.UNPACK_SKIP_ROWS, 0);
+        two.pixelStorei(two.UNPACK_SKIP_PIXELS, 0);
+        two.pixelStorei(two.UNPACK_IMAGE_HEIGHT, 0);
+      }
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     for (const batch of this.batches) {
       batch.buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
@@ -667,8 +761,8 @@ export class RoomPainter {
   }
 
   private readonly contextLost = (event: Event): void => {
-    // Ask for it back; until then nothing is drawn.
-    event.preventDefault();
+    // Ask for it back (on another's canvas, its owner does); until then nothing is drawn.
+    if (!this.shared) event.preventDefault();
     this.lost = true;
   };
 
@@ -680,4 +774,9 @@ export class RoomPainter {
     }
     this.build();
   };
+}
+
+/** Whether a context is WebGL 2's (where `WebGL2RenderingContext` is known at all). */
+function isWebGL2(gl: WebGLRenderingContext | WebGL2RenderingContext): gl is WebGL2RenderingContext {
+  return typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
 }

@@ -4559,6 +4559,64 @@ class EngineBackend {
 }
 
 /**
+ * Which kind of layer Three.js draws the scene through on the browser's AR.
+ *
+ * Three.js takes a WebXR projection layer wherever the browser offers layers
+ * (release 160, which the site hosted until 2026-12-14: where the session's
+ * render state has `layers`; releases 184, which A-Frame 1.8 bundles, and
+ * 187, which the site hosts: where `XRWebGLBinding` can make one), and the
+ * older single layer (`XRWebGLLayer`) elsewhere. The
+ * session gives it the older layer unless the page asks for projection
+ * layers (`projectionLayers`).
+ *
+ * - The older layer is the one every browser's AR has offered from the
+ *   start, the one Chrome's camera access was made for (its own example
+ *   takes it), and the one the site's tests draw through (IWER, the emulated
+ *   phone, offers no layers).
+ * - With a projection layer, camera access crashed the page in Chrome 147
+ *   and 148 (three.js issue 33404, put down by Chrome's developers to the
+ *   projection layer), and Chrome 149 reworked it.
+ * - On 2026-12-14 an Android phone (a Galaxy A51, with Chrome 159 the day
+ *   before) showed a black camera picture in every demo on the browser's
+ *   AR: first in those that asked for camera access, and once they no longer
+ *   did, in all of them, while the demos on the engine showed the camera.
+ *   The pages without camera access started their sessions as they had the
+ *   day before, when the camera showed. The older layer was made the rule
+ *   then, and the view stayed black; so did the immersive-web project's own
+ *   AR sample, which draws through that layer with no library, and nothing
+ *   was tracked. The phone's AR service got no camera picture, for any page.
+ */
+/**
+ * Runs `act` (the renderer being handed the session) with the browser's
+ * offer of projection layers hidden, so that Three.js takes the older single
+ * layer, and puts the offer back afterwards, whatever happens. Three.js reads
+ * the offer only while it is handed a session.
+ */
+async function withoutProjectionLayers(act) {
+    const hidden = [];
+    const hide = (owner, key) => {
+        const prototype = owner?.prototype;
+        if (!prototype)
+            return;
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+        if (!descriptor?.configurable)
+            return;
+        delete prototype[key];
+        hidden.push([prototype, key, descriptor]);
+    };
+    const browser = globalThis;
+    hide(browser.XRRenderState, 'layers');
+    hide(browser.XRWebGLBinding, 'createProjectionLayer');
+    try {
+        return await act();
+    }
+    finally {
+        for (const [prototype, key, descriptor] of hidden)
+            Object.defineProperty(prototype, key, descriptor);
+    }
+}
+
+/**
  * Reads the camera's picture that the browser's AR hands over as a WebGL
  * texture (WebXR's camera access): scaled down on the graphics chip, so that
  * only the small picture is fetched from it. It also draws the picture as
@@ -4737,64 +4795,6 @@ class CameraTextureReader {
         this.gl.deleteProgram(this.program);
         this.gl.deleteVertexArray(this.vao);
         this.gl.deleteSampler(this.sampler);
-    }
-}
-
-/**
- * Which kind of layer Three.js draws the scene through on the browser's AR.
- *
- * Three.js takes a WebXR projection layer wherever the browser offers layers
- * (release 160, which the site hosted until 2026-12-14: where the session's
- * render state has `layers`; releases 184, which A-Frame 1.8 bundles, and
- * 187, which the site hosts: where `XRWebGLBinding` can make one), and the
- * older single layer (`XRWebGLLayer`) elsewhere. The
- * session gives it the older layer unless the page asks for projection
- * layers (`projectionLayers`).
- *
- * - The older layer is the one every browser's AR has offered from the
- *   start, the one Chrome's camera access was made for (its own example
- *   takes it), and the one the site's tests draw through (IWER, the emulated
- *   phone, offers no layers).
- * - With a projection layer, camera access crashed the page in Chrome 147
- *   and 148 (three.js issue 33404, put down by Chrome's developers to the
- *   projection layer), and Chrome 149 reworked it.
- * - On 2026-12-14 an Android phone (a Galaxy A51, with Chrome 159 the day
- *   before) showed a black camera picture in every demo on the browser's
- *   AR: first in those that asked for camera access, and once they no longer
- *   did, in all of them, while the demos on the engine showed the camera.
- *   The pages without camera access started their sessions as they had the
- *   day before, when the camera showed. The older layer was made the rule
- *   then, and the view stayed black; so did the immersive-web project's own
- *   AR sample, which draws through that layer with no library, and nothing
- *   was tracked. The phone's AR service got no camera picture, for any page.
- */
-/**
- * Runs `act` (the renderer being handed the session) with the browser's
- * offer of projection layers hidden, so that Three.js takes the older single
- * layer, and puts the offer back afterwards, whatever happens. Three.js reads
- * the offer only while it is handed a session.
- */
-async function withoutProjectionLayers(act) {
-    const hidden = [];
-    const hide = (owner, key) => {
-        const prototype = owner?.prototype;
-        if (!prototype)
-            return;
-        const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
-        if (!descriptor?.configurable)
-            return;
-        delete prototype[key];
-        hidden.push([prototype, key, descriptor]);
-    };
-    const browser = globalThis;
-    hide(browser.XRRenderState, 'layers');
-    hide(browser.XRWebGLBinding, 'createProjectionLayer');
-    try {
-        return await act();
-    }
-    finally {
-        for (const [prototype, key, descriptor] of hidden)
-            Object.defineProperty(prototype, key, descriptor);
     }
 }
 
@@ -5137,7 +5137,7 @@ const WAY_UP_EVERY = 2;
 function captureTargetOptions(context) {
     return { colorSpace: 'srgb', samples: 4, depthBuffer: true, stencilBuffer: context?.getContextAttributes()?.stencil === true };
 }
-const placementOf = (transform) => ({
+const placementOf$1 = (transform) => ({
     p: [transform.position.x, transform.position.y, transform.position.z],
     q: normalizeQuat([transform.orientation.x, transform.orientation.y, transform.orientation.z, transform.orientation.w]),
 });
@@ -5504,7 +5504,7 @@ class WebXRBackend {
             return false;
         }
         this.tracking = pose.emulatedPosition ? 'limited' : 'tracking';
-        this.viewer = placementOf(pose.transform);
+        this.viewer = placementOf$1(pose.transform);
         this.turns.addOrientation(time, this.viewer.q);
         const view = pose.views[0];
         this.view = view ?? null;
@@ -5576,7 +5576,7 @@ class WebXRBackend {
             return;
         const size = pictureSizeFor(camera.width, camera.height, WAY_UP_LONGEST);
         const { fx, fy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
-        const rotation = placementOf(view.transform).q;
+        const rotation = placementOf$1(view.transform).q;
         if (!wayUp.wants(rotation, fx, fy))
             return;
         const { renderer } = this.options;
@@ -5751,7 +5751,7 @@ class WebXRBackend {
             const known = wayUp?.known ?? false;
             const data = this.textureReader().read(found.texture, size.width, size.height, !(wayUp?.turnedOver ?? false));
             const { fx, fy, cx, cy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
-            const at = placementOf(view.transform);
+            const at = placementOf$1(view.transform);
             this.pictureFailures = 0;
             return {
                 data,
@@ -5848,7 +5848,7 @@ class WebXRBackend {
             const pose = result.getPose(space);
             if (!pose)
                 continue;
-            const { p, q } = placementOf(pose.transform);
+            const { p, q } = placementOf$1(pose.transform);
             // A hit test result's Y axis is the surface's normal.
             const normal = rotate$3(q, [0, 1, 0]);
             const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
@@ -5919,10 +5919,13 @@ class WebXRBackend {
             id = this.nextNumber++;
             this.numbers.set(source, id);
         }
-        const at = placementOf(pose.transform);
+        const at = placementOf$1(pose.transform);
         // A target ray points along its space's -Z (the turn is of unit length).
         const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
-        return { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand, id };
+        const ray = { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand, id };
+        if (source.targetRayMode === 'transient-pointer')
+            ray.transient = true;
+        return ray;
     }
     /**
      * Controllers and hands come and go (put down, picked up, hands seen or
@@ -5987,7 +5990,7 @@ class WebXRBackend {
             const pose = frame.getPose(plane.planeSpace, space);
             if (!pose)
                 continue;
-            const at = placementOf(pose.transform);
+            const at = placementOf$1(pose.transform);
             // A plane's outline is given against the plane's own place, which the
             // browser may move without counting it a change: either makes it new.
             let known = this.planes.get(plane);
@@ -6068,7 +6071,7 @@ class WebXRBackend {
             const pose = frame.getPose(mesh.meshSpace, space);
             if (!pose)
                 continue;
-            const at = placementOf(pose.transform);
+            const at = placementOf$1(pose.transform);
             let known = this.meshesKnown.get(mesh);
             if (!known || known.time !== mesh.lastChangedTime) {
                 // New, or changed in shape: what it is is worked out again.
@@ -6250,7 +6253,7 @@ class WebXRBackend {
                 entry.tracked = false;
                 continue;
             }
-            const anchorAt = placementOf(pose.transform);
+            const anchorAt = placementOf$1(pose.transform);
             if (!entry.relative)
                 entry.relative = chain(inverse(anchorAt), entry.at);
             const now = chain(anchorAt, entry.relative);
@@ -6291,7 +6294,7 @@ class WebXRBackend {
         if (!probe || !space || !estimate)
             return;
         const pose = frame.getPose(probe.probeSpace, space);
-        const turn = pose ? placementOf(pose.transform).q : [0, 0, 0, 1];
+        const turn = pose ? placementOf$1(pose.transform).q : [0, 0, 0, 1];
         const d = estimate.primaryLightDirection;
         const i = estimate.primaryLightIntensity;
         const direction = d ? unit(rotate$3(turn, [d.x, d.y, d.z])) : null;
@@ -6578,227 +6581,12 @@ class Finding {
 }
 
 /**
- * How a person looks round and walks in the desktop preview's made-up room:
- * drag on the view to look round (the room keeps up with the pointer), W A S D
- * or the arrow keys to walk, Q and E to crouch and rise, Shift to hurry, the
- * wheel to step forward or back. A click on the view that does not drag is a
- * select, as a tap on a phone's AR view is. A press or a wheel turn that the
- * gestures helper took (on the thing it moves) does not turn the view or
- * walk; a click on the thing is still a select.
- */
-/** Walking pace, and how fast the eye rises or sinks, in metres a second. */
-const WALK = 1.2;
-const RISE = 0.6;
-/** How near a wall or the table the eye may come, in metres. */
-const KEEP_OFF = 0.3;
-/** How low and how high the eye may be above the floor. */
-const LOWEST = 0.3;
-const HIGHEST = 1.9;
-/** How far up or down the view may look: just short of straight. */
-const STEEPEST = (85 * Math.PI) / 180;
-/** A click: moved less than this many pixels, in less than this long. */
-const CLICK_PX = 6;
-const CLICK_MS = 500;
-const FORWARD = ['KeyW', 'ArrowUp'];
-const BACK = ['KeyS', 'ArrowDown'];
-const LEFT = ['KeyA', 'ArrowLeft'];
-const RIGHT = ['KeyD', 'ArrowRight'];
-const DOWN = ['KeyQ'];
-const UP = ['KeyE'];
-const HURRY = ['ShiftLeft', 'ShiftRight'];
-const WALKING_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...DOWN, ...UP, ...HURRY]);
-/** Elements a press on which is the page's, not the view's. */
-const THE_PAGES$1 = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
-function editing(target) {
-    if (!(target instanceof Element))
-        return false;
-    return Boolean(target.closest('input, select, textarea, [contenteditable]'));
-}
-class PreviewControls {
-    constructor(stage, clicked) {
-        this.stage = stage;
-        this.clicked = clicked;
-        /** Where the eye is. */
-        this.position = [0, 0, 0];
-        /** How far the view has turned left from -Z, and looks up, in radians. */
-        this.yaw = 0;
-        this.pitch = 0;
-        /** Radians of turn for each pixel dragged: set so that the room keeps up with the pointer. */
-        this.turnPerPixel = 0.002;
-        /** Whether the person has looked round or walked yet. */
-        this.moved = false;
-        this.keys = new Set();
-        /** The press under way; `taken` where the gestures helper has it, and the view does not turn. */
-        this.drag = null;
-        this.press = (event) => {
-            if (event.button !== 0 || this.drag)
-                return;
-            if (event.target instanceof Element && event.target.closest(THE_PAGES$1))
-                return;
-            this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now(), taken: eventTaken(event) };
-            try {
-                this.stage.setPointerCapture(event.pointerId);
-            }
-            catch {
-                // A pointer that has already gone: the drag ends with it.
-            }
-        };
-        this.slide = (event) => {
-            const drag = this.drag;
-            if (!drag || event.pointerId !== drag.id)
-                return;
-            const dx = event.clientX - drag.x;
-            const dy = event.clientY - drag.y;
-            drag.x = event.clientX;
-            drag.y = event.clientY;
-            drag.travelled += Math.hypot(dx, dy);
-            // A thing dragged by the gestures helper, not the room.
-            if (drag.taken)
-                return;
-            // The room is dragged: to the right, and the view turns left.
-            this.yaw += dx * this.turnPerPixel;
-            this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
-            if (drag.travelled >= CLICK_PX)
-                this.moved = true;
-        };
-        this.lift = (event) => {
-            const drag = this.drag;
-            if (!drag || event.pointerId !== drag.id)
-                return;
-            this.drag = null;
-            if (event.type === 'pointerup' && drag.travelled < CLICK_PX && performance.now() - drag.at < CLICK_MS)
-                this.clicked();
-        };
-        this.roll = (event) => {
-            if (eventTaken(event) || (event.target instanceof Element && event.target.closest(THE_PAGES$1)))
-                return;
-            event.preventDefault();
-            // Lines, pages or pixels; up (away from the person) is forward.
-            const per = event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;
-            this.stepForward(Math.max(-0.5, Math.min(0.5, -event.deltaY * per)));
-        };
-        this.keyDown = (event) => {
-            if (!WALKING_KEYS.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || editing(event.target))
-                return;
-            this.keys.add(event.code);
-            // The arrows would scroll the page as well.
-            if (event.code.startsWith('Arrow'))
-                event.preventDefault();
-        };
-        this.keyUp = (event) => {
-            this.keys.delete(event.code);
-        };
-        this.letGo = () => {
-            this.keys.clear();
-            this.drag = null;
-        };
-    }
-    attach() {
-        this.stage.addEventListener('pointerdown', this.press);
-        this.stage.addEventListener('pointermove', this.slide);
-        this.stage.addEventListener('pointerup', this.lift);
-        this.stage.addEventListener('pointercancel', this.lift);
-        this.stage.addEventListener('wheel', this.roll, { passive: false });
-        window.addEventListener('keydown', this.keyDown);
-        window.addEventListener('keyup', this.keyUp);
-        window.addEventListener('blur', this.letGo);
-    }
-    detach() {
-        this.stage.removeEventListener('pointerdown', this.press);
-        this.stage.removeEventListener('pointermove', this.slide);
-        this.stage.removeEventListener('pointerup', this.lift);
-        this.stage.removeEventListener('pointercancel', this.lift);
-        this.stage.removeEventListener('wheel', this.roll);
-        window.removeEventListener('keydown', this.keyDown);
-        window.removeEventListener('keyup', this.keyUp);
-        window.removeEventListener('blur', this.letGo);
-        this.letGo();
-    }
-    /** Back to where the view began. */
-    home() {
-        this.position[0] = 0;
-        this.position[1] = 0;
-        this.position[2] = 0;
-        this.yaw = 0;
-        this.pitch = 0;
-        this.moved = false;
-    }
-    /** Walk for `seconds` with the keys held. */
-    step(seconds) {
-        const held = (codes) => (codes.some((code) => this.keys.has(code)) ? 1 : 0);
-        const forward = held(FORWARD) - held(BACK);
-        const side = held(RIGHT) - held(LEFT);
-        const rise = held(UP) - held(DOWN);
-        if (!forward && !side && !rise)
-            return;
-        const pace = WALK * (held(HURRY) ? 2 : 1) * seconds;
-        const sin = Math.sin(this.yaw);
-        const cos = Math.cos(this.yaw);
-        const before = [...this.position];
-        this.position[0] += (-sin * forward + cos * side) * pace;
-        this.position[2] += (-cos * forward - sin * side) * pace;
-        this.position[1] += rise * RISE * seconds;
-        this.keepInside(before);
-        this.moved = true;
-    }
-    /** The way the view faces: turned left by `yaw`, then up by `pitch`. */
-    quaternion() {
-        const sy = Math.sin(this.yaw / 2);
-        const cy = Math.cos(this.yaw / 2);
-        const sp = Math.sin(this.pitch / 2);
-        const cp = Math.cos(this.pitch / 2);
-        // About +Y, then about the turned +X.
-        return [cy * sp, sy * cp, -sy * sp, cy * cp];
-    }
-    /** Step forward (or back, if negative) along the way the view faces, level. */
-    stepForward(metres) {
-        const before = [...this.position];
-        this.position[0] -= Math.sin(this.yaw) * metres;
-        this.position[2] -= Math.cos(this.yaw) * metres;
-        this.keepInside(before);
-        this.moved = true;
-    }
-    /** Keep the eye in the room, above the floor, and out of the table, which it came at from `before`. */
-    keepInside(before) {
-        const p = this.position;
-        p[0] = Math.min(ROOM.maxX - KEEP_OFF, Math.max(ROOM.minX + KEEP_OFF, p[0]));
-        p[2] = Math.min(ROOM.maxZ - KEEP_OFF, Math.max(ROOM.minZ + KEEP_OFF, p[2]));
-        p[1] = Math.min(FLOOR_Y + HIGHEST, Math.max(FLOOR_Y + LOWEST, p[1]));
-        const x0 = TABLE.minX - KEEP_OFF;
-        const x1 = TABLE.maxX + KEEP_OFF;
-        const z0 = TABLE.minZ - KEEP_OFF;
-        const z1 = TABLE.maxZ + KEEP_OFF;
-        if (p[0] <= x0 || p[0] >= x1 || p[2] <= z0 || p[2] >= z1)
-            return;
-        // Back out on the side it came from (a long step must not carry it
-        // through), else the way it went in least.
-        if (before[2] >= z1)
-            p[2] = z1;
-        else if (before[2] <= z0)
-            p[2] = z0;
-        else if (before[0] <= x0)
-            p[0] = x0;
-        else if (before[0] >= x1)
-            p[0] = x1;
-        else {
-            const least = Math.min(p[0] - x0, x1 - p[0], z1 - p[2], p[2] - z0);
-            if (least === p[0] - x0)
-                p[0] = x0;
-            else if (least === x1 - p[0])
-                p[0] = x1;
-            else if (least === z1 - p[2])
-                p[2] = z1;
-            else
-                p[2] = z0;
-        }
-    }
-}
-
-/**
  * Draws the desktop preview's made-up room with WebGL, on a canvas of its
  * own that stands behind the page's canvas as the camera's picture does on
- * a phone. Everything in it is painted here: no picture is downloaded, and
- * no copy of Three.js is needed.
+ * a phone; or, in a headset's VR view, on the renderer's own context, into
+ * each eye's view before Three.js draws the scene (`drawView`).
+ * Everything in it is painted here: no picture is downloaded, and no copy
+ * of Three.js is needed.
  */
 const VERTEX$1 = `
 attribute vec3 position;
@@ -7242,15 +7030,22 @@ function roomProjection(projection, out = new Float32Array(16)) {
     return out;
 }
 class RoomPainter {
-    constructor() {
+    /**
+     * On a canvas of its own; or, given a context (the renderer's), on that
+     * one: the room is then drawn into whatever is bound (`drawView`), and the
+     * owner of the context takes stock of its state afterwards (Three.js's
+     * `renderer.resetState()`).
+     */
+    constructor(context) {
         this.batches = [];
         this.program = null;
         this.place = null;
         this.lost = false;
         this.projection = new Float32Array(16);
         this.contextLost = (event) => {
-            // Ask for it back; until then nothing is drawn.
-            event.preventDefault();
+            // Ask for it back (on another's canvas, its owner does); until then nothing is drawn.
+            if (!this.shared)
+                event.preventDefault();
             this.lost = true;
         };
         this.contextRestored = () => {
@@ -7261,12 +7056,20 @@ class RoomPainter {
             }
             this.build();
         };
-        const canvas = document.createElement('canvas');
-        const gl = canvas.getContext('webgl', { alpha: false, antialias: true, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+        let gl = context ?? null;
+        let canvas;
+        if (gl) {
+            canvas = gl.canvas;
+        }
+        else {
+            canvas = document.createElement('canvas');
+            gl = canvas.getContext('webgl', { alpha: false, antialias: true, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+        }
         if (!gl)
             throw new ARSessionError('This browser cannot draw the made-up room: it has no WebGL.');
         this.canvas = canvas;
         this.gl = gl;
+        this.shared = Boolean(context);
         const faces = buildRoom();
         // In order: what lies on other surfaces after them, what shows through last.
         const names = [...faces.byLook.keys()].sort((a, b) => Number(LOOKS[a].over) - Number(LOOKS[b].over) || Number(LOOKS[a].blend) - Number(LOOKS[b].blend));
@@ -7276,9 +7079,9 @@ class RoomPainter {
             const painted = document.createElement('canvas');
             painted.width = look.size;
             painted.height = look.size;
-            const context = painted.getContext('2d');
-            if (context)
-                look.paint(context, look.size, sequence((seed += 101)));
+            const context2d = painted.getContext('2d');
+            if (context2d)
+                look.paint(context2d, look.size, sequence((seed += 101)));
             this.batches.push({ look, vertices: new Float32Array(faces.byLook.get(name) ?? []), canvas: painted, texture: null, buffer: null });
         }
         canvas.addEventListener('webglcontextlost', this.contextLost);
@@ -7287,6 +7090,8 @@ class RoomPainter {
     }
     /** The drawing buffer's size in pixels. */
     resize(width, height) {
+        if (this.shared)
+            return;
         if (this.canvas.width !== width)
             this.canvas.width = width;
         if (this.canvas.height !== height)
@@ -7294,12 +7099,61 @@ class RoomPainter {
     }
     /** Draw the room as the camera with this projection (as Three.js keeps it) and view sees it. */
     draw(projection, view) {
-        const { gl, place, program } = this;
-        if (this.lost || !place || !program)
+        const { gl } = this;
+        if (this.lost || !this.place || !this.program)
             return;
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         gl.clearColor(0.86, 0.85, 0.83, 1);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        this.drawRoom(projection, view);
+    }
+    /**
+     * On a shared context: everything in the framebuffer bound cleared (its
+     * colour to the room's, its depth and stencil as new), with what the
+     * owner may have left set that a clear or the room's drawing heeds set
+     * as the room wants it. Call once a frame, before `drawView`. Whether the
+     * room can be drawn.
+     */
+    clearShared() {
+        const { gl } = this;
+        if (this.lost || !this.place || !this.program || gl.isContextLost())
+            return false;
+        const two = isWebGL2(gl) ? gl : null;
+        two?.bindVertexArray(null);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.STENCIL_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        if (two)
+            two.disable(two.RASTERIZER_DISCARD);
+        gl.colorMask(true, true, true, true);
+        gl.depthMask(true);
+        gl.stencilMask(0xff);
+        gl.depthRange(0, 1);
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.clearColor(0.86, 0.85, 0.83, 1);
+        gl.clearDepth(1);
+        gl.clearStencil(0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+        return true;
+    }
+    /**
+     * One view of the room into the framebuffer bound, within `viewport`
+     * (x, y, width, height in its pixels), without clearing: a headset's eye.
+     * `projection` is the view's own (the room's depth range is put in it),
+     * `view` the world to the eye.
+     */
+    drawView(projection, view, viewport) {
+        if (this.lost || !this.place || !this.program)
+            return;
+        const { gl } = this;
+        gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        this.drawRoom(projection, view);
+    }
+    drawRoom(projection, view) {
+        const { gl, place, program } = this;
+        if (!place || !program)
+            return;
         gl.useProgram(program);
         gl.uniformMatrix4fv(place.projection, false, roomProjection(projection, this.projection));
         gl.uniformMatrix4fv(place.view, false, view);
@@ -7344,6 +7198,13 @@ class RoomPainter {
         gl.depthMask(true);
         gl.disable(gl.BLEND);
         gl.disable(gl.POLYGON_OFFSET_FILL);
+        if (this.shared) {
+            // The default vertex array as it was found.
+            gl.disableVertexAttribArray(place.position);
+            gl.disableVertexAttribArray(place.normal);
+            gl.disableVertexAttribArray(place.uv);
+            gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        }
     }
     dispose() {
         const { gl } = this;
@@ -7354,11 +7215,16 @@ class RoomPainter {
                 gl.deleteBuffer(batch.buffer);
             if (batch.texture)
                 gl.deleteTexture(batch.texture);
+            batch.buffer = null;
+            batch.texture = null;
         }
         if (this.program)
             gl.deleteProgram(this.program);
         this.program = null;
         this.place = null;
+        // Another's context and canvas are the owner's to keep.
+        if (this.shared)
+            return;
         gl.getExtension('WEBGL_lose_context')?.loseContext();
         this.canvas.remove();
     }
@@ -7397,6 +7263,22 @@ class RoomPainter {
             sun: gl.getUniformLocation(program, 'sun'),
         };
         const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
+        if (this.shared) {
+            // Pictures read as they are, whatever the owner left set for its own.
+            const two = isWebGL2(gl) ? gl : null;
+            if (two) {
+                two.bindBuffer(two.PIXEL_UNPACK_BUFFER, null);
+                two.pixelStorei(two.UNPACK_ROW_LENGTH, 0);
+                two.pixelStorei(two.UNPACK_SKIP_ROWS, 0);
+                two.pixelStorei(two.UNPACK_SKIP_PIXELS, 0);
+                two.pixelStorei(two.UNPACK_IMAGE_HEIGHT, 0);
+            }
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+            gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+            gl.activeTexture(gl.TEXTURE0);
+        }
         for (const batch of this.batches) {
             batch.buffer = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
@@ -7415,6 +7297,704 @@ class RoomPainter {
                 const most = gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
                 gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, most));
             }
+        }
+    }
+}
+/** Whether a context is WebGL 2's (where `WebGL2RenderingContext` is known at all). */
+function isWebGL2(gl) {
+    return typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+}
+
+/**
+ * The made-up room all round in a headset's VR view: for a headset whose
+ * browser has VR (`immersive-vr`) and no AR, as Apple Vision Pro's Safari
+ * has. The desktop preview's room (`preview/room.ts`) is drawn into each eye
+ * before Three.js draws the page's scene over it, at its real size, its
+ * floor on the real floor where the browser knows where that is
+ * (`local-floor`); the person walks and looks round in it with their own
+ * body. The floor, the walls and the table top are found as they come into
+ * view, as at a desk, and hit tests land on them; what is held stays put.
+ *
+ * Aimed as a headset's AR is: with the controller or hand that last acted
+ * where there is one (a Meta Quest's, with `?tracking=vr`), else with the
+ * middle of the view; and while a look-and-pinch lasts (Apple Vision Pro's
+ * 'transient-pointer'), along where the eyes looked as the fingers met. A
+ * press goes first to what is drawn in the view and takes it (the panel of
+ * the page's controls, `Gestures`), as on the browser's AR.
+ *
+ * The room's depth is not the scene's: what the scene draws stands in front
+ * of the room's surfaces, as it does in front of the camera's picture on a
+ * phone (a door to the sea, a lake under the ice and a hive in a wall show
+ * through them). The room's surfaces hide what is behind them only through
+ * `RoomOccluder`, as a Quest's room does.
+ *
+ * No camera picture, no photos or video, no light estimate, nothing kept
+ * between visits. Not tried on a headset of any kind: written against the
+ * WebXR specification and tried on IWER.
+ */
+const placementOf = (transform) => ({
+    p: [transform.position.x, transform.position.y, transform.position.z],
+    q: normalizeQuat([transform.orientation.x, transform.orientation.y, transform.orientation.z, transform.orientation.w]),
+});
+/** Whether this browser offers a VR view (`immersive-vr`). */
+async function vrSupported() {
+    const xr = typeof navigator !== 'undefined' ? navigator.xr : undefined;
+    if (!xr || typeof xr.isSessionSupported !== 'function')
+        return false;
+    try {
+        return await xr.isSessionSupported('immersive-vr');
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Whether a browser's user agent is WebKit's own (Safari, on a Mac, an
+ * iPhone or Apple Vision Pro), not Chromium's, Firefox's or a Quest's.
+ */
+function webKitAgent(agent = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
+    return /AppleWebKit\//.test(agent) && !/Chrome|Chromium|CriOS|Edg\/|EdgiOS|Firefox|FxiOS|OculusBrowser|SamsungBrowser|Quest/.test(agent);
+}
+/**
+ * Whether 'auto' takes the made-up room in VR: a WebKit browser with VR and
+ * no AR, which Apple Vision Pro's Safari is (called once AR has been found
+ * wanting). A Quest's browser has AR, and keeps it.
+ */
+async function vrInsteadOfAR() {
+    return webKitAgent() && (await vrSupported());
+}
+class VRBackend {
+    constructor(options, host) {
+        this.options = options;
+        this.host = host;
+        this.name = 'vr';
+        this.units = 'metres';
+        this.scaleFrom = 'metres';
+        this.levelled = true;
+        this.can = {
+            surfaces: true,
+            anchors: true,
+            light: false,
+            cameraPicture: false,
+            overlay: false,
+            worldSpace: true,
+            photo: false,
+            video: false,
+            meshes: false,
+            roomSetup: false,
+            keep: false,
+        };
+        this.tracking = 'starting';
+        this.session = null;
+        this.space = null;
+        this.viewer = null;
+        this.painter = null;
+        this.finding = new Finding();
+        this.held = new Set();
+        /** Whether the room's floor is on the real floor (`local-floor` granted). */
+        this.floorKnown = false;
+        /** The renderer's colour clear as the page had it: off while the room is drawn under the scene. */
+        this.autoClearColor = null;
+        this.lastTime = null;
+        this.frames = 0;
+        /** The inverse of the first view's projection, for lines of sight through points of the view. */
+        this.unproject = null;
+        this.view = new Float32Array(16);
+        this.projection = new Float32Array(16);
+        this.viewProjection = new Float32Array(16);
+        /** The controllers and hands, each with its ray in the frame last drawn. */
+        this.controllers = new Map();
+        /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
+        this.aiming = null;
+        /** Looks-and-pinches going on, with their rays. */
+        this.transient = new Map();
+        /** The look-and-pinch begun last, while it lasts: what is aimed with where no controller is. */
+        this.pinching = null;
+        this.numbers = new WeakMap();
+        this.nextNumber = 1;
+        /** Presses taken by something drawn in the view, by the source pressing. */
+        this.taken = new Map();
+        this.onEnd = () => this.ended();
+        this.onInputs = (event) => this.inputsChanged(event.added, event.removed);
+        this.onSelectStart = (event) => {
+            const source = event.inputSource;
+            const ray = this.rayOf(source, event.frame);
+            if (source.targetRayMode === 'transient-pointer') {
+                this.pinching = source;
+                this.transient.set(source, ray);
+            }
+            if (ray && this.host.pressStart(ray)) {
+                this.taken.set(source, { id: ray.id, selected: false });
+                return;
+            }
+            this.aimWith(source);
+        };
+        this.onSelect = (event) => {
+            const source = event.inputSource;
+            // Where the eyes and the hand are as the fingers part: what the page's select aims along.
+            if (this.transient.has(source))
+                this.transient.set(source, this.rayOf(source, event.frame) ?? this.transient.get(source) ?? null);
+            const taken = this.taken.get(source);
+            if (taken) {
+                taken.selected = true;
+                return;
+            }
+            this.aimWith(source);
+            this.host.select();
+        };
+        this.onSelectEnd = (event) => {
+            const source = event.inputSource;
+            const taken = this.taken.get(source);
+            this.transient.delete(source);
+            if (this.pinching === source)
+                this.pinching = null;
+            if (!taken)
+                return;
+            this.taken.delete(source);
+            this.host.pressEnd(taken.id, this.rayOf(source, event.frame), taken.selected);
+        };
+    }
+    get ready() {
+        return this.session !== null && this.viewer !== null;
+    }
+    async start() {
+        if (this.options.cameraPicture === 'needed') {
+            throw new ARSessionError('This page reads the camera\'s picture, and a VR view has none: try it on a phone.');
+        }
+        const xr = navigator.xr;
+        if (!xr)
+            throw new ARSessionError('This browser has no VR view.');
+        const { renderer } = this.options;
+        let session;
+        try {
+            // First thing: the browser grants VR only from inside a tap.
+            session = await xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+        }
+        catch (err) {
+            throw new ARSessionError('The browser did not start its VR view.', err);
+        }
+        this.session = session;
+        try {
+            renderer.xr.enabled = true;
+            renderer.xr.setReferenceSpaceType('local');
+            // The older single layer: the room is drawn into its framebuffer.
+            await withoutProjectionLayers(() => renderer.xr.setSession(session));
+            let space = renderer.xr.getReferenceSpace();
+            // The room's floor on the real one where the browser knows where that
+            // is: the session's origin then stands 1.5 m above the floor, under
+            // where the head was, facing the way it faced.
+            const floor = await session.requestReferenceSpace('local-floor').catch(() => null);
+            this.floorKnown = false;
+            if (floor && typeof XRRigidTransform === 'function') {
+                space = floor.getOffsetReferenceSpace(new XRRigidTransform({ x: 0, y: -FLOOR_Y, z: 0 }));
+                renderer.xr.setReferenceSpace(space);
+                this.floorKnown = true;
+            }
+            this.space = space;
+            this.painter = new RoomPainter(renderer.getContext());
+            renderer.resetState();
+        }
+        catch (err) {
+            await session.end().catch(() => undefined);
+            this.session = null;
+            this.space = null;
+            renderer.xr.enabled = false;
+            throw new ARSessionError('The browser started its VR view but the room could not be drawn in it.', err);
+        }
+        // The room is drawn first in each frame; the scene's colour clear would wipe it.
+        this.autoClearColor = renderer.autoClearColor;
+        renderer.autoClearColor = false;
+        this.finding.reset();
+        this.frames = 0;
+        this.lastTime = null;
+        session.addEventListener('end', this.onEnd);
+        session.addEventListener('select', this.onSelect);
+        session.addEventListener('selectstart', this.onSelectStart);
+        session.addEventListener('selectend', this.onSelectEnd);
+        session.addEventListener('inputsourceschange', this.onInputs);
+        this.inputsChanged(session.inputSources ? [...session.inputSources] : [], []);
+    }
+    async end() {
+        const session = this.session;
+        if (!session)
+            return;
+        await session.end().catch(() => undefined);
+        this.ended();
+    }
+    ended() {
+        const session = this.session;
+        if (!session)
+            return;
+        session.removeEventListener('end', this.onEnd);
+        session.removeEventListener('select', this.onSelect);
+        session.removeEventListener('selectstart', this.onSelectStart);
+        session.removeEventListener('selectend', this.onSelectEnd);
+        session.removeEventListener('inputsourceschange', this.onInputs);
+        this.controllers.clear();
+        this.aiming = null;
+        this.transient.clear();
+        this.pinching = null;
+        for (const taken of this.taken.values())
+            this.host.pressEnd(taken.id, null, false);
+        this.taken.clear();
+        this.held.clear();
+        this.finding.reset();
+        const { renderer } = this.options;
+        this.painter?.dispose();
+        this.painter = null;
+        if (this.autoClearColor !== null)
+            renderer.autoClearColor = this.autoClearColor;
+        this.autoClearColor = null;
+        this.session = null;
+        this.space = null;
+        this.viewer = null;
+        this.unproject = null;
+        this.tracking = 'starting';
+        renderer.xr.enabled = false;
+        this.host.ended();
+    }
+    update(time, xrFrame) {
+        if (!xrFrame || !this.session || !this.space)
+            return false;
+        const pose = xrFrame.getViewerPose(this.space);
+        if (!pose) {
+            this.tracking = 'lost';
+            return false;
+        }
+        this.tracking = pose.emulatedPosition ? 'limited' : 'tracking';
+        const seconds = this.lastTime === null ? 0 : Math.min(0.1, Math.max(0, (time - this.lastTime) / 1000));
+        this.lastTime = time;
+        this.frames += 1;
+        this.viewer = placementOf(pose.transform);
+        // The camera as the page sees it in its callbacks (Three.js puts each
+        // eye's own pose on its cameras as it draws).
+        const camera = this.options.poseTarget ?? this.options.camera;
+        camera.position.set(this.viewer.p[0], this.viewer.p[1], this.viewer.p[2]);
+        camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
+        const first = pose.views[0];
+        if (first) {
+            this.unproject = invert4(first.projectionMatrix);
+            // What of the room comes into view is found, as at a desk.
+            roomProjection(first.projectionMatrix, this.projection);
+            this.view.set(first.transform.inverse.matrix);
+            multiply4(this.projection, this.view, this.viewProjection);
+            const at = first.transform.position;
+            this.finding.look(seconds, [at.x, at.y, at.z], this.viewProjection, this.frames);
+        }
+        for (const source of this.controllers.keys())
+            this.controllers.set(source, this.rayOf(source, xrFrame));
+        for (const source of this.transient.keys())
+            this.transient.set(source, this.rayOf(source, xrFrame) ?? this.transient.get(source) ?? null);
+        this.drawRoom(pose);
+        return true;
+    }
+    /**
+     * The room into each eye's part of the browser's framebuffer, before the
+     * scene: cleared to the room's colour, then drawn. Three.js's state is
+     * put back as it was (`resetState`, its render target bound again), and it
+     * clears only the depth and stencil before it draws the scene
+     * (`autoClearColor` is off meanwhile).
+     */
+    drawRoom(pose) {
+        const { painter, session } = this;
+        const layer = session?.renderState.baseLayer;
+        if (!painter || !layer)
+            return;
+        const { renderer } = this.options;
+        const gl = renderer.getContext();
+        const target = renderer.getRenderTarget();
+        try {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+            if (!painter.clearShared())
+                return;
+            for (const view of pose.views) {
+                const viewport = layer.getViewport(view);
+                if (!viewport || viewport.width <= 0 || viewport.height <= 0)
+                    continue;
+                painter.drawView(view.projectionMatrix, view.transform.inverse.matrix, [viewport.x, viewport.y, viewport.width, viewport.height]);
+            }
+        }
+        finally {
+            renderer.resetState();
+            renderer.setRenderTarget(target);
+        }
+    }
+    afterFrame() {
+        // Nothing kept for one frame only.
+    }
+    /** The way through a point of the first eye's view, in the viewer's own axes. */
+    directionThrough(x, y) {
+        const m = this.unproject;
+        if (!m)
+            return null;
+        const nx = 2 * x - 1;
+        const ny = 1 - 2 * y;
+        const px = m[0] * nx + m[4] * ny - m[8] + m[12];
+        const py = m[1] * nx + m[5] * ny - m[9] + m[13];
+        const pz = m[2] * nx + m[6] * ny - m[10] + m[14];
+        const pw = m[3] * nx + m[7] * ny - m[11] + m[15];
+        if (Math.abs(pw) < 1e-12)
+            return null;
+        return unit([px / pw, py / pw, pz / pw]);
+    }
+    /** What a line lands on in the room: a surface found, a leg or an edge of the table; null elsewhere. */
+    landingAlong(origin, direction) {
+        return landing(origin, direction, (id) => this.finding.has(id));
+    }
+    hitTest(x, y) {
+        const { viewer } = this;
+        if (!viewer)
+            return null;
+        const local = this.directionThrough(x, y);
+        return local ? this.landingAlong(viewer.p, rotate$3(viewer.q, local)) : null;
+    }
+    aim() {
+        const ray = this.pointer();
+        return ray ? this.landingAlong(ray.origin, ray.direction) : this.hitTest(0.5, 0.5);
+    }
+    /** The controller or hand aimed with; else a look-and-pinch while it lasts. */
+    pointer() {
+        const controller = this.aiming ? this.controllers.get(this.aiming) : undefined;
+        if (controller)
+            return controller;
+        return this.pinching ? this.transient.get(this.pinching) ?? null : null;
+    }
+    pointers() {
+        const rays = [];
+        for (const ray of this.controllers.values())
+            if (ray)
+                rays.push(ray);
+        for (const ray of this.transient.values())
+            if (ray)
+                rays.push(ray);
+        return rays;
+    }
+    /** Where `source` points in `xrFrame`, in the session's world; null where the browser does not say. */
+    rayOf(source, xrFrame) {
+        const space = this.space;
+        if (!xrFrame || !space)
+            return null;
+        let pose;
+        try {
+            pose = xrFrame.getPose(source.targetRaySpace, space);
+        }
+        catch {
+            // A frame that is no longer active (an event's, read late).
+            pose = null;
+        }
+        if (!pose)
+            return null;
+        let id = this.numbers.get(source);
+        if (id === undefined) {
+            id = this.nextNumber++;
+            this.numbers.set(source, id);
+        }
+        const at = placementOf(pose.transform);
+        const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
+        const ray = { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand, id };
+        if (source.targetRayMode === 'transient-pointer')
+            ray.transient = true;
+        return ray;
+    }
+    /** Controllers and hands come and go; each that points ('tracked-pointer') is followed. */
+    inputsChanged(added, removed) {
+        for (const source of removed) {
+            this.controllers.delete(source);
+            if (this.aiming === source)
+                this.aiming = null;
+            this.transient.delete(source);
+            if (this.pinching === source)
+                this.pinching = null;
+            const taken = this.taken.get(source);
+            if (taken) {
+                this.taken.delete(source);
+                this.host.pressEnd(taken.id, null, false);
+            }
+        }
+        for (const source of added) {
+            if (source.targetRayMode === 'tracked-pointer' && !this.controllers.has(source))
+                this.controllers.set(source, null);
+        }
+        if (!this.aiming || !this.controllers.has(this.aiming)) {
+            const all = [...this.controllers.keys()];
+            this.aiming = all.find((source) => source.handedness === 'right') ?? all[0] ?? null;
+        }
+    }
+    /** Aim with `source` from now on, if it is a controller or a hand. */
+    aimWith(source) {
+        if (this.controllers.has(source))
+            this.aiming = source;
+    }
+    surfaces() {
+        return this.session ? this.finding.surfaces : [];
+    }
+    up() {
+        return [0, 1, 0];
+    }
+    /** What is held stays put: nothing here ever puts its world right. */
+    hold(object) {
+        this.held.add(object);
+        return true;
+    }
+    release(object) {
+        this.held.delete(object);
+    }
+    releaseAll() {
+        this.held.clear();
+    }
+    holds(object) {
+        return this.held.has(object);
+    }
+    heldObjects() {
+        return [...this.held];
+    }
+    located(object) {
+        return this.held.has(object);
+    }
+    light() {
+        return null;
+    }
+    /** A headset follows a turn of the head by itself. */
+    turnRate() {
+        return null;
+    }
+    trackingRate() {
+        return null;
+    }
+    details() {
+        return null;
+    }
+    /** The room is in metres: a phone's height has nothing to size. */
+    setPhoneHeight() { }
+    /** Whether the room's floor stands on the real floor (the browser said where that is). */
+    get onTheRealFloor() {
+        return this.floorKnown;
+    }
+    cameraPicture() {
+        return null;
+    }
+    cameraFrame() {
+        return null;
+    }
+    /** No photos in VR. */
+    compose() {
+        return false;
+    }
+}
+
+/**
+ * How a person looks round and walks in the desktop preview's made-up room:
+ * drag on the view to look round (the room keeps up with the pointer), W A S D
+ * or the arrow keys to walk, Q and E to crouch and rise, Shift to hurry, the
+ * wheel to step forward or back. A click on the view that does not drag is a
+ * select, as a tap on a phone's AR view is. A press or a wheel turn that the
+ * gestures helper took (on the thing it moves) does not turn the view or
+ * walk; a click on the thing is still a select.
+ */
+/** Walking pace, and how fast the eye rises or sinks, in metres a second. */
+const WALK = 1.2;
+const RISE = 0.6;
+/** How near a wall or the table the eye may come, in metres. */
+const KEEP_OFF = 0.3;
+/** How low and how high the eye may be above the floor. */
+const LOWEST = 0.3;
+const HIGHEST = 1.9;
+/** How far up or down the view may look: just short of straight. */
+const STEEPEST = (85 * Math.PI) / 180;
+/** A click: moved less than this many pixels, in less than this long. */
+const CLICK_PX = 6;
+const CLICK_MS = 500;
+const FORWARD = ['KeyW', 'ArrowUp'];
+const BACK = ['KeyS', 'ArrowDown'];
+const LEFT = ['KeyA', 'ArrowLeft'];
+const RIGHT = ['KeyD', 'ArrowRight'];
+const DOWN = ['KeyQ'];
+const UP = ['KeyE'];
+const HURRY = ['ShiftLeft', 'ShiftRight'];
+const WALKING_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...DOWN, ...UP, ...HURRY]);
+/** Elements a press on which is the page's, not the view's. */
+const THE_PAGES$1 = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
+function editing(target) {
+    if (!(target instanceof Element))
+        return false;
+    return Boolean(target.closest('input, select, textarea, [contenteditable]'));
+}
+class PreviewControls {
+    constructor(stage, clicked) {
+        this.stage = stage;
+        this.clicked = clicked;
+        /** Where the eye is. */
+        this.position = [0, 0, 0];
+        /** How far the view has turned left from -Z, and looks up, in radians. */
+        this.yaw = 0;
+        this.pitch = 0;
+        /** Radians of turn for each pixel dragged: set so that the room keeps up with the pointer. */
+        this.turnPerPixel = 0.002;
+        /** Whether the person has looked round or walked yet. */
+        this.moved = false;
+        this.keys = new Set();
+        /** The press under way; `taken` where the gestures helper has it, and the view does not turn. */
+        this.drag = null;
+        this.press = (event) => {
+            if (event.button !== 0 || this.drag)
+                return;
+            if (event.target instanceof Element && event.target.closest(THE_PAGES$1))
+                return;
+            this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now(), taken: eventTaken(event) };
+            try {
+                this.stage.setPointerCapture(event.pointerId);
+            }
+            catch {
+                // A pointer that has already gone: the drag ends with it.
+            }
+        };
+        this.slide = (event) => {
+            const drag = this.drag;
+            if (!drag || event.pointerId !== drag.id)
+                return;
+            const dx = event.clientX - drag.x;
+            const dy = event.clientY - drag.y;
+            drag.x = event.clientX;
+            drag.y = event.clientY;
+            drag.travelled += Math.hypot(dx, dy);
+            // A thing dragged by the gestures helper, not the room.
+            if (drag.taken)
+                return;
+            // The room is dragged: to the right, and the view turns left.
+            this.yaw += dx * this.turnPerPixel;
+            this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
+            if (drag.travelled >= CLICK_PX)
+                this.moved = true;
+        };
+        this.lift = (event) => {
+            const drag = this.drag;
+            if (!drag || event.pointerId !== drag.id)
+                return;
+            this.drag = null;
+            if (event.type === 'pointerup' && drag.travelled < CLICK_PX && performance.now() - drag.at < CLICK_MS)
+                this.clicked();
+        };
+        this.roll = (event) => {
+            if (eventTaken(event) || (event.target instanceof Element && event.target.closest(THE_PAGES$1)))
+                return;
+            event.preventDefault();
+            // Lines, pages or pixels; up (away from the person) is forward.
+            const per = event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;
+            this.stepForward(Math.max(-0.5, Math.min(0.5, -event.deltaY * per)));
+        };
+        this.keyDown = (event) => {
+            if (!WALKING_KEYS.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || editing(event.target))
+                return;
+            this.keys.add(event.code);
+            // The arrows would scroll the page as well.
+            if (event.code.startsWith('Arrow'))
+                event.preventDefault();
+        };
+        this.keyUp = (event) => {
+            this.keys.delete(event.code);
+        };
+        this.letGo = () => {
+            this.keys.clear();
+            this.drag = null;
+        };
+    }
+    attach() {
+        this.stage.addEventListener('pointerdown', this.press);
+        this.stage.addEventListener('pointermove', this.slide);
+        this.stage.addEventListener('pointerup', this.lift);
+        this.stage.addEventListener('pointercancel', this.lift);
+        this.stage.addEventListener('wheel', this.roll, { passive: false });
+        window.addEventListener('keydown', this.keyDown);
+        window.addEventListener('keyup', this.keyUp);
+        window.addEventListener('blur', this.letGo);
+    }
+    detach() {
+        this.stage.removeEventListener('pointerdown', this.press);
+        this.stage.removeEventListener('pointermove', this.slide);
+        this.stage.removeEventListener('pointerup', this.lift);
+        this.stage.removeEventListener('pointercancel', this.lift);
+        this.stage.removeEventListener('wheel', this.roll);
+        window.removeEventListener('keydown', this.keyDown);
+        window.removeEventListener('keyup', this.keyUp);
+        window.removeEventListener('blur', this.letGo);
+        this.letGo();
+    }
+    /** Back to where the view began. */
+    home() {
+        this.position[0] = 0;
+        this.position[1] = 0;
+        this.position[2] = 0;
+        this.yaw = 0;
+        this.pitch = 0;
+        this.moved = false;
+    }
+    /** Walk for `seconds` with the keys held. */
+    step(seconds) {
+        const held = (codes) => (codes.some((code) => this.keys.has(code)) ? 1 : 0);
+        const forward = held(FORWARD) - held(BACK);
+        const side = held(RIGHT) - held(LEFT);
+        const rise = held(UP) - held(DOWN);
+        if (!forward && !side && !rise)
+            return;
+        const pace = WALK * (held(HURRY) ? 2 : 1) * seconds;
+        const sin = Math.sin(this.yaw);
+        const cos = Math.cos(this.yaw);
+        const before = [...this.position];
+        this.position[0] += (-sin * forward + cos * side) * pace;
+        this.position[2] += (-cos * forward - sin * side) * pace;
+        this.position[1] += rise * RISE * seconds;
+        this.keepInside(before);
+        this.moved = true;
+    }
+    /** The way the view faces: turned left by `yaw`, then up by `pitch`. */
+    quaternion() {
+        const sy = Math.sin(this.yaw / 2);
+        const cy = Math.cos(this.yaw / 2);
+        const sp = Math.sin(this.pitch / 2);
+        const cp = Math.cos(this.pitch / 2);
+        // About +Y, then about the turned +X.
+        return [cy * sp, sy * cp, -sy * sp, cy * cp];
+    }
+    /** Step forward (or back, if negative) along the way the view faces, level. */
+    stepForward(metres) {
+        const before = [...this.position];
+        this.position[0] -= Math.sin(this.yaw) * metres;
+        this.position[2] -= Math.cos(this.yaw) * metres;
+        this.keepInside(before);
+        this.moved = true;
+    }
+    /** Keep the eye in the room, above the floor, and out of the table, which it came at from `before`. */
+    keepInside(before) {
+        const p = this.position;
+        p[0] = Math.min(ROOM.maxX - KEEP_OFF, Math.max(ROOM.minX + KEEP_OFF, p[0]));
+        p[2] = Math.min(ROOM.maxZ - KEEP_OFF, Math.max(ROOM.minZ + KEEP_OFF, p[2]));
+        p[1] = Math.min(FLOOR_Y + HIGHEST, Math.max(FLOOR_Y + LOWEST, p[1]));
+        const x0 = TABLE.minX - KEEP_OFF;
+        const x1 = TABLE.maxX + KEEP_OFF;
+        const z0 = TABLE.minZ - KEEP_OFF;
+        const z1 = TABLE.maxZ + KEEP_OFF;
+        if (p[0] <= x0 || p[0] >= x1 || p[2] <= z0 || p[2] >= z1)
+            return;
+        // Back out on the side it came from (a long step must not carry it
+        // through), else the way it went in least.
+        if (before[2] >= z1)
+            p[2] = z1;
+        else if (before[2] <= z0)
+            p[2] = z0;
+        else if (before[0] <= x0)
+            p[0] = x0;
+        else if (before[0] >= x1)
+            p[0] = x1;
+        else {
+            const least = Math.min(p[0] - x0, x1 - p[0], z1 - p[2], p[2] - z0);
+            if (least === p[0] - x0)
+                p[0] = x0;
+            else if (least === x1 - p[0])
+                p[0] = x1;
+            else if (least === z1 - p[2])
+                p[2] = z1;
+            else
+                p[2] = z0;
         }
     }
 }
@@ -7698,10 +8278,10 @@ class Callbacks {
         return this.list.size;
     }
 }
-/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr` or `?tracking=preview`. */
+/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr`, `?tracking=preview` or `?tracking=vr`. */
 function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : '') {
     const asked = new URLSearchParams(search).get('tracking');
-    return asked === 'engine' || asked === 'webxr' || asked === 'preview' ? asked : 'auto';
+    return asked === 'engine' || asked === 'webxr' || asked === 'preview' || asked === 'vr' ? asked : 'auto';
 }
 /** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
 function threadFromAddress(search = typeof location !== 'undefined' ? location.search : '') {
@@ -7717,17 +8297,34 @@ class ARSession {
         return webxrSupported();
     }
     /**
+     * Whether this browser has a VR view (`immersive-vr`), where the made-up
+     * room can be shown all round (`prefer: 'vr'`).
+     */
+    static supportsVR() {
+        return vrSupported();
+    }
+    /**
      * A session on the back end the phone offers (`prefer`, 'auto' unless
-     * given: WebXR where the browser has AR of its own, the engine
-     * elsewhere). Nothing starts until `start()`.
+     * given: WebXR where the browser has AR of its own; the made-up room in
+     * VR where a WebKit browser has VR and no AR, as Apple Vision Pro's
+     * Safari has; the engine elsewhere). Nothing starts until `start()`.
      */
     static async create(options) {
         const prefer = options.prefer ?? 'auto';
         if (prefer === 'preview')
             return new ARSession(options, 'preview');
+        if (prefer === 'vr') {
+            if (await vrSupported())
+                return new ARSession(options, 'vr');
+            console.warn('[QUAR] VR was asked for, but this browser has no VR view: the made-up room runs on the page instead.');
+            return new ARSession(options, 'preview');
+        }
         let backend = 'engine';
         if (prefer !== 'engine' && (await webxrSupported()))
             backend = 'webxr';
+        // (Not for a page that cannot do without the camera's picture: a VR view has none.)
+        else if (prefer === 'auto' && options.cameraPicture !== 'needed' && (await vrInsteadOfAR()))
+            backend = 'vr';
         if (prefer === 'webxr' && backend !== 'webxr') {
             console.warn('[QUAR] WebXR was asked for, but this browser has no AR of its own: the engine runs instead.');
         }
@@ -7781,13 +8378,15 @@ class ARSession {
         let made;
         if (name === 'preview')
             made = new PreviewBackend(this.options, this.host);
+        else if (name === 'vr')
+            made = new VRBackend(this.options, this.host);
         else
             made = name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
         // The height as it stands now, where the page has changed it since.
         made.setPhoneHeight(this.height);
         return made;
     }
-    /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
+    /** Which back end runs the session: 'engine', 'webxr', 'preview' or 'vr'. */
     get backend() {
         return this.backendInUse.name;
     }
@@ -7872,10 +8471,13 @@ class ARSession {
                 await this.backendInUse.start();
             }
             catch (err) {
-                if (this.backendInUse.name !== 'webxr' || (this.options.prefer ?? 'auto') !== 'auto')
+                const fallback = this.fallbackFrom(this.backendInUse.name);
+                if (!fallback)
                     throw err;
-                console.warn('[QUAR] The browser\'s AR did not start; the engine runs instead.', err);
-                this.backendInUse = this.makeBackend('engine');
+                console.warn(fallback === 'engine'
+                    ? '[QUAR] The browser\'s AR did not start; the engine runs instead.'
+                    : '[QUAR] The browser\'s VR view did not start; the made-up room runs on the page instead.', err);
+                this.backendInUse = this.makeBackend(fallback);
                 await this.backendInUse.start();
             }
             this.isRunning = true;
@@ -7889,6 +8491,20 @@ class ARSession {
         finally {
             this.starting = false;
         }
+    }
+    /**
+     * What runs where `name` did not start: on 'auto', the engine after the
+     * browser's AR, the made-up room on the page after its VR view (a page
+     * that asked for VR gets the room too); null where nothing does.
+     */
+    fallbackFrom(name) {
+        const prefer = this.options.prefer ?? 'auto';
+        if (name === 'webxr' && prefer === 'auto')
+            return 'engine';
+        // (Not for a page that needs the camera's picture: the room on the page has none either.)
+        if (name === 'vr' && (prefer === 'auto' || prefer === 'vr') && this.options.cameraPicture !== 'needed')
+            return 'preview';
+        return null;
     }
     /** Whether the page runs the frame loop (`loop: 'page'`). */
     get pageLoop() {
@@ -8393,6 +9009,8 @@ class ARSession {
         return this.capture.recording;
     }
     noCapture() {
+        if (this.backend === 'vr')
+            return 'In VR the view is a made-up room: there is no picture of the real one to take.';
         return this.backend === 'webxr'
             ? this.options.cameraPicture || this.options.capture
                 ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
@@ -8503,7 +9121,8 @@ class PointerRay {
     /** Follow the pointer the session aims with, to where `hitTest()` lands; hidden where there is none. */
     update(session) {
         const ray = session.pointer();
-        if (!ray) {
+        // A look-and-pinch's ray starts between the eyes: nothing to draw.
+        if (!ray || ray.transient) {
             this.object.visible = false;
             return;
         }
@@ -9948,7 +10567,7 @@ function sessionOf(el) {
 const RETICLE_LANDS_ON = ['any', 'level', 'upright'];
 /** How often `quar-surfaces` draws the surfaces again, in frames. */
 const SURFACES_EVERY = 6;
-const PREFERENCES = ['auto', 'engine', 'webxr', 'preview'];
+const PREFERENCES = ['auto', 'engine', 'webxr', 'preview', 'vr'];
 /**
  * Register the components with A-Frame (`AFRAME`), with the session's
  * options for every scene that has `quar-ar` (its own attributes `prefer`,
@@ -9983,7 +10602,7 @@ function registerAFrame(aframe, options = {}) {
                 if (!where)
                     throw new ARSessionError('The A-Frame scene is not in the page, so there is no stage for the AR view.');
                 if (prefer && !PREFERENCES.includes(prefer))
-                    throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine', 'webxr' or 'preview', not '${prefer}'.`);
+                    throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine', 'webxr', 'preview' or 'vr', not '${prefer}'.`);
                 if (cameraPicture && cameraPicture !== 'wanted' && cameraPicture !== 'needed') {
                     throw new ARSessionError(`quar-ar: cameraPicture is 'wanted' or 'needed', not '${cameraPicture}'.`);
                 }
@@ -11302,6 +11921,12 @@ const HEADSET_SURFACE_WORDS = {
     upright: 'Point a controller at a wall.',
     any: 'Point a controller at a floor, a table or a wall.',
 };
+/** The usual words for the surfaces wanted, by kind, on a headset aimed by looking (`CoachingState.gaze`). */
+const GAZE_SURFACE_WORDS = {
+    level: 'Look at the floor or a table.',
+    upright: 'Look at a wall.',
+    any: 'Look at a floor, a table or a wall.',
+};
 /** The usual words for the surfaces wanted, by kind. */
 const SURFACE_WORDS = {
     level: 'Point at the floor or a table, and move the phone a little to one side.',
@@ -11352,6 +11977,7 @@ function coachingState(session) {
     for (const object of held)
         if (!session.located(object))
             unlocated += 1;
+    const ray = session.backend === 'vr' ? session.pointer?.() ?? null : null;
     return {
         backend: session.backend,
         tracking: session.tracking,
@@ -11367,6 +11993,7 @@ function coachingState(session) {
         turnRate: session.turnRate ?? null,
         trackingRate: session.trackingRate ?? null,
         worldSpace: session.can.worldSpace ?? false,
+        gaze: session.backend === 'vr' && (!ray || ray.transient === true),
         roomEmpty: session.roomEmpty ?? false,
     };
 }
@@ -11413,7 +12040,9 @@ function adviceFor(state, options = {}) {
     else if (state.tracking === 'starting' || state.tracking === 'lost') {
         return advice('slowly', headset ? HEADSET_COACHING_WORDS.slowly : COACHING_WORDS.slowly);
     }
-    else if (state.tracking === 'limited') {
+    else if (state.tracking === 'limited' && state.backend !== 'vr') {
+        // (In VR, limited is a headset that follows turns and not steps: the
+        // room is made up, and more detail would change nothing.)
         return advice('detail', headset ? HEADSET_COACHING_WORDS.detail : LIMITED_IN_XR);
     }
     // Something placed is drawn at a best guess until its surroundings are seen again.
@@ -11429,7 +12058,7 @@ function adviceFor(state, options = {}) {
     if (kind && state.surfacesReported) {
         const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
         if (found === 0)
-            return advice('surfaces', (headset ? HEADSET_SURFACE_WORDS : SURFACE_WORDS)[kind]);
+            return advice('surfaces', (headset ? (state.gaze ? GAZE_SURFACE_WORDS : HEADSET_SURFACE_WORDS) : SURFACE_WORDS)[kind]);
     }
     // Distances: only while the engine waits for the motion or measures. Where
     // its readings do not come at all, nothing the person does will help.
@@ -16693,4 +17322,4 @@ function checkCompatibility() {
     };
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, IMUFilter, IMUManager, IMURingBuffer, IMUState, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, LowPassFilter, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RingBuffer, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add, adviceFor, aframeSession, backdropFromAddress, between$1 as between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, IMUFilter, IMUManager, IMURingBuffer, IMUState, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, LowPassFilter, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RingBuffer, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add, adviceFor, aframeSession, backdropFromAddress, between$1 as between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };

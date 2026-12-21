@@ -935,7 +935,9 @@ export class WebXRBackend implements Backend {
     const at = placementOf(pose.transform);
     // A target ray points along its space's -Z (the turn is of unit length).
     const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
-    return { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand, id };
+    const ray: ARPointer = { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand, id };
+    if (source.targetRayMode === 'transient-pointer') ray.transient = true;
+    return ray;
   }
 
   /**
@@ -1323,7 +1325,7 @@ export class WebXRBackend implements Backend {
 }
 
 /** The inverse of a 4x4 matrix in column order, or null if it has none. */
-function invert4(m: Float32Array): Float32Array | null {
+export function invert4(m: Float32Array): Float32Array | null {
   const inv = new Float32Array(16);
   inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
   inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Signposts to cities", "description": "Signposts in AR in the phone's browser: arrows to world cities and how far each is, the Sun and a compass rose, from the phone's GPS and compass lined up with the tracking.", "url": "https://engine.quar.pro/signposts.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=f2fa16d86d">
+  <link rel="stylesheet" href="assets/quar.css?v=ab7f6249bb">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
   </style>
@@ -98,7 +98,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f2fa16d86d" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab7f6249bb" } }
   </script>
 
   <script type="module">
@@ -106,9 +106,9 @@
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
       landingOn, GuessedFloor, Growth, levelLabel,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
-    } from './assets/quar-demo.js?v=f2fa16d86d';
-    import { Signpost, SunMark, POST, fontsReady, PlacesSounds } from './assets/quar-places.js?v=f2fa16d86d';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=f2fa16d86d';
+    } from './assets/quar-demo.js?v=ab7f6249bb';
+    import { Signpost, SunMark, POST, fontsReady, PlacesSounds } from './assets/quar-places.js?v=ab7f6249bb';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=ab7f6249bb';
 
     /** The cities the post points to: eight on six continents. */
     const CITIES = [

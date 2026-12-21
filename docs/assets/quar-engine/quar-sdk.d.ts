@@ -1167,14 +1167,20 @@ declare class CameraBackdrop {
  * says how many units make a metre.
  */
 
-/** Which back end runs the session: the engine, the browser's own AR, or the desktop preview's made-up room. */
-type ARBackendName = 'engine' | 'webxr' | 'preview';
+/**
+ * Which back end runs the session: the engine, the browser's own AR, the
+ * desktop preview's made-up room, or that room all round in a headset's VR
+ * view ('vr': where the browser has VR but no AR, as on Apple Vision Pro).
+ */
+type ARBackendName = 'engine' | 'webxr' | 'preview' | 'vr';
 /**
  * Which back end to prefer: the browser's own AR where it has it ('auto'),
  * or one in particular. 'preview' is a made-up room for working on a page
- * at a desk, never chosen by 'auto'.
+ * at a desk, never chosen by 'auto'. 'vr' is that room in a headset's VR
+ * view, chosen by 'auto' only in a WebKit browser with VR and no AR (Apple
+ * Vision Pro's Safari).
  */
-type ARPreference = 'auto' | 'engine' | 'webxr' | 'preview';
+type ARPreference = 'auto' | 'engine' | 'webxr' | 'preview' | 'vr';
 /**
  * Where the engine's tracker runs: on the page's main thread, in a worker,
  * or 'auto' (in a worker on Chromium's browsers, where a worker script is
@@ -1207,8 +1213,11 @@ interface ARSessionOptions {
     /** The engine, for the engine back end (a module as wasm-bindgen gives it, initialised, or a function that loads it). */
     engine?: EngineSource;
     /**
-     * 'auto' (the default): WebXR where the browser offers AR, the engine
-     * elsewhere. 'preview': the made-up room, at a desk.
+     * 'auto' (the default): WebXR where the browser offers AR; the made-up
+     * room in VR where a WebKit browser offers VR and no AR (Apple Vision
+     * Pro); the engine elsewhere. 'preview': the made-up room, at a desk.
+     * 'vr': the made-up room in a headset's VR view (the preview where the
+     * browser has none).
      */
     prefer?: ARPreference;
     /**
@@ -1474,6 +1483,12 @@ interface ARPointer {
      * to its end (`pointers()`, `takePresses`).
      */
     id: number;
+    /**
+     * A look-and-pinch's ray (WebXR's 'transient-pointer', as on Apple Vision
+     * Pro): from where the eyes are, along where they looked as the fingers
+     * met, then moving with the hand until they part. No ray is drawn for it.
+     */
+    transient?: boolean;
 }
 /**
  * Something drawn in the view that a pointer can press (a panel of the
@@ -1810,7 +1825,7 @@ declare function seenAt(camera: SeeingCamera, position: ArrayLike<number>): [num
 
 /** How long a headset is given to report its room before it is taken to have none set up (`roomEmpty`). */
 declare const ROOM_EMPTY_AFTER_MS = 4000;
-/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr` or `?tracking=preview`. */
+/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr`, `?tracking=preview` or `?tracking=vr`. */
 declare function preferenceFromAddress(search?: string): ARPreference;
 /** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
 declare function threadFromAddress(search?: string): EngineThread;
@@ -1847,14 +1862,20 @@ declare class ARSession {
      */
     static supportsWebXR(): Promise<boolean>;
     /**
+     * Whether this browser has a VR view (`immersive-vr`), where the made-up
+     * room can be shown all round (`prefer: 'vr'`).
+     */
+    static supportsVR(): Promise<boolean>;
+    /**
      * A session on the back end the phone offers (`prefer`, 'auto' unless
-     * given: WebXR where the browser has AR of its own, the engine
-     * elsewhere). Nothing starts until `start()`.
+     * given: WebXR where the browser has AR of its own; the made-up room in
+     * VR where a WebKit browser has VR and no AR, as Apple Vision Pro's
+     * Safari has; the engine elsewhere). Nothing starts until `start()`.
      */
     static create(options: ARSessionOptions): Promise<ARSession>;
     private constructor();
     private makeBackend;
-    /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
+    /** Which back end runs the session: 'engine', 'webxr', 'preview' or 'vr'. */
     get backend(): ARBackendName;
     /** The element the AR view fills (`stage` in the options). */
     get stage(): HTMLElement;
@@ -1903,6 +1924,12 @@ declare class ARSession {
      * instead: read `backend` afterwards.
      */
     start(): Promise<void>;
+    /**
+     * What runs where `name` did not start: on 'auto', the engine after the
+     * browser's AR, the made-up room on the page after its VR view (a page
+     * that asked for VR gets the room too); null where nothing does.
+     */
+    private fallbackFrom;
     /** Whether the page runs the frame loop (`loop: 'page'`). */
     private get pageLoop();
     /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
@@ -3330,6 +3357,12 @@ interface CoachingState {
      * of looking and pointing rather than of a phone. False where left out.
      */
     worldSpace?: boolean;
+    /**
+     * A headset aimed by looking and pinching, with no controller: the made-up
+     * room in VR (Apple Vision Pro's way). Coaching then speaks of looking
+     * rather than of pointing a controller. False where left out.
+     */
+    gaze?: boolean;
     /** A headset whose room seems not to be set up (`ARSession.roomEmpty`). False where left out. */
     roomEmpty?: boolean;
 }
@@ -3350,6 +3383,8 @@ interface CoachedSession {
     readonly trackingRate?: number | null;
     /** A headset's room seems not to be set up (`ARSession.roomEmpty`); without it, never. */
     readonly roomEmpty?: boolean;
+    /** The controller or hand aimed with (`ARSession.pointer`): in VR without one, coaching speaks of looking. */
+    pointer?(): ARPointer | null;
 }
 /** The usual words for each topic. */
 declare const COACHING_WORDS: Readonly<Record<CoachingTopic, string>>;
@@ -4010,6 +4045,48 @@ declare class DistanceCheck {
 
 /** Whether this browser offers AR sessions. */
 declare function webxrSupported(): Promise<boolean>;
+
+/**
+ * The made-up room all round in a headset's VR view: for a headset whose
+ * browser has VR (`immersive-vr`) and no AR, as Apple Vision Pro's Safari
+ * has. The desktop preview's room (`preview/room.ts`) is drawn into each eye
+ * before Three.js draws the page's scene over it, at its real size, its
+ * floor on the real floor where the browser knows where that is
+ * (`local-floor`); the person walks and looks round in it with their own
+ * body. The floor, the walls and the table top are found as they come into
+ * view, as at a desk, and hit tests land on them; what is held stays put.
+ *
+ * Aimed as a headset's AR is: with the controller or hand that last acted
+ * where there is one (a Meta Quest's, with `?tracking=vr`), else with the
+ * middle of the view; and while a look-and-pinch lasts (Apple Vision Pro's
+ * 'transient-pointer'), along where the eyes looked as the fingers met. A
+ * press goes first to what is drawn in the view and takes it (the panel of
+ * the page's controls, `Gestures`), as on the browser's AR.
+ *
+ * The room's depth is not the scene's: what the scene draws stands in front
+ * of the room's surfaces, as it does in front of the camera's picture on a
+ * phone (a door to the sea, a lake under the ice and a hive in a wall show
+ * through them). The room's surfaces hide what is behind them only through
+ * `RoomOccluder`, as a Quest's room does.
+ *
+ * No camera picture, no photos or video, no light estimate, nothing kept
+ * between visits. Not tried on a headset of any kind: written against the
+ * WebXR specification and tried on IWER.
+ */
+
+/** Whether this browser offers a VR view (`immersive-vr`). */
+declare function vrSupported(): Promise<boolean>;
+/**
+ * Whether a browser's user agent is WebKit's own (Safari, on a Mac, an
+ * iPhone or Apple Vision Pro), not Chromium's, Firefox's or a Quest's.
+ */
+declare function webKitAgent(agent?: string): boolean;
+/**
+ * Whether 'auto' takes the made-up room in VR: a WebKit browser with VR and
+ * no AR, which Apple Vision Pro's Safari is (called once AR has been found
+ * wanting). A Quest's browser has AR, and keeps it.
+ */
+declare function vrInsteadOfAR(): Promise<boolean>;
 
 /**
  * Which way up the browser's AR hands its camera picture over, told from how
@@ -7132,5 +7209,5 @@ declare function forgetGyroReading(): void;
  */
 declare function checkCompatibility(): CompatibilityResult;
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index_d as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, IMUFilter, IMUManager, IMURingBuffer, IMUState, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, LowPassFilter, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RingBuffer, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add$1 as add, adviceFor, aframeSession, backdropFromAddress, between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale$1 as scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract$1 as subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index_d as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, IMUFilter, IMUManager, IMURingBuffer, IMUState, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, LowPassFilter, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RingBuffer, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add$1 as add, adviceFor, aframeSession, backdropFromAddress, between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale$1 as scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract$1 as subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };
 export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARBox, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARKeptThing, ARLight, ARLoop, ARMesh, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AdaptiveConfig, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, CompatibilityResult, ConfigMessage, DashboardConfig, DebugOverlayConfig, DebugStats, DistanceMeasure, EngineAnchor, EngineDetails, EngineModule, EngineSource, EngineThread, ErrorMessage, FrameMessage, FrameReport, FrameResult, FrameTiming, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, GyroAxisOrder, GyroReading, GyroStatus, GyroWaitingFor, Holdable, IMUBias, IMUConfig, IMUEvents, IMUReading, InitMessage, KeptGyroReading, Landing, LayOutOptions, LightingCallbacks, LightingEstimate, LightingEstimatorConfig, LightingEventType, LightingManagerConfig, MainToWorkerMessage, Measure, MetresWaitingFor, MetricsMessage, MotionMessage, MotionWatcher, Object3D, Orientation, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, Pose3D, Pose6DoF, PoseMessage, PoseResult, QrReading, QualitySettings, RawAcceleration, RawOrientation, RawRotationRate, ReadyMessage, ResetMessage, RgbaFrame, RoomOccluderOptions, RoomSource, RotationRateSink, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, StatusMessage, Surface, SurfaceColours, TargetSighting, TerminateMessage, ThingBox, TimingStats, ToWorker, Tracker6DoFOptions, TrackerFrame, TrackerPose, TrackerStats, TrackingConfidence, Triple, Units, UpSource, Vec3$1 as Vec3, Vector3, VideoFrameInfo, WasmLightingEstimatorClass, WasmLightingEstimatorHandle, WasmTracker6DoF, WorkerBridgeCallbacks, WorkerBridgeConfig, WorkerConfig, WorkerMetrics, WorkerScope, WorkerStatus, WorkerToMainMessage, XRPanelOptions };

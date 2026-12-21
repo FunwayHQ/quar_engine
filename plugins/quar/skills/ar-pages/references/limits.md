@@ -44,8 +44,13 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   in the view pressed, its sounds heard). Everything else only on IWER's
   Meta Quest 3, with its controllers: drawn for both eyes and aimed with a
   controller; a trigger held on a thing `Gestures` has taken drags it;
-  hands are taken as controllers are, untried, and gaze and pinch (Apple
-  Vision Pro) is not followed: the middle of the view is the aim there.
+  hands are taken as controllers are, untried. On a headset's AR, gaze and
+  pinch is not followed: the middle of the view is the aim there. **VR**
+  (since 2026-12-21, for Apple Vision Pro, whose Safari has VR and no AR):
+  the made-up room drawn all round, aimed by looking and placed by a pinch
+  (the transient pointer), never tried on a Vision Pro, only on an
+  emulated headset with a look-and-pinch the tests make; pages that need
+  the camera's picture are not offered it.
   Nothing of the page is shown over a headset's AR view; the panel in the
   view (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its
   controls there. A Quest's own room (`RoomOccluder`, `roomEmpty`,

@@ -25,7 +25,9 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=f2fa16d86d';
+  vrInsteadOfAR,
+  vrSupported,
+} from './quar-sdk.js?v=ab7f6249bb';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -65,14 +67,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=f2fa16d86d';
+} from './quar-sdk.js?v=ab7f6249bb';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=f2fa16d86d', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f2fa16d86d', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ab7f6249bb', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ab7f6249bb', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f2fa16d86d', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=ab7f6249bb', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -203,7 +205,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=f2fa16d86d';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=ab7f6249bb';
 
 // ------------------------------------------------------ a target's size
 
@@ -496,7 +498,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=f2fa16d86d');
+    face = await import('./quar-face.js?v=ab7f6249bb');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -548,7 +550,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=f2fa16d86d'), import('./quar-face.js?v=f2fa16d86d')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=ab7f6249bb'), import('./quar-face.js?v=ab7f6249bb')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -605,7 +607,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=f2fa16d86d');
+    module = await import('./quar-sky.js?v=ab7f6249bb');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -621,7 +623,16 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   });
   const sky = await module.Sky.create({ session, ...skyOptions(forSky) });
   const mask = new module.SkyMask(THREE, sky);
-  const prepared = { THREE, renderer, scene, camera, session, sky, mask, module };
+  // In a headset's VR view (where the page needs no camera picture, as the
+  // kite in VR), a controller's ray and the page's controls on a panel in
+  // the view, as `prepareSession` gives the other demos. Neither is drawn
+  // on a phone.
+  const pointer = new PointerRay(THREE);
+  scene.add(pointer.object);
+  session.onFrame(() => pointer.update(session));
+  const panel = new XRPanel(THREE, session, { from: PANEL_FROM });
+  scene.add(panel.object);
+  const prepared = { THREE, renderer, scene, camera, session, sky, mask, module, panel };
   window.quarDemo = prepared;
   return prepared;
 }
@@ -659,7 +670,7 @@ export function standInFromAddress() {
 export async function prepareGeo(prepared, options = {}) {
   let module;
   try {
-    module = await import('./quar-geo.js?v=f2fa16d86d');
+    module = await import('./quar-geo.js?v=ab7f6249bb');
   } catch (err) {
     throw new DemoError('The location module did not load. Check the connection and reload the page.', err);
   }
@@ -820,16 +831,40 @@ function cameraFromAddress() {
   }
 }
 
+/**
+ * Whether the session shows the made-up room in place of the real one: at a
+ * desk (the preview), or all round in a headset's VR view.
+ */
+export function inTheMadeUpRoom(session) {
+  return session.backend === 'preview' || session.backend === 'vr';
+}
+
+/**
+ * Whether a session made now would show the made-up room in a headset's VR
+ * view (`?tracking=vr` where the browser has VR; on 'auto', a WebKit browser
+ * with VR and no AR, as Apple Vision Pro's Safari): for a page that asks for
+ * other options there (the kite wants the camera's picture only where there
+ * is one). Asked before the tap.
+ */
+export async function runsInVR() {
+  const prefer = preferenceFromAddress();
+  if (prefer === 'vr') return vrSupported();
+  if (prefer !== 'auto') return false;
+  if (await ARSession.supportsWebXR()) return false;
+  return vrInsteadOfAR();
+}
+
 /** Which back end runs the session, in words for a readout. */
 export function backendLabel(session) {
   if (session.backend === 'preview') return 'A made-up room (preview)';
+  if (session.backend === 'vr') return 'A made-up room, in VR';
   return session.backend === 'webxr' ? 'The browser\'s own AR (WebXR)' : 'The QUAR engine';
 }
 
 /** Where the session's "up" comes from, in words for a readout. */
 export function levelLabel(session) {
   if (session.backend === 'webxr') return 'The browser\'s AR';
-  if (session.backend === 'preview') return 'The made-up room';
+  if (inTheMadeUpRoom(session)) return 'The made-up room';
   const details = session.details;
   switch (details && details.up) {
     case 'sensor': return 'Motion sensor';
@@ -1179,6 +1214,7 @@ const TRACKING_WORDS = {
   engine: { tracking: 'Tracking', limited: 'Few features', lost: 'No features', starting: 'Starting' },
   webxr: { tracking: 'Tracking', limited: 'Limited', lost: 'Lost', starting: 'Starting' },
   preview: { tracking: 'Preview', limited: 'Preview', lost: 'Preview', starting: 'Starting' },
+  vr: { tracking: 'In VR', limited: 'In VR', lost: 'Lost', starting: 'Starting' },
 };
 
 /**
@@ -1188,7 +1224,7 @@ const TRACKING_WORDS = {
  */
 export function distancesLabel(session) {
   if (session.backend === 'webxr') return 'In metres, by the browser\'s AR';
-  if (session.backend === 'preview') return 'In metres, in the made-up room';
+  if (inTheMadeUpRoom(session)) return 'In metres, in the made-up room';
   const details = session.details;
   if (!details) return 'Not started';
   return metresWords(details.units, details.metresWaitingFor, Boolean(details.sensorRate), details.metresMeasuredAgain);
@@ -1230,10 +1266,23 @@ export function metresWords(units, waiting, readingsCome, again = 0) {
  * over its view, aimed with a controller. Set by `wireSessionStart`.
  */
 let headsetRuns = false;
+/** The session that runs, while one does (`wireSessionStart`). */
+let runningSession = null;
 
 /** Whether the demo's session runs on a headset now. */
 export function onAHeadset() {
   return headsetRuns;
+}
+
+/**
+ * Whether the headset is aimed by looking and pinching now: the made-up room
+ * in VR with no controller (Apple Vision Pro's way, `transient-pointer`).
+ * With a controller (a Quest on `?tracking=vr`), the controller's words.
+ */
+export function aimedByLooking(session = runningSession) {
+  if (!session || session.backend !== 'vr' || !session.running) return false;
+  const ray = session.pointer();
+  return !ray || Boolean(ray.transient);
 }
 
 /**
@@ -1253,10 +1302,32 @@ const HEADSET_WORDS = [
   [/^Drag to slide the piece, tap to turn it, swipe down to drop it\.$/, 'Pull a trigger to drop the piece. Slide and turn it with the buttons.'],
 ];
 
-/** `words` as said on a headset (`HEADSET_WORDS`). */
-export function forHeadset(words) {
+/**
+ * The headset's words as said where it is aimed by looking and pinching
+ * (`aimedByLooking`): a controller pointed is a look, a trigger pulled a
+ * pinch, a trigger held a pinch held while the hand moves.
+ */
+const GAZE_WORDS = [
+  [/\bPoint a controller (down )?/g, 'Look $1'],
+  [/\bpoint at (her|him|it|them)\b/g, 'look at $1'],
+  [/\bHold (?:a|the) trigger on (.+?) to move it\b/g, 'Pinch $1 and move your hand to move it'],
+  [/\bHold a trigger and draw\b/g, 'Pinch, and move your hand to draw'],
+  [/, hold the trigger,/g, ', pinch it,'],
+  [/\blet go of the trigger\b/g, 'open your fingers'],
+  [/\balong the controller\b/g, 'where you look'],
+  [/\bpull (?:a|the) trigger on (an? \w+)/g, 'look at $1 and pinch'],
+  [/\bPull (?:a|the) trigger\b/g, 'Pinch'],
+  [/\bpull (?:a|the) trigger\b/g, 'pinch'],
+  [/\bwith (?:a|the) trigger\b/g, 'with a pinch'],
+  [/\b(?:a|the) trigger\b/g, 'a pinch'],
+  [/\bcontrollers?\b/g, 'hand'],
+];
+
+/** `words` as said on a headset (`HEADSET_WORDS`), and where it is aimed by looking (`GAZE_WORDS`). */
+export function forHeadset(words, { gaze = false } = {}) {
   let said = words;
   for (const [phone, headset] of HEADSET_WORDS) said = said.replace(phone, headset);
+  if (gaze) for (const [trigger, pinch] of GAZE_WORDS) said = said.replace(trigger, pinch);
   return said;
 }
 
@@ -1270,7 +1341,7 @@ export function showHint(advice, { aim = '', otherwise = '' } = {}) {
     ?? (otherwise ? { topic: null, words: otherwise, progress: null } : null);
   el.hidden = !shown;
   if (!shown) return;
-  setText(el, headsetRuns ? forHeadset(shown.words) : shown.words);
+  setText(el, headsetRuns ? forHeadset(shown.words, { gaze: aimedByLooking() }) : shown.words);
   if (shown.topic) {
     if (el.dataset.coaching !== shown.topic) el.dataset.coaching = shown.topic;
   } else if (el.dataset.coaching) {
@@ -1438,7 +1509,9 @@ function offerThePreview(session, button, always = false) {
   if (document.querySelector('.start-preview')) return;
   const line = document.createElement('p');
   line.className = 'start-preview';
-  if (session.backend === 'preview') {
+  if (session.backend === 'vr') {
+    line.textContent = 'In VR, a made-up room stands all round you at its real size: look round and walk about in it, and look at something and pinch to choose it.';
+  } else if (session.backend === 'preview') {
     line.innerHTML = 'In the made-up room, drag to look round and walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrow keys; <kbd>Q</kbd> and <kbd>E</kbd> crouch and rise.';
   } else {
     if (!onADesktop() || (session.can.cameraPicture && !always)) return;
@@ -1511,7 +1584,7 @@ function showRoomSetup(session) {
  */
 export function wireSessionStart(ready, { started, ended, start, sessions, switching, preview = false } = {}) {
   const button = $('start-btn');
-  const label = button.textContent;
+  let label = button.textContent;
   const errorBox = $('start-error');
   wireReadout();
   let prepared = null;
@@ -1531,6 +1604,11 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
     if (session instanceof ARSession) {
       showBackend(session);
       offerThePreview(session, button, preview);
+      // A headset with VR and no AR: the made-up room, all round.
+      if (session.backend === 'vr') {
+        label = 'Start in VR';
+        button.textContent = label;
+      }
     }
     for (const each of sessions ? sessions(p) : [session]) watchTheEnd(p, each);
     button.disabled = false;
@@ -1540,6 +1618,7 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
   function backToStart(p) {
     clearInterval(readings);
     headsetRuns = false;
+    runningSession = null;
     $('start').hidden = false;
     for (const id of ['readout', 'actions', 'hint', 'details']) {
       const el = $(id);
@@ -1580,6 +1659,7 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
       // First, while the tap still counts.
       await (start ? start(prepared) : prepared.session.start());
       headsetRuns = Boolean(prepared.session?.can?.worldSpace);
+      runningSession = prepared.session instanceof ARSession ? prepared.session : null;
       showRunning();
       clearInterval(readings);
       if (prepared.session instanceof ARSession) {
@@ -1809,7 +1889,9 @@ export function wireCapture(sessions, { dock = null } = {}) {
             ? 'Photos only: this browser cannot record video'
             : session.backend === 'webxr'
               ? 'Neither: the browser\'s AR keeps its camera picture to itself'
-              : 'Neither here';
+              : session.backend === 'vr'
+                ? 'Neither: the room in VR is made up'
+                : 'Neither here';
         if (said.textContent !== words) said.textContent = words;
       }
       if (recording) {

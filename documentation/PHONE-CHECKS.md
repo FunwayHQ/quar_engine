@@ -1445,6 +1445,18 @@ skirting board) and a metre or so of room in front of it.
 - Is it smooth (under **More**, the frames a second), and did the page
   choose the lighter drawing by itself (under **More**, "Drawing")?
 
+### 47. Nothing changed by the VR mode (either phone)
+
+New on 2026-12-21: a VR mode for headsets whose browser has VR and no AR
+(Apple Vision Pro). Its own checks are in `headset.md`, step 10. On a
+phone nothing should change: a quick look is enough.
+
+- Does [hit testing](https://engine.quar.pro/hit-testing.html) still say
+  **Start** (not **Start in VR**), and run as before, on the iPhone (the
+  engine) and on the A51 (the browser's AR)?
+- In a desktop browser, does "No phone to hand? Try it in a made-up room"
+  still open the room on the page?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

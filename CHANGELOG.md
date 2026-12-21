@@ -207,6 +207,48 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **An immersive VR mode, for headsets whose browser has VR and no AR**
+  (2026-12-21; the user asked whether the demos work on Apple Vision Pro,
+  whose Safari offers `immersive-vr` but not `immersive-ar`, then chose a
+  VR mode; their choices: the made-up room drawn all round, every demo on
+  the session, offered by itself, and Vision Pro only, a Quest keeping
+  its AR). A fourth back end, `'vr'` (`session/vr/VRBackend.ts`): an
+  `immersive-vr` session (asking for `local-floor` only, as optional),
+  drawn by Three.js's own XR manager for each eye, with the desktop
+  preview's room (`RoomPainter`, now able to draw into the renderer's
+  own context and framebuffer, `clearShared`, `drawView`) painted behind
+  it for each view at its real scale: the floor 1.5 m below where the
+  session began, the table, the walls. Surfaces are found as in the
+  preview, as they come into view, and hit tests land on them; things
+  held simply stay. `can`: surfaces, anchors and `worldSpace`; no light,
+  camera picture, photos, video, DOM overlay, meshes, room setup or
+  keeping. **Chosen by itself** on 'auto' where the browser is WebKit's
+  (`webKitAgent`), has no `immersive-ar` and has `immersive-vr`
+  (`vrInsteadOfAR`), unless the page needs the camera's picture (the QR
+  anchor, the image target, the distance check, the painting run on the
+  engine there); `prefer: 'vr'` (`?tracking=vr`) asks for it anywhere,
+  the made-up room on the page where there is no VR view; a VR start that
+  fails runs the made-up room on the page. `ARSession.supportsVR()`.
+  **Looked at and pinched**: visionOS's look-and-pinch comes as a
+  'transient-pointer' input source while the fingers meet; it aims where
+  the person looks (`ARPointer.transient`, never drawn as a ray), is
+  offered to the panel and to `Gestures` as a controller's trigger is,
+  and a pinch that nothing takes is `onSelect`. With a controller (a
+  Quest asked for VR) it is a controller's ray as on the headset's AR.
+  Coaching speaks of looking (`state.gaze`, "Look at the floor or a
+  table."), and the demos' hints, through `forHeadset`'s `GAZE_WORDS`,
+  of looking and pinching ("Pinch it and move your hand to move it");
+  the start button says **Start in VR**, "More" says "A made-up room, in
+  VR", and the photo and video row why there are none. Skidway drives
+  your kart towards where you look while a pinch is held, a quick pinch
+  using the pick-up; Icewell lets down, strikes and reels with pinches,
+  reeling while one is held. The kite asks for the camera's picture only
+  where it does not run in VR (`runsInVR`). Tried only on an emulated
+  headset (IWER, with a look-and-pinch of the tests' own: IWER has
+  none), never on a Vision Pro. Site tests: the describe block "in VR,
+  aimed by looking and pinching"; Jest: `vr.test.ts`, coaching's look
+  words. `documentation/headset.md`, step 10; phone check 47.
+
 - **Bees in your wall** (2026-12-21; the user's words: "the wild bees
   hive on a wall, with all the 3 bee types that is possible to see
   inside: the queen, the worker bee, the male bee", then "I want bees to

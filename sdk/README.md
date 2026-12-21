@@ -137,10 +137,10 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr` or `preview` (a made-up room at a desk, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `cameraSize` (the longer side of the picture asked of the camera, 1280 at 16:9: smaller is cheaper to read on a slow phone, and softer to look at), `engineWorker` (a worker script that runs the tracker off the page's main thread, below), `engineThread` (`auto`, `page` or `worker`) and `phoneHeight` (how high the phone is held above the floor, in metres, which sizes the engine's world once it has found the floor: below). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
-| `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine`, `?tracking=webxr` or `?tracking=preview`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr`, `preview` (a made-up room at a desk, below) or `vr` (the same room all round, in a headset's VR view, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `cameraSize` (the longer side of the picture asked of the camera, 1280 at 16:9: smaller is cheaper to read on a slow phone, and softer to look at), `engineWorker` (a worker script that runs the tracker off the page's main thread, below), `engineThread` (`auto`, `page` or `worker`) and `phoneHeight` (how high the phone is held above the floor, in metres, which sizes the engine's world once it has found the floor: below). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
+| `ARSession.supportsWebXR()`, `ARSession.supportsVR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own, and whether it has a VR view (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine`, `?tracking=webxr`, `?tracking=preview` or `?tracking=vr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
-| `backend`, `units`, `can` | `engine`, `webxr` or `preview` (the made-up room, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, worldSpace, photo, video, meshes, roomSetup, keep }` (`worldSpace`: a headset, where nothing of the page is over the view; `meshes`, `roomSetup` and `keep`: a headset's own room, below). |
+| `backend`, `units`, `can` | `engine`, `webxr`, `preview` (the made-up room, below) or `vr` (that room in VR, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, worldSpace, photo, video, meshes, roomSetup, keep }` (`worldSpace`: a headset, where nothing of the page is over the view; `meshes`, `roomSetup` and `keep`: a headset's own room, below). |
 | `scaleFrom`, `phoneHeight` | What sizes go by: `metres`; `height` (the engine, sized by the floor it found and `phoneHeight`); or `scene` (the engine's own units, the typical point of the scene 1.5 away). `phoneHeight` is the height the page gave, or null; set it as the session runs (a positive number, else the height is left aside) and the engine's world is sized again with the next frame in which the floor is found. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
 | `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where that is not known: on the engine by the gyroscope (else by the turn between poses), on the browser's AR by the turn between its poses (each measured over a tenth of a second at least: a phone's AR can hand over one pose in two frames running), never in the desktop preview. From 3 degrees for each frame the engine tracks a second (`trackingRate`, `tooFastFor`), at most 90 degrees a second (`TOO_FAST_DEG_PER_S`), and on the browser's AR from 90, the picture moves too far between frames, or is smeared too much, to be followed, and coaching asks the person to slow down (below). |
@@ -574,6 +574,42 @@ const session = await ARSession.create({
 It shows how a page behaves, not how tracking does: the room never loses
 its place, needs no motion to find a surface, and is in metres from the
 start. Try the page on a phone before trusting it.
+
+### In VR: the made-up room all round
+
+A headset whose browser has a VR view and no AR of its own (Apple Vision
+Pro's Safari) can be in the same room: with `prefer: 'vr'` (or
+`?tracking=vr`), and on `'auto'` by itself where the browser offers
+`immersive-vr` and not `immersive-ar` and is WebKit's, the session asks for
+`immersive-vr` and draws the made-up room all round, at its real size, in
+both eyes; Three.js draws the scene over it. Walk about in it and look round
+as in a real room. `backend` is `'vr'`, `units` `'metres'`, `can.worldSpace`
+true (nothing of the page is shown over the view: the panel in the view
+shows its controls, as on a headset in AR), and surfaces, hit tests and
+held things go as in the preview. There is no camera picture (a page with
+`cameraPicture: 'needed'` is refused; on `'auto'` or `'vr'` a VR view that
+will not start falls back to the preview), no photos or video, no light
+estimate and no room of the headset's own.
+
+Where the browser aims by looking and pinching (`transient-pointer` input
+sources), the ray of a pinch is `pointer()` while it lasts, marked
+`transient` (a `PointerRay` hides it: it is where the eyes looked, not a
+hand), `hitTest()` lands where the eyes looked as the fingers met, and a
+pinch is `onSelect`, or a press for the panel or `Gestures` where its ray
+meets them first. Between pinches, the aim is the middle of the view.
+Controllers, where a headset has them, aim as on a headset in AR. Coaching
+speaks of looking (`Look at the floor or a table.`) where nothing else
+aims.
+
+```typescript
+const inVR = await ARSession.supportsVR(); // say "Start in VR" before the tap
+const session = await ARSession.create({
+  renderer, scene, camera, stage,
+  prefer: 'vr', // or 'auto': VR by itself where the browser has no AR
+});
+```
+
+It has been tried only on an emulated headset (IWER), never on a Vision Pro.
 
 ### A-Frame
 

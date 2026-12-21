@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A kite in the real sky", "description": "A kite flown in the real sky in AR in the phone's browser: steer it by twisting the phone, ride the gusts, and keep it clear of the real trees and roofs the sky model finds.", "url": "https://engine.quar.pro/kite-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=f2fa16d86d">
+  <link rel="stylesheet" href="assets/quar.css?v=ab7f6249bb">
   <style>
     /* The page's buttons in rows; the end of a flight above them. */
     .actions {
@@ -586,18 +586,18 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f2fa16d86d" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab7f6249bb" } }
   </script>
 
   <script type="module">
     import {
-      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel,
-    } from './assets/quar-demo.js?v=f2fa16d86d';
-    import { isThePages } from './assets/quar-sdk.js?v=f2fa16d86d';
-    import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=f2fa16d86d';
+      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom, runsInVR,
+    } from './assets/quar-demo.js?v=ab7f6249bb';
+    import { isThePages } from './assets/quar-sdk.js?v=ab7f6249bb';
+    import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=ab7f6249bb';
     import {
       Flight, KITES, KITE_ORDER, CAUSES, KiteRecords, rollOf, steeringOf, timeWords, clockWords, metresWords, windWords, vectors,
-    } from './assets/quar-kite-flight.js?v=f2fa16d86d';
+    } from './assets/quar-kite-flight.js?v=ab7f6249bb';
 
     const { add, sub, scale, dot, length, unit } = vectors;
     const KIND_KEY = 'quar-kite-kind';
@@ -699,7 +699,7 @@
     }
 
     function showLoading(loading) {
-      $('loading').hidden = loading.stage === 'failed' || inThePreview;
+      $('loading').hidden = loading.stage === 'failed' || inThePreview || Boolean(prepared && inTheMadeUpRoom(prepared.session));
       setText('loading-words', loadingWords(loading));
       const bar = $('loading-bar');
       if (loading.share === null) bar.removeAttribute('aria-valuenow');
@@ -741,7 +741,7 @@
 
     /** How the kite is steered here, in words. */
     function howToSteer() {
-      if (prepared?.session.backend === 'preview') return 'Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.';
+      if (prepared && inTheMadeUpRoom(prepared.session)) return 'Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.';
       return 'Twist the phone like a steering wheel to steer, following the kite. Let line out to climb higher.';
     }
 
@@ -751,7 +751,7 @@
       const phase = flight.phase;
       if (phase === 'ready') {
         if (!session.levelled) return ['Hold the phone upright a moment, so that it can tell which way is up.'];
-        if (session.backend === 'preview') return ['There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.'];
+        if (inTheMadeUpRoom(session)) return ['There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.'];
         if (sky.error) return ['The sky model did not load, so nothing in the sky can catch the kite. Choose a kite and launch it.'];
         if (!sky.ready) return [loadingWords(sky.loading), sky.loading.share ?? 0];
         if (session.backend === 'webxr') {
@@ -812,7 +812,7 @@
       if (!running || flight.phase !== 'ready' || !prepared) return false;
       const { session, sky } = prepared;
       if (!session.levelled) return false;
-      if (session.backend === 'preview' || sky.error) return true;
+      if (inTheMadeUpRoom(session) || sky.error) return true;
       return sky.ready && Boolean(sky.view.framing);
     }
 
@@ -1007,7 +1007,7 @@
       // Steering: the buttons and keys before the phone's twist.
       const press = (name) => held[name] || keys[name] || now < bursts[name];
       const buttons = (press('right') ? 1 : 0) - (press('left') ? 1 : 0);
-      steering = buttons !== 0 ? buttons : session.backend === 'preview' ? 0 : steeringOf(roll);
+      steering = buttons !== 0 ? buttons : inTheMadeUpRoom(session) ? 0 : steeringOf(roll);
       const reel = (press('in') ? 1 : 0) - (press('out') ? 1 : 0);
 
       // The hand walking away from the kite pulls wind through it, where
@@ -1026,7 +1026,7 @@
       seen = session.seenAt(at);
       inView = Boolean(seen) && seen[0] > IN_VIEW && seen[0] < 1 - IN_VIEW && seen[1] > IN_VIEW && seen[1] < 1 - IN_VIEW;
       const towards = unit(sub(at, eye));
-      skyThere = session.backend !== 'preview' && sky.ready && inView ? sky.skyAt(towards) : null;
+      skyThere = !inTheMadeUpRoom(session) && sky.ready && inView ? sky.skyAt(towards) : null;
       outOfView = inView ? 0 : outOfView + dt;
 
       flight.paused = document.hidden || !$('records').hidden || (session.backend === 'webxr' && session.tracking === 'lost');
@@ -1093,7 +1093,7 @@
 
     // ------------------------------------------------------------ the page
 
-    const ready = prepareSky({ far: 2000, session: { capture: true, cameraPicture: inThePreview ? 'wanted' : 'needed' } }).then((p) => {
+    const ready = runsInVR().then((inVR) => prepareSky({ far: 2000, session: { capture: true, cameraPicture: inThePreview || inVR ? 'wanted' : 'needed' } })).then((p) => {
       prepared = p;
       const { THREE, scene, renderer, camera, session, sky, mask } = p;
       renderer.toneMapping = THREE.NeutralToneMapping;

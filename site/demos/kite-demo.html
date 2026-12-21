@@ -551,7 +551,7 @@ three: yes
 
 <script>
     import {
-      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel,
+      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom, runsInVR,
     } from './assets/quar-demo.js?v=0';
     import { isThePages } from './assets/quar-sdk.js?v=0';
     import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=0';
@@ -659,7 +659,7 @@ three: yes
     }
 
     function showLoading(loading) {
-      $('loading').hidden = loading.stage === 'failed' || inThePreview;
+      $('loading').hidden = loading.stage === 'failed' || inThePreview || Boolean(prepared && inTheMadeUpRoom(prepared.session));
       setText('loading-words', loadingWords(loading));
       const bar = $('loading-bar');
       if (loading.share === null) bar.removeAttribute('aria-valuenow');
@@ -701,7 +701,7 @@ three: yes
 
     /** How the kite is steered here, in words. */
     function howToSteer() {
-      if (prepared?.session.backend === 'preview') return 'Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.';
+      if (prepared && inTheMadeUpRoom(prepared.session)) return 'Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.';
       return 'Twist the phone like a steering wheel to steer, following the kite. Let line out to climb higher.';
     }
 
@@ -711,7 +711,7 @@ three: yes
       const phase = flight.phase;
       if (phase === 'ready') {
         if (!session.levelled) return ['Hold the phone upright a moment, so that it can tell which way is up.'];
-        if (session.backend === 'preview') return ['There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.'];
+        if (inTheMadeUpRoom(session)) return ['There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.'];
         if (sky.error) return ['The sky model did not load, so nothing in the sky can catch the kite. Choose a kite and launch it.'];
         if (!sky.ready) return [loadingWords(sky.loading), sky.loading.share ?? 0];
         if (session.backend === 'webxr') {
@@ -772,7 +772,7 @@ three: yes
       if (!running || flight.phase !== 'ready' || !prepared) return false;
       const { session, sky } = prepared;
       if (!session.levelled) return false;
-      if (session.backend === 'preview' || sky.error) return true;
+      if (inTheMadeUpRoom(session) || sky.error) return true;
       return sky.ready && Boolean(sky.view.framing);
     }
 
@@ -967,7 +967,7 @@ three: yes
       // Steering: the buttons and keys before the phone's twist.
       const press = (name) => held[name] || keys[name] || now < bursts[name];
       const buttons = (press('right') ? 1 : 0) - (press('left') ? 1 : 0);
-      steering = buttons !== 0 ? buttons : session.backend === 'preview' ? 0 : steeringOf(roll);
+      steering = buttons !== 0 ? buttons : inTheMadeUpRoom(session) ? 0 : steeringOf(roll);
       const reel = (press('in') ? 1 : 0) - (press('out') ? 1 : 0);
 
       // The hand walking away from the kite pulls wind through it, where
@@ -986,7 +986,7 @@ three: yes
       seen = session.seenAt(at);
       inView = Boolean(seen) && seen[0] > IN_VIEW && seen[0] < 1 - IN_VIEW && seen[1] > IN_VIEW && seen[1] < 1 - IN_VIEW;
       const towards = unit(sub(at, eye));
-      skyThere = session.backend !== 'preview' && sky.ready && inView ? sky.skyAt(towards) : null;
+      skyThere = !inTheMadeUpRoom(session) && sky.ready && inView ? sky.skyAt(towards) : null;
       outOfView = inView ? 0 : outOfView + dt;
 
       flight.paused = document.hidden || !$('records').hidden || (session.backend === 'webxr' && session.tracking === 'lost');
@@ -1053,7 +1053,7 @@ three: yes
 
     // ------------------------------------------------------------ the page
 
-    const ready = prepareSky({ far: 2000, session: { capture: true, cameraPicture: inThePreview ? 'wanted' : 'needed' } }).then((p) => {
+    const ready = runsInVR().then((inVR) => prepareSky({ far: 2000, session: { capture: true, cameraPicture: inThePreview || inVR ? 'wanted' : 'needed' } })).then((p) => {
       prepared = p;
       const { THREE, scene, renderer, camera, session, sky, mask } = p;
       renderer.toneMapping = THREE.NeutralToneMapping;

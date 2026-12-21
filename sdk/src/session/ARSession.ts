@@ -58,6 +58,7 @@ import { KEPT_KEY_PREFIX, Keeper } from './keep';
 import { lineOfSight, seenAt, type ARSightLine } from './sight';
 import { EngineBackend } from './engine/EngineBackend';
 import { heightOf } from './engine/height';
+import { VRBackend, vrInsteadOfAR, vrSupported } from './vr/VRBackend';
 import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
 import { PreviewBackend } from './preview/PreviewBackend';
 
@@ -86,10 +87,10 @@ class Callbacks<T extends unknown[]> {
   }
 }
 
-/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr` or `?tracking=preview`. */
+/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr`, `?tracking=preview` or `?tracking=vr`. */
 export function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : ''): ARPreference {
   const asked = new URLSearchParams(search).get('tracking');
-  return asked === 'engine' || asked === 'webxr' || asked === 'preview' ? asked : 'auto';
+  return asked === 'engine' || asked === 'webxr' || asked === 'preview' || asked === 'vr' ? asked : 'auto';
 }
 
 /** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
@@ -137,15 +138,31 @@ export class ARSession {
   }
 
   /**
+   * Whether this browser has a VR view (`immersive-vr`), where the made-up
+   * room can be shown all round (`prefer: 'vr'`).
+   */
+  static supportsVR(): Promise<boolean> {
+    return vrSupported();
+  }
+
+  /**
    * A session on the back end the phone offers (`prefer`, 'auto' unless
-   * given: WebXR where the browser has AR of its own, the engine
-   * elsewhere). Nothing starts until `start()`.
+   * given: WebXR where the browser has AR of its own; the made-up room in
+   * VR where a WebKit browser has VR and no AR, as Apple Vision Pro's
+   * Safari has; the engine elsewhere). Nothing starts until `start()`.
    */
   static async create(options: ARSessionOptions): Promise<ARSession> {
     const prefer = options.prefer ?? 'auto';
     if (prefer === 'preview') return new ARSession(options, 'preview');
+    if (prefer === 'vr') {
+      if (await vrSupported()) return new ARSession(options, 'vr');
+      console.warn('[QUAR] VR was asked for, but this browser has no VR view: the made-up room runs on the page instead.');
+      return new ARSession(options, 'preview');
+    }
     let backend: ARBackendName = 'engine';
     if (prefer !== 'engine' && (await webxrSupported())) backend = 'webxr';
+    // (Not for a page that cannot do without the camera's picture: a VR view has none.)
+    else if (prefer === 'auto' && options.cameraPicture !== 'needed' && (await vrInsteadOfAR())) backend = 'vr';
     if (prefer === 'webxr' && backend !== 'webxr') {
       console.warn('[QUAR] WebXR was asked for, but this browser has no AR of its own: the engine runs instead.');
     }
@@ -178,13 +195,14 @@ export class ARSession {
   private makeBackend(name: ARBackendName): Backend {
     let made: Backend;
     if (name === 'preview') made = new PreviewBackend(this.options, this.host);
+    else if (name === 'vr') made = new VRBackend(this.options, this.host);
     else made = name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
     // The height as it stands now, where the page has changed it since.
     made.setPhoneHeight(this.height);
     return made;
   }
 
-  /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
+  /** Which back end runs the session: 'engine', 'webxr', 'preview' or 'vr'. */
   get backend(): ARBackendName {
     return this.backendInUse.name;
   }
@@ -276,9 +294,15 @@ export class ARSession {
       try {
         await this.backendInUse.start();
       } catch (err) {
-        if (this.backendInUse.name !== 'webxr' || (this.options.prefer ?? 'auto') !== 'auto') throw err;
-        console.warn('[QUAR] The browser\'s AR did not start; the engine runs instead.', err);
-        this.backendInUse = this.makeBackend('engine');
+        const fallback = this.fallbackFrom(this.backendInUse.name);
+        if (!fallback) throw err;
+        console.warn(
+          fallback === 'engine'
+            ? '[QUAR] The browser\'s AR did not start; the engine runs instead.'
+            : '[QUAR] The browser\'s VR view did not start; the made-up room runs on the page instead.',
+          err
+        );
+        this.backendInUse = this.makeBackend(fallback);
         await this.backendInUse.start();
       }
       this.isRunning = true;
@@ -289,6 +313,19 @@ export class ARSession {
     } finally {
       this.starting = false;
     }
+  }
+
+  /**
+   * What runs where `name` did not start: on 'auto', the engine after the
+   * browser's AR, the made-up room on the page after its VR view (a page
+   * that asked for VR gets the room too); null where nothing does.
+   */
+  private fallbackFrom(name: ARBackendName): ARBackendName | null {
+    const prefer = this.options.prefer ?? 'auto';
+    if (name === 'webxr' && prefer === 'auto') return 'engine';
+    // (Not for a page that needs the camera's picture: the room on the page has none either.)
+    if (name === 'vr' && (prefer === 'auto' || prefer === 'vr') && this.options.cameraPicture !== 'needed') return 'preview';
+    return null;
   }
 
   /** Whether the page runs the frame loop (`loop: 'page'`). */
@@ -817,6 +854,7 @@ export class ARSession {
   }
 
   private noCapture(): string {
+    if (this.backend === 'vr') return 'In VR the view is a made-up room: there is no picture of the real one to take.';
     return this.backend === 'webxr'
       ? this.options.cameraPicture || this.options.capture
         ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'

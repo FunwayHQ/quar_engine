@@ -25,6 +25,8 @@ Three.js, or with A-Frame through six components.
 
 A third back end is for working at a desk: `?tracking=preview` runs a page
 in a made-up room instead of a camera's picture (see "Try it at a desk").
+A fourth draws that room all round in a headset's VR view, where the
+browser has VR and no AR (Apple Vision Pro; `?tracking=vr`, untried there).
 
 QUAR is not on npm or any CDN. Its files are copied into the site and
 served from it, beside the page.

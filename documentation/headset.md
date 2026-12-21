@@ -249,3 +249,45 @@ step below says otherwise.
 - **Balls off real furniture.** In the hoop, throw at the edge of a real
   table, or across a couch: does the ball bounce off it, and does **More**
   name it under "Bounced off"?
+
+## 10. New: VR on Apple Vision Pro (2026-12-21)
+
+Nothing here has been tried on a Vision Pro: there is none to hand, and
+every figure comes from an emulated headset (IWER, with a look-and-pinch
+added by the tests, since IWER has none). Safari on visionOS offers VR
+(`immersive-vr`) and no AR, so every demo on the session there now starts
+in VR, in the made-up room of the desktop preview drawn all round at its
+real size. Things are aimed by looking and placed by a pinch.
+
+- **Does it offer VR?** Open
+  [hit testing](https://engine.quar.pro/hit-testing.html) in Safari. Does
+  the start button say **Start in VR**, and "More" say "A made-up room, in
+  VR"? Does a tap on it go straight into the room, without a question
+  first, or does Safari ask?
+- **The room.** Is the room all round you, the floor about where your
+  feet are (1.5 m below your eyes; it may be off by how tall you are), the
+  table ahead and a little to the left, the walls at their distances? Is
+  it steady and sharp when you turn your head? Is it comfortable?
+- **Look and pinch.** Look at the floor: does the ring follow where you
+  look? Pinch: is a marker placed there? Look at the table: does it say
+  "75 cm up"? Is there any ray drawn from your hand (there should be
+  none)?
+- **The panel.** Is the panel with the page's buttons readable ahead and
+  a little below? Look at **Clear** and pinch: does it clear?
+- **Moving things.** In the
+  [armchair](https://engine.quar.pro/model-demo.html), place it with a
+  pinch, then look at it, pinch, and turn your head (or move your hand):
+  does it slide along the floor to where you look? **Larger** on the
+  panel?
+- **The games.** In [Skidway](https://engine.quar.pro/kart-demo.html),
+  hold a pinch: does your kart drive towards where you look, and a quick
+  pinch use a pick-up? In [Icewell](https://engine.quar.pro/icewell.html),
+  do pinches cut the ice, let the jig down and strike, and does holding a
+  pinch reel?
+- **What should not work.** The QR anchor and the picture need the
+  camera's picture, which VR does not give: do they run on QUAR's engine
+  with the headset's camera, or not start at all? Faces, hands and the
+  sky: what happens?
+- **Leaving.** Leave the VR view (the Digital Crown): is the start screen
+  back, and does **Start in VR** work again?
+
