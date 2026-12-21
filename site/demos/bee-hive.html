@@ -1,0 +1,939 @@
+title: Bees in your wall
+lede: Point the phone at a wall and open it: behind the plaster a wild colony of honeybees has built its comb. Watch the queen lay, the workers nurse, build, fan and dance, and the foragers fly out past you and come home with pollen. Tap a bee to see her close up, and see how quickly you can find the queen.
+description: A wild honeybee colony inside your own wall, in AR in the phone's browser: open a hole, see the queen, workers and drones on their comb, tap one for a close-up, and find the queen.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. The bees, their comb and their sounds are made on this device: nothing is downloaded for them.
+three: yes
+
+<style>
+    /* The three kinds of bee on the start screen, at their true sizes against each other. */
+    .start-bees {
+      display: block;
+      width: min(100%, 22rem);
+      height: auto;
+      aspect-ratio: 2 / 1;
+      border-radius: 12px;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+
+    /* A bee's or a cell's card, and the card of a find: above the controls. */
+    .card {
+      align-self: center;
+      width: min(100%, 26rem);
+      max-height: min(38vh, 19rem);
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.9);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      color: var(--text);
+    }
+
+    .card[hidden] {
+      display: none;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px 4px 16px;
+    }
+
+    .card-head h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+      color: var(--frame);
+    }
+
+    .card-head .btn {
+      min-height: 44px;
+    }
+
+    .card-body {
+      overflow-y: auto;
+      padding: 0 16px 12px;
+    }
+
+    .card-body p {
+      margin: 0 0 8px;
+    }
+
+    .card-body .doing {
+      color: var(--frame);
+    }
+
+    .card-body ul {
+      margin: 0;
+      padding-left: 1.1rem;
+    }
+
+    .card-body li {
+      margin: 0 0 4px;
+    }
+
+    .card-body .aside {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+
+    .found-card {
+      padding: 12px 16px;
+      text-align: center;
+    }
+
+    .found-card h2 {
+      margin: 0 0 4px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--frame);
+    }
+
+    .found-card p {
+      margin: 0 0 10px;
+    }
+
+    .found-card .card-buttons {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .found-card .btn {
+      min-height: 44px;
+    }
+
+    /* The search's clock, large, over the controls while it runs. */
+    .actions .clock {
+      align-self: center;
+      margin: 0;
+      padding: 2px 14px;
+      border-radius: 999px;
+      background: rgba(19, 12, 34, 0.6);
+      color: var(--frame);
+      font-size: 1.6rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .actions .clock[hidden] {
+      display: none;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+
+      .card {
+        max-height: 58vh;
+      }
+    }
+</style>
+
+<start>
+      <canvas class="start-bees" id="start-bees" width="640" height="320" role="img" aria-label="The queen, a worker and a drone side by side on a patch of comb, at their true sizes."></canvas>
+</start>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Flying</dt><dd id="bees">0</dd></div>
+        <div><dt>Queen</dt><dd id="queen">Not yet</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing upright yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not opened</dd></div>
+        <div><dt>The colony</dt><dd id="colony">Not opened</dd></div>
+        <div><dt>The dance</dt><dd id="dance">Not yet</dd></div>
+        <div><dt>Quickest find</dt><dd id="best">None yet</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The colony is this demo's own, made on this phone from simple shapes: three combs of wax hanging between two studs behind the plaster, with brood in the middle (eggs, larvae and capped cells), pollen round it and honey above, and drone cells at the edges. About 420 bees live on them: one queen, workers and a few drones, each kind its true size. The hole is 40 cm wide, opened at its real size.</p>
+      <p>The workers do what workers of their age do: nursing larvae, building comb, capping honey, fanning, grooming, tending the queen. A forager back with food dances on the front comb: the angle of her waggle run from straight up is the food's angle from the sun, and its length the distance. Foragers fly out through the hole past you, and come home later, some with pollen in the baskets on their hind legs.</p>
+      <p>Tap a bee to see her close up, or a cell to see what is in it. Find the queen starts a clock: she is somewhere new on the front comb. A hint comes after 20 seconds, and after 40 she is ringed. Your quickest find is kept on this phone.</p>
+      <p data-backend="engine">The engine finds a wall once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances (from the phone's motion, or by finding the floor and taking the phone to be held 1.4 m above it) the hole is sized by how far away the wall looks, then grows into its real size.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The hum of the colony and each bee's buzz are made on this phone by the browser, not recorded, and placed where they are.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a wall.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <p class="clock" id="clock" hidden aria-hidden="true">0:00</p>
+      <section class="card" id="card" hidden aria-labelledby="card-title" data-xr-panel>
+        <div class="card-head">
+          <h2 id="card-title">A worker</h2>
+          <button class="btn" type="button" id="card-close">Close</button>
+        </div>
+        <div class="card-body" id="card-body" tabindex="0" aria-labelledby="card-title">
+          <p class="doing" id="card-doing"></p>
+          <p id="card-words"></p>
+          <ul id="card-facts"></ul>
+          <p class="aside" id="card-aside"></p>
+        </div>
+      </section>
+      <div class="card found-card" id="found-card" hidden>
+        <h2 id="found-title">There she is!</h2>
+        <p id="found-words"></p>
+        <div class="card-buttons">
+          <button class="btn btn-primary" type="button" id="again-btn">Look again</button>
+          <button class="btn" type="button" id="found-close">Close</button>
+        </div>
+      </div>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Open the wall here</button>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn btn-primary" type="button" id="search-btn">Find the queen</button>
+        <button class="btn" type="button" id="move-btn">Move the hole</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      wallAxes, Growth,
+    } from './assets/quar-demo.js?v=0';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
+    import {
+      BeeHive, BeeSounds, Colony, QueenRecords, CASTES, holeMark, drawThree, doingWords, cellWords, secondsWords,
+    } from './assets/quar-bees.js?v=0';
+
+    /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
+    const PHONE_HEIGHT = 1.4;
+    /** Before sizes are known, the hole is as large as it would look on a wall this far off. */
+    const VIEW_DISTANCE = 1.2;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep something on the wall in view.',
+      lookBack: 'Point the camera back at the hole in the wall.',
+    };
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 3400;
+    /** The frames after opening that say whether this phone draws the colony quickly enough. */
+    const JUDGE_FROM_S = 0.6;
+    const JUDGE_TO_S = 3.6;
+    const SLOW_FRAME_MS = 45;
+    const DETAIL_KEY = 'quar-bees-detail';
+
+    let THREE, session, camera, renderer, scene, hive, reticle, guessMark, coaching, growth;
+    const params = new URLSearchParams(location.search);
+    const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9);
+    const asked = params.get('detail');
+    let kept = null;
+    try {
+      kept = window.localStorage.getItem(DETAIL_KEY);
+    } catch {
+      kept = null;
+    }
+    let detail = asked === 'lite' || asked === 'full' ? asked : kept === 'lite' ? 'lite' : 'full';
+    let colony = new Colony({ seed, detail });
+    const records = new QueenRecords(window.localStorage);
+    const sounds = new BeeSounds();
+    let hit = null;                       // an upright surface under the ring, before the wall is opened
+    let placed = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let news = null;                      // { words, until }
+    let paused = false;
+    let showing = null;                   // the card: { kind: 'bee', id } or { kind: 'cell' }
+    let judging = null;                   // the frame gaps after opening: { from, last, gaps }
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** The hole's axes on a wall: across it, plumb up it, and out of it into the room. */
+    function onTheWall(normal) {
+      const axes = wallAxes(normal.toArray(), session.up);
+      const [across, plumb, out] = [axes.across, axes.plumb, axes.out].map((v) => new THREE.Vector3().fromArray(v));
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, plumb, out));
+    }
+
+    /** How large the hole is drawn: its real size where sizes are known, else by how far the wall looks. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.max(0.3, Math.min(3, distance / VIEW_DISTANCE));
+    }
+
+    function aim() {
+      const landing = session.hitTest();
+      const wall = landing && landing.upright ? landing : null;
+      hit = null;
+      if (wall) {
+        hit = {
+          position: new THREE.Vector3().fromArray(wall.position),
+          normal: new THREE.Vector3().fromArray(wall.normal),
+          distance: wall.distance,
+        };
+        setText('aim', session.scaleFrom === 'scene' ? 'A wall' : `A wall, ${wall.distance.toFixed(1)} m away`);
+        const mark = session.scaleFrom === 'scene' ? guessMark : reticle;
+        const other = mark === reticle ? guessMark : reticle;
+        other.visible = false;
+        mark.position.copy(hit.position).addScaledVector(hit.normal, 0.003 * hit.distance);
+        mark.quaternion.copy(onTheWall(hit.normal));
+        mark.scale.setScalar(sizeFor(hit.distance));
+        mark.visible = true;
+      } else {
+        setText('aim', landing ? 'A floor or a table top' : 'Nothing upright yet');
+        reticle.visible = false;
+        guessMark.visible = false;
+      }
+      $('place-btn').disabled = !canPlace();
+    }
+
+    /** The wall opened where the ring is, the colony behind it, held there. */
+    function openWall() {
+      if (placed || !canPlace()) return false;
+      const root = hive.root;
+      root.position.copy(hit.position);
+      root.quaternion.copy(onTheWall(hit.normal));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      reticle.visible = false;
+      guessMark.visible = false;
+      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      sounds.wake();
+      say('The wall is open. The colony is behind it.');
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function closeWall() {
+      placed = false;
+      judging = null;
+      hideCard();
+      hideFound();
+      colony.stopSearch();
+      if (hive) {
+        hive.showQueen(false);
+        growth.stop(hive.root);
+        session.release(hive.root);
+        hive.root.visible = false;
+      }
+      sounds.update(0, { eye: [0, 0, 1], forward: [0, 0, -1], up: [0, 1, 0], open: false });
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      if (guessMark) guessMark.visible = false;
+      closeWall();
+    }
+
+    // ---------------------------------------------------------------- choosing a bee or a cell
+
+    /** A line of sight in the world (arrays or vectors), in the hive's axes. */
+    function inHive(origin, direction) {
+      return hive.lineInHive(new THREE.Vector3(...origin), new THREE.Vector3(...direction));
+    }
+
+    /** What a line of sight meets: a bee, else a cell; and what follows. */
+    function chooseAlong(sight) {
+      if (!placed || !sight) return;
+      const line = inHive(sight.origin, sight.direction);
+      const met = colony.pick(line.origin, line.direction);
+      sounds.wake();
+      if (colony.search && !colony.search.found) {
+        if (met) colony.chosen(met.bee);
+        else tell(`${headset() ? 'Point at a bee' : 'Tap a bee'}: the queen is the longest, with workers in a ring round her.`);
+        return;
+      }
+      hideFound();
+      if (met) {
+        hive.choose(met.bee.id);
+        hive.markCell(null);
+        sounds.play('chosen');
+        showBee(met.bee);
+        return;
+      }
+      const cell = colony.cellAlong(line.origin, line.direction);
+      if (cell) {
+        hive.choose(null);
+        hive.markCell(cell);
+        sounds.play('chosen');
+        showCell(cell);
+        return;
+      }
+      hideCard();
+    }
+
+    function showBee(bee) {
+      const caste = CASTES[bee.caste];
+      showing = { kind: 'bee', id: bee.id };
+      setText('card-title', caste.name);
+      setText('card-doing', doingNow(bee));
+      setText('card-words', caste.tells);
+      const list = $('card-facts');
+      list.replaceChildren(...caste.facts.map((fact) => {
+        const item = document.createElement('li');
+        item.textContent = fact;
+        return item;
+      }));
+      setText('card-aside', 'Shown close up beside the wall, many times her size, turning.');
+      openCard(`${caste.name}. ${doingNow(bee)}`);
+    }
+
+    function doingNow(bee) {
+      if (bee.away) return 'Out foraging, out of sight. She will be back.';
+      return doingWords(bee, colony);
+    }
+
+    function showCell(found) {
+      const words = cellWords(found.cell);
+      showing = { kind: 'cell' };
+      setText('card-title', words.title);
+      setText('card-doing', words.words);
+      setText('card-words', words.fact);
+      $('card-facts').replaceChildren();
+      setText('card-aside', words.extra);
+      openCard(`${words.title}. ${words.words}`);
+    }
+
+    function openCard(spoken) {
+      $('card').hidden = false;
+      $('card-body').scrollTop = 0;
+      say(spoken);
+    }
+
+    function hideCard() {
+      showing = null;
+      $('card').hidden = true;
+      if (hive) {
+        hive.choose(null);
+        hive.markCell(null);
+      }
+    }
+
+    // ---------------------------------------------------------------- finding the queen
+
+    function startSearch() {
+      if (!placed) return;
+      sounds.wake();
+      hideCard();
+      hideFound();
+      hive.showQueen(false);
+      colony.startSearch();
+      showControls();
+    }
+
+    function stopSearch() {
+      colony.stopSearch();
+      hive.showQueen(false);
+      $('clock').hidden = true;
+      say('Stopped looking for the queen.');
+      showControls();
+    }
+
+    function found(seconds, tries) {
+      const noted = records.note(seconds);
+      news = null;
+      hive.showQueen(false);
+      hive.choose(colony.queen.id);
+      $('clock').hidden = true;
+      const time = secondsWords(seconds);
+      setText('found-title', noted.record && noted.previous !== null ? 'Your quickest yet!' : 'There she is!');
+      const others = tries > 1 ? ` ${tries - 1} other ${tries === 2 ? 'bee' : 'bees'} ${headset() ? 'chosen' : 'tapped'} on the way.` : '';
+      setText('found-words', noted.record && noted.previous !== null
+        ? `Found in ${time}, past your best of ${secondsWords(noted.previous)}.${others}`
+        : `Found in ${time}.${noted.record ? '' : ` Your quickest is ${secondsWords(noted.best)}.`}${others}`);
+      $('found-card').hidden = false;
+      say(`Found the queen in ${time}.`);
+      showControls();
+      showWords();
+    }
+
+    function hideFound() {
+      $('found-card').hidden = true;
+    }
+
+    // ---------------------------------------------------------------- what the colony says
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+      say(words);
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function hear(events) {
+      for (const event of events) {
+        switch (event.type) {
+          case 'search':
+            tell(headset() ? 'Find the queen: point at her and pull the trigger when you see her.' : 'Find the queen: tap her when you see her.');
+            break;
+          case 'hint':
+            if (event.level === 1) {
+              tell('She is on the front comb, among the brood: the longest bee, with workers in a ring round her.');
+            } else {
+              hive.showQueen(true);
+              tell('There: she is in the amber ring.');
+            }
+            break;
+          case 'found':
+            sounds.play('found');
+            found(event.seconds, event.tries);
+            break;
+          case 'notQueen':
+            sounds.play('notQueen');
+            tell(event.caste === 'drone' ? 'That is a drone, stout and big-eyed. Keep looking.' : 'That is a worker. Keep looking.');
+            break;
+          case 'piping': {
+            const at = colony.pose(colony.queen).position;
+            sounds.piping(at, event.toots);
+            tell('Hear that? The queen is piping.');
+            break;
+          }
+          case 'emerged':
+            if (!showing && !colony.search) tell('A new bee has just chewed her way out of her cell.');
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
+    // ---------------------------------------------------------------- the hint and the words
+
+    function headset() {
+      return session.can.worldSpace;
+    }
+
+    function playHint() {
+      const now = performance.now();
+      if (news && now < news.until) return news.words;
+      const pointWith = headset() ? 'Point a controller at a bee and pull the trigger' : 'Tap a bee';
+      if (colony.search && !colony.search.found) return headset() ? 'Find the queen: point at her and pull the trigger.' : 'Find the queen: tap her.';
+      if (showing) return '';
+      return `${pointWith} to see her close up, or a cell to see what is in it.`;
+    }
+
+    function placingHint() {
+      if (!hit) return '';
+      return session.scaleFrom === 'scene' ? 'Sized by how far the wall looks, until distances are measured.' : '';
+    }
+
+    function showTheHint() {
+      const words = headset() ? {} : COACHING_WORDS;
+      coaching.options = placed ? { depth: false, words } : { surfaces: 'upright', metres: true, words };
+      const otherwise = headset() ? 'Pull a trigger to open the wall where the ring is.' : 'Open the wall where the ring is.';
+      showHint(coaching.update(), placed ? { aim: playHint() } : { aim: placingHint(), otherwise: hit ? otherwise : headset() ? 'Point a controller at a wall.' : 'Point the camera at a wall with something on it, and take a step to the side.' });
+    }
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      $('play-row').hidden = !placed;
+      const looking = Boolean(colony.search && !colony.search.found);
+      setText('search-btn', looking ? 'Stop looking' : 'Find the queen');
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not opened';
+      if (sizedBy === 'metres') return 'Real size: the hole 40 cm wide';
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: the hole 40 cm wide`;
+      return 'Guessed, by how far the wall looks';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('best', records.best !== null ? `${secondsWords(records.best)}, found ${records.found} ${records.found === 1 ? 'time' : 'times'}` : 'None yet');
+      setText('detail', detail === 'lite' ? `Lighter: ${colony.bees.length} bees, the cells drawn flat` : `Full: ${colony.bees.length} bees`);
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+    }
+
+    function showColony() {
+      const state = colony.state();
+      setText('bees', String(placed ? state.flying : 0));
+      if (colony.search && !colony.search.found) {
+        const s = Math.floor(colony.search.elapsed);
+        const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        setText('queen', clock);
+        setText('clock', clock);
+        $('clock').hidden = false;
+      } else {
+        setText('queen', records.best !== null ? `Best ${secondsWords(records.best)}` : 'Not yet');
+        $('clock').hidden = true;
+      }
+      if (placed) {
+        setText('colony', `${state.queens} queen, ${state.workers} workers and ${state.drones} drones: ${state.onCombs} on the combs, ${state.flying} flying, ${state.away} out of sight foraging`);
+        setText('dance', state.dancer.job === 'dance' ? `A forager dancing: ${state.dancer.words}` : 'No one dancing just now');
+      }
+    }
+
+    /** The card of the bee shown says what she is doing now. */
+    function refreshCard() {
+      if (!showing || showing.kind !== 'bee') return;
+      const bee = colony.byId(showing.id);
+      if (bee) setText('card-doing', doingNow(bee));
+    }
+
+    // ---------------------------------------------------------------- lighter drawing
+
+    function lighten(keep) {
+      if (detail === 'lite') return;
+      detail = 'lite';
+      colony.lighten();
+      hive.setDetail('lite');
+      if (showing && showing.kind === 'bee' && !colony.byId(showing.id)) hideCard();
+      if (keep) {
+        try {
+          window.localStorage.setItem(DETAIL_KEY, 'lite');
+        } catch {
+          // Kept for this visit only.
+        }
+      }
+      showWords();
+    }
+
+    /** Back to full detail: a new colony from the same seed, its combs made afresh (their programs are compiled already). */
+    function inFull() {
+      if (detail === 'full') return;
+      detail = 'full';
+      try {
+        window.localStorage.setItem(DETAIL_KEY, 'full');
+      } catch {
+        // Kept for this visit only.
+      }
+      const search = colony.search;
+      colony = new Colony({ seed, detail });
+      hive.setDetail('full');
+      hive.makeCombs(colony);
+      hideCard();
+      if (search && !search.found) colony.startSearch();
+      showWords();
+    }
+
+    /** Between 0.6 and 3.6 s after opening: a typical frame over 45 ms draws the colony lighter from then on. */
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) lighten(true);
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    const eyeForward = () => new THREE.Vector3();
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+      }
+
+      if (placed) {
+        judge(now);
+        // Nothing moves while the hole is out of its place or the tracking is lost.
+        paused = !session.located(hive.root) || session.tracking === 'lost';
+        const eye = hive.eyeIn(camera);
+        const unit = sizedBy === 'scene' ? 1 : hive.root.scale.x;
+        if (!paused) colony.step(delta, { eye, unit });
+        hear(colony.take());
+        hive.update(paused ? 0 : delta, colony, camera);
+        // The listener in the hive's axes: where the eye is, which way it looks, and its up.
+        const inverse = new THREE.Matrix4().copy(hive.root.matrixWorld).invert();
+        const look = camera.getWorldDirection(eyeForward()).transformDirection(inverse);
+        const top = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).transformDirection(inverse);
+        const flyers = [];
+        for (const bee of colony.bees) if (bee.flight && bee.flight.pose) flyers.push({ id: bee.id, caste: bee.caste, position: bee.flight.pose.position });
+        sounds.update(delta, { eye, forward: look.toArray(), up: top.toArray(), open: !paused, flyers });
+        if (Boolean(colony.search && !colony.search.found) !== ($('search-btn').textContent === 'Stop looking')) showControls();
+      }
+
+      if (tracked) showTheHint();
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showColony();
+      refreshCard();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made as they play' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- presses
+
+    /** A tap on the view chooses what it lands on; a drag is left alone (the made-up room's view turns with it). */
+    function wireTaps() {
+      const stage = session.stage;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        press = isThePages(event.target) || !event.isPrimary ? null : { x: event.clientX, y: event.clientY, at: performance.now(), id: event.pointerId, placed };
+      });
+      stage.addEventListener('pointerup', (event) => {
+        const was = press;
+        press = null;
+        if (!was || was.id !== event.pointerId || !was.placed || !placed || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), performance.now() - was.at)) return;
+        const rect = stage.getBoundingClientRect();
+        chooseAlong(session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height));
+      });
+    }
+
+    const ready = prepareSession({
+      capture: true, stencil: true, far: 60, phoneHeight: PHONE_HEIGHT, room: false,
+    }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      renderer.localClippingEnabled = true;
+      wireCapture(session, { dock: $('dock') });
+
+      hive = new BeeHive(THREE, { detail });
+      scene.add(hive.root);
+      growth = new Growth(session);
+      reticle = holeMark(THREE);
+      guessMark = holeMark(THREE, { dashed: true });
+      reticle.visible = false;
+      guessMark.visible = false;
+      scene.add(reticle, guessMark);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || session.scaleFrom === 'scene') return;
+        growth.to(hive.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // A tap on the view where the page is not shown over it, a click in the
+      // made-up room, or a headset's trigger opens the wall; on a headset the
+      // trigger then chooses along the controller's ray.
+      session.onSelect(() => {
+        if (!placed) {
+          openWall();
+          return;
+        }
+        // A headset chooses along the controller's ray; a phone whose page is
+        // not shown over the view (its taps never reach the stage) along the
+        // middle of the view.
+        if (headset()) {
+          const ray = session.pointer();
+          if (ray) chooseAlong(ray);
+        } else if (!session.can.overlay) {
+          chooseAlong(session.lineOfSight(0.5, 0.5));
+        }
+      });
+      wireTaps();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get colony() { return colony; },
+        get hive() { return hive; },
+        records,
+        sounds,
+        openWall,
+        closeWall,
+        startSearch,
+        chooseAlong,
+        lighten: () => lighten(false),
+        inFull,
+        /** A point of the hive in the world, as it stands now. */
+        hivePoint: (local) => {
+          hive.root.updateMatrixWorld(true);
+          return hive.toWorld(local).toArray();
+        },
+        beesNow: () => ({
+          placed,
+          ready: canPlace(),
+          sizedBy,
+          detail,
+          holds: placed && session.holds(hive.root),
+          located: placed && session.located(hive.root),
+          root: hive.root.position.toArray(),
+          rotation: hive.root.quaternion.toArray(),
+          scale: hive.root.scale.x,
+          ring: reticle.visible ? reticle.position.toArray() : guessMark.visible ? guessMark.position.toArray() : null,
+          guessed: guessMark.visible,
+          paused,
+          card: $('card').hidden ? null : { kind: showing && showing.kind, title: $('card-title').textContent },
+          found: $('found-card').hidden ? null : $('found-words').textContent,
+          drawn: hive.state(),
+          colony: colony.state(),
+          best: records.best,
+          sound: { on: sounds.on, ready: sounds.ready, voices: sounds.voices.length, hum: Boolean(sounds.hum) },
+        }),
+      }));
+
+      // Everything the hive draws made and compiled behind the start screen,
+      // so that opening the wall does not stand the page still.
+      const warmUp = () => {
+        try {
+          hive.warmUp(renderer, scene, camera, colony);
+        } catch (err) {
+          console.warn('The bees could not be made ready ahead:', err);
+        }
+      };
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        hive.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      showWords();
+      return prepared;
+    });
+
+    drawThree($('start-bees'));
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+
+    $('place-btn').addEventListener('click', openWall);
+    $('search-btn').addEventListener('click', () => (colony.search && !colony.search.found ? stopSearch() : startSearch()));
+    $('again-btn').addEventListener('click', startSearch);
+    $('found-close').addEventListener('click', () => {
+      hideFound();
+      hive.choose(null);
+      $('search-btn').focus();
+    });
+    $('card-close').addEventListener('click', () => {
+      hideCard();
+      $('search-btn').focus();
+    });
+    $('move-btn').addEventListener('click', () => {
+      closeWall();
+      say('The wall is closed again. Open it where the ring is.');
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+    $('detail-btn').addEventListener('click', () => {
+      if (detail === 'full') lighten(true);
+      else inFull();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!$('card').hidden) {
+        event.preventDefault();
+        hideCard();
+        $('search-btn').focus();
+      } else if (!$('found-card').hidden) {
+        event.preventDefault();
+        hideFound();
+        $('search-btn').focus();
+      }
+    });
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+</script>

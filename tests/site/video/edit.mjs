@@ -102,6 +102,33 @@ function kiteIns() {
 }
 const KITE = kiteIns();
 
+/**
+ * Where the bees' shots begin in their clips (shots-room.mjs notes in
+ * shots/bees-life.json when the forager passed nearest the camera, and in
+ * shots/bees-queen.json when the card said she was found): the forager
+ * past the camera on 6.2 s, where the music's buzz flies by, two seconds
+ * into the shot from 4 s; the queen found on 10 s, the downbeat of the
+ * page's chime, two seconds into the shot from 8 s.
+ */
+function beesIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const read = (name) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  const at = (seconds) => Math.max(0, Math.round(seconds * 30) / 30);
+  const life = read('bees-life');
+  const queen = read('bees-queen');
+  return {
+    life: Number.isFinite(life.passedAt) ? at(life.passedAt - 2.2) : 0.5,
+    queen: Number.isFinite(queen.foundAt) ? at(queen.foundAt - 2) : 0,
+  };
+}
+const BEES = beesIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -442,6 +469,57 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * The bees' own video (2026-12-21; made as the kite's was: upright, 30 s,
+   * a theme of its own, the bees first and QUAR last, and the card ending on
+   * the demo's own address). Filmed in the made-up room. Its music is the
+   * bees' theme (music/bees.js, `music/render.mjs --theme bees`), 120 beats
+   * a minute: a bar is 2 s. The wall opened on the third beat (1 s), with
+   * plaster crunching and the colony's hum swelling in; a forager out past
+   * the camera at 6.2 s with her buzz (`BEES.life`); the search begun at
+   * 8 s with the woodblock ticking, the queen tapped and found on the
+   * downbeat of bar 6 (10 s), where the page's chime rings and the beat
+   * comes in (`BEES.queen`); a drone tapped at 12.5 s with the page's tick
+   * and his deeper buzz; foragers out past the camera from 16.3 to 18.7 s;
+   * the end card on the arrival, bar 13 (24 s).
+   */
+  bees: {
+    name: 'bees',
+    file: 'bees',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'bees-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'bees-open', in: 0 }], tag: ROOM, what: 'The outline of a hole on the wall, opened on the third beat: the comb and the colony behind the plaster; the view comes in close' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'bees-life', in: BEES.life, y: 120 }], tag: ROOM, what: 'Into the hole: the front comb, its cells and the bees on it; a forager flies out past the camera' },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'bees-queen', in: BEES.queen, y: 360 }], wordsAt: 'top', tag: ROOM, what: 'Find the queen: the view looks over the brood to her, a finger taps her on the downbeat at 10 s, and she is shown close up' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'bees-drone', in: 0, y: 360 }], wordsAt: 'top', tag: ROOM, what: 'A drone tapped on the second beat, and shown close up, turning' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'bees-out', in: 2.5, y: 120 }], tag: ROOM, what: 'Foragers flying out of the hole past the camera, one after another' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Bees in your wall.' },
+      { start: 4, end: 8, text: 'A wild colony behind the plaster.' },
+      { start: 8, end: 10, text: 'Can you find the queen?' },
+      { start: 10, end: 12, text: 'There she is.' },
+      { start: 12, end: 16, text: 'Tap any bee for a close-up.' },
+      { start: 16, end: 20, text: 'Foragers fly out past you.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Open a wall in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/bee-hive.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -464,6 +542,7 @@ GEOMETRY.skidway = GEOMETRY.vertical;
 GEOMETRY.icewell = GEOMETRY.vertical;
 GEOMETRY.feltway = GEOMETRY.vertical;
 GEOMETRY.kite = GEOMETRY.vertical;
+GEOMETRY.bees = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

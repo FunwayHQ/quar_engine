@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Leave a note here", "description": "Notes left at places in AR in the phone's browser: kept on the phone with their place on the map, they stand there again when you come back, and an arrow shows the way.", "url": "https://engine.quar.pro/notes-here.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=fa2eb6cee3">
+  <link rel="stylesheet" href="assets/quar.css?v=f2fa16d86d">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -272,7 +272,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=fa2eb6cee3" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f2fa16d86d" } }
   </script>
 
   <script type="module">
@@ -280,9 +280,9 @@
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
       landingOn, GuessedFloor, levelLabel,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
-    } from './assets/quar-demo.js?v=fa2eb6cee3';
-    import { NoteCard, NOTE_COLOURS, WayArrow, agoWords, fontsReady, PlacesSounds } from './assets/quar-places.js?v=fa2eb6cee3';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=fa2eb6cee3';
+    } from './assets/quar-demo.js?v=f2fa16d86d';
+    import { NoteCard, NOTE_COLOURS, WayArrow, agoWords, fontsReady, PlacesSounds } from './assets/quar-places.js?v=f2fa16d86d';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=f2fa16d86d';
 
     const KEPT_KEY = 'quar-notes-here';
     /** At most this many notes are kept: the oldest go first. */

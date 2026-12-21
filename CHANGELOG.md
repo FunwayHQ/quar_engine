@@ -207,6 +207,57 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Bees in your wall** (2026-12-21; the user's words: "the wild bees
+  hive on a wall, with all the 3 bee types that is possible to see
+  inside: the queen, the worker bee, the male bee", then "I want bees to
+  bzzzz sound as well"; their choices: inside the wall, a close-up of a
+  bee tapped, finding the queen, life in the comb, bees out into the
+  room, and no tutorial; `bee-hive.html`, `quar-bees.js` (the drawing and
+  the sounds, 83 KB, 24 KB gzipped), `quar-bees-life.js` (the colony's
+  rules, no Three.js, 68 KB, 20 KB gzipped)). On the AR session, a hole
+  is opened where the ring lands on a wall (upright surfaces only),
+  plumb, at its real size (40 by 52 cm) where sizes are known and by how
+  far the wall looks until then, growing into its real size once they
+  are. **Behind it, drawn only through the hole by the stencil buffer**
+  (the hole's own shape, flat on the wall's face, marks it), the cavity
+  between two studs, the plaster's broken edge and laths, and three wild
+  combs hanging side by side with their cells: brood in the middle
+  (eggs, larvae of each age, capped cells, bees emerging), pollen of
+  several colours round it, nectar and capped honey above, and bigger
+  drone cells at the edges. **The colony** (`Colony`, seeded): the queen
+  walking the brood and laying, with eight workers in a ring round her;
+  about 400 workers who nurse, build, fan, store, follow dances and
+  dance (the waggle dance's angle and length, read out as how far and
+  which way from the sun the food is); 26 drones; chains of bees
+  hanging between the combs; foragers who fly out through the hole past
+  the person into the room and come home with pollen on their legs,
+  drawn twice, cut at the wall's face. Each kind at its true size (the
+  queen 20 mm, a worker 13, a drone 16) with its own shape (the queen's
+  long abdomen and short wings, the drone's blunt body and eyes that
+  meet). **A tap** on a bee (along the line of sight through it, the
+  queen counted a little nearer) shows her card (what tells her kind
+  apart, what she is doing now, five facts) and a large close-up of her,
+  turning, in the upper middle of the view; on a cell, what is in it.
+  **Find the queen**: a clock, a hint at 20 s, an amber ring round her
+  at 40 s, each other bee tapped counted, the best time kept as
+  `quar-bees-best`. **Sounds** (`BeeSounds`, Web Audio, made as they
+  play, from the first tap; a switch under "More"): the colony's hum
+  louder with the wall open and nearer, each forager's buzz placed where
+  she flies, a drone's deeper one, the queen's piping now and then, and
+  chimes. The page's frames are judged 0.6 to 3.6 s after opening, and
+  a typical one over 45 ms draws it lighter (235 bees, the cells flat;
+  `quar-bees-detail`, `?detail=full|lite`, a switch under "More"); every
+  part is made and its program compiled on the start screen, so that
+  opening the wall compiles nothing (0.4 ms for the press). On
+  a headset a trigger opens the wall where a controller points, then
+  chooses a bee along its ray. `window.quarDemo.beesNow()` for the
+  tests. Not tried on a phone or a headset, and the page says so. Site
+  tests (the describe block "bees in your wall"): the rules in the page,
+  the made-up room (opened at the ring, a worker, a drone, the queen and
+  a cell tapped, the close-up above the card, the queen found with both
+  hints, foragers in the room, held while walking, the sound and the
+  lighter drawing, Move, the best kept), seven phone sizes with axe, the
+  engine, IWER as a phone and as a headset.
 - **A kite in the real sky** (2026-12-21; the user's choices: steered by
   rolling the phone, snagged on real trees, gusts and a shifting wind,
   three kites to choose, records kept, sounds, and no tutorial;

@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -9881,6 +9881,594 @@ test.describe('the kite in the real sky', () => {
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await kiteNow(page)).phase).toBe('ready');
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('bees in your wall', () => {
+  // One pixel per pixel: the processor draws the comb's cells and 400 bees.
+  test.use({ deviceScaleFactor: 1 });
+
+  const beesNow = (page) => page.evaluate(() => window.quarDemo.beesNow());
+  /** Standing 1.2 m from the made-up room's wall ahead, to one side of the table, looking straight at it. */
+  const AT_THE_WALL = [[1.4, 0, -3.3], [1.4, 0, -4.5]];
+  /**
+   * The colony held still (`still` true) or let go on: a busy machine draws
+   * frame after frame while a test's round trips wait, and a bee walks on
+   * from where the test found her.
+   */
+  const holdStill = (page, still) => page.evaluate((still) => {
+    const colony = window.quarDemo.colony;
+    if (still) colony.step = () => {};
+    else delete colony.step;
+  }, still);
+  /** The hive's axes in the world: across the wall, plumb up it, and out of it. */
+  const hiveAxes = (page) => page.evaluate(() => {
+    const { hive, THREE } = window.quarDemo;
+    const q = hive.root.quaternion;
+    return {
+      across: new THREE.Vector3(1, 0, 0).applyQuaternion(q).toArray(),
+      plumb: new THREE.Vector3(0, 1, 0).applyQuaternion(q).toArray(),
+      out: new THREE.Vector3(0, 0, 1).applyQuaternion(q).toArray(),
+    };
+  });
+  /**
+   * Where a bee of `caste` on the combs is seen on the page, in CSS pixels,
+   * one seen through the hole that a tap there would choose, with nothing of
+   * the page over her: `{ x, y, id }`, or null.
+   */
+  const beeOnPage = (page, caste) => page.evaluate((caste) => {
+    const { colony, hive, session, THREE } = window.quarDemo;
+    const rect = session.stage.getBoundingClientRect();
+    const eye = hive.eyeIn(window.quarDemo.camera);
+    for (const bee of colony.bees) {
+      if (bee.caste !== caste || bee.flight || bee.away) continue;
+      const pose = colony.pose(bee);
+      if (!pose || !colony.seen(pose.position, eye)) continue;
+      const seen = session.seenAt(hive.toWorld(pose.position).toArray());
+      if (!seen || seen[0] < 0.1 || seen[0] > 0.9 || seen[1] < 0.1 || seen[1] > 0.9) continue;
+      const x = rect.left + seen[0] * rect.width;
+      const y = rect.top + seen[1] * rect.height;
+      const under = document.elementFromPoint(x, y);
+      if (!under || under.closest('button, .card, .found-card, .readout, .hint, .actions, .dock, .clock')) continue;
+      const sight = session.lineOfSight(seen[0], seen[1]);
+      const line = hive.lineInHive(new THREE.Vector3(...sight.origin), new THREE.Vector3(...sight.direction));
+      const met = colony.pick(line.origin, line.direction);
+      if (met && met.bee.id === bee.id) return { x, y, id: bee.id };
+    }
+    return null;
+  }, caste);
+  /** A point of the page over a cell of the comb, with no bee near it and nothing of the page over it: `{ x, y }`, or null. */
+  const cellOnPage = (page) => page.evaluate(() => {
+    const { colony, hive, session, THREE } = window.quarDemo;
+    const rect = session.stage.getBoundingClientRect();
+    for (let fy = 0.3; fy <= 0.7; fy += 0.02) {
+      for (let fx = 0.3; fx <= 0.7; fx += 0.02) {
+        const x = rect.left + fx * rect.width;
+        const y = rect.top + fy * rect.height;
+        const under = document.elementFromPoint(x, y);
+        if (!under || under.closest('button, .card, .found-card, .readout, .hint, .actions, .dock, .clock')) continue;
+        const sight = session.lineOfSight(fx, fy);
+        const line = hive.lineInHive(new THREE.Vector3(...sight.origin), new THREE.Vector3(...sight.direction));
+        if (colony.pick(line.origin, line.direction)) continue;
+        if (colony.cellAlong(line.origin, line.direction)) return { x, y };
+      }
+    }
+    return null;
+  });
+  /** Where the close-up is seen on the stage, 0 to 1 across and down. */
+  const closeUpSeen = (page) => page.evaluate(() => {
+    const { hive, session } = window.quarDemo;
+    const at = hive.state().closeUp;
+    return at && session.seenAt(hive.toWorld(at.position).toArray());
+  });
+
+  test('the rules in the page: a colony of one queen, workers and drones; a bee and a cell picked along a line; the queen found with hints on the way; the best kept', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const life = await import('./assets/quar-bees-life.js');
+      const colony = new life.Colony({ seed: 3 });
+      const state = colony.state();
+      const eye = [0, 0, 1];
+      const near = [0, 0, 0.35];
+      const queen = colony.pose(colony.queen).position;
+      const toQueen = queen.map((v, i) => v - eye[i]);
+      const picked = colony.pick(eye, toQueen);
+      // From 35 cm, a line through the hole to a comb that meets no bee: a cell.
+      let cell = null;
+      for (let x = -0.15; x <= 0.15 && !cell; x += 0.005) {
+        for (let y = -0.2; y <= 0.2 && !cell; y += 0.005) {
+          const direction = [x - near[0], y - near[1], -0.05 - near[2]];
+          if (!colony.pick(near, direction)) cell = colony.cellAlong(near, direction);
+        }
+      }
+      // The search: hints at 20 and 40 s, a worker tapped, then the queen.
+      colony.startSearch();
+      const events = [];
+      for (let i = 0; i < 60 * 45; i += 1) {
+        colony.step(1 / 60, { eye, unit: 1 });
+        events.push(...colony.take());
+      }
+      const worker = colony.bees.find((bee) => bee.caste === 'worker');
+      const notQueen = colony.chosen(worker);
+      const found = colony.chosen(colony.queen);
+      events.push(...colony.take());
+      // Foragers out and home over two minutes.
+      const flown = new Set();
+      for (let i = 0; i < 60 * 120; i += 1) {
+        colony.step(1 / 60, { eye, unit: 1 });
+        for (const event of colony.take()) flown.add(event.type);
+      }
+      const store = new Map();
+      const storage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) };
+      const records = new life.QueenRecords(storage);
+      const first = records.note(31.26);
+      const slower = records.note(40);
+      const quicker = records.note(12.04);
+      const again = new life.QueenRecords(storage).best;
+      const broken = new life.QueenRecords({ getItem: () => '{not json', setItem: () => { throw new Error('full'); } });
+      return {
+        state,
+        picked: picked && picked.bee.caste,
+        cell: cell && { comb: cell.comb, content: cell.cell.content, words: life.cellWords(cell.cell).title },
+        hints: events.filter((event) => event.type === 'hint').map((event) => event.level),
+        notQueen,
+        found,
+        foundEvent: events.find((event) => event.type === 'found'),
+        flown: [...flown],
+        first, slower, quicker, again,
+        broken: broken.best,
+        seconds: [life.secondsWords(12.04), life.secondsWords(75)],
+        castes: Object.keys(life.CASTES),
+        lengths: Object.values(life.CASTES).map((caste) => caste.length),
+      };
+    });
+    console.log(`the colony: ${result.state.queens} queen, ${result.state.workers} workers, ${result.state.drones} drones; ${JSON.stringify(result.flown)}`);
+    expect(result.state.queens).toBe(1);
+    expect(result.state.workers).toBeGreaterThan(300);
+    expect(result.state.drones).toBeGreaterThan(10);
+    expect(result.state.drones).toBeLessThan(result.state.workers / 5);
+    expect(result.castes).toEqual(['queen', 'worker', 'drone']);
+    // Each kind its true size: the queen the longest, the worker the shortest.
+    const [queen, worker, drone] = result.lengths;
+    expect(queen).toBeGreaterThan(drone);
+    expect(drone).toBeGreaterThan(worker);
+    expect(worker).toBeGreaterThan(0.011);
+    expect(queen).toBeLessThan(0.022);
+    expect(result.picked).toBe('queen');
+    expect(result.cell).not.toBeNull();
+    expect(result.cell.words.length).toBeGreaterThan(0);
+    expect(result.hints).toEqual([1, 2]);
+    expect(result.notQueen).toEqual({ found: false, caste: 'worker' });
+    expect(result.found.found).toBe(true);
+    expect(result.found.seconds).toBeGreaterThan(44.9);
+    expect(result.foundEvent).toMatchObject({ type: 'found', tries: 2 });
+    for (const type of ['out', 'back']) expect(result.flown).toContain(type);
+    expect(result.first).toEqual({ record: true, previous: null, best: 31.3 });
+    expect(result.slower).toEqual({ record: false, previous: 31.3, best: 31.3 });
+    expect(result.quicker).toEqual({ record: true, previous: 31.3, best: 12 });
+    expect(result.again).toBe(12);
+    expect(result.broken).toBeNull();
+    expect(result.seconds).toEqual(['12.0 s', '1 min 15 s']);
+  });
+
+  test('in the made-up room: the wall opened where the ring is at its real size, the colony drawn behind it; a worker, a drone, the queen and a cell tapped, the close-up above the card; the queen found with hints; foragers out into the room; held while walking; the sound and the lighter drawing switched; moved; the best kept', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    // In full detail, as asked: the processor draws slowly enough for the page to choose the lighter drawing by itself.
+    await page.goto('/bee-hive.html?tracking=preview&seed=3&detail=full');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+
+    // Looking down at the floor: nothing upright, nowhere to open.
+    await setPreviewView(page, [1.4, 0, -3.3], [1.4, -1.5, -3.0]);
+    await page.waitForTimeout(800);
+    expect((await beesNow(page)).ring).toBeNull();
+    await expect(page.locator('#place-btn')).toBeDisabled();
+
+    // At the wall: the ring on it, 1.2 m away.
+    await setPreviewView(page, ...AT_THE_WALL);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('.readout-more');
+    await expect(page.locator('#aim')).toHaveText('A wall, 1.2 m away');
+    await page.click('.readout-more');
+    await page.click('#place-btn');
+    await expect(page.locator('#play-row')).toBeVisible();
+    const opened = await beesNow(page);
+    expect(opened.placed).toBe(true);
+    expect(opened.holds).toBe(true);
+    expect(opened.located).toBe(true);
+    expect(opened.scale).toBe(1);
+    expect(opened.sizedBy).toBe('metres');
+    expect(opened.root[0]).toBeCloseTo(1.4, 5);
+    expect(opened.root[1]).toBeCloseTo(0, 5);
+    expect(opened.root[2]).toBeCloseTo(-4.5, 2);
+    const axes = await hiveAxes(page);
+    expect(axes.out[2]).toBeGreaterThan(0.9999);
+    expect(axes.plumb[1]).toBeGreaterThan(0.9999);
+    await expect(page.locator('#hint')).toHaveText(/^Tap a bee to see her close up, or a cell to see what is in it\.$/, { timeout: 10_000 });
+    await expect.poll(async () => (await beesNow(page)).drawn.drawn.queens).toBe(1);
+    const drawn = (await beesNow(page)).drawn.drawn;
+    expect(drawn.workers).toBeGreaterThan(300);
+    expect(drawn.drones).toBeGreaterThan(10);
+    expect(drawn.inside).toBeGreaterThan(400);
+    await page.screenshot({ path: testInfo.outputPath('bees-preview-opened.png') });
+
+    // A worker tapped: her card, and her close-up in the upper middle of the view, above the card.
+    await holdStill(page, true);
+    const worker = await beeOnPage(page, 'worker');
+    expect(worker).not.toBeNull();
+    await page.mouse.click(worker.x, worker.y);
+    await expect(page.locator('#card')).toBeVisible();
+    await expect(page.locator('#card-title')).toHaveText('A worker');
+    await expect(page.locator('#card-facts li')).toHaveCount(5);
+    expect((await beesNow(page)).drawn.chosen).toBe(worker.id);
+    await holdStill(page, false);
+    await expect.poll(() => closeUpSeen(page)).not.toBeNull();
+    const seen = await closeUpSeen(page);
+    const stage = await page.locator('#stage').boundingBox();
+    const card = await page.locator('#card').boundingBox();
+    expect(seen[0]).toBeGreaterThan(0.3);
+    expect(seen[0]).toBeLessThan(0.7);
+    expect(stage.y + seen[1] * stage.height).toBeLessThan(card.y - 40);
+    expect(seen[1]).toBeGreaterThan(0.1);
+    await page.screenshot({ path: testInfo.outputPath('bees-preview-worker.png') });
+    // Escape closes the card, and the focus goes to the game's first button.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#card')).toBeHidden();
+    await expect(page.locator('#search-btn')).toBeFocused();
+
+    // A drone and the queen.
+    for (const [caste, title] of [['drone', 'A drone'], ['queen', 'The queen']]) {
+      await holdStill(page, true);
+      const bee = await beeOnPage(page, caste);
+      expect(bee, caste).not.toBeNull();
+      await page.mouse.click(bee.x, bee.y);
+      await expect(page.locator('#card-title')).toHaveText(title);
+      expect((await beesNow(page)).drawn.chosen).toBe(bee.id);
+      await holdStill(page, false);
+    }
+    await page.click('#card-close');
+    await expect(page.locator('#card')).toBeHidden();
+
+    // Close to the hole, a cell with no bee near it: what is in it.
+    await setPreviewView(page, [1.4, 0, -4.1], [1.4, 0, -4.5]);
+    await holdStill(page, true);
+    const cell = await cellOnPage(page);
+    expect(cell).not.toBeNull();
+    await page.mouse.click(cell.x, cell.y);
+    await expect(page.locator('#card')).toBeVisible();
+    const looked = await beesNow(page);
+    expect(looked.card.kind).toBe('cell');
+    expect(looked.drawn.cell).not.toBeNull();
+    expect(looked.drawn.chosen).toBeNull();
+    await holdStill(page, false);
+    await page.click('#card-close');
+    await setPreviewView(page, ...AT_THE_WALL);
+
+    // Find the queen: the clock runs, a worker tapped on the way, hints at 20 and 40 s, then she is tapped.
+    await page.click('#search-btn');
+    await expect(page.locator('#search-btn')).toHaveText('Stop looking');
+    await expect(page.locator('#clock')).toBeVisible();
+    await expect(page.locator('#hint')).toHaveText('Find the queen: tap her when you see her.');
+    await holdStill(page, true);
+    const onTheWay = await beeOnPage(page, 'worker');
+    await page.mouse.click(onTheWay.x, onTheWay.y);
+    await expect(page.locator('#hint')).toHaveText('That is a worker. Keep looking.');
+    await holdStill(page, false);
+    await page.evaluate(() => { window.quarDemo.colony.search.elapsed = 20.5; });
+    await expect(page.locator('#hint')).toHaveText(/^She is on the front comb/, { timeout: 10_000 });
+    await page.evaluate(() => { window.quarDemo.colony.search.elapsed = 40.5; });
+    await expect.poll(async () => (await beesNow(page)).drawn.hint, { timeout: 10_000 }).toBe('queen');
+    await expect(page.locator('#queen')).toHaveText(/^0:4\d$/);
+    await holdStill(page, true);
+    const queen = await beeOnPage(page, 'queen');
+    await page.mouse.click(queen.x, queen.y);
+    await expect(page.locator('#found-card')).toBeVisible();
+    await expect(page.locator('#found-title')).toHaveText('There she is!');
+    await expect(page.locator('#found-words')).toHaveText(/^Found in 4\d\.\d s\. 1 other bee tapped on the way\.$/);
+    const best = (await beesNow(page)).best;
+    expect(best).toBeGreaterThan(40);
+    await expect(page.locator('#queen')).toHaveText(`Best ${best.toFixed(1)} s`);
+    expect(JSON.parse(await page.evaluate(() => window.localStorage.getItem('quar-bees-best'))).best).toBe(best);
+    await holdStill(page, false);
+    await page.screenshot({ path: testInfo.outputPath('bees-preview-found.png') });
+    // Look again: the clock from nought, then stopped.
+    await page.click('#again-btn');
+    await expect(page.locator('#found-card')).toBeHidden();
+    await expect(page.locator('#search-btn')).toHaveText('Stop looking');
+    await page.click('#search-btn');
+    await expect(page.locator('#search-btn')).toHaveText('Find the queen');
+    await expect(page.locator('#clock')).toBeHidden();
+
+    // Foragers fly out past the wall's face into the room, drawn there.
+    await expect.poll(async () => (await beesNow(page)).drawn.drawn.room, { timeout: 90_000 }).toBeGreaterThan(0);
+    await expect(page.locator('#bees')).not.toHaveText('0');
+
+    // Walking to one side: the hole stays where it was opened.
+    await setPreviewView(page, [0.7, 0.2, -3.7], [1.4, 0, -4.5]);
+    await page.waitForTimeout(500);
+    const walked = await beesNow(page);
+    expect(Math.max(...walked.root.map((v, i) => Math.abs(v - opened.root[i])))).toBeLessThan(1e-6);
+    expect(walked.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('bees-preview-aside.png') });
+
+    // The sound off and on, and the lighter drawing and back, under More.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    expect((await beesNow(page)).sound.on).toBe(false);
+    await page.click('#sound-btn');
+    expect((await beesNow(page)).sound.on).toBe(true);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText(/^Lighter: \d+ bees/);
+    expect((await beesNow(page)).detail).toBe('lite');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-bees-detail'))).toBe('lite');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText(/^Full: \d+ bees/);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('.readout-more');
+
+    // Moved: the wall closed again, the ring back.
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    const closed = await beesNow(page);
+    expect(closed.placed).toBe(false);
+    expect(closed.drawn.shown).toBe(false);
+
+    // After a reload, the best time is kept.
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#queen')).toHaveText(`Best ${best.toFixed(1)} s`);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons and the cards on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, before opening, opened, with a bee\'s card and with the queen found', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems } = watch(page);
+    await page.goto('/bee-hive.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_WALL);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        cards: ['card', 'found-card', 'clock'].map((id) => [id, box($(id))]).filter(([, at]) => at),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, cards, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          for (const [id, at] of cards) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`bees-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_WALL);
+    };
+    await checkAll('opening', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('opened', ['search-btn', 'move-btn']);
+    // Over 3.6 s after opening the page has judged its frames: on the
+    // processor here it may have chosen the lighter drawing, and kept that.
+    await page.waitForTimeout(4000);
+    const chosen = (await beesNow(page)).detail;
+    console.log(`bees: the page chose to draw in ${chosen} detail`);
+    if (chosen === 'lite') expect(await page.evaluate(() => window.localStorage.getItem('quar-bees-detail'))).toBe('lite');
+    await holdStill(page, true);
+    await page.evaluate(() => {
+      const { colony } = window.quarDemo;
+      const worker = colony.bees.find((bee) => bee.caste === 'worker' && !bee.flight && !bee.away);
+      const { hive, THREE, camera } = window.quarDemo;
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      const at = hive.toWorld(colony.pose(worker).position);
+      window.quarDemo.chooseAlong({ origin: eye.toArray(), direction: at.sub(eye).normalize().toArray() });
+    });
+    await holdStill(page, false);
+    await expect(page.locator('#card')).toBeVisible();
+    await checkAll('a bee\'s card', ['card-close', 'search-btn', 'move-btn']);
+    await page.click('#card-close');
+    await page.click('#search-btn');
+    await page.evaluate(() => window.quarDemo.colony.chosen(window.quarDemo.colony.queen));
+    await expect(page.locator('#found-card')).toBeVisible();
+    await checkAll('the queen found', ['again-btn', 'found-close', 'search-btn', 'move-btn']);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing to open until a wall is found; then opened plumb on it, facing out of it, sized by how far it is or by the phone\'s height; a bee chosen', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/bee-hive.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+
+    // Once the camera has travelled a little, the engine finds the wall.
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    const hit = await page.evaluate(() => window.quarDemo.session.hitTest());
+    expect(hit.upright).toBe(true);
+    await page.click('#place-btn');
+    const opened = await beesNow(page);
+    expect(opened.placed).toBe(true);
+    expect(opened.holds).toBe(true);
+    const axes = await hiveAxes(page);
+    const level = Math.hypot(hit.normal[0], hit.normal[2]);
+    expect((axes.out[0] * hit.normal[0] + axes.out[2] * hit.normal[2]) / level).toBeGreaterThan(0.999);
+    expect(axes.plumb[1]).toBeGreaterThan(0.9999);
+    if (opened.sizedBy === 'scene') expect(opened.scale).toBeCloseTo(Math.min(3, Math.max(0.3, hit.distance / 1.2)), 1);
+    else expect(opened.scale).toBe(1);
+    await expect.poll(async () => (await beesNow(page)).drawn.drawn.queens).toBe(1);
+
+    // The queen chosen along a line of sight from where the camera is.
+    await holdStill(page, true);
+    await page.evaluate(() => {
+      const { colony, hive, THREE, camera } = window.quarDemo;
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      const at = hive.toWorld(colony.pose(colony.queen).position);
+      window.quarDemo.chooseAlong({ origin: eye.toArray(), direction: at.sub(eye).normalize().toArray() });
+    });
+    await expect(page.locator('#card-title')).toHaveText('The queen');
+    await holdStill(page, false);
+    console.log(`bees on the engine: sized by ${opened.sizedBy} at ${opened.scale.toFixed(3)}, the wall ${hit.distance.toFixed(2)} away`);
+    await page.screenshot({ path: testInfo.outputPath('bees-engine.png') });
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: opened on the office\'s wall at its real size, a bee chosen by a select along the middle of the view, held while the phone walks, gone when the AR view ends', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/bee-hive.html?seed=3');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+    await holdPhone(page, { x: 0, z: 0, down: 0 });
+    await expect(page.locator('#aim')).toHaveText(/^A wall, \d\.\d m away$/, { timeout: 10_000 });
+    const ring = (await beesNow(page)).ring;
+    await press(page, 'place-btn');
+    await expect(page.locator('#play-row')).toBeVisible();
+    const opened = await beesNow(page);
+    expect(opened.scale).toBe(1);
+    expect(opened.sizedBy).toBe('metres');
+    expect(Math.hypot(...opened.root.map((v, i) => v - ring[i]))).toBeLessThan(0.02);
+    const axes = await hiveAxes(page);
+    expect(axes.out[2]).toBeGreaterThan(0.99);
+    expect(axes.plumb[1]).toBeGreaterThan(0.9999);
+
+    // A step towards the wall, the middle of the view on a bee: the select chooses the bee met there.
+    await holdStill(page, true);
+    const aim = await page.evaluate(() => {
+      const { colony, hive, THREE, camera } = window.quarDemo;
+      const eye = hive.eyeIn(camera);
+      const bee = colony.bees.find((one) => one.caste === 'worker' && !one.flight && !one.away && colony.seen(colony.pose(one).position, [0, 0, 0.6]));
+      return { id: bee.id, at: hive.toWorld(colony.pose(bee).position).toArray(), eye };
+    });
+    // The phone held 60 cm out from the wall, straight in front of her.
+    await page.evaluate(({ at, out }) => {
+      const device = window.xrDevice;
+      window.phoneStartHeight ??= device.position.y;
+      device.position.set(at[0] + out[0] * 0.6, window.phoneStartHeight + at[1], at[2] + out[2] * 0.6);
+      const yaw = Math.atan2(out[0], out[2]);
+      device.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
+    }, { at: aim.at, out: axes.out });
+    await page.waitForTimeout(500);
+    const met = await page.evaluate(() => {
+      const { colony, hive, session, THREE } = window.quarDemo;
+      const sight = session.lineOfSight(0.5, 0.5);
+      const line = hive.lineInHive(new THREE.Vector3(...sight.origin), new THREE.Vector3(...sight.direction));
+      const found = colony.pick(line.origin, line.direction);
+      return found && { id: found.bee.id, caste: found.bee.caste };
+    });
+    expect(met).not.toBeNull();
+    await page.evaluate(() => window.quarDemo.chooseAlong(window.quarDemo.session.lineOfSight(0.5, 0.5)));
+    await expect(page.locator('#card-title')).toHaveText({ queen: 'The queen', worker: 'A worker', drone: 'A drone' }[met.caste]);
+    expect((await beesNow(page)).drawn.chosen).toBe(met.id);
+    await holdStill(page, false);
+    await page.screenshot({ path: testInfo.outputPath('bees-webxr.png') });
+
+    await holdPhone(page, { x: 0.5, z: 0.4, down: 10 });
+    await page.waitForTimeout(800);
+    const walked = await beesNow(page);
+    expect(Math.hypot(...walked.root.map((v, i) => v - opened.root[i]))).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await beesNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the wall opened with the trigger where a controller points, a bee chosen with the trigger, nothing said of a phone, held while the headset walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/bee-hive.html?seed=3');
+
+    // The right controller at about the headset's height, pointing level at the wall.
+    await pointController(page, 'right', { x: 0, z: 0, below: 0.05, down: 0 });
+    await expect.poll(async () => (await beesNow(page)).ring, { timeout: 10_000 }).not.toBeNull();
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await beesNow(page)).placed, { timeout: 10_000 }).toBe(true);
+    const opened = await beesNow(page);
+    expect(opened.scale).toBe(1);
+    await expect.poll(async () => (await beesNow(page)).drawn.drawn.queens).toBe(1);
+    const words = await speaksOfNoPhone(page);
+    expect(words.join(' ')).toMatch(/pull the trigger/);
+
+    // The controller pointed at the queen from beside the eyes (from below
+    // them, its ray would meet the panel in the view, which takes the press):
+    // the trigger chooses her.
+    await holdStill(page, true);
+    const queen = await page.evaluate(() => {
+      const { colony, hive } = window.quarDemo;
+      return hive.toWorld(colony.pose(colony.queen).position).toArray();
+    });
+    await aimController(page, 'right', queen, [0.2, 0, -0.1]);
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#card-title')).toHaveText('The queen');
+    await holdStill(page, false);
+    await speaksOfNoPhone(page);
+
+    await walkTheHeadset(page);
+    const walked = await beesNow(page);
+    expect(Math.hypot(...walked.root.map((v, i) => v - opened.root[i]))).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await beesNow(page)).placed).toBe(false);
     expect(problems).toEqual([]);
   });
 });

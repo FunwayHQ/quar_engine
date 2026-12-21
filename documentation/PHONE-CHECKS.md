@@ -1418,6 +1418,33 @@ visit downloads about 14 MB for the sky model.
 On Android on the browser's AR, the sky needs camera access, and the
 page asks for a little turn of the phone first.
 
+### 46. Bees in your wall (either phone)
+
+New on 2026-12-21 and not yet tried on a phone: a hole opened in a real
+wall onto a colony of wild honeybees, the queen, the workers and the
+drones. Checked in the made-up room, on the engine there, and on an
+emulated phone and headset.
+
+<https://engine.quar.pro/bee-hive.html>
+
+Indoors, at a wall with something on it (a picture, a switch, a
+skirting board) and a metre or so of room in front of it.
+
+- On the engine, after a step to the side with the wall in view, does
+  the ring land on the wall and say how far it is? Does **Open the wall**
+  open it there, plumb, without a pause?
+- Is the colony easy to see through the hole, and does it stay put in
+  the wall as you move and lean to look in at a slant?
+- Tap a worker, a drone and the queen: does each card name the right
+  kind, and is the close-up large, clear and above the card?
+- Tap a cell with no bee on it: does it say what is in it?
+- **Find the queen**: how long did it take, did the hints help, and is
+  the best time kept after a reload?
+- Do foragers fly out past you and come back? Can you hear the hum,
+  and a buzz as one passes (speaker or headphones)?
+- Is it smooth (under **More**, the frames a second), and did the page
+  choose the lighter drawing by itself (under **More**, "Drawing")?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

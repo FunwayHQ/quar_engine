@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Face effects", "description": "Glasses and a top hat, a painted mask or make-up on your face in the browser, with the front camera: QUAR's face module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/face-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=fa2eb6cee3">
+  <link rel="stylesheet" href="assets/quar.css?v=f2fa16d86d">
   <style>
     /* Which look: three choices in a row, one chosen, as in the lungs'
        views. Each is a radio button laid over its own words. */
@@ -235,14 +235,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=fa2eb6cee3" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f2fa16d86d" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareFaceSession, wireSessionStart, wireCapture,
-    } from './assets/quar-demo.js?v=fa2eb6cee3';
-    import { FaceLooks, LoadingFace } from './assets/quar-face-looks.js?v=fa2eb6cee3';
+    } from './assets/quar-demo.js?v=f2fa16d86d';
+    import { FaceLooks, LoadingFace } from './assets/quar-face-looks.js?v=f2fa16d86d';
 
     let session = null;
     let looks = null;

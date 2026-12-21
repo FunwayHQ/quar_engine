@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A door to the sea</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=fa2eb6cee3" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=f2fa16d86d" } }
   </script>
   <style>
     html, body {
@@ -69,7 +69,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=fa2eb6cee3';
+    } from '../../assets/quar-sdk.js?v=f2fa16d86d';
 
     const $ = (id) => document.getElementById(id);
 
@@ -253,13 +253,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=fa2eb6cee3');
+        const engine = await import('../../pkg/quar_engine.js?v=f2fa16d86d');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=fa2eb6cee3',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f2fa16d86d',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=fa2eb6cee3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=f2fa16d86d',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the engine, sizes by the phone held 1.4 m above the floor.

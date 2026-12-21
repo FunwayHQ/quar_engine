@@ -12,8 +12,9 @@
  * armchair, heart, lungs, Glasswell's for its own video (glass-place,
  * glass-play, glass-clear, glass-round, glass-close), Skidway's for its
  * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round), and
- * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed), and
- * Feltway's (golf-place, golf-putt, golf-next, golf-round) (all of them if
+ * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed),
+ * Feltway's (golf-place, golf-putt, golf-next, golf-round), and the bees'
+ * (bees-open, bees-life, bees-queen, bees-drone, bees-out) (all of them if
  * none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
@@ -1531,6 +1532,426 @@ const GOLF_SHOTS = {
 };
 
 Object.assign(SHOTS, GOLF_SHOTS);
+
+// -------------------------------------------------------------- the bees
+
+/**
+ * Where the bees' wall is opened, as the site test opens it: the made-up
+ * room's back wall, 1.4 m to the right of its middle at eye height, from
+ * 1.2 m in front of it. The hive's axes then run as the room's (across +x,
+ * up +y, out of the wall +z).
+ */
+const BEE_WALL = [1.4, 0, -4.5];
+const BEE_FROM = [1.4, 0, -3.3];
+/** A point of the hive (its own axes, metres) in the room. */
+const beeAt = ([x, y, z]) => [BEE_WALL[0] + x, BEE_WALL[1] + y, BEE_WALL[2] + z];
+
+/**
+ * Helpers put in the bees' page: where a bee is seen on the page and where
+ * a tap there chooses her; and foragers sent out of the hole past the eye,
+ * each on a flight of the shot's own (`Colony.takeOff`'s lift off the comb
+ * and out of the hole, then past the eye on one side and away), chosen
+ * ahead with how long after take-off she passes the eye, flown as
+ * `Colony.fly` flies her (slow by the comb, quicker out in the room).
+ */
+function beeHelpers(page) {
+  return page.evaluate(async () => {
+    const demo = window.quarDemo;
+    // Path holds no state of the colony's, so a copy of its module does as well as the page's.
+    const { Path } = await import(new URL('assets/quar-bees-life.js', document.baseURI).href);
+    const smooth = (x) => {
+      const t = Math.max(0, Math.min(1, x));
+      return t * t * (3 - 2 * t);
+    };
+    const toHive = (world) => {
+      const { hive, THREE } = demo;
+      return hive.lineInHive(new THREE.Vector3(...world), new THREE.Vector3(0, 0, -1)).origin;
+    };
+    const stage = () => demo.session.stage.getBoundingClientRect();
+    const pickAt = (fx, fy) => {
+      const { hive, session, colony, THREE } = demo;
+      const sight = session.lineOfSight(fx, fy);
+      const line = hive.lineInHive(new THREE.Vector3(...sight.origin), new THREE.Vector3(...sight.direction));
+      return colony.pick(line.origin, line.direction);
+    };
+    // Out of the hole and up in front of the eye, where she swings to and
+    // fro against the plaster above the hole as a forager on her orientation
+    // flight does (`swings`: each [aside, up, short of the eye], metres from
+    // the eye), then past the eye on `side` (1 its right, -1 its left) and
+    // away behind it. The colony keeps her 0.3 m from the eye
+    // (`KEEP_FROM_EYE`) and sets her pace.
+    const pathFor = (bee, eye, { swings, side }) => {
+      const { colony } = demo;
+      const start = [bee.x, bee.y, colony.combs[bee.comb].face + 0.003];
+      const exit = colony.holePoint(bee.x, bee.y);
+      const last = swings[swings.length - 1];
+      return [
+        start, [start[0], start[1] + 0.004, start[2] + 0.012], [exit[0], exit[1], -0.012], [exit[0] * 0.8, exit[1] * 0.8 + 0.02, 0.1],
+        ...swings.map(([x, y, back]) => [eye[0] + x, eye[1] + y, eye[2] - back]),
+        [eye[0] + side * 0.24, eye[1] + last[1] * 0.6, eye[2] - 0.02],
+        [eye[0] + side * 0.9, eye[1] + 0.5, eye[2] + 1.5],
+        [eye[0] + side * 1.6, eye[1] + 0.9, eye[2] + 3.0],
+      ];
+    };
+    // How long after take-off she passes the eye (comes level with it, 5 cm
+    // short), flown as `Colony.fly` flies her: slow by the comb, quicker out
+    // in the room.
+    const leadOf = (points, eye) => {
+      const path = new Path(points);
+      let s = 0;
+      let t = 0;
+      for (;;) {
+        const p = path.at(s).position;
+        if (p[2] >= eye[2] - 0.05 || s >= path.length) return t;
+        s += (0.16 + 0.69 * smooth((Math.hypot(p[0], p[1], Math.max(0, p[2])) - 0.06) / 0.5)) / 30;
+        t += 1 / 30;
+      }
+    };
+    const planned = new Set();
+    window.__bees = {
+      /** Where a point of the hive is seen on the page, in CSS pixels. */
+      onPage(local) {
+        const { hive, session } = demo;
+        const seen = session.seenAt(hive.toWorld(local).toArray());
+        const r = stage();
+        return seen && [r.left + seen[0] * r.width, r.top + seen[1] * r.height];
+      },
+      /** A point of the page a tap at which chooses the bee `id` (her middle, or near it), or null. */
+      tapOn(id) {
+        const { colony } = demo;
+        const bee = colony.bees.find((b) => b.id === id);
+        const at = this.onPage(colony.pose(bee).position);
+        if (!at) return null;
+        const r = stage();
+        for (const radius of [0, 3, 6, 9, 12, 15]) {
+          for (let k = 0; k < (radius ? 12 : 1); k += 1) {
+            const x = at[0] + radius * Math.cos((k * Math.PI) / 6);
+            const y = at[1] + radius * Math.sin((k * Math.PI) / 6);
+            const met = pickAt((x - r.left) / r.width, (y - r.top) / r.height);
+            if (met && met.bee.id === id) return [x, y];
+          }
+        }
+        return null;
+      },
+      /** A bee of `caste` on the front comb, seen through the hole from the eye as it is and choosable by a tap, nearest `near` (the hive's axes). */
+      seenBee(caste, near) {
+        const { colony, hive, camera } = demo;
+        const eye = hive.eyeIn(camera);
+        const r = stage();
+        return colony.bees
+          .filter((b) => b.caste === caste && b.comb === 0 && !b.flight && !b.away)
+          .map((b) => ({ bee: b, at: colony.pose(b).position }))
+          .filter(({ at }) => colony.seen(at, eye))
+          .sort((a, b) => Math.hypot(a.at[0] - near[0], a.at[1] - near[1]) - Math.hypot(b.at[0] - near[0], b.at[1] - near[1]))
+          .map(({ bee, at }) => ({ id: bee.id, at, tap: this.tapOn(bee.id) }))
+          .find(({ tap }) => tap && tap[0] > r.left + 0.15 * r.width && tap[0] < r.right - 0.15 * r.width) || null;
+      },
+      /** A worker to send out past the eye (where the eye will be then, in the room) by `swings` and `side`: her number and how long she takes to pass. She is one near the comb's edge below her first swing. */
+      plan({ eye, swings, side }) {
+        const { colony } = demo;
+        const at = toHive(eye);
+        const [x, y] = swings[0];
+        const aside = Math.hypot(x, y) || 1;
+        const from = [(0.13 * x) / aside, (0.16 * y) / aside];
+        const retinue = new Set(colony.retinue);
+        const bee = colony.bees
+          .filter((b) => b.caste === 'worker' && b.comb === 0 && !b.flight && !b.away && b.job !== 'emerge' && !retinue.has(b) && !planned.has(b.id))
+          .sort((a, b) => Math.hypot(a.x - from[0], a.y - from[1]) - Math.hypot(b.x - from[0], b.y - from[1]))[0];
+        planned.add(bee.id);
+        return { id: bee.id, lead: leadOf(pathFor(bee, at, { swings, side }), at) };
+      },
+      /** Send the worker planned out of the hole, past the eye. */
+      launch({ id, eye, swings, side }) {
+        const { colony } = demo;
+        const bee = colony.bees.find((b) => b.id === id);
+        if (bee.flight || bee.away) return false;
+        const points = pathFor(bee, toHive(eye), { swings, side });
+        colony.takeOff(bee, 'forage');
+        bee.flight.path = new Path(points);
+        return true;
+      },
+      /** How far each bee named is short of the eye (along out of the wall, metres; null where she is not flying out). */
+      shortOfEye(ids) {
+        const { colony, hive, camera } = demo;
+        const eye = hive.eyeIn(camera);
+        return ids.map((id) => {
+          const bee = colony.bees.find((b) => b.id === id);
+          if (!bee || !bee.flight) return null;
+          return eye[2] - colony.pose(bee).position[2];
+        });
+      },
+    };
+  });
+}
+
+/** The bees' page opened in the made-up room (seed 3, in full), the wall opened unless `open` is false. */
+async function openBees(browser, { open = true, from = BEE_FROM } = {}) {
+  const { context, page } = await openRoom(browser, 'bee-hive.html', '&seed=3&detail=full');
+  await runFrames(page, 20, () => setView(page, aim(from, BEE_WALL)));
+  await until(page, () => !document.getElementById('place-btn').disabled, { what: 'the wall under the outline', tries: 600 });
+  await beeHelpers(page);
+  if (open) {
+    await press(page, 'place-btn');
+    await until(page, () => window.quarDemo.beesNow().placed, { what: 'the wall opened' });
+  }
+  return { context, page };
+}
+
+/** The colony as it stands, for the shots' notes. */
+function beesNow(page) {
+  return page.evaluate(() => {
+    const now = window.quarDemo.beesNow();
+    return { placed: now.placed, root: now.root.map((v) => +v.toFixed(3)), scale: now.scale, card: now.card, found: now.found, chosen: now.drawn.chosen, closeUp: Boolean(now.drawn.closeUp) };
+  });
+}
+
+/**
+ * Foragers sent out past the eye at the times given (seconds into the
+ * shot), each `{ at, swings, side }` (`pathFor`), the view as `view(t)` has it: the
+ * film's actions that launch them (each her lead earlier), and a watch
+ * that notes when each passed the eye.
+ */
+async function foragersOut(page, view, passes) {
+  const plans = [];
+  for (const pass of passes) {
+    const eye = view(pass.at).position;
+    plans.push({ ...pass, eye, ...await page.evaluate((p) => window.__bees.plan(p), { eye, swings: pass.swings, side: pass.side }) });
+  }
+  const passed = plans.map(() => null);
+  const actions = plans.map((plan) => ({
+    at: Math.max(0, Math.round((plan.at - plan.lead) * FPS) / FPS),
+    run: async () => {
+      if (!await page.evaluate((p) => window.__bees.launch(p), plan)) console.log(`  a forager (${plan.id}) could not take off`);
+    },
+  }));
+  return { plans, passed, actions, watch: async (t) => {
+    const short = await page.evaluate((ids) => window.__bees.shortOfEye(ids), plans.map((plan) => plan.id));
+    // QUAR_BEE_TRACE=1: where each forager is, in the hive's axes and on the page, frame by frame.
+    if (process.env.QUAR_BEE_TRACE) {
+      const where = await page.evaluate((ids) => ids.map((id) => {
+        const { colony } = window.quarDemo;
+        const bee = colony.bees.find((b) => b.id === id);
+        if (!bee?.flight) return null;
+        const p = colony.pose(bee).position;
+        return { p: p.map((v) => +v.toFixed(3)), page: window.__bees.onPage(p)?.map(Math.round) };
+      }), plans.map((plan) => plan.id));
+      console.log(`    ${t.toFixed(2)} ${JSON.stringify(where)}`);
+    }
+    short.forEach((d, i) => {
+      if (passed[i] === null && d !== null && d <= 0.05) passed[i] = t - 1 / FPS;
+    });
+  } };
+}
+
+/** The page's own cards in view: the search's clock, the queen found, a bee's card (the cut's words at the top). */
+const SHOW_BEE_CARDS = '#actions, #clock, #found-card, #found-card *, #card, #card * { visibility: visible !important; } #actions > :not(#clock):not(#found-card):not(#card) { visibility: hidden !important; }';
+
+const BEE_SHOTS = {
+  /** The outline of a hole on the wall, opened on the third beat, and the view coming in close to it. */
+  async 'bees-open'(browser, stills) {
+    const { context, page } = await openBees(browser, { open: false });
+    const near = [BEE_WALL[0] - 0.02, BEE_WALL[1] - 0.03, BEE_WALL[2] + 0.68];
+    const view = (t) => {
+      const s = easeInOut((t - 1.4) / 2.9);
+      return aim(lerp3([BEE_FROM[0] + 0.03 * Math.min(1, t / 1.4), BEE_FROM[1], BEE_FROM[2]], near, s), lerp3(BEE_WALL, beeAt([-0.01, -0.04, -0.06]), s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'bees-open',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 1.0, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.3, 0.9, 1.1, 1.6, 2.4, 3.2, 4.3],
+      note: { page: 'bee-hive.html?tracking=preview&seed=3&detail=full', wall: BEE_WALL, openedAt: 1.0 },
+    });
+    console.log(`  bees-open: ${JSON.stringify(await beesNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * Close on the front comb, its cells and the bees on it, drawing back as
+   * a forager lifts off its top and flies out over the plaster past the
+   * camera (past it 2.7 s in, which the cut puts on 6.2 s: `BEES.life`).
+   */
+  async 'bees-life'(browser, stills) {
+    const { context, page } = await openBees(browser);
+    // Close on the comb, then drawing back, still by 2 s, as the forager
+    // comes out, so that she swings against the plaster above the hole where
+    // her flight puts her (nearer while the eye still moved, she swung at the
+    // top of the picture).
+    const view = (t) => {
+      const s = easeInOut(t / 2.0);
+      return aim(lerp3(beeAt([-0.05, -0.01, 0.4]), beeAt([0.0, -0.02, 0.8]), s), lerp3(beeAt([-0.02, -0.03, -0.05]), beeAt([0.0, 0.0, -0.05]), s));
+    };
+    await runFrames(page, 30 * 2, () => setView(page, view(0)));
+    const out = await foragersOut(page, view, [
+      { at: 2.7, side: 1, swings: [[-0.03, 0.2, 0.52], [0.07, 0.17, 0.4], [-0.07, 0.15, 0.35], [0.05, 0.13, 0.31]] },
+    ]);
+    const actions = [...out.actions];
+    for (let i = 0; i < 6.5 * FPS; i += 1) actions.push({ at: i / FPS, run: (page, t) => out.watch(t) });
+    await film(page, {
+      name: 'bees-life',
+      seconds: 6.5,
+      view,
+      actions,
+      stills: stills && [0.5, 1.5, 2.2, 2.5, 2.7, 2.9, 3.4, 4.5, 6.3],
+      note: { page: 'bee-hive.html?tracking=preview&seed=3&detail=full', wall: BEE_WALL, foragers: out.plans },
+    });
+    console.log(`  bees-life: the forager past the eye at ${out.passed[0]?.toFixed(3)} s (planned 2.7)`);
+    if (out.passed[0] === null) throw new Error('the forager never passed the eye');
+    const notes = path.join(SHOTS_FOLDER, 'bees-life.json');
+    if (!stills) fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(fs.readFileSync(notes, 'utf8')), passedAt: out.passed[0] }, null, 2));
+    await context.close();
+  },
+
+  /**
+   * Find the queen: the search begun at the start, the view looking over
+   * the brood to where she is; a finger taps her two seconds in (the cut
+   * puts the card's chime on 10 s: `queenIn`), and she is shown close up.
+   */
+  async 'bees-queen'(browser, stills) {
+    const { context, page } = await openBees(browser);
+    await page.addStyleTag({ content: SHOW_BEE_CARDS });
+    const brood = beeAt([-0.01, -0.03, -0.05]);
+    const from = beeAt([0.0, -0.01, 0.5]);
+    let queen = null;
+    const view = (t) => {
+      if (!queen) return aim(from, brood);
+      const s = easeInOut((t - 0.25) / 1.4);
+      const look = lerp3(brood, queen, s);
+      const eye = lerp3(from, [queen[0] * 0.6 + from[0] * 0.4, queen[1] * 0.6 + from[1] * 0.4, from[2] - 0.06], s);
+      const drift = easeInOut((t - 2.4) / 2.6);
+      return aim([eye[0] + 0.03 * drift, eye[1] + 0.015 * drift, eye[2] + 0.04 * drift], look);
+    };
+    await runFrames(page, 30 * 2, () => setView(page, view(0)));
+    let tap = null;
+    let foundAt = null;
+    const actions = [
+      {
+        at: 0,
+        run: async () => {
+          await page.evaluate(() => window.quarDemo.startSearch());
+          const local = await page.evaluate(() => window.quarDemo.colony.pose(window.quarDemo.colony.queen).position);
+          queen = beeAt(local);
+        },
+      },
+      {
+        at: 1.8,
+        run: async () => {
+          tap = await page.evaluate(() => window.__bees.tapOn(window.quarDemo.colony.queen.id));
+          if (!tap) throw new Error('the queen cannot be tapped from here');
+          await touches(page, 'pointerdown', [tap]);
+        },
+      },
+      { at: 2.0, run: () => touches(page, 'pointerup', [tap]) },
+    ];
+    for (let i = 0; i < 6.5 * FPS; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          if (foundAt === null && await page.evaluate(() => Boolean(window.quarDemo.beesNow().found))) foundAt = t - 1 / FPS;
+        },
+      });
+    }
+    await film(page, {
+      name: 'bees-queen',
+      seconds: 6.5,
+      view,
+      actions,
+      stills: stills && [0.2, 1.0, 1.8, 2.0, 2.2, 2.6, 3.4, 4.5, 6.3],
+      note: { page: 'bee-hive.html?tracking=preview&seed=3&detail=full', wall: BEE_WALL, tapped: 2.0 },
+    });
+    const now = await beesNow(page);
+    console.log(`  bees-queen: tapped at ${JSON.stringify(tap)}, found at ${foundAt?.toFixed(3)} s; ${JSON.stringify(now)}`);
+    if (foundAt === null) throw new Error('the queen was not found');
+    const notes = path.join(SHOTS_FOLDER, 'bees-queen.json');
+    if (!stills) fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(fs.readFileSync(notes, 'utf8')), foundAt, queen }, null, 2));
+    await context.close();
+  },
+
+  /** A drone on the comb tapped half a second in (12.5 s in the cut), and shown close up, turning. */
+  async 'bees-drone'(browser, stills) {
+    const { context, page } = await openBees(browser);
+    await page.addStyleTag({ content: SHOW_BEE_CARDS });
+    // Drones keep to the lower right of the front comb, where their cells are.
+    const toward = [0.09, -0.12, -0.05];
+    const from = beeAt([0.05, -0.06, 0.45]);
+    await runFrames(page, 30 * 2, () => setView(page, aim(from, beeAt(toward))));
+    const drone = await page.evaluate((near) => window.__bees.seenBee('drone', near), toward);
+    if (!drone) throw new Error('no drone can be tapped from here');
+    const look = beeAt(drone.at);
+    const view = (t) => {
+      const s = easeInOut((t - 0.8) / 3.6);
+      return aim([from[0] - 0.04 * s, from[1] + 0.02 * s, from[2] + 0.05 * s], lerp3(look, beeAt([drone.at[0] - 0.02, drone.at[1] + 0.03, drone.at[2]]), s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    let tap = null;
+    let chosenAt = null;
+    const actions = [
+      {
+        at: 0.3,
+        run: async () => {
+          tap = await page.evaluate((id) => window.__bees.tapOn(id), drone.id);
+          if (!tap) throw new Error('the drone walked out from under the finger');
+          await touches(page, 'pointerdown', [tap]);
+        },
+      },
+      { at: 0.5, run: () => touches(page, 'pointerup', [tap]) },
+    ];
+    for (let i = 0; i < 4.5 * FPS; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          if (chosenAt === null && await page.evaluate(() => window.quarDemo.beesNow().drawn.chosen !== null)) chosenAt = t - 1 / FPS;
+        },
+      });
+    }
+    await film(page, {
+      name: 'bees-drone',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.2, 0.45, 0.6, 1.0, 1.8, 2.8, 4.3],
+      note: { page: 'bee-hive.html?tracking=preview&seed=3&detail=full', wall: BEE_WALL, drone: drone.id, tapped: 0.5 },
+    });
+    const now = await beesNow(page);
+    console.log(`  bees-drone: drone ${drone.id} tapped at ${JSON.stringify(tap)}, chosen at ${chosenAt?.toFixed(3)} s; ${JSON.stringify(now)}`);
+    if (now.chosen !== drone.id) throw new Error(`bee ${now.chosen} was chosen, not the drone (${drone.id})`);
+    await context.close();
+  },
+
+  /**
+   * Foragers out of the hole one after another, each past the camera on
+   * one side or the other, past it 2.8, 3.4, 4.0, 4.6 and 5.2 s in (the cut
+   * starts the clip 2.5 s in: 16.3 to 18.7 s, where the music buzzes).
+   */
+  async 'bees-out'(browser, stills) {
+    const { context, page } = await openBees(browser);
+    const view = move(beeAt([0.04, -0.06, 0.85]), beeAt([0.08, -0.08, 0.95]), beeAt([0.0, -0.01, -0.04]), beeAt([0.0, 0.01, -0.04]), 7.0, (s) => s);
+    await runFrames(page, 30 * 2, () => setView(page, view(0)));
+    const out = await foragersOut(page, view, [
+      { at: 2.8, side: -1, swings: [[-0.08, 0.24, 0.5], [0.04, 0.19, 0.38]] },
+      { at: 3.4, side: 1, swings: [[0.09, 0.22, 0.48], [-0.03, 0.17, 0.36]] },
+      { at: 4.0, side: -1, swings: [[-0.02, 0.26, 0.55], [0.07, 0.2, 0.4], [-0.05, 0.16, 0.33]] },
+      { at: 4.6, side: 1, swings: [[0.06, 0.23, 0.5], [-0.06, 0.18, 0.37]] },
+      { at: 5.2, side: -1, swings: [[-0.08, 0.2, 0.45], [0.05, 0.16, 0.34]] },
+    ]);
+    const actions = [...out.actions];
+    for (let i = 0; i < 7.0 * FPS; i += 1) actions.push({ at: i / FPS, run: (page, t) => out.watch(t) });
+    await film(page, {
+      name: 'bees-out',
+      seconds: 7.0,
+      view,
+      actions,
+      stills: stills && [2.5, 2.7, 3.1, 3.3, 3.7, 3.9, 4.4, 4.9, 5.1],
+      note: { page: 'bee-hive.html?tracking=preview&seed=3&detail=full', wall: BEE_WALL, foragers: out.plans },
+    });
+    console.log(`  bees-out: past the eye at ${out.passed.map((t) => t?.toFixed(2)).join(', ')} s (planned ${out.plans.map((p) => p.at).join(', ')})`);
+    await context.close();
+  },
+};
+
+Object.assign(SHOTS, BEE_SHOTS);
 
 /** One take of the toy ship (A-Frame) on the table, from `from` drifting to `to`. */
 async function shipTake(browser, stills, name, from, to) {

@@ -23,12 +23,12 @@
 
 import {
   SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, BED_Y, bedAt, LIFT_S, LINE_PER_TURN, seeded,
-} from './quar-icewell-game.js?v=fa2eb6cee3';
+} from './quar-icewell-game.js?v=f2fa16d86d';
 
 export {
   SPECIES, SPECIES_BY_ID, DEPTHS, Fishing, CatchLog, LOG_KEY, REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK,
   weightWords, lengthWords, weightOf, LIFT_S, HOLE,
-} from './quar-icewell-game.js?v=fa2eb6cee3';
+} from './quar-icewell-game.js?v=f2fa16d86d';
 
 /** How far the sheet of ice reaches from the hole's middle, typically: about 1.1 m across. */
 export const PATCH = 0.55;
