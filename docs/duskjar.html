@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/duskjar.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Duskjar | QUAR Engine</title>
+  <meta name="description" content="Duskjar, catching fireflies in AR in the phone&#x27;s browser: stand a jar in your room, dusk falls, and you pinch fireflies out of the air with your own hand and carry them to the jar.">
+  <link rel="canonical" href="https://engine.quar.pro/duskjar.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Duskjar | QUAR Engine">
+  <meta property="og:description" content="Duskjar, catching fireflies in AR in the phone&#x27;s browser: stand a jar in your room, dusk falls, and you pinch fireflies out of the air with your own hand and carry them to the jar.">
+  <meta property="og:url" content="https://engine.quar.pro/duskjar.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Duskjar", "description": "Duskjar, catching fireflies in AR in the phone's browser: stand a jar in your room, dusk falls, and you pinch fireflies out of the air with your own hand and carry them to the jar.", "url": "https://engine.quar.pro/duskjar.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=97f5fb33c4">
+  <style>
+    /* While the hand model loads: a jar filling with lights as the files
+       come, beside how far they have come. */
+    .start-loading {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      width: min(100%, 24rem);
+    }
+
+    .loading-jar {
+      flex: none;
+      width: 84px;
+      height: 112px;
+    }
+
+    .loading-words {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .loading-words p {
+      margin: 0 0 10px;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .loading-bar {
+      position: relative;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--ink-line);
+    }
+
+    .loading-bar > i {
+      position: absolute;
+      inset: 0;
+      border-radius: 2px;
+      background: var(--amber);
+      transform: scaleX(var(--progress, 0));
+      transform-origin: left;
+      transition: transform 0.2s linear;
+    }
+
+    .loading-bar[data-known="no"] > i {
+      right: auto;
+      width: 30%;
+      transform: none;
+      animation: loading-runs 1.4s ease-in-out infinite;
+    }
+
+    @keyframes loading-runs {
+      from { left: -30%; }
+      to { left: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .loading-bar[data-known="no"] > i { animation: none; left: 0; }
+    }
+
+    .hint[data-loading] {
+      padding-bottom: 11px;
+      background-image: linear-gradient(var(--amber), var(--amber));
+      background-repeat: no-repeat;
+      background-position: 14px calc(100% - 5px);
+      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
+    }
+
+    /* The page's buttons in a row, wrapping; the round's card above them. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+
+    .round-card {
+      align-self: center;
+      width: min(100%, 22rem);
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.86);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      text-align: center;
+    }
+
+    .round-card[hidden] {
+      display: none;
+    }
+
+    .round-card h2 {
+      margin: 0 0 4px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--frame);
+    }
+
+    .round-card p {
+      margin: 0 0 10px;
+      color: var(--text);
+    }
+
+    .round-card .card-buttons {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .round-card .btn {
+      min-height: 44px;
+    }
+
+    /* The minute's countdown, large, over the controls while a round runs. */
+    .actions .clock {
+      align-self: center;
+      margin: 0;
+      padding: 2px 14px;
+      border-radius: 999px;
+      background: rgba(19, 12, 34, 0.6);
+      color: var(--frame);
+      font-size: 1.6rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .actions .clock[hidden] {
+      display: none;
+    }
+
+    .clock[data-last] {
+      color: var(--amber);
+    }
+
+    /* The firefly log: over everything while it is open. */
+    .log {
+      position: absolute;
+      top: calc(var(--safe-top) + 64px);
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 14px);
+      max-width: 34rem;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px 8px;
+      border-radius: 14px;
+      background: #130c22;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      color: var(--frame);
+      z-index: 30;
+    }
+
+    .log[hidden] {
+      display: none;
+    }
+
+    .log-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      margin-bottom: 8px;
+    }
+
+    .log-head h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+
+    .log-head p {
+      order: 3;
+      flex-basis: 100%;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .log-list li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 0;
+      border-top: 1px solid rgba(238, 240, 255, 0.1);
+    }
+
+    .log-list canvas {
+      flex: none;
+      width: 96px;
+      height: 40px;
+    }
+
+    .log-list h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .log-list p {
+      margin: 0;
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+
+    .log-list li.not-yet h3 { color: var(--muted); }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>In the jar</dt><dd id="count">0</dd></div>
+        <div><dt>Round</dt><dd id="round">None yet</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Caught with</dt><dd id="caught-with">Waiting</dd></div>
+        <div><dt>The hand model runs on</dt><dd id="delegate">Loading</dd></div>
+        <div><dt>Model time a frame</dt><dd id="model-time">0 ms</dd></div>
+        <div><dt>Frames looked at a second</dt><dd id="looked">0</dd></div>
+        <div><dt>Hands</dt><dd id="hands-found">None</dd></div>
+        <div><dt>Kinds found</dt><dd id="found">0 of 6</dd></div>
+        <div><dt>Best round</dt><dd id="best">None yet</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The jar, the fireflies and the dusk are this demo's own, drawn on this phone from simple shapes: nothing is downloaded for them. The jar is 13.5 cm tall, stood at its real size. The camera's picture is darkened round the jar as dusk falls, and lifted where the fireflies and the jar light it.</p>
+      <p>Google's MediaPipe finds your hand here, on this device: the camera's picture is sent nowhere. A pinch is the tips of thumb and forefinger brought together; the firefly nearest them as the camera sees them is caught. Opened over the jar, as you see it in the view, the firefly flies in; opened anywhere else, it gets away. Where no hand can be seen, press a firefly and drag it to the jar instead.</p>
+      <p>Six kinds come out, some rare: the log keeps each kind you have put in the jar, on this phone. A round gives you a minute with the jar emptied, and the fireflies come quicker; your best is kept.</p>
+      <p data-backend="engine">The jar goes on level ground the engine has found under the ring, at its real size, taking the phone to be held 1.4 m above the floor until the engine has measured distances from the phone's motion.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Your hand is looked for only where it hands its camera's picture over. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The sounds are made on this phone by the browser, not recorded.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table or the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <section class="log" id="log" hidden aria-labelledby="log-title" data-xr-ui>
+      <div class="log-head">
+        <h2 id="log-title">Firefly log</h2>
+        <p id="log-count">None found yet</p>
+        <button class="btn" type="button" id="log-close">Close</button>
+      </div>
+      <ol class="log-list" id="log-list" tabindex="0" aria-labelledby="log-title"></ol>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <p class="clock" id="clock" hidden aria-hidden="true">1:00</p>
+      <div class="round-card" id="round-card" hidden>
+        <h2 id="round-title">Time!</h2>
+        <p id="round-words"></p>
+        <div class="card-buttons">
+          <button class="btn btn-primary" type="button" id="again-btn">Another round</button>
+          <button class="btn" type="button" id="card-close">Close</button>
+        </div>
+      </div>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the jar here</button>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn btn-primary" type="button" id="round-btn">A one-minute round</button>
+        <button class="btn" type="button" id="letgo-btn">Let them go</button>
+        <button class="btn" type="button" id="log-btn">Firefly log</button>
+        <button class="btn" type="button" id="move-btn">Move the jar</button>
+      </div>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Duskjar</h1>
+      <p class="start-lede">Stand a glass jar on a table or the floor, and dusk falls round it. Fireflies come out and drift within reach: pinch one out of the air between thumb and forefinger, carry it to the jar and let it go. Six kinds to find, and a minute to fill the jar.</p>
+      <div class="start-loading" id="loading" hidden>
+        <canvas class="loading-jar" id="loading-jar" width="168" height="224" aria-hidden="true"></canvas>
+        <div class="loading-words">
+          <p id="loading-words">Getting the hand model ready</p>
+          <div class="loading-bar" id="loading-bar" role="progressbar" aria-label="The hand model" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+      </div>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The picture is looked at on this device and sent nowhere. The hand model and what runs it, about 11 MB, come the first time.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=97f5fb33c4" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, Growth, handsOptions, DemoError,
+    } from './assets/quar-demo.js?v=97f5fb33c4';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=97f5fb33c4';
+    import {
+      Duskjar, DuskSounds, Meadow, FireflyLog, KINDS, KIND_BY_ID, LoadingJar, jarMark, drawFirefly, ROUND_SECONDS, JAR,
+    } from './assets/quar-fireflies.js?v=97f5fb33c4';
+
+    /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
+    const PHONE_HEIGHT = 1.4;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a table or some furniture in view.',
+      lookBack: 'Point the camera back at the jar.',
+    };
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 3200;
+    /** A hand not seen for this long: the hint says again how to reach in. */
+    const HAND_FORGOTTEN_MS = 2500;
+
+    let THREE, session, camera, renderer, scene, set, reticle, coaching, up, hands, handsModule, growth;
+    const occluders = [];
+    const params = new URLSearchParams(location.search);
+    const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9);
+    const meadow = new Meadow({ seed });
+    const log = new FireflyLog(window.localStorage);
+    const sounds = new DuskSounds();
+    const waitingJar = new LoadingJar($('loading-jar'));
+    let hit = null;                       // level ground under the ring, before the jar is placed
+    let placed = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let news = null;                      // { words, until }
+    let paused = false;
+    let lastHandAt = 0;
+    let pointer = null;                   // a finger or the mouse holding a firefly: { pointerId, depth, x, y }
+    let rayPress = null;                  // a headset's trigger holding one: { id, depth }
+    let lastTick = null;
+    let caughtWith = null;
+    const stageSize = { width: 1, height: 1 };
+
+    // ---------------------------------------------------------------- the hand model's loading
+
+    function loadingWords({ stage, share, received }) {
+      if (stage === 'starting') return 'Starting the hand model';
+      if (stage === 'ready') return 'The hand model is ready';
+      if (stage === 'failed') return 'The hand model could not be loaded';
+      if (share !== null) return `Getting the hand model ready: ${Math.floor(share * 100)}%`;
+      return `Getting the hand model ready: ${(received / 1e6).toFixed(1)} MB`;
+    }
+
+    function showLoading(loading) {
+      $('loading').hidden = loading.stage === 'failed';
+      setText('loading-words', loadingWords(loading));
+      const bar = $('loading-bar');
+      if (loading.share === null) bar.removeAttribute('aria-valuenow');
+      else bar.setAttribute('aria-valuenow', String(Math.floor(loading.share * 100)));
+      bar.dataset.known = loading.share === null ? 'no' : 'yes';
+      bar.style.setProperty('--progress', String(loading.share ?? 0));
+      waitingJar.show(loading);
+    }
+
+    // ---------------------------------------------------------------- the view, as the rules see it
+
+    /**
+     * Where the camera is and how it sees, in shorter sides of the view from
+     * its top left: what the rules judge catching and letting go by.
+     */
+    function viewNow() {
+      camera.updateMatrixWorld();
+      const w = stageSize.width;
+      const h = stageSize.height;
+      const short = Math.min(w, h);
+      const p = camera.projectionMatrix.elements;
+      const inverse = camera.matrixWorldInverse;
+      const world = camera.matrixWorld;
+      const v = new THREE.Vector3();
+      return {
+        eye: new THREE.Vector3().setFromMatrixPosition(world).toArray(),
+        width: w / short,
+        height: h / short,
+        focal: (p[5] * h) / 2 / short,
+        project(point) {
+          v.fromArray(point).applyMatrix4(inverse);
+          const depth = -v.z;
+          if (depth < 1e-3) return null;
+          v.applyMatrix4(camera.projectionMatrix);
+          return [((v.x + 1) / 2) * (w / short), ((1 - v.y) / 2) * (h / short), depth];
+        },
+        unproject(x, y, depth) {
+          const nx = ((x * short) / w) * 2 - 1;
+          const ny = 1 - ((y * short) / h) * 2;
+          v.set(((nx + p[8]) * depth) / p[0], ((ny + p[9]) * depth) / p[5], -depth).applyMatrix4(world);
+          return v.toArray();
+        },
+      };
+    }
+
+    /** A point of the page (client pixels) in shorter sides of the view from its top left. */
+    function onTheView(clientX, clientY) {
+      const rect = session.stage.getBoundingClientRect();
+      const short = Math.min(rect.width, rect.height);
+      return [(clientX - rect.left) / short, (clientY - rect.top) / short];
+    }
+
+    /** Where the tips of thumb and forefinger meet, and how far apart they are. */
+    function pinchOf(hand) {
+      const j = hand.joints;
+      return {
+        id: hand.id,
+        point: [(j[12] + j[24]) / 2, (j[13] + j[25]) / 2, (j[14] + j[26]) / 2],
+        pinch: hand.pinch,
+      };
+    }
+
+    /** The hands the rules are handed this frame: those the model found, and a finger, the mouse or a trigger holding one. */
+    function handsNow(view) {
+      const found = hands && hands.ready && !hands.error ? hands.hands.map(pinchOf) : [];
+      if (pointer) found.push({ id: 'pointer', point: view.unproject(pointer.x, pointer.y, pointer.depth), pinch: 0 });
+      if (rayPress) {
+        const ray = session.pointers().find((p) => p.id === rayPress.id);
+        if (ray) found.push({ id: `ray-${rayPress.id}`, point: alongRay(ray, rayPress.depth), pinch: 0 });
+      }
+      return found;
+    }
+
+    const alongRay = (ray, depth) => ray.origin.map((o, i) => o + ray.direction[i] * depth);
+
+    /**
+     * Where a firefly carried along a controller's ray is let go when the
+     * ray points at the jar's mouth: just above it. A ray carries what it
+     * holds at the distance it was caught at, which seldom ends over the jar.
+     */
+    function overTheJarAlong(ray) {
+      if (!meadow.jar || !ray) return null;
+      const mouth = meadow.mouth();
+      const to = mouth.map((m, i) => m - ray.origin[i]);
+      const along = to[0] * ray.direction[0] + to[1] * ray.direction[1] + to[2] * ray.direction[2];
+      if (!(along > 0)) return null;
+      const off = Math.hypot(...to.map((t, i) => t - ray.direction[i] * along));
+      return off < 0.1 * meadow.jar.scale ? [mouth[0], mouth[1] + 0.05 * meadow.jar.scale, mouth[2]] : null;
+    }
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && session.scaleFrom !== 'scene' && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
+        reticle.quaternion.copy(facing(hit.position));
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    /** Its +z towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    /** The jar stood where the ring is, its tag and cork towards the phone, held there: dusk begins to fall. */
+    function placeJar() {
+      if (placed || !canPlace()) return false;
+      const root = set.root;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(1);
+      root.updateMatrixWorld(true);
+      root.visible = true;
+      set.world.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      reticle.visible = false;
+      meadow.setJar({ base: root.position.toArray(), scale: 1 });
+      sounds.wake();
+      say('The jar is down. Dusk is falling.');
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function takeUp() {
+      placed = false;
+      pointer = null;
+      rayPress = null;
+      lastTick = null;
+      meadow.setJar(null);
+      if (set) {
+        growth.stop(set.root);
+        session.release(set.root);
+        set.root.visible = false;
+        set.world.visible = false;
+      }
+      $('round-card').hidden = true;
+      $('clock').hidden = true;
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      closeLog();
+      takeUp();
+    }
+
+    // ---------------------------------------------------------------- catching without a hand seen
+
+    /**
+     * A finger or the mouse on the view: a press on a firefly catches it,
+     * carried where the press moves (at the firefly's distance), and let go
+     * where it lifts. A press anywhere else is left alone (the made-up
+     * room's view turns with the mouse).
+     */
+    function wirePresses() {
+      const stage = session.stage;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running || !placed || pointer || paused) return;
+        if (event.pointerType === 'mouse' && event.button > 0) return;
+        const view = viewNow();
+        const [x, y] = onTheView(event.clientX, event.clientY);
+        const near = meadow.fireflyNear(view, x, y);
+        if (!near) return;
+        takeEvent(event);
+        sounds.wake();
+        pointer = { pointerId: event.pointerId, depth: near.depth, x, y };
+        const caught = meadow.press({ id: 'pointer', point: view.unproject(x, y, near.depth), pinch: 0 }, view);
+        if (!caught) pointer = null;
+        else caughtWith = event.pointerType === 'mouse' ? 'The mouse' : 'A finger on the screen';
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!pointer || event.pointerId !== pointer.pointerId) return;
+        takeEvent(event);
+        [pointer.x, pointer.y] = onTheView(event.clientX, event.clientY);
+      }, true);
+      const lift = (event) => {
+        if (!pointer || event.pointerId !== pointer.pointerId) return;
+        takeEvent(event);
+        [pointer.x, pointer.y] = onTheView(event.clientX, event.clientY);
+        const view = viewNow();
+        meadow.unpress({ id: 'pointer', point: view.unproject(pointer.x, pointer.y, pointer.depth), pinch: 0.06 }, view);
+        pointer = null;
+      };
+      stage.addEventListener('pointerup', lift, true);
+      stage.addEventListener('pointercancel', lift, true);
+    }
+
+    /**
+     * On a headset a trigger pulled with its ray on a firefly catches it;
+     * it is carried along the ray at the distance it was caught at, and let
+     * go when the trigger is. Taken only where a headset's own pointers
+     * press, never a phone's screen.
+     */
+    const taker = {
+      meets(ray) {
+        if (!session.can.worldSpace || !placed || paused) return null;
+        let best = null;
+        for (const firefly of meadow.fireflies) {
+          if (firefly.state !== 'flying') continue;
+          const to = firefly.at.map((a, i) => a - ray.origin[i]);
+          const along = to[0] * ray.direction[0] + to[1] * ray.direction[1] + to[2] * ray.direction[2];
+          if (!(along > 0.05)) continue;
+          const off = Math.hypot(...to.map((t, i) => t - ray.direction[i] * along));
+          const reach = Math.max(0.035, Math.tan((3 * Math.PI) / 180) * along) + KIND_BY_ID[firefly.kind].size;
+          if (off < reach && (!best || along < best)) best = along;
+        }
+        return best;
+      },
+      pressStart(ray) {
+        // A press that meets no firefly is left to the session: the trigger then puts the jar down.
+        const depth = this.meets(ray);
+        if (depth === null) return false;
+        const view = viewNow();
+        rayPress = { id: ray.id, depth };
+        sounds.wake();
+        if (!meadow.press({ id: `ray-${ray.id}`, point: alongRay(ray, depth), pinch: 0 }, view)) rayPress = null;
+        else caughtWith = 'A controller\'s trigger';
+        return true;
+      },
+      pressEnd(id, ray) {
+        if (!rayPress || rayPress.id !== id) return;
+        const view = viewNow();
+        const live = session.pointers().find((p) => p.id === id) || ray;
+        const point = overTheJarAlong(live) || (live ? alongRay(live, rayPress.depth) : view.eye);
+        meadow.unpress({ id: `ray-${id}`, point, pinch: 0.06 }, view);
+        rayPress = null;
+      },
+    };
+
+    // ---------------------------------------------------------------- rounds, the log and what the page says
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+      say(words);
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function hear(events) {
+      sounds.hear(events);
+      for (const event of events) {
+        switch (event.type) {
+          case 'caught':
+            if (event.hand !== 'pointer' && !String(event.hand).startsWith('ray-')) caughtWith = 'Your hand, pinching';
+            say(`Caught a ${KIND_BY_ID[event.kind].name}.`);
+            break;
+          case 'jarred': {
+            const kind = KIND_BY_ID[event.kind];
+            const noted = log.add(event.kind);
+            if (noted.newKind) {
+              tell(`New to your log: ${kind.name}. ${noted.found} of ${KINDS.length} kinds found.`);
+              sounds.sparkle();
+            } else {
+              say(`A ${kind.name} in the jar.`);
+            }
+            showLog();
+            break;
+          }
+          case 'escaped':
+            tell('It got away. Open your fingers over the jar to put it in.');
+            break;
+          case 'missed':
+            if (event.near) tell('Nearly: bring thumb and forefinger together right on it.');
+            break;
+          case 'fled':
+            if (event.kind === 'rosequill') tell('A Rosequill: it flies from an open hand. Pinch quickly.');
+            break;
+          case 'roundStart':
+            $('round-card').hidden = true;
+            tell('A minute: put as many in the jar as you can.');
+            break;
+          case 'roundEnd':
+            roundDone(event.caught);
+            break;
+          case 'letGo':
+            tell(`${event.count === 1 ? 'It flies' : `All ${event.count} fly`} off into the dusk.`);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
+    function roundDone(caught) {
+      const noted = log.noteRound(caught);
+      const counted = `${caught} ${caught === 1 ? 'firefly' : 'fireflies'}`;
+      setText('round-title', noted.record && noted.previous ? 'Your best yet!' : 'Time!');
+      setText('round-words', noted.record && noted.previous
+        ? `${counted} in a minute, past your best of ${noted.previous}.`
+        : `${counted} in a minute.${noted.best > caught ? ` Your best is ${noted.best}.` : ''}`);
+      $('round-card').hidden = false;
+      $('clock').hidden = true;
+      say(`Time! ${counted} in a minute.`);
+      showControls();
+      showWords();
+    }
+
+    function startRound() {
+      if (!placed) return;
+      sounds.wake();
+      lastTick = null;
+      meadow.startRound();
+      showControls();
+    }
+
+    function stopRound() {
+      meadow.stopRound();
+      $('clock').hidden = true;
+      say('The round is stopped.');
+      showControls();
+    }
+
+    function letGo() {
+      if (!placed) return;
+      sounds.wake();
+      if (!meadow.letGo()) tell('The jar is empty.');
+      showControls();
+    }
+
+    function showLog() {
+      const found = log.found;
+      setText('found', `${found} of ${KINDS.length}`);
+      setText('log-count', found ? `${found} of ${KINDS.length} kinds found, ${log.total} put in the jar` : 'None found yet');
+      if ($('log').hidden) return;
+      const list = $('log-list');
+      list.replaceChildren();
+      for (const { kind, caught } of log.entries()) {
+        const item = document.createElement('li');
+        if (!caught) item.className = 'not-yet';
+        const picture = document.createElement('canvas');
+        picture.width = 192;
+        picture.height = 80;
+        picture.setAttribute('aria-hidden', 'true');
+        drawFirefly(picture, kind, Boolean(caught));
+        const words = document.createElement('div');
+        const name = document.createElement('h3');
+        name.textContent = caught ? kind.name : 'Not yet found';
+        const about = document.createElement('p');
+        about.textContent = caught
+          ? `${kind.habit} ${caught.caught} put in the jar${caught.first ? `, the first on ${dayOf(caught.first)}` : ''}.`
+          : 'Still to find.';
+        words.append(name, about);
+        item.append(picture, words);
+        list.append(item);
+      }
+    }
+
+    /** A day kept as 2026-12-21, in the reader's own words for it. */
+    function dayOf(kept) {
+      const day = new Date(`${kept}T12:00:00`);
+      return Number.isNaN(day.getTime()) ? kept : day.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    function openLog() {
+      $('log').hidden = false;
+      showLog();
+      $('log-close').focus();
+    }
+
+    function closeLog() {
+      if ($('log').hidden) return;
+      $('log').hidden = true;
+    }
+
+    // ---------------------------------------------------------------- the hint
+
+    /** How a firefly can be caught here: a hand the model sees, a finger, the mouse, a trigger; or why not yet. */
+    function howToCatch() {
+      if (session.can.worldSpace) return 'trigger';
+      if (session.backend === 'preview') return 'mouse';
+      if (!hands || hands.error) return 'press';
+      if (!hands.ready) return 'loading';
+      if (session.backend === 'webxr') {
+        if (!session.can.cameraPicture) return 'press';
+        const picture = session.cameraPicture();
+        if (picture && !picture.orientationKnown) return 'turn';
+      }
+      return 'pinch';
+    }
+
+    const HELD_WORDS = {
+      pinch: 'Carry it to the jar, and open your fingers over it.',
+      press: 'Carry it to the jar, and lift your finger over it.',
+      mouse: 'Carry it to the jar, and let go over it.',
+      trigger: 'Carry it to the jar, and let go of the trigger over it.',
+    };
+
+    function playHint(way) {
+      const now = performance.now();
+      if (news && now < news.until) return news.words;
+      if (meadow.dusk < 0.45) return 'Dusk is falling round the jar.';
+      if (meadow.fireflies.some((f) => f.state === 'held' && f.hand === 'pointer')) return HELD_WORDS[way === 'mouse' ? 'mouse' : 'press'];
+      if (meadow.fireflies.some((f) => f.state === 'held' && String(f.hand).startsWith('ray-'))) return HELD_WORDS.trigger;
+      if (meadow.fireflies.some((f) => f.state === 'held')) return HELD_WORDS.pinch;
+      if (way === 'loading') return loadingWords(hands.loading);
+      if (way === 'turn') return 'Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.';
+      if (!meadow.flying) return meadow.round ? '' : 'The fireflies are coming out.';
+      if (way === 'trigger') return 'Point a controller at a firefly, hold the trigger, and carry it to the jar.';
+      if (way === 'mouse') return 'There is no camera here to see a hand: press a firefly and drag it to the jar.';
+      if (way === 'press') return 'Your hand cannot be seen here: press a firefly on the screen and drag it to the jar.';
+      if (now - lastHandAt > HAND_FORGOTTEN_MS) return 'Hold the phone in one hand. Reach in front of the camera with the other, and pinch a firefly between thumb and forefinger.';
+      return meadow.round ? '' : 'Pinch a firefly between thumb and forefinger.';
+    }
+
+    function placingHint() {
+      if (!hit) return 'Point the camera at a table or the floor.';
+      if (session.scaleFrom === 'scene') return 'Finding the floor, to know the jar\'s size: move the phone a step to the side.';
+      return '';
+    }
+
+    /** The hint, with a line filling along its foot while the hand model comes. */
+    function showTheHint(way) {
+      const words = session.can.worldSpace ? {} : COACHING_WORDS;
+      coaching.options = placed ? { depth: false, words } : { surfaces: 'level', metres: true, words };
+      const placing = session.can.worldSpace ? 'Pull a trigger to put the jar down where the ring is.' : 'Put the jar down where the ring is.';
+      showHint(coaching.update(), placed ? { aim: playHint(way) } : { aim: placingHint(), otherwise: placing });
+      const box = $('hint');
+      if (way === 'loading' && !box.dataset.coaching) {
+        box.dataset.loading = '';
+        box.style.setProperty('--progress', String(hands.loading.share ?? 0));
+      } else {
+        delete box.dataset.loading;
+      }
+    }
+
+    // ---------------------------------------------------------------- the rest of the page
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      $('play-row').hidden = !placed;
+      const inRound = Boolean(meadow.round);
+      setText('round-btn', inRound ? 'Stop the round' : 'A one-minute round');
+      $('letgo-btn').disabled = inRound || !meadow.inJar;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      if (sizedBy === 'metres') return 'Real size, 13.5 cm tall';
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: 13.5 cm tall`;
+      return 'Guessed';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('best', log.best ? `${log.best} in a minute, of ${log.rounds} ${log.rounds === 1 ? 'round' : 'rounds'}` : 'None yet');
+      setText('caught-with', caughtWith || (howToCatch() === 'pinch' ? 'Your hand, pinching' : 'Waiting'));
+    }
+
+    function showGame() {
+      setText('count', String(meadow.inJar));
+      const round = meadow.round;
+      if (round) {
+        const left = Math.max(0, Math.ceil(round.left));
+        const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        setText('round', `${clock}, ${round.caught} in`);
+        setText('clock', clock);
+        $('clock').hidden = false;
+        if (left <= 5) $('clock').dataset.last = '';
+        else delete $('clock').dataset.last;
+        if (left <= 5 && left > 0 && lastTick !== left) {
+          lastTick = left;
+          sounds.tick();
+        }
+      } else {
+        setText('round', log.best ? `Best ${log.best}` : 'None yet');
+      }
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+      }
+      const found = hands && hands.ready && !hands.error ? hands.hands : [];
+      if (found.length) lastHandAt = now;
+      occluders.forEach((occluder, i) => occluder.update(found[i] || null));
+
+      if (placed) {
+        // Nothing moves while the jar is out of its place, out of sight, or the log is open.
+        paused = !session.located(set.root) || session.tracking === 'lost' || !$('log').hidden;
+        meadow.jar.base = set.root.position.toArray();
+        meadow.jar.scale = set.root.scale.x;
+        const view = viewNow();
+        if (!paused) meadow.step(delta, view, handsNow(view));
+        hear(meadow.take());
+        set.update(paused ? 0 : delta, meadow, camera, stageSize);
+        sounds.update(meadow.dusk, set.fill);
+        if (Boolean(meadow.round) !== !$('round-btn').textContent.startsWith('A one')) showControls();
+        $('letgo-btn').disabled = Boolean(meadow.round) || !meadow.inJar;
+        showGame();
+      }
+
+      if (tracked) showTheHint(howToCatch());
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      if (hands) {
+        const details = hands.details;
+        setText('delegate', details.delegate === 'gpu' ? 'The graphics chip' : details.delegate === 'cpu' ? 'The processor' : hands.error ? 'Not running' : 'Loading');
+        setText('model-time', `${details.modelMs.toFixed(1)} ms`);
+        setText('looked', details.looksPerSecond.toFixed(0));
+        setText('hands-found', found.length ? found.map((hand) => `${hand.side}, ${Math.round(hand.pinch * 1000)} mm between the tips`).join('; ').replace(/^./, (c) => c.toUpperCase()) : 'None');
+      }
+      showWords();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({
+      capture: true, far: 100, phoneHeight: PHONE_HEIGHT, room: false, cameraPicture: 'wanted', pictureSize: 640,
+    }).then(async (prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      try {
+        handsModule = await import('./assets/quar-hands.js?v=97f5fb33c4');
+      } catch (err) {
+        throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
+      }
+      hands = await handsModule.Hands.create({ session, ...handsOptions() });
+      hands.onLoading(showLoading);
+      hands.onError((err) => console.error(err));
+      wireCapture(session, { dock: $('dock') });
+      up = new THREE.Vector3(0, 1, 0);
+
+      set = new Duskjar(THREE);
+      scene.add(set.root, set.world);
+      set.world.visible = false;
+      growth = new Growth(session);
+      // A real hand hides the fireflies behind it.
+      for (let i = 0; i < 2; i += 1) {
+        const occluder = new handsModule.HandOccluder(THREE, { grow: 0.003 });
+        scene.add(occluder.object);
+        occluders.push(occluder);
+      }
+
+      reticle = jarMark(THREE);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || session.scaleFrom === 'scene') return;
+        growth.to(set.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // On a headset (no page over the view) a trigger puts the jar down.
+      session.onSelect(() => {
+        if (!placed) placeJar();
+      });
+      session.takePresses(taker);
+      wirePresses();
+
+      const measure = () => {
+        stageSize.width = session.stage.clientWidth || 1;
+        stageSize.height = session.stage.clientHeight || 1;
+      };
+      measure();
+      new ResizeObserver(measure).observe(session.stage);
+
+      Object.assign(prepared, { hands, module: handsModule });
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        meadow,
+        log,
+        sounds,
+        get set() { return set; },
+        viewNow,
+        placeJar,
+        startRound,
+        letGo,
+        /** A firefly of a kind sent to a point of the view (shorter sides) at a distance, for tests and the console. */
+        offer: (kind, x = null, y = null, depth = 0.4) => {
+          const view = viewNow();
+          const at = view.unproject(x ?? view.width / 2, y ?? view.height / 2, depth);
+          const firefly = meadow.offer(kind, view, at);
+          return firefly ? firefly.id : null;
+        },
+        duskNow: () => {
+          const state = meadow.state();
+          return {
+            placed,
+            ready: canPlace(),
+            sizedBy,
+            holds: placed && session.holds(set.root),
+            located: placed && session.located(set.root),
+            root: set.root.position.toArray(),
+            scale: set.root.scale.x,
+            ring: reticle.visible ? reticle.position.toArray() : null,
+            paused,
+            way: howToCatch(),
+            pointer: Boolean(pointer),
+            drawn: set.state(),
+            log: { found: log.found, total: log.total, best: log.best, rounds: log.rounds },
+            ...state,
+          };
+        },
+      }));
+
+      // Everything the jar and the fireflies draw made ready behind the
+      // start screen, so that putting the jar down does not stand the page still.
+      const warmUp = () => {
+        try {
+          set.warmUp(renderer, scene, camera);
+        } catch {
+          // Made ready as it is first drawn, then.
+        }
+      };
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        set.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      showLog();
+      showWords();
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+
+    $('place-btn').addEventListener('click', placeJar);
+    $('round-btn').addEventListener('click', () => (meadow.round ? stopRound() : startRound()));
+    $('again-btn').addEventListener('click', startRound);
+    $('card-close').addEventListener('click', () => {
+      $('round-card').hidden = true;
+      $('round-btn').focus();
+    });
+    $('letgo-btn').addEventListener('click', letGo);
+    $('log-btn').addEventListener('click', openLog);
+    $('log-close').addEventListener('click', () => {
+      closeLog();
+      $('log-btn').focus();
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The jar is taken up. Put it down again where the ring is.');
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.enabled = !sounds.on;
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('log').hidden) {
+        event.preventDefault();
+        closeLog();
+        $('log-btn').focus();
+      }
+    });
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+  </script>
+</body>
+</html>

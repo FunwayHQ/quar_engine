@@ -1308,6 +1308,43 @@ across the floor. Do dominoes stand along where it points? Does the
 panel's **Tip it over** tip them, and does a short pull of the trigger on
 one domino push it?
 
+### 43. Duskjar, catching fireflies (either phone, then a Quest)
+
+New on 2026-12-21 and not yet tried on a phone or a headset: fireflies
+pinched out of the air with your own hand and carried to a jar. Checked
+in the made-up room (with the mouse, and with a hand made in the page),
+before a drawn hand (the hand model finds it), on the engine there, and
+on an emulated phone and headset.
+
+<https://engine.quar.pro/duskjar.html>
+
+- The first time, the hand model comes (about 11 MB): does the start
+  screen count it in, and how long does it take?
+- Point the phone at a table or the floor until the ring lands (on the
+  iPhone, move it a step to the side first), and put the jar down. Is it
+  the size of a real jar (13.5 cm tall)? Does dusk fall round it, and do
+  the fireflies come out and drift within reach of your other hand?
+- Hold the phone in one hand and reach in front of the camera with the
+  other. Under **More**, does "Hands" say your hand and how far apart
+  thumb and forefinger are? Bring them together on a firefly: is it
+  caught (a pip, and it follows your fingers)? How often does a pinch
+  catch nothing when it should, or catch one it should not have?
+- Carry it to the jar and open your fingers over it: does it fly in, and
+  does the jar glow brighter? Open them anywhere else: does it get away?
+- Do the fireflies stay in front of your hand, or does your hand hide
+  those behind it?
+- Try a **one-minute round**. Is the clock clear, and are there enough
+  fireflies within reach to keep you busy? Open the **Firefly log**: are
+  the kinds you caught there, with the day?
+- Is it smooth (under **More**, the frames a second, and the hand model's
+  time a look)?
+
+On Android on the browser's AR, the hand needs camera access, and the
+page asks for a little turn of the phone first; without it, a finger on
+the screen catches them instead. On a Quest, in its browser: hold the
+trigger with the controller pointing at a firefly, then point at the
+jar's mouth and let go. Does it go in?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

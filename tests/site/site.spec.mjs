@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -8254,6 +8254,621 @@ test.describe('the domino run', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await dominoNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Duskjar: a jar stood on a table or the floor, dusk falling round it, and
+ * fireflies pinched out of the air with a hand the model sees, or pressed
+ * and dragged where no hand can be seen, carried to the jar and let go over
+ * it. Drawn hands cannot pinch, so the pinch is handed to the page as the
+ * hands module would hand it (a hand made in the page), and the model's own
+ * reading of a drawn hand is tested on its own.
+ */
+test.describe('Duskjar, catching fireflies', () => {
+  // One pixel per pixel: the processor draws the room and the dusk.
+  test.use({ deviceScaleFactor: 1 });
+
+  const duskNow = (page) => page.evaluate(() => window.quarDemo.duskNow());
+  /** Seated a little back from the made-up room's table, looking at its top. */
+  const AT_THE_TABLE = [[0.2, 0.05, -0.55], [0.05, -0.75, -1.45]];
+  /** Where a point of the world is seen on the page, in CSS pixels. */
+  const seenOnPage = (page, point) => page.evaluate((point) => {
+    const seen = window.quarDemo.viewNow().project(point);
+    const rect = window.quarDemo.session.stage.getBoundingClientRect();
+    const short = Math.min(rect.width, rect.height);
+    return seen && [rect.left + seen[0] * short, rect.top + seen[1] * short];
+  }, point);
+  /** A firefly sent to the view's middle (or `x`, `y` in shorter sides of the view) at `depth`: its number. */
+  const offer = (page, kind, { x = null, y = null, depth = 0.4 } = {}) => page.evaluate(({ kind, x, y, depth }) => window.quarDemo.offer(kind, x, y, depth), { kind, x, y, depth });
+  const fireflyAt = (page, id) => page.evaluate((id) => window.quarDemo.meadow.fireflies.find((f) => f.id === id)?.at ?? null, id);
+  const fireflyState = (page, id) => page.evaluate((id) => window.quarDemo.meadow.fireflies.find((f) => f.id === id)?.state ?? 'gone', id);
+  /**
+   * The game held still (`still` true) or let go on: a busy machine draws
+   * frame after frame while a test's round trips wait, and a firefly flies
+   * on between being found and being pressed.
+   */
+  const holdStill = (page, still) => page.evaluate((still) => {
+    const { meadow } = window.quarDemo;
+    if (still) meadow.step = () => {};
+    else delete meadow.step;
+  }, still);
+  /** A firefly pressed with the mouse where it is seen, the game held still meanwhile. */
+  async function pressWithTheMouse(page, id) {
+    await holdStill(page, true);
+    await page.mouse.move(...await seenOnPage(page, await fireflyAt(page, id)));
+    await page.mouse.down();
+    expect(await fireflyState(page, id)).toBe('held');
+    await holdStill(page, false);
+  }
+  /** Just above the jar's mouth, where a firefly let go goes into it. */
+  const overTheJar = (page) => page.evaluate(() => {
+    const mouth = window.quarDemo.meadow.mouth();
+    return [mouth[0], mouth[1] + 0.06, mouth[2]];
+  });
+
+  /**
+   * The hands module's hands made in the page from here on (`window.handsMade`):
+   * each `{ id, point, pinch }` given as a hand whose thumb and forefinger
+   * tips stand `pinch` apart about `point`, its other joints behind them;
+   * with `follow` (a firefly's number) in place of `point`, wherever that
+   * firefly is.
+   */
+  async function handsMadeInThePage(page) {
+    await page.evaluate(() => {
+      const { hands } = window.quarDemo;
+      window.handsMade = [];
+      const made = ({ id, point: given, follow, pinch }) => {
+        const point = follow ? window.quarDemo.meadow.fireflies.find((f) => f.id === follow).at : given;
+        const joints = new Float32Array(63);
+        for (let i = 0; i < 21; i += 1) joints.set([point[0], point[1] - 0.03 - 0.003 * i, point[2] + 0.04], i * 3);
+        joints.set([point[0] - pinch / 2, point[1], point[2]], 4 * 3);
+        joints.set([point[0] + pinch / 2, point[1], point[2]], 8 * 3);
+        const palm = { position: [point[0], point[1] - 0.06, point[2] + 0.05], rotation: [0, 0, 0, 1] };
+        return { id, side: 'right', sideScore: 0.9, joints, wrist: palm, palm, distance: 0.4, openness: 0.8, pinch, forearm: null, landmarks: [], worldLandmarks: [] };
+      };
+      Object.defineProperty(hands, 'hands', { configurable: true, get: () => window.handsMade.map(made) });
+      Object.defineProperty(hands, 'ready', { configurable: true, get: () => true });
+      Object.defineProperty(hands, 'error', { configurable: true, get: () => null });
+    });
+  }
+  const handAt = (page, hand) => page.evaluate((hand) => { window.handsMade = hand ? [hand] : []; }, hand);
+  /** A hand made in the page moved from where it is to `to` in `steps` frames. */
+  const carryHand = (page, to, steps = 12) => page.evaluate(async ({ to, steps }) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    const hand = window.handsMade[0];
+    const from = [...hand.point];
+    for (let k = 1; k <= steps; k += 1) {
+      window.handsMade = [{ ...hand, point: from.map((v, i) => v + ((to[i] - v) * k) / steps) }];
+      await frame();
+    }
+  }, { to, steps });
+
+  test('the rules in the page: pinched, carried, let go over the jar or elsewhere, a hand lost, a shy one fleeing, a round, a press, and the log kept', async ({ page }) => {
+    const { problems } = watch(page);
+    await page.goto('/duskjar.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    const found = await page.evaluate(async () => {
+      const { Meadow, FireflyLog, KINDS, PINCH, LOG_KEY } = await import(`./assets/quar-fireflies-game.js?v=${Date.now()}`);
+      // A phone held upright 1.4 m up, looking 34 degrees down: shorter sides, focal 1.4.
+      const viewAt = (eye, pitch) => {
+        const c = Math.cos(pitch);
+        const s = Math.sin(pitch);
+        const f = [0, -s, -c];
+        const u = [0, c, -s];
+        const r = [1, 0, 0];
+        const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        return {
+          eye, width: 1, height: 2, focal: 1.4,
+          project(p) {
+            const d = p.map((v, i) => v - eye[i]);
+            const z = dot(d, f);
+            return z < 1e-3 ? null : [0.5 + (1.4 * dot(d, r)) / z, 1 - (1.4 * dot(d, u)) / z, z];
+          },
+          unproject(x, y, depth) {
+            const a = (x - 0.5) / 1.4;
+            const b = (1 - y) / 1.4;
+            return [0, 1, 2].map((i) => eye[i] + depth * (f[i] + a * r[i] + b * u[i]));
+          },
+        };
+      };
+      const view = viewAt([0, 1.4, 0], 0.6);
+      const meadow = new Meadow({ seed: 3 });
+      const jar = view.unproject(0.5, 1.5, 1.2);
+      jar[1] = 0;
+      meadow.setJar({ base: jar, scale: 1 });
+      const step = (seconds, hands = []) => {
+        for (let t = 0; t < seconds; t += 1 / 60) meadow.step(1 / 60, view, typeof hands === 'function' ? hands() : hands);
+        return meadow.take().map((event) => event.type).filter((type) => type !== 'spawn' && type !== 'left');
+      };
+      const out = {};
+      step(5);
+      out.dusk = meadow.dusk;
+      out.flying = meadow.flying;
+      // Pinched where it is: caught by that hand.
+      const ember = meadow.offer('emberwink', view);
+      let hand = { id: 7, point: [...ember.at], pinch: 0.06 };
+      step(1 / 60, [hand]);
+      hand = { ...hand, point: [...ember.at], pinch: 0.01 };
+      out.caught = step(1 / 60, [hand]);
+      out.held = meadow.state().held;
+      // Carried above the jar and let go: it flies in.
+      const over = meadow.mouth().map((v, i) => v + (i === 1 ? 0.06 : 0));
+      for (let k = 1; k <= 30; k += 1) {
+        hand = { ...hand, point: hand.point.map((v, i) => v + (over[i] - v) * 0.2) };
+        step(1 / 60, [hand]);
+      }
+      out.overJar = meadow.overJar(hand.point, view);
+      hand = { ...hand, pinch: 0.06 };
+      out.jarred = step(1, [hand]);
+      out.inJar = [meadow.inJar, ember.state];
+      // A pinch far from anything: nothing caught.
+      hand = { id: 8, point: view.unproject(0.1, 0.2, 0.3), pinch: 0.06 };
+      step(1 / 60, [hand]);
+      out.missed = step(1 / 60, [{ ...hand, pinch: 0.01 }]);
+      // Let go anywhere else: it gets away.
+      const dart = meadow.offer('dartlight', view);
+      hand = { id: 9, point: [...dart.at], pinch: 0.06 };
+      step(1 / 60, [hand]);
+      step(1 / 60, [{ ...hand, point: [...dart.at], pinch: 0.01 }]);
+      out.escaped = step(1 / 60, [{ ...hand, point: view.unproject(0.2, 0.4, 0.35), pinch: 0.06 }]);
+      // The hand lost while it holds one: a moment, then it gets away.
+      const glow = meadow.offer('meadowglow', view);
+      hand = { id: 10, point: [...glow.at], pinch: 0.06 };
+      step(1 / 60, [hand]);
+      step(1 / 60, [{ ...hand, point: [...glow.at], pinch: 0.01 }]);
+      out.lostAfter = [step(0.4), glow.state, step(0.4), glow.state];
+      // An open hand coming near a Rosequill: it flies off.
+      const rose = meadow.offer('rosequill', view);
+      out.fled = step(0.2, () => [{ id: 11, point: rose.at.map((v, i) => v + (i === 0 ? 0.05 : 0)), pinch: 0.07 }]);
+      // A press, as a finger on the screen: caught at once, let go over the jar.
+      const frost = meadow.offer('frostspark', view);
+      const seen = view.project(frost.at);
+      const near = meadow.fireflyNear(view, seen[0] + 0.02, seen[1]);
+      out.near = near && [near.firefly.id === frost.id, Math.abs(near.depth - seen[2]) < 1e-9];
+      out.farFromAll = meadow.fireflyNear(view, 0.02, 1.98);
+      const pressed = meadow.press({ id: 'pointer', point: [...frost.at], pinch: 0 }, view);
+      out.pressed = pressed && pressed.id === frost.id;
+      meadow.unpress({ id: 'pointer', point: over, pinch: 0.06 }, view);
+      out.pressedIn = step(1);
+      // A round: the jar emptied, each firefly in it counted, over at its end.
+      out.roundStart = [meadow.startRound(), meadow.inJar, meadow.round.left];
+      out.roundEvents = meadow.take().map((event) => event.type);
+      meadow.round.left = 0.5;
+      const ended = [];
+      for (let t = 0; t < 1; t += 1 / 60) {
+        meadow.step(1 / 60, view, []);
+        ended.push(...meadow.take().filter((event) => event.type === 'roundEnd'));
+      }
+      out.roundEnd = [ended, meadow.round, meadow.lastRound];
+      // The log, kept in a store of its own.
+      const store = new Map();
+      const storage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+      const log = new FireflyLog(storage);
+      out.log = [log.add('emberwink', new Date('2026-12-21T12:00:00')), log.add('emberwink'), log.add('goldheart'), log.noteRound(5), log.noteRound(3)];
+      const again = new FireflyLog(storage);
+      out.logAgain = [again.entries().map((entry) => entry.caught?.caught ?? 0), again.found, again.total, again.best, again.rounds, again.kinds.emberwink.first, store.has(LOG_KEY)];
+      out.unreadable = (() => {
+        const broken = new FireflyLog({ getItem: () => '{not json', setItem: () => { throw new Error('full'); } });
+        return [broken.found, broken.add('emberwink').newKind, broken.found];
+      })();
+      out.kinds = KINDS.map((kind) => kind.id);
+      out.pinch = PINCH;
+      return out;
+    });
+    expect(found.dusk).toBe(1);
+    expect(found.flying).toBeGreaterThan(0);
+    expect(found.caught).toEqual(['caught']);
+    expect(found.held).toEqual([expect.objectContaining({ kind: 'emberwink', hand: 7 })]);
+    expect(found.overJar).toBe(true);
+    expect(found.jarred).toEqual(expect.arrayContaining(['released', 'jarred']));
+    expect(found.inJar).toEqual([1, 'inJar']);
+    expect(found.missed).toEqual(['missed']);
+    expect(found.escaped).toEqual(['escaped']);
+    expect(found.lostAfter).toEqual([[], 'held', ['escaped'], 'flying']);
+    expect(found.fled).toEqual(expect.arrayContaining(['fled']));
+    expect(found.near).toEqual([true, true]);
+    expect(found.farFromAll).toBe(null);
+    expect(found.pressed).toBe(true);
+    expect(found.pressedIn).toEqual(expect.arrayContaining(['released', 'jarred']));
+    expect(found.roundStart).toEqual([true, 0, 60]);
+    expect(found.roundEvents).toEqual(['letGo', 'roundStart']);
+    expect(found.roundEnd).toEqual([[{ type: 'roundEnd', caught: 0 }], null, { caught: 0 }]);
+    expect(found.log.map((noted) => noted.newKind ?? noted.record)).toEqual([true, false, true, true, false]);
+    expect(found.log[4]).toEqual({ record: false, previous: 5, best: 5 });
+    expect(found.logAgain).toEqual([[2, 0, 0, 0, 0, 1], 2, 3, 5, 2, '2026-12-21', true]);
+    expect(found.unreadable).toEqual([0, true, 1]);
+    expect(found.kinds).toEqual(['emberwink', 'meadowglow', 'dartlight', 'frostspark', 'rosequill', 'goldheart']);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the jar stood on the table, dusk falling round it, a firefly dragged into it with the mouse and one let go elsewhere; pinched with a hand, carried and let go over the jar; a hand lost; a round; let go; the log; held while walking; moved; the log kept', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/duskjar.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // The wall ahead: nothing level, nothing to stand the jar on.
+    await page.waitForTimeout(1000);
+    let now = await duskNow(page);
+    expect([now.ring, now.ready, now.placed]).toEqual([null, false, false]);
+    await expect(page.locator('#hint')).toHaveText('Point the camera at a table or the floor.');
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // At the table: the ring on its top, and the jar stood there.
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect.poll(() => duskNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Put the jar down where the ring is.');
+    const ring = (await duskNow(page)).ring;
+    expect(Math.abs(ring[1] + 0.748)).toBeLessThan(1e-6);
+    const before = await stageColours(page, { corner: [0, 0, 120, 160] });
+    await page.click('#place-btn');
+    now = await duskNow(page);
+    expect([now.placed, now.holds, now.located, now.scale, now.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(apartBy(now.root, [ring[0], -0.75, ring[2]])).toBeLessThan(1e-6);
+    await expect(page.locator('#place-row')).toBeHidden();
+    await expect(page.locator('#round-btn')).toBeVisible();
+    // Dusk falls over the camera's picture, and the fireflies come out.
+    await expect(page.locator('#hint')).toHaveText('Dusk is falling round the jar.');
+    await expect.poll(() => duskNow(page).then((state) => state.dusk), { timeout: 15_000 }).toBe(1);
+    await expect.poll(() => duskNow(page).then((state) => state.flying), { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(page.locator('#hint')).toHaveText('There is no camera here to see a hand: press a firefly and drag it to the jar.');
+    const after = await stageColours(page, { corner: [0, 0, 120, 160] });
+    const light = (colour) => colour.r + colour.g + colour.b;
+    expect(light(after.corner)).toBeLessThan(light(before.corner) * 0.45);
+    now = await duskNow(page);
+    expect(now.drawn.veil.dusk).toBe(1);
+    expect(now.drawn.veil.lights).toBeGreaterThan(0);
+    expect(now.drawn.lights).toBeGreaterThan(now.flying);
+    await page.screenshot({ path: testInfo.outputPath('duskjar-dusk.png') });
+
+    // With the mouse: pressed on a firefly, dragged above the jar and let go: in the jar, new to the log.
+    const ember = await offer(page, 'emberwink', { depth: 0.45 });
+    await pressWithTheMouse(page, ember);
+    await expect(page.locator('#hint')).toHaveText('Carry it to the jar, and let go over it.');
+    const jarSeen = await seenOnPage(page, await overTheJar(page));
+    await page.mouse.move(jarSeen[0], jarSeen[1], { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(() => fireflyState(page, ember)).toBe('inJar');
+    await expect(page.locator('#count')).toHaveText('1');
+    await expect(page.locator('#hint')).toHaveText('New to your log: Emberwink. 1 of 6 kinds found.');
+    await expect.poll(() => duskNow(page).then((state) => state.drawn.fill), { timeout: 5_000 }).toBeGreaterThan(0.1);
+    expect((await duskNow(page)).drawn.pool).toBeGreaterThan(0);
+    // Let go anywhere else: it gets away.
+    const dart = await offer(page, 'dartlight', { x: 0.3, y: 0.7, depth: 0.4 });
+    await pressWithTheMouse(page, dart);
+    await page.mouse.move(30, 300, { steps: 6 });
+    await page.mouse.up();
+    expect(await page.evaluate((id) => window.quarDemo.meadow.fireflies.find((f) => f.id === id)?.hand ?? null, dart)).toBe(null);
+    expect(await fireflyState(page, dart)).toBe('flying');
+    await expect(page.locator('#hint')).toHaveText('It got away. Open your fingers over the jar to put it in.');
+    // A press with no firefly near it (those in the air taken out of it for
+    // the press, the game held still, and put back): the made-up room's view turns, as ever.
+    await holdStill(page, true);
+    await page.evaluate(() => {
+      const { meadow } = window.quarDemo;
+      window.setAside = meadow.fireflies.filter((f) => f.state === 'flying');
+      meadow.fireflies = meadow.fireflies.filter((f) => f.state !== 'flying');
+    });
+    const facing = await previewState(page).then((state) => state.facing);
+    await dragTheRoom(page, -80, 0);
+    // The view is turned as the next frame is drawn, which a busy machine is slow to do.
+    await expect.poll(async () => apartBy((await previewState(page)).facing, facing), { timeout: 15_000 }).toBeGreaterThan(0.05);
+    expect((await duskNow(page)).held).toEqual([]);
+    await page.evaluate(() => {
+      const { meadow } = window.quarDemo;
+      meadow.fireflies.push(...window.setAside);
+    });
+    await holdStill(page, false);
+    await setPreviewView(page, ...AT_THE_TABLE);
+
+    // A hand the model sees, pinching: caught by the hand, carried above the jar, let go there.
+    await handsMadeInThePage(page);
+    const glow = await offer(page, 'meadowglow', { depth: 0.4 });
+    await handAt(page, { id: 1, follow: glow, pinch: 0.07 });
+    await page.waitForTimeout(150);
+    await handAt(page, { id: 1, follow: glow, pinch: 0.01 });
+    await expect.poll(() => page.evaluate((id) => window.quarDemo.meadow.fireflies.find((f) => f.id === id)?.hand, glow)).toBe(1);
+    await expect(page.locator('#hint')).toHaveText('Carry it to the jar, and open your fingers over it.');
+    await handAt(page, { id: 1, point: await fireflyAt(page, glow), pinch: 0.01 });
+    await carryHand(page, await overTheJar(page));
+    await expect.poll(() => page.evaluate((id) => window.quarDemo.meadow.fireflies.find((f) => f.id === id)?.at, glow).then((place) => overTheJar(page).then((over) => apartBy(place, over))), { timeout: 5_000 }).toBeLessThan(0.02);
+    await page.evaluate(() => { window.handsMade = [{ ...window.handsMade[0], pinch: 0.07 }]; });
+    await expect.poll(() => fireflyState(page, glow)).toBe('inJar');
+    await expect(page.locator('#count')).toHaveText('2');
+    await page.click('.readout-more');
+    await expect(page.locator('#caught-with')).toHaveText('Your hand, pinching', { timeout: 5_000 });
+    await page.click('.readout-more');
+    // The hand lost while it holds one: a moment, then it gets away.
+    const frost = await offer(page, 'frostspark', { depth: 0.4 });
+    await handAt(page, { id: 2, follow: frost, pinch: 0.07 });
+    await page.waitForTimeout(150);
+    await handAt(page, { id: 2, follow: frost, pinch: 0.01 });
+    await expect.poll(() => fireflyState(page, frost)).toBe('held');
+    await handAt(page, null);
+    await expect.poll(() => fireflyState(page, frost), { timeout: 5_000 }).toBe('flying');
+
+    // A round: the jar emptied, a firefly put in, the minute run out.
+    await page.click('#round-btn');
+    await expect(page.locator('#round-btn')).toHaveText('Stop the round');
+    await expect(page.locator('#count')).toHaveText('0');
+    await expect(page.locator('#clock')).toBeVisible();
+    await expect(page.locator('#clock')).toHaveText(/^(1:00|0:5\d)$/);
+    await expect(page.locator('#letgo-btn')).toBeDisabled();
+    const rare = await offer(page, 'goldheart', { depth: 0.4 });
+    await pressWithTheMouse(page, rare);
+    await page.mouse.move(...await seenOnPage(page, await overTheJar(page)), { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(() => fireflyState(page, rare)).toBe('inJar');
+    await expect(page.locator('#round')).toHaveText(/^0:\d\d, 1 in$/);
+    await page.evaluate(() => { window.quarDemo.meadow.round.left = 1.2; });
+    await expect(page.locator('#round-card')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('#round-title')).toHaveText('Time!');
+    await expect(page.locator('#round-words')).toHaveText('1 firefly in a minute.');
+    await expect(page.locator('#clock')).toBeHidden();
+    await expect(page.locator('#round-btn')).toHaveText('A one-minute round');
+    await expect(page.locator('#round')).toHaveText('Best 1');
+    await page.screenshot({ path: testInfo.outputPath('duskjar-round.png') });
+    await page.click('#card-close');
+    await expect(page.locator('#round-card')).toBeHidden();
+    await expect(page.locator('#round-btn')).toBeFocused();
+    // Let go: out of the jar, off into the dusk.
+    await expect(page.locator('#letgo-btn')).toBeEnabled();
+    await page.click('#letgo-btn');
+    await expect(page.locator('#count')).toHaveText('0');
+    await expect(page.locator('#hint')).toHaveText('It flies off into the dusk.');
+    // The log: six rows, the four kinds put in the jar named, the game waiting while it is open.
+    await page.click('#log-btn');
+    await expect(page.locator('#log')).toBeVisible();
+    await expect(page.locator('#log-close')).toBeFocused();
+    await expect(page.locator('#log-count')).toHaveText('3 of 6 kinds found, 3 put in the jar');
+    await expect(page.locator('#log-list li')).toHaveCount(6);
+    await expect(page.locator('#log-list li h3')).toHaveText(['Emberwink', 'Meadowglow', 'Not yet found', 'Not yet found', 'Not yet found', 'Goldheart']);
+    expect((await duskNow(page)).paused).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#log')).toBeHidden();
+    await expect(page.locator('#log-btn')).toBeFocused();
+    expect((await duskNow(page)).paused).toBe(false);
+    // Held where it stands while the eye walks round the table.
+    const placed = await duskNow(page);
+    await setPreviewView(page, [0.9, 0, -1.0], [0.05, -0.75, -1.45]);
+    await page.waitForTimeout(500);
+    now = await duskNow(page);
+    expect(apartBy(now.root, placed.root)).toBeLessThan(1e-6);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    // The sounds switched off.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    await page.click('.readout-more');
+    // Moved: the jar taken up, the ring back.
+    await page.click('#move-btn');
+    now = await duskNow(page);
+    expect([now.placed, now.inJar, now.flying, now.dusk]).toEqual([false, 0, 0, 0]);
+    await expect(page.locator('#place-row')).toBeVisible();
+    // The log kept on the device.
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    expect((await page.evaluate(() => window.quarDemo.log.found))).toBe(3);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, before placing, placed and with a round\'s card', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/duskjar.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect.poll(() => duskNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`duskjar-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('placing', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('placed', ['round-btn', 'letgo-btn', 'log-btn', 'move-btn']);
+    await page.click('#round-btn');
+    await page.evaluate(() => { window.quarDemo.meadow.round.left = 0.5; });
+    await expect(page.locator('#round-card')).toBeVisible({ timeout: 5_000 });
+    await checkAll('a round done', ['again-btn', 'card-close', 'round-btn', 'log-btn', 'move-btn']);
+    // The log, open over everything, by axe's checks too.
+    await page.click('#log-btn');
+    await expect(page.locator('#log')).toBeVisible();
+    const found = await new AxeBuilder({ page }).include('#log').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('before a drawn hand on the engine: the hand model finds it, and the page reads how far apart its thumb and forefinger are', async ({ page }) => {
+    test.setTimeout(300_000);
+    await cameraShowingAHand(page, { fovY: 70, poses: [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }] });
+    const { problems } = watch(page);
+    await page.goto('/duskjar.html?delegate=cpu');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 90_000 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.hands.ready), { timeout: 90_000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.hands.hands.length), { timeout: 90_000 }).toBeGreaterThan(0);
+    expect((await duskNow(page)).way).toBe('pinch');
+    // The tips of the drawn hand, open, are well apart: no pinch.
+    const pinch = await page.evaluate(() => window.quarDemo.hands.hands[0].pinch);
+    expect(pinch).toBeGreaterThan(0.042);
+    await page.click('.readout-more');
+    await expect(page.locator('#hands-found')).toHaveText(/^Right, \d+ mm between the tips$/, { timeout: 5_000 });
+    await expect(page.locator('#delegate')).toHaveText('The processor');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing to stand the jar on until level ground is found and sizes are known; then stood on the floor found, sized by the phone\'s height, and dusk falls', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/duskjar.html?delegate=cpu');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => duskNow(page).then((state) => state.ready), { timeout: 90_000 }).toBe(true);
+    await page.click('#place-btn');
+    let now = await duskNow(page);
+    expect([now.placed, now.holds, now.sizedBy, now.scale]).toEqual([true, true, 'height', 1]);
+    await expect.poll(() => duskNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, set } = window.quarDemo;
+      return session.aboveFloor(set.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor: 13.5 cm tall');
+    await page.click('.readout-more');
+    await expect.poll(() => duskNow(page).then((state) => state.dusk), { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => duskNow(page).then((state) => state.flying), { timeout: 20_000 }).toBeGreaterThan(0);
+    now = await duskNow(page);
+    expect(now.drawn.veil.dusk).toBe(1);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: the jar on the floor at its real size, a firefly pressed with a finger where no hand can be seen and carried into it, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/duskjar.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Straight down at open floor (looking ahead and down, the view meets the front of a cupboard).
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(() => duskNow(page).then((state) => state.ready), { timeout: 10_000 }).toBe(true);
+    await press(page, 'place-btn');
+    await expect.poll(() => duskNow(page).then((state) => state.located), { timeout: 10_000 }).toBe(true);
+    const placed = await duskNow(page);
+    expect([placed.placed, placed.holds, placed.scale, placed.sizedBy]).toEqual([true, true, 1, 'metres']);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect.poll(() => duskNow(page).then((state) => state.dusk), { timeout: 15_000 }).toBe(1);
+    // No camera's picture here: a finger on the screen instead of a hand. Fingers on the stage test the page's logic, not the browser's overlay.
+    await expect.poll(() => duskNow(page).then((state) => state.way)).toBe('press');
+    const ember = await offer(page, 'emberwink', { x: 0.3, y: 0.6, depth: 0.45 });
+    await holdStill(page, true);
+    const from = await seenOnPage(page, await fireflyAt(page, ember));
+    const to = await seenOnPage(page, await overTheJar(page));
+    await fingersOn(page, '#stage', [Array.from({ length: 13 }, (_, k) => [from[0] + ((to[0] - from[0]) * k) / 12, from[1] + ((to[1] - from[1]) * k) / 12])]);
+    await holdStill(page, false);
+    await expect.poll(() => fireflyState(page, ember)).toBe('inJar');
+    await expect(page.locator('#count')).toHaveText('1');
+    await holdPhone(page, { x: 0.9, z: 0.6, down: 50 });
+    await page.waitForTimeout(1000);
+    const now = await duskNow(page);
+    expect(apartBy(now.root, placed.root)).toBeLessThan(0.001);
+    expect(now.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('duskjar-webxr.png') });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await duskNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the jar put down with the trigger, a firefly caught with the trigger and let go with the controller pointing at the jar; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/duskjar.html');
+    await pointController(page, 'right', { x: 0.3, z: -0.4 });
+    await expect.poll(() => duskNow(page).then((state) => state.ready), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to put the jar down where the ring is.');
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => duskNow(page).then((state) => state.placed)).toBe(true);
+    const placed = await duskNow(page);
+    expect([placed.holds, placed.scale, placed.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(apartBy([placed.root[0], placed.root[2]], [0.3, -0.4])).toBeLessThan(0.02);
+    await expect.poll(() => duskNow(page).then((state) => state.dusk), { timeout: 15_000 }).toBe(1);
+    await expect.poll(() => duskNow(page).then((state) => state.way)).toBe('trigger');
+    // A firefly ahead, the trigger held with the controller on it, then pointed at the jar's mouth and let go.
+    const ember = await offer(page, 'emberwink', { depth: 0.5 });
+    const hand = await handBelowTheEyes(page, 'right');
+    // Aimed at the firefly where it is and the trigger pulled, the game held still meanwhile.
+    await holdStill(page, true);
+    await page.evaluate(({ id, from }) => {
+      const at = window.quarDemo.meadow.fireflies.find((f) => f.id === id).at;
+      const device = window.xrDevice;
+      const d = at.map((v, i) => v - from[i]);
+      const length = Math.hypot(...d);
+      const [dx, dy, dz] = d.map((v) => v / length);
+      const q = [dy, -dx, 0, 1 - dz];
+      const size = Math.hypot(...q);
+      const controller = device.controllers.right;
+      controller.position.set(from[0], window.headsetStartHeight + from[1], from[2]);
+      controller.quaternion.set(q[0] / size, q[1] / size, q[2] / size, q[3] / size);
+      controller.updateButtonValue('trigger', 1);
+    }, { id: ember, from: hand });
+    await expect.poll(() => fireflyState(page, ember)).toBe('held');
+    await holdStill(page, false);
+    await expect(page.locator('#hint')).toHaveText('Carry it to the jar, and let go of the trigger over it.');
+    await speaksOfNoPhone(page);
+    await aimController(page, 'right', await page.evaluate(() => window.quarDemo.meadow.mouth()), hand);
+    await page.waitForTimeout(300);
+    await holdTrigger(page, 'right', false);
+    await expect.poll(() => fireflyState(page, ember)).toBe('inJar');
+    // Held where it is while the headset walks.
+    await walkTheHeadset(page, { x: -0.3, z: -0.1, degrees: 20 });
+    const now = await duskNow(page);
+    expect(apartBy(now.root, placed.root)).toBeLessThan(0.001);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await duskNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

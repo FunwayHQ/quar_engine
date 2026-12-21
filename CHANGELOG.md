@@ -207,6 +207,48 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Duskjar, catching fireflies** (2026-12-21; the user's choices: fireflies
+  in the room ahead with the back camera, caught by pinching them, a jar
+  put down to carry them to, dusk falling, kinds of fireflies kept in a
+  log, a timed round, sounds, no tutorial, and the name, for which a search
+  found no game; `duskjar.html`, `quar-fireflies.js` (the drawing and
+  sounds, 41 KB, 12 KB gzipped), `quar-fireflies-game.js` (the rules, no
+  Three.js, 27 KB, 8 KB gzipped)). A glass jar 13.5 cm tall, tied with
+  twine, its cork beside it, is stood where the ring lands on a table or
+  the floor, at its real size (on the engine only on level ground the
+  engine has found, sized by the phone held 1.4 m above the floor until
+  distances are measured). **Dusk falls** over the camera's picture in
+  3.5 s (a veil drawn first, darkest at the edges, lifted round up to 20
+  of the lights), and fireflies come out round the jar and drift within
+  reach, 22 to 58 cm from the phone, kept in view. **Six kinds** of the
+  game's own, each with its colour, wink and habit: Emberwink, Meadowglow,
+  Dartlight (hangs, then darts), Frostspark (flashes twice), Rosequill
+  (shy: flies from an open hand that comes near) and Goldheart (rare and
+  large). **Caught with a hand**: the hands module (MediaPipe's hand
+  model, on the back camera's frames) finds the hand reaching in, and
+  thumb and forefinger brought within 2.4 cm (opened again past 4.2 cm)
+  catch the firefly nearest them as the camera sees them, if near enough
+  and at about their distance; carried, it follows the pinch; let go
+  over the jar (just above its mouth, or over it as the camera sees it) it flies in,
+  anywhere else it gets away, and a hand lost from view for 0.6 s lets it
+  go. The hand hides the fireflies behind it (`HandOccluder`). Where no
+  hand can be seen (the made-up room, the browser's AR without camera
+  access), a finger or the mouse presses a firefly and drags it to the
+  jar; on a headset a trigger held with the controller's ray on one
+  catches it, and let go with the ray on the jar's mouth puts it in. The
+  jar glows brighter and lights the surface under it as it fills, in the
+  blended colours of what is in it. **The log** (`quar-duskjar-log`):
+  each kind's count and the day the first was caught, dark until found.
+  **A one-minute round**: the jar emptied, fireflies coming quicker, a
+  clock over the controls, the best kept. **Let them go** empties the
+  jar. **Sounds** made in the page as they play: crickets that come with
+  the dusk, a pip at a catch, a chime rising with each one jarred, the
+  jar's hum as it fills, a sparkle for a new kind, ticks in the last five
+  seconds; a switch under **More**. It waits while the jar is out of
+  view, the tracking is lost or the log is open. Seven site tests: the
+  rules in the page, the made-up room (with the mouse and with a hand
+  made in the page), seven phone sizes with axe, a drawn hand before the
+  hand model on the engine, the engine, IWER as a phone and as a headset.
 - **Tumbleline, a domino run on your floor** (2026-12-20; the user's
   choices: a path drawn with a finger, a finale, splits and stairs, a
   slow-motion replay, sounds, no tutorial, and the name, for which a search

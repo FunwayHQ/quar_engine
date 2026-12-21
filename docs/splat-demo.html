@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Gaussian splats", "description": "A Gaussian splat in your room in the phone's browser, drawn by World Labs' Spark: a potted plant at its real size, or your own PLY or SPZ, moved, turned and sized with your fingers.", "url": "https://engine.quar.pro/splat-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=da3c584acd">
+  <link rel="stylesheet" href="assets/quar.css?v=97f5fb33c4">
   <style>
     /* Two readings share the bar (the splat's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -348,8 +348,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=da3c584acd",
-      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=da3c584acd",
+      "three": "./assets/vendor/three.module.min.js?v=97f5fb33c4",
+      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=97f5fb33c4",
       "@sparkjsdev/spark": "./assets/vendor/spark/2.4.0/spark.module.min.js"
     }
   }
@@ -359,11 +359,11 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=da3c584acd';
-    import { Gestures } from './assets/quar-sdk.js?v=da3c584acd';
+    } from './assets/quar-demo.js?v=97f5fb33c4';
+    import { Gestures } from './assets/quar-sdk.js?v=97f5fb33c4';
     import {
       PLANT, UPRIGHT, UNITS, UNSIZED, SplatPiece, SplatBudget, BUDGET, readSplat, lengthWords, sizeWords,
-    } from './assets/quar-splat.js?v=da3c584acd';
+    } from './assets/quar-splat.js?v=97f5fb33c4';
     import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
     /**
