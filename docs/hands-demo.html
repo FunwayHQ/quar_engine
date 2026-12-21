@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hand effects", "description": "A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/hands-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=97f5fb33c4">
+  <link rel="stylesheet" href="assets/quar.css?v=8c19b1ea12">
   <style>
     /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
@@ -236,14 +236,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=97f5fb33c4" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=8c19b1ea12" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=97f5fb33c4';
-    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=97f5fb33c4';
+    } from './assets/quar-demo.js?v=8c19b1ea12';
+    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=8c19b1ea12';
 
     let prepared = null;
 

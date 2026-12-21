@@ -1345,6 +1345,44 @@ the screen catches them instead. On a Quest, in its browser: hold the
 trigger with the controller pointing at a firefly, then point at the
 jar's mouth and let go. Does it go in?
 
+### 44. The solar system on your street (either phone, out of doors, then a Quest)
+
+New on 2026-12-21 and not yet tried on a phone or a headset: the Sun put
+down where you stand and the eight planets on posts down the street at
+true scale, a passport of visits, and light to race. Checked in the
+made-up room (where the GPS and the compass are stood in for), on the
+engine there with them emulated, and on an emulated phone and headset.
+
+<https://engine.quar.pro/solar-system.html>
+
+Out of doors, on a pavement or a path with room ahead. Choose **About
+300 m** for a first try (Mercury is then 3.9 m from the Sun, the Earth
+10 m, Jupiter 52 m).
+
+- Does the page ask where you are once, and under **More** does "North
+  from" settle on the compass within a few seconds?
+- Point the phone at the ground until the ring lands (on the iPhone,
+  move it a step to the side first), the arrow at its foot along the
+  pavement, and put the Sun down. Is it the right size (about 9 cm across
+  for 300 m), and do the near planets' posts stand along the line the
+  arrow showed?
+- Walk to Mercury: does its card come, with "You beat the light by …",
+  and its close-up beside the post? Is the planet itself (a third of a
+  millimetre) findable by its ring and label?
+- Walk on to the Earth and Mars. Does the arrow on the ground keep
+  pointing the right way, and the distance under **Next** count down as
+  you walk? At Jupiter (52 m), does the beam over it show where it is
+  from far off, and does its post stand where the arrow led you (by the
+  map, with the GPS)? How far off was it, roughly, when you got there?
+- Open the **Passport**: are the planets you reached stamped with
+  today's date?
+- Is it smooth (under **More**, the frames a second), and how warm does
+  the phone get over a walk?
+
+On a Quest, in its browser (indoors, so only the first few planets): put
+the Sun down with the trigger, and point at the Sun and pull the trigger
+for its card.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

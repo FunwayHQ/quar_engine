@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -8869,6 +8869,502 @@ test.describe('Duskjar, catching fireflies', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await duskNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * The solar system on your street (2026-12-21): the Sun put down where the
+ * ring is, the eight planets on posts along the way the phone faced, sizes
+ * and distances at one scale (about 300 m, 1 km or 3 km to Neptune), each
+ * reached and stamped in a passport kept on the device, and light leaving
+ * the Sun at its own pace at that scale. Near the Sun the planets stand by
+ * the tracking; further off by the map, where the location module knows
+ * where the phone is.
+ */
+test.describe('the solar system on your street', () => {
+  // One pixel per pixel: the processor draws the planets and the room.
+  test.use({ deviceScaleFactor: 1 });
+
+  const solarNow = (page) => page.evaluate(() => window.quarDemo.solarNow());
+  const LOOKING_AT_THE_FLOOR = [[0, 0, 0.5], [0, -1.5, -0.6]];
+  const ROOM_HEADING = 25;
+  const EDINBURGH = { latitude: 55.9533, longitude: -3.1883 };
+  const flatApart = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+  const degrees = (radians) => (radians * 180) / Math.PI;
+  /** A level direction in the session's world as a compass bearing, where the world's -Z is `heading`. */
+  const bearingOf = ([x, , z], heading) => (((heading + degrees(Math.atan2(x, -z))) % 360) + 360) % 360;
+  const angleApart = (a, b) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+  /** The walk's figures, worked out here from the sizes and distances in kilometres. */
+  const AU_KM = 149_597_870.7;
+  const NEPTUNE_AU = 30.06992276;
+  const LIGHT_KM_S = 299_792.458;
+  const scaleOf = (metres) => ({ perAu: metres / NEPTUNE_AU, perKm: metres / NEPTUNE_AU / AU_KM, light: (metres / NEPTUNE_AU / AU_KM) * LIGHT_KM_S });
+  /** The GPS and a compass, as in "places on a map". */
+  const outOfDoors = async (page, place, heading) => {
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ ...place, accuracy: 6 });
+    await page.addInitScript((heading) => {
+      window.compassDown = 0;
+      setInterval(() => {
+        const event = new DeviceOrientationEvent('deviceorientationabsolute', { alpha: (360 - heading) % 360, beta: 90 - window.compassDown, gamma: 0, absolute: true });
+        window.dispatchEvent(event);
+      }, 50);
+    }, heading);
+  };
+  /** The eye stood by planet `index` (0 for Mercury), short of it and to one side, looking at the top of its post. */
+  const standBy = (page, at, { back = 0.9, aside = -0.3 } = {}) => setPreviewView(page, [at[0] + aside, at[1] + 1.4, at[2] + back], [at[0], at[1] + 1.1, at[2]]);
+  /** A click on the stage where a point of the world is seen (a tap, in the made-up room). */
+  async function clickOn(page, point) {
+    const [x, y] = await page.evaluate((point) => {
+      const seen = window.quarDemo.session.seenAt(point);
+      const rect = window.quarDemo.session.stage.getBoundingClientRect();
+      return [rect.left + seen[0] * rect.width, rect.top + seen[1] * rect.height];
+    }, point);
+    await page.mouse.click(x, y);
+  }
+
+  test('the rules in the page: one scale for sizes and distances, how near is reached, the light at its pace, the walk\'s events, and the passport kept', async ({ page }) => {
+    const { problems } = watch(page);
+    await page.goto('/solar-system.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    const found = await page.evaluate(async () => {
+      const m = await import(`./assets/quar-solar-walk.js?v=${Date.now()}`);
+      const km = new m.WalkScale('km');
+      const short = new m.WalkScale(m.WALK_BY_ID.short);
+      const sizes = Object.fromEntries(m.BODIES.map((body) => [body.id, [km.size(body), km.distance(body)]]));
+      const reaches = m.BODIES.map((_, i) => short.reach(i));
+      // A walk: the Sun down at 0; Mercury reached at 10 s, before the light; the light at Mercury after; Venus skipped; Neptune.
+      const walk = new m.Walk('short');
+      const before = walk.state(0);
+      walk.start(0);
+      const far = (i, d) => m.BODIES.map((_, k) => (k === i ? d : 100));
+      walk.step(10_000, far(1, 1.2));
+      const reached = walk.take();
+      const lightToMercury = short.distance(m.BODIES[1]) / short.lightSpeed;
+      walk.step(lightToMercury * 1000 + 50, far(9, 50));
+      const lit = walk.take();
+      const afterMercury = walk.state(lightToMercury * 1000 + 50);
+      walk.step(lightToMercury * 1000 + 100, far(4, 0.5));
+      const toMars = walk.take();
+      walk.step(lightToMercury * 1000 + 200, far(8, 3));
+      const toNeptune = walk.take();
+      walk.sendLight(lightToMercury * 1000 + 300);
+      const sent = walk.take();
+      const done = walk.state(lightToMercury * 1000 + 300);
+      // The passport: kept, read back, and a store that cannot be read or written.
+      const store = new Map();
+      const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+      const passport = new m.Passport(storage);
+      passport.noteWalk();
+      const first = passport.stamp('mercury', 'short', new Date(2026, 11, 21, 15));
+      const again = passport.stamp('mercury', 'km', new Date(2026, 11, 22, 9));
+      const mars = passport.stamp('mars', 'short', new Date(2026, 11, 22, 9));
+      const sun = passport.stamp('sun', 'short');
+      const back = new m.Passport(storage);
+      const broken = new m.Passport({ getItem: () => '{not json', setItem: () => { throw new Error('full'); } });
+      const stampedThere = broken.stamp('venus', 'km').stamped;
+      return {
+        sizes, reaches, before, reached, lit, afterMercury, toMars, toNeptune, sent, done,
+        light: km.lightSpeed, earthLight: km.lightTime(m.BODIES[3]), neptuneLight: km.lightTime(m.BODIES[8]),
+        first, again, mars, sun,
+        kept: { stamps: back.stamps, walks: back.walks, entries: back.entries().map((e) => [e.body.id, e.stamp && e.stamp.first]) },
+        stampedThere, brokenWalks: broken.walks,
+        words: [m.lengthWords(1000), m.lengthWords(0.0028), m.lengthWords(0.31), m.lengthWords(33.3), m.lengthWords(3000), m.lengthWords(0.00033), m.timeWords(499), m.timeWords(15000), m.timeWords(45)],
+        facts: m.factsOf(m.BODY_BY_ID.earth),
+        moons: Object.fromEntries(m.PLANETS.map((p) => [p.id, p.moons.length])),
+        rings: Boolean(m.BODY_BY_ID.saturn.rings),
+      };
+    });
+    const km = scaleOf(1000);
+    const DIAMETERS = { sun: 1_392_700, mercury: 4879, venus: 12_104, earth: 12_742, mars: 6779, jupiter: 139_820, saturn: 116_460, uranus: 50_724, neptune: 49_244 };
+    for (const [id, diameter] of Object.entries(DIAMETERS)) {
+      expect(Math.abs(found.sizes[id][0] / (diameter * km.perKm) - 1), id).toBeLessThan(0.005);
+    }
+    // At a kilometre: the Sun 31 cm across, the Earth 2.8 mm and 33 m out, Neptune at 1 km.
+    expect(found.sizes.sun[0]).toBeCloseTo(0.3096, 3);
+    expect(found.sizes.earth[0]).toBeCloseTo(0.00283, 4);
+    expect(found.sizes.earth[1]).toBeCloseTo(33.26, 1);
+    expect(found.sizes.neptune[1]).toBeCloseTo(1000, 6);
+    // How near is reached: half the gap to the nearer neighbour, from 1 to 5 m.
+    expect(found.reaches[1]).toBeCloseTo((7.21 - 3.86) / 2, 1);
+    for (const reach of found.reaches.slice(1)) {
+      expect(reach).toBeGreaterThanOrEqual(1);
+      expect(reach).toBeLessThanOrEqual(5);
+    }
+    expect(found.reaches[8]).toBe(5);
+    // Light: 6.7 cm a second at a kilometre; 8 min 19 s to the Earth and 4 h 10 min to Neptune, at every scale.
+    expect(found.light).toBeCloseTo(km.light, 6);
+    expect(found.light).toBeCloseTo(0.0666, 3);
+    expect(found.earthLight).toBeCloseTo(499, 0);
+    expect(Math.round(found.neptuneLight / 60)).toBe(250);
+    // The walk's events.
+    expect(found.before).toMatchObject({ placed: false, reached: [], next: 'mercury' });
+    expect(found.reached).toEqual([{ type: 'reached', body: 'mercury', index: 1, beat: true, lightIn: expect.any(Number) }]);
+    expect(found.reached[0].lightIn).toBeCloseTo((3.86 - 10 * scaleOf(300).light) / scaleOf(300).light, -0.5);
+    expect(found.lit).toEqual([{ type: 'light', body: 'mercury', index: 1, after: true }]);
+    expect(found.afterMercury).toMatchObject({ reached: ['sun', 'mercury'], next: 'venus', lit: ['sun', 'mercury'] });
+    // Mars reached straight past Venus and the Earth: the next is Jupiter.
+    expect(found.toMars.map((e) => [e.type, e.body, e.beat])).toEqual([['reached', 'mars', true]]);
+    expect(found.toNeptune.map((e) => e.type)).toEqual(['reached', 'done']);
+    expect(found.sent).toEqual([{ type: 'sent' }]);
+    expect(found.done).toMatchObject({ next: null, lit: ['sun'] });
+    expect(found.done.lightOut).toBe(0);
+    // The passport.
+    expect(found.first).toEqual({ first: true, stamped: 1 });
+    expect(found.again).toEqual({ first: false, stamped: 1 });
+    expect(found.mars).toEqual({ first: true, stamped: 2 });
+    expect(found.sun).toEqual({ first: false, stamped: 2 });
+    expect(found.kept.walks).toBe(1);
+    expect(found.kept.stamps.mercury).toEqual({ first: '2026-12-21', last: '2026-12-22', times: 2, walks: ['short', 'km'] });
+    expect(found.kept.entries).toEqual([['mercury', '2026-12-21'], ['venus', null], ['earth', null], ['mars', '2026-12-22'], ['jupiter', null], ['saturn', null], ['uranus', null], ['neptune', null]]);
+    expect([found.stampedThere, found.brokenWalks]).toEqual([1, 0]);
+    expect(found.words).toEqual(['1 km', '2.8 mm', '31 cm', '33 m', '3 km', '0.33 mm', '8 min 19 s', '4 h 10 min', '45 s']);
+    expect(found.facts.map(([name]) => name)).toEqual(['Across', 'A day', 'A year', 'From the Sun', 'Sunlight takes']);
+    expect(found.facts[3][1]).toBe('149.6 million km, 1.00 times the Earth\'s distance');
+    expect(found.moons.earth).toBe(1);
+    expect(found.moons.mercury + found.moons.venus).toBe(0);
+    expect(found.moons.jupiter).toBeGreaterThanOrEqual(4);
+    expect(found.rings).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the Sun put down on the floor at its size, the planets along the way the phone faced at theirs, Mercury reached and stamped before the light, the light after; a tap on the Sun; Mars reached past Venus and the Earth, a beacon over Jupiter; the passport; held while walking; taken up; a 3 km walk chosen and kept', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/solar-system.html?tracking=preview&walk=short');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await expect(page.locator('#walk-short')).toHaveAttribute('aria-pressed', 'true');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    await expect.poll(() => solarNow(page).then((state) => state.geo), { timeout: 10_000 }).toBe('ready');
+    // The wall ahead: nothing level, nothing to put the Sun on.
+    await page.waitForTimeout(800);
+    let now = await solarNow(page);
+    expect([now.ring, now.ready, now.placed]).toEqual([null, false, false]);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // Looking down at the floor: the ring on it, its arrow the way the view faces.
+    await setPreviewView(page, ...LOOKING_AT_THE_FLOOR);
+    await expect.poll(() => solarNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Put the Sun down where the ring is: the planets go the way its arrow points.');
+    const ring = (await solarNow(page)).ring;
+    expect(Math.abs(ring[1] + 1.497)).toBeLessThan(0.002);
+    await page.click('#place-btn');
+    now = await solarNow(page);
+    expect([now.placed, now.walk, now.sizedBy, now.next]).toEqual([true, 'short', 'metres', 'mercury']);
+    expect([now.sun.held, now.sun.located, now.sun.scale]).toEqual([true, true, 1]);
+    expect(apartBy(now.sun.position, [ring[0], ring[1] - 0.003, ring[2]])).toBeLessThan(1e-6);
+    expect(apartBy(now.sun.way, [0, 0, -1])).toBeLessThan(1e-6);
+    await expect(page.locator('#hint')).toHaveText('The Sun is down. Mercury is 3.9 m the way the arrow points, and light has just left for it.');
+    await expect(page.locator('#place-row')).toBeHidden();
+    await expect(page.locator('#walk-row')).toBeVisible();
+    // Every planet on the line at its distance from the Sun, on the ground, at its true size; the map lined up with the Sun and its way.
+    await expect.poll(() => solarNow(page).then((state) => Boolean(state.mapLine)), { timeout: 5_000 }).toBe(true);
+    now = await solarNow(page);
+    const short = scaleOf(300);
+    expect(Math.abs(now.drawn.sunSize - 1_392_700 * short.perKm)).toBeLessThan(1e-6);
+    const AU = { mercury: 0.387, venus: 0.723, earth: 1, mars: 1.524, jupiter: 5.203, saturn: 9.537, uranus: 19.19, neptune: NEPTUNE_AU };
+    for (const planet of now.drawn.planets) {
+      const along = flatApart(planet.at, now.sun.position);
+      expect(Math.abs(along / (AU[planet.id] * short.perAu) - 1), planet.id).toBeLessThan(0.006);
+      expect(Math.abs(planet.at[0] - now.sun.position[0]), `${planet.id} beside the line`).toBeLessThan(0.01);
+      expect(planet.at[2]).toBeLessThan(now.sun.position[2]);
+      expect(Math.abs(planet.at[1] + 1.5), `${planet.id} on the ground`).toBeLessThan(0.01);
+    }
+    expect(Math.abs(now.drawn.planets.find((p) => p.id === 'earth').size - 12_742 * short.perKm)).toBeLessThan(1e-7);
+    expect(flatApart(now.drawn.planets[7].at, now.sun.position)).toBeCloseTo(300, 1);
+    expect(angleApart(now.mapLine.bearing, ROOM_HEADING)).toBeLessThan(0.01);
+    expect(now.arrow).toBe(true);
+    await expect(page.locator('#next')).toHaveText(/^Mercury, [45]\.\d m$/);
+    await page.screenshot({ path: testInfo.outputPath('solar-placed.png') });
+    // Mercury reached, before the light: its card, its stamp, its close-up.
+    const mercury = now.drawn.planets[0].at;
+    await standBy(page, mercury);
+    await expect.poll(() => solarNow(page).then((state) => state.card), { timeout: 5_000 }).toBe('mercury');
+    now = await solarNow(page);
+    expect([now.reached, now.next, now.stamped]).toEqual([['sun', 'mercury'], 'venus', ['mercury']]);
+    await expect(page.locator('#card-title')).toHaveText('Mercury');
+    await expect(page.locator('#card-stamp')).toHaveText('Your first visit: stamped in your passport');
+    await expect(page.locator('#card-light')).toHaveText(/^Here: 0\.3\d mm across, 3\.9 m from the Sun\. You beat the light by 3 min \d+ s\.$/);
+    await expect(page.locator('#card-fact')).not.toBeEmpty();
+    await page.click('#card .figures summary');
+    await expect(page.locator('#card-facts dt')).toHaveText(['Across', 'A day', 'A year', 'From the Sun', 'Sunlight takes']);
+    await expect.poll(() => solarNow(page).then((state) => state.drawn.planets[0].closeUp)).toBe(true);
+    expect((await solarNow(page)).arrow).toBe(false);
+    await expect(page.locator('#next')).toHaveText(/^Venus, \d\.\d m$/);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-solar-passport')));
+    expect(kept.walks).toBe(1);
+    expect(kept.stamps.mercury).toMatchObject({ times: 1, walks: ['short'] });
+    expect(kept.stamps.mercury.first).toMatch(/^\d{4}-\d\d-\d\d$/);
+    await page.screenshot({ path: testInfo.outputPath('solar-mercury.png') });
+    // The light gets there after: as if it had left 200 s ago (4 m at 2 cm a second).
+    await page.evaluate(() => window.quarDemo.lightLeft(200));
+    await expect(page.locator('#said')).toHaveText('The light has just got to Mercury, after you.');
+    await expect(page.locator('#light')).toHaveText('Past Mercury');
+    expect((await solarNow(page)).lit).toEqual(['sun', 'mercury']);
+    expect((await solarNow(page)).drawn.light).not.toBeNull();
+    // Sent again.
+    await page.click('#light-btn');
+    await expect(page.locator('#said')).toHaveText('Light leaves the Sun again. Walk out ahead of it.');
+    await expect(page.locator('#light')).toHaveText(/ out$/);
+    await page.click('#card-close');
+    await expect(page.locator('#card')).toBeHidden();
+    // A tap on the Sun: its card.
+    const sunAt = now.sun.position;
+    const centre = [sunAt[0], sunAt[1] + now.drawn.sunCentre, sunAt[2]];
+    await setPreviewView(page, [sunAt[0] + 0.5, -0.3, sunAt[2] + 1.2], centre);
+    await clickOn(page, centre);
+    await expect.poll(() => solarNow(page).then((state) => state.card)).toBe('sun');
+    await expect(page.locator('#card-title')).toHaveText('The Sun');
+    await expect(page.locator('#card-stamp')).toHaveText('Our star');
+    await page.click('#card-close');
+    // Mars, straight past Venus and the Earth: next is Jupiter, 37 m on, with a beacon over it.
+    const mars = now.drawn.planets[3].at;
+    await standBy(page, mars);
+    await expect.poll(() => solarNow(page).then((state) => state.card), { timeout: 5_000 }).toBe('mars');
+    now = await solarNow(page);
+    expect([now.reached, now.next, now.stamped]).toEqual([['sun', 'mercury', 'mars'], 'jupiter', ['mercury', 'mars']]);
+    await page.click('#card-close');
+    await setPreviewView(page, [mars[0], -0.1, mars[2] - 5], [mars[0], -0.3, mars[2] - 30]);
+    await expect.poll(() => solarNow(page).then((state) => [state.arrow, state.drawn.beacon])).toEqual([true, true]);
+    await expect(page.locator('#hint')).toHaveText(/^Walk to Jupiter: 3\d m the way the arrow points\.$/);
+    await page.screenshot({ path: testInfo.outputPath('solar-beacon.png') });
+    // The passport: two of eight, on one walk.
+    await page.click('#passport-btn');
+    await expect(page.locator('#passport')).toBeVisible();
+    await expect(page.locator('#passport-close')).toBeFocused();
+    await expect(page.locator('#passport-count')).toHaveText('2 of 8 planets stamped, on 1 walk');
+    await expect(page.locator('#stamps li')).toHaveCount(8);
+    await expect(page.locator('#stamps li.not-yet')).toHaveCount(6);
+    await expect(page.locator('#stamps li h3')).toHaveText(['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune']);
+    await expect(page.locator('#stamps li').first().locator('p')).toHaveText(/^First /);
+    await page.screenshot({ path: testInfo.outputPath('solar-passport.png') });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#passport')).toBeHidden();
+    await expect(page.locator('#passport-btn')).toBeFocused();
+    // Held where it was put while the eye walks.
+    const held = (await solarNow(page)).sun.position;
+    await setPreviewView(page, [1.2, -0.2, 0.9], [0, -1.2, -1]);
+    await page.waitForTimeout(500);
+    now = await solarNow(page);
+    expect(apartBy(now.sun.position, held)).toBeLessThan(1e-6);
+    expect(now.sun.located).toBe(true);
+    // The sounds switched off.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    await page.click('.readout-more');
+    // Taken up.
+    await page.click('#move-btn');
+    now = await solarNow(page);
+    expect([now.placed, now.reached]).toEqual([false, []]);
+    await expect(page.locator('#place-row')).toBeVisible();
+    // A walk of 3 km chosen, and kept.
+    await page.click('#walk-long');
+    await expect(page.locator('#walk-long')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#walk-short')).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => localStorage.getItem('quar-solar-walk'))).toBe('long');
+    await expect(page.locator('#walk')).toHaveText('3 km to Neptune: the Earth is 100 m from the Sun');
+    await page.goto('/solar-system.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await expect(page.locator('#walk-long')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#stamped')).toHaveText('2 of 8 stamped, on 1 walk');
+    expect((await solarNow(page)).walk).toBe('long');
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, before placing, placed and with a planet\'s card; the passport over them all', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/solar-system.html?tracking=preview&walk=short');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...LOOKING_AT_THE_FLOOR);
+    await expect.poll(() => solarNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, summary') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions summary')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          // The card scrolls where it is taller than the room it has (a phone on its side): what is in it is reached once scrolled to.
+          if (element.closest('#card')) element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const at = box(element);
+          return [element.id || element.textContent.trim(), at, reached(element, at), element.tagName];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached, tag] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (tag === 'BUTTON' && (at.right - at.left < 44 || at.bottom - at.top < 44)) clashes.push(`${id} smaller than a fingertip`);
+            if (tag === 'SUMMARY' && at.bottom - at.top < 44) clashes.push(`${id} lower than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`solar-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('placing', ['walk-short', 'walk-km', 'walk-long', 'place-btn']);
+    await page.click('#place-btn');
+    await checkAll('placed', ['light-btn', 'passport-btn', 'move-btn']);
+    await page.evaluate(() => window.quarDemo.showCard(6));
+    await expect(page.locator('#card')).toBeVisible();
+    await checkAll('a card', ['card-close', 'Its figures', 'light-btn', 'passport-btn', 'move-btn']);
+    // The passport, open over everything, by axe's checks too.
+    await page.click('#passport-btn');
+    await expect(page.locator('#passport')).toBeVisible();
+    const found = await new AxeBuilder({ page }).include('#passport').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing to put the Sun on until level ground is found and sizes are known; then the Sun on the floor found, sized by the phone\'s height, the planets along the way at their distances, the map lined up from the GPS and the compass', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    await outOfDoors(page, EDINBURGH, 300);
+    await page.addInitScript(() => { window.compassDown = 35; });
+    const { problems, requests } = watch(page);
+    await page.goto('/solar-system.html?walk=short');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The QUAR engine');
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect.poll(() => solarNow(page).then((state) => state.ready), { timeout: 120_000 }).toBe(true);
+    await page.click('#place-btn');
+    let now = await solarNow(page);
+    expect([now.placed, now.sizedBy]).toEqual([true, 'height']);
+    await expect.poll(() => solarNow(page).then((state) => state.sun.scale), { timeout: 10_000 }).toBe(1);
+    await expect.poll(() => solarNow(page).then((state) => state.sun.located), { timeout: 10_000 }).toBe(true);
+    const floor = await page.evaluate(() => window.quarDemo.session.floor?.centre[1] ?? null);
+    now = await solarNow(page);
+    if (floor !== null) expect(Math.abs(now.sun.position[1] - floor)).toBeLessThan(0.15);
+    // Mercury by the tracking, 3.9 m along the way; Neptune 300 m along it by the map.
+    const mercury = now.drawn.planets[0].at;
+    expect(Math.abs(flatApart(mercury, now.sun.position) - 0.387 * scaleOf(300).perAu)).toBeLessThan(0.01);
+    expect(Math.abs(now.sun.way[1])).toBeLessThan(1e-3);
+    await expect.poll(() => solarNow(page).then((state) => state.geo), { timeout: 30_000 }).toBe('ready');
+    await expect.poll(() => solarNow(page).then((state) => Boolean(state.mapLine)), { timeout: 10_000 }).toBe(true);
+    now = await solarNow(page);
+    const neptune = now.drawn.planets[7].at;
+    expect(Math.abs(flatApart(neptune, now.sun.position) / 300 - 1)).toBeLessThan(0.05);
+    // Along the way the Sun was put down facing.
+    const way = [neptune[0] - now.sun.position[0], 0, neptune[2] - now.sun.position[2]];
+    const length = Math.hypot(way[0], way[2]);
+    expect(way[0] / length * now.sun.way[0] + way[2] / length * now.sun.way[2]).toBeGreaterThan(Math.cos((3 * Math.PI) / 180));
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: the Sun on the floor at its real size, the street\'s bearing from the GPS and the compass, Mercury walked to and stamped, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    const MAGNETIC = 40;
+    await phoneWithWebXR(page);
+    await outOfDoors(page, EDINBURGH, MAGNETIC);
+    await page.addInitScript(() => { window.compassDown = 90; });
+    const { problems, requests } = watch(page);
+    await page.goto('/solar-system.html?walk=short');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    // Held as the compass says from the first reading on.
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => solarNow(page).then((state) => state.geo), { timeout: 30_000 }).toBe('ready');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.geo.details.compassReadings), { timeout: 15_000 }).toBeGreaterThan(60);
+    await expect.poll(() => solarNow(page).then((state) => state.ready), { timeout: 10_000 }).toBe(true);
+    await press(page, 'place-btn');
+    await expect.poll(() => solarNow(page).then((state) => state.sun?.located), { timeout: 10_000 }).toBe(true);
+    let now = await solarNow(page);
+    expect([now.placed, now.sun.held, now.sun.scale, now.sizedBy]).toEqual([true, true, 1, 'metres']);
+    expect(Math.abs(now.sun.position[1] + 1.55)).toBeLessThan(0.02);
+    expect(Math.abs(Math.hypot(now.sun.way[0], now.sun.way[2]) - 1)).toBeLessThan(1e-6);
+    // The street's bearing on the map is the way the Sun faces, as the compass has the world.
+    await expect.poll(() => solarNow(page).then((state) => Boolean(state.mapLine)), { timeout: 10_000 }).toBe(true);
+    now = await solarNow(page);
+    const heading = MAGNETIC + (await page.evaluate(() => window.quarDemo.geo.details.declination));
+    expect(angleApart(now.mapLine.bearing, bearingOf(now.sun.way, heading))).toBeLessThan(1.5);
+    // Mercury walked to: reached, its card, stamped.
+    const mercury = now.drawn.planets[0].at;
+    expect(Math.abs(flatApart(mercury, now.sun.position) - 0.387 * scaleOf(300).perAu)).toBeLessThan(0.01);
+    await holdPhone(page, { x: mercury[0] + now.sun.way[0] * -0.6, z: mercury[2] + now.sun.way[2] * -0.6, down: 60 });
+    await expect.poll(() => solarNow(page).then((state) => state.card), { timeout: 10_000 }).toBe('mercury');
+    now = await solarNow(page);
+    expect([now.reached, now.stamped]).toEqual([['sun', 'mercury'], ['mercury']]);
+    await page.screenshot({ path: testInfo.outputPath('solar-webxr.png') });
+    // Held while the phone walks.
+    const held = now.sun.position;
+    await holdPhone(page, { x: 0.2, z: 0.9, down: 70 });
+    await page.waitForTimeout(1000);
+    now = await solarNow(page);
+    expect(apartBy(now.sun.position, held)).toBeLessThan(0.001);
+    expect(now.sun.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await solarNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the Sun put down with the trigger, a planet\'s card from the trigger on the Sun; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/solar-system.html?walk=short');
+    await pointController(page, 'right', { x: 0.3, z: -0.6 });
+    await expect.poll(() => solarNow(page).then((state) => state.ready), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to put the Sun down where the ring is.');
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => solarNow(page).then((state) => state.placed)).toBe(true);
+    let now = await solarNow(page);
+    expect([now.sun.held, now.sun.scale, now.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(flatApart(now.sun.position, [0.3, 0, -0.6])).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText(/^The Sun is down\. Mercury is 3\.9 m the way the arrow points/);
+    await speaksOfNoPhone(page);
+    // The trigger with the controller on the Sun: its card.
+    const sun = now.sun.position;
+    await aimController(page, 'right', [sun[0], sun[1] + now.drawn.sunCentre, sun[2]], [0.25, -0.5, -0.2]);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => solarNow(page).then((state) => state.card)).toBe('sun');
+    // Held where it is while the headset walks.
+    await walkTheHeadset(page, { x: -0.3, z: -0.1, degrees: 20 });
+    now = await solarNow(page);
+    expect(apartBy(now.sun.position, sun)).toBeLessThan(0.001);
+    expect([now.sun.held, now.sun.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await solarNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

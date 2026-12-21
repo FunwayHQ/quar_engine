@@ -207,6 +207,53 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **The solar system on your street** (2026-12-21; the user's choices: the
+  planets in a line down the street, true scale for sizes and distances
+  alike with a marker to find each by, facts at each planet, moons and
+  rings, light's pace, a passport of visits, and no tutorial;
+  `solar-system.html`, `quar-solar.js` (the drawing, the pictures and the
+  sounds, 48 KB, 14 KB gzipped), `quar-solar-walk.js` (the figures and
+  the rules, no Three.js, 17 KB, 6 KB gzipped)). The Sun is put down
+  where the ring lands on level ground, on a pedestal with a brass arrow
+  at its foot, and the eight planets stand on posts 1.1 m high down the
+  way the phone faced, at their mean distances from the Sun and their
+  true sizes at one scale: **a walk of about 300 m, 1 km or 3 km to
+  Neptune** (chosen before placing, kept on the device). At 1 km the Sun
+  is 31 cm across, the Earth 2.8 mm across and 33 m from it, Jupiter 3.1
+  cm and 173 m out. Each planet has a ring round it and a label to find
+  it by, and its larger moons go round it at their true distances, an
+  hour a second; an arrow on the ground points to the next with its
+  distance, and a beam and a glow stand over it from 6 m off. **Reached**
+  (within half the gap to its nearer neighbour, 1 to 5 m): its card (its
+  picture, how large and how far it is here, something striking, and its
+  figures: across, a day, a year, from the Sun, how long sunlight takes),
+  a close-up 16 cm across beside its post with Saturn's rings at the
+  same magnification and the moons as large as it makes them, drawn
+  nearer than they go round (it says so), and **a stamp in the passport** with
+  the day (`quar-solar-passport`: each planet's first and last day, how
+  many visits and on which walks, and how many walks). A tap on the Sun
+  or a planet shows its card too. **Light's pace**: light leaves the Sun
+  when it is put down, a spark travelling down the line at the speed of
+  light at the walk's scale (6.7 cm a second at 1 km: 8 min 19 s to the
+  Earth, about 4 hours to Neptune), and each planet reached first says by
+  how much the light was beaten; "Send the light" sends it again. **Where
+  the planets stand**: within 12 m of the Sun by the tracking alone,
+  beyond 60 m by the map (the location module: the line's bearing from
+  the way the Sun faces, a straight street in metres east and north of
+  where the Sun is on the map), mixed between; lined up afresh while the
+  phone is within 25 m of the Sun. Without the GPS (indoors, refused)
+  every planet stands by the tracking alone, and the page says so.
+  **Sounds** made in the page as they play: a chord as the Sun goes down,
+  a bell for each planet lower the further out, a stamp, a shimmer for
+  the light, a triad for beating it, and a close at Neptune; a switch
+  under **More**. Six site tests: the rules in the page, the made-up room
+  (the Sun on the floor, every planet at its distance on the line,
+  Mercury reached before the light and stamped, the light after, a tap on
+  the Sun, Mars reached past Venus and the Earth with Jupiter's beacon,
+  the passport, Move, a 3 km walk kept), seven phone sizes with axe, the
+  engine with the GPS and the compass emulated, IWER as a phone at
+  Edinburgh (the street's bearing within 1.5 degrees of the way the Sun
+  faces) and as a headset.
 - **Duskjar, catching fireflies** (2026-12-21; the user's choices: fireflies
   in the room ahead with the back camera, caught by pinching them, a jar
   put down to carry them to, dusk falling, kinds of fireflies kept in a

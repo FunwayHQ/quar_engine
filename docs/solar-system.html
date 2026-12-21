@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/solar-system.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>The solar system on your street | QUAR Engine</title>
+  <meta name="description" content="The solar system at true scale down your street, in AR in the phone&#x27;s browser: the Sun where you stand, each planet on a post, light you can outwalk, and a passport of visits.">
+  <link rel="canonical" href="https://engine.quar.pro/solar-system.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="The solar system on your street | QUAR Engine">
+  <meta property="og:description" content="The solar system at true scale down your street, in AR in the phone&#x27;s browser: the Sun where you stand, each planet on a post, light you can outwalk, and a passport of visits.">
+  <meta property="og:url" content="https://engine.quar.pro/solar-system.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "The solar system on your street", "description": "The solar system at true scale down your street, in AR in the phone's browser: the Sun where you stand, each planet on a post, light you can outwalk, and a passport of visits.", "url": "https://engine.quar.pro/solar-system.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=8c19b1ea12">
+  <style>
+    /* The page's buttons in rows; the facts card above them. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+
+    /* How long a walk: three choices before the Sun is put down. */
+    .walk-choice {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      flex-basis: 100%;
+    }
+
+    .walk-choice .btn[aria-pressed="true"] {
+      background: var(--violet);
+      border-color: var(--violet);
+      color: #fff;
+    }
+
+    /* A planet's facts, as you reach it. */
+    .facts-card {
+      align-self: center;
+      width: min(100%, 26rem);
+      max-height: min(42vh, 24rem);
+      overflow-y: auto;
+      padding: 12px 14px 10px;
+      border-radius: 14px;
+      /* A shade at the foot while there is more to scroll to, and at the top once scrolled. */
+      background:
+        linear-gradient(rgb(19, 12, 34), rgba(19, 12, 34, 0)) center top / 100% 22px no-repeat local,
+        linear-gradient(rgba(19, 12, 34, 0), rgb(19, 12, 34)) center bottom / 100% 22px no-repeat local,
+        radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.55), transparent) center top / 100% 12px no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, rgba(201, 184, 255, 0.45), transparent) center bottom / 100% 12px no-repeat scroll,
+        rgba(19, 12, 34, 0.88);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    .facts-card[hidden] {
+      display: none;
+    }
+
+    /* Its head, with Close, stays at the top while the rest scrolls under it. */
+    .facts-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: -12px -14px 6px;
+      padding: 12px 14px 4px;
+      background: rgba(19, 12, 34, 0.97);
+    }
+
+    .facts-head canvas {
+      flex: none;
+      width: 84px;
+      height: 56px;
+    }
+
+    .facts-head > div {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .facts-head .btn {
+      flex: none;
+      align-self: flex-start;
+    }
+
+    .facts-head h2 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--frame);
+    }
+
+    .facts-head p {
+      margin: 2px 0 0;
+      color: var(--amber);
+      font-size: 0.875rem;
+    }
+
+    .facts-card dl {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 2px 12px;
+      margin: 0 0 6px;
+      font-size: 0.875rem;
+    }
+
+    .facts-card dt {
+      color: var(--muted);
+    }
+
+    .facts-card dd {
+      margin: 0;
+      color: var(--text);
+    }
+
+    .facts-card .striking {
+      margin: 0 0 4px;
+      color: var(--frame);
+    }
+
+    .facts-card summary {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--violet-light, #c9b8ff);
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .facts-card .light-words {
+      margin: 0 0 4px;
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+
+    .facts-card .btn {
+      min-height: 44px;
+    }
+
+    /* The passport: over everything while it is open. */
+    .passport {
+      position: absolute;
+      top: calc(var(--safe-top) + 64px);
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 14px);
+      max-width: 34rem;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px 8px;
+      border-radius: 14px;
+      background: #130c22;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      color: var(--frame);
+      z-index: 30;
+    }
+
+    .passport[hidden] {
+      display: none;
+    }
+
+    .passport-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      margin-bottom: 8px;
+    }
+
+    .passport-head h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 800;
+    }
+
+    .passport-head p {
+      order: 3;
+      flex-basis: 100%;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .stamps {
+      flex: 1;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+      gap: 10px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .stamps li {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 6px 4px;
+      border-radius: 10px;
+      background: rgba(238, 240, 255, 0.05);
+    }
+
+    .stamps canvas {
+      width: 88px;
+      height: 88px;
+    }
+
+    .stamps h3 {
+      margin: 2px 0 0;
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .stamps p {
+      margin: 0;
+      color: var(--text);
+      font-size: 0.8125rem;
+    }
+
+    .stamps li.not-yet h3 { color: var(--muted); }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>Next</dt><dd id="next">The Sun</dd></div>
+        <div><dt>Light</dt><dd id="light">Not yet</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>The walk</dt><dd id="walk">1 km to Neptune</dd></div>
+        <div><dt>The Sun</dt><dd id="sun-size">31 cm across</dd></div>
+        <div><dt>The Earth</dt><dd id="earth-size">2.8 mm across, 33 m from the Sun</dd></div>
+        <div><dt>Light's pace</dt><dd id="light-pace">6.7 cm a second</dd></div>
+        <div><dt>Passport</dt><dd id="stamped">None stamped</dd></div>
+        <div><dt>Planets stand by</dt><dd id="stand-by">Not placed</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button></dd></div>
+        <div><dt>Where you are</dt><dd data-geo="state">Not started</dd></div>
+        <div><dt>North from</dt><dd data-geo="north">Not yet</dd></div>
+        <div><dt>Compass</dt><dd data-geo="compass">None heard</dd></div>
+        <div><dt>GPS</dt><dd data-geo="fixes">None</dd></div>
+        <div><dt>Place known</dt><dd data-geo="place">Not yet</dd></div>
+        <div><dt>Walked</dt><dd data-geo="walked">0 m</dd></div>
+        <div><dt>The ring is on</dt><dd id="aim">Nothing yet</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Sizes and distances share one scale here, as on the walks laid out along real streets: each planet is as wide as it would be if the Sun were the ball on its pedestal, and as far from it. Most are smaller than a grain of rice, so each sits on a post at chest height with a ring round it to find it by, and once you reach one a close-up stands beside it, with its moons and rings.</p>
+      <p>The moons go round their planets at their true distances, an hour a second. In the close-up they are drawn nearer than they go round, and the note under it says how many times larger it is.</p>
+      <p>Light leaves the Sun when it is put down and goes at its own speed at the same scale, as long as it really takes: 8 minutes 19 seconds to the Earth, about 4 hours to Neptune. Walk briskly and you get to the Earth first.</p>
+      <p>Near the Sun the planets stand where the tracking puts them; further off, where the phone's GPS and compass say, since a walk of hundreds of metres is further than the tracking can hold. A planet is reached within half the gap to its neighbour, and never nearer than a metre nor further than five, since the GPS can be that far out.</p>
+      <p>The figures are NASA's and JPL's: mean diameters, and mean distances from the Sun. The pictures of the planets are painted on this phone, not photographs.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the ground.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <section class="passport" id="passport" hidden aria-labelledby="passport-title" data-xr-ui>
+      <div class="passport-head">
+        <h2 id="passport-title">Your passport</h2>
+        <p id="passport-count">No planet stamped yet</p>
+        <button class="btn" type="button" id="passport-close">Close</button>
+      </div>
+      <ol class="stamps" id="stamps" tabindex="0" aria-labelledby="passport-title"></ol>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <section class="facts-card" id="card" hidden aria-labelledby="card-title">
+        <div class="facts-head">
+          <canvas id="card-picture" width="240" height="160" aria-hidden="true"></canvas>
+          <div>
+            <h2 id="card-title">Mercury</h2>
+            <p id="card-stamp"></p>
+          </div>
+          <button class="btn" type="button" id="card-close">Close</button>
+        </div>
+        <p class="light-words" id="card-light"></p>
+        <p class="striking" id="card-fact"></p>
+        <details class="figures">
+          <summary>Its figures</summary>
+          <dl id="card-facts"></dl>
+        </details>
+      </section>
+      <div class="row" id="place-row">
+        <div class="walk-choice" id="walk-choice" role="group" aria-label="How far it is to Neptune">
+          <button class="btn" type="button" id="walk-short" data-walk="short" aria-pressed="false">About 300 m</button>
+          <button class="btn" type="button" id="walk-km" data-walk="km" aria-pressed="true">1 km</button>
+          <button class="btn" type="button" id="walk-long" data-walk="long" aria-pressed="false">3 km</button>
+        </div>
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the Sun here</button>
+      </div>
+      <div class="row" id="walk-row" hidden>
+        <button class="btn btn-primary" type="button" id="light-btn">Send the light</button>
+        <button class="btn" type="button" id="passport-btn">Passport</button>
+        <button class="btn" type="button" id="move-btn">Move the Sun</button>
+      </div>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>The solar system on your street</h1>
+      <p class="start-lede">Put the Sun down where you stand, and the eight planets stand along the street the way the phone faces, all at one scale for sizes and distances alike. Walk out to them: the Earth is a grain 33 m off, Neptune a kilometre down the road. The light that leaves the Sun goes at its own pace, slow enough to outwalk, and each planet you reach is stamped in your passport.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera, the motion sensor and, out of doors, where you are. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=8c19b1ea12" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel, Growth,
+      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords,
+    } from './assets/quar-demo.js?v=8c19b1ea12';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=8c19b1ea12';
+    import { WayArrow, fontsReady } from './assets/quar-places.js?v=8c19b1ea12';
+    import { SolarLine, SolarSounds, sunMark, drawBody, drawStamp, POST } from './assets/quar-solar.js?v=8c19b1ea12';
+    import {
+      BODIES, BODY_BY_ID, PLANETS, WALKS, WALK_BY_ID, Walk, Passport, factsOf, lengthWords, timeWords,
+    } from './assets/quar-solar-walk.js?v=8c19b1ea12';
+
+    /** How high above the ground the phone is taken to be held, in metres. */
+    const PHONE_HEIGHT = 1.4;
+    const WALK_KEY = 'quar-solar-walk';
+    /** Within this many metres of the Sun the map is lined up with the Sun again, every frame: there the tracking is the better witness. */
+    const ALIGN_NEAR = 25;
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 4000;
+    const MAP_WORDS = '12 m of the Sun';
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep the street, a wall or the pavement in view.',
+      lookBack: 'Point the camera back at the Sun.',
+    };
+
+    let THREE, session, camera, scene, renderer, geo, places, coaching, sounds, arrow, line, reticle, growth;
+    const params = new URLSearchParams(location.search);
+    let walkId = WALK_BY_ID[params.get('walk')] ? params.get('walk')
+      : (WALK_BY_ID[localStorage.getItem(WALK_KEY)] ? localStorage.getItem(WALK_KEY) : 'km');
+    let walk = new Walk(walkId);
+    const passport = new Passport(window.localStorage);
+    let hit = null;
+    let placed = false;
+    let sizedBy = null;
+    /** The line on the map: where the Sun is and the bearing the planets go, once where you are is known. */
+    let mapLine = null;
+    let ground = null;
+    let distances = [];
+    let news = null;
+    /** The body whose facts are shown, and how they were reached. */
+    let card = null;
+    let lastFrame = performance.now();
+    let drawn = 0;
+    let since = performance.now();
+    const eye = { x: 0, y: 0, z: 0 };
+
+    // ---------------------------------------------------------------- placing
+
+    /** The way the line will run: where the phone faces, along the ground; looking steeply down, where the top of the screen points. */
+    function lineWay() {
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
+      const level = new THREE.Vector3(ahead.x, 0, ahead.z);
+      if (level.length() < 0.5) {
+        const top = new THREE.Vector3(0, 1, 0).applyQuaternion(turn);
+        level.set(top.x, 0, top.z);
+      }
+      if (level.lengthSq() < 1e-8) level.set(0, 0, -1);
+      return level.normalize();
+    }
+
+    function canPlace() {
+      return !placed && Boolean(hit) && session.scaleFrom !== 'scene';
+    }
+
+    function aim() {
+      const landing = session.hitTest();
+      const level = landing && !landing.upright ? landing : null;
+      hit = level ? { position: new THREE.Vector3().fromArray(level.position), distance: level.distance } : null;
+      setText('aim', level ? landingOn(session, level).words : 'Nothing level yet');
+      reticle.visible = Boolean(hit) && !placed;
+      if (!hit) return;
+      const way = lineWay();
+      reticle.position.copy(hit.position);
+      reticle.position.y += 0.003;
+      reticle.rotation.set(0, Math.atan2(-way.x, -way.z), 0);
+      const r = line.sunRadius;
+      reticle.scale.setScalar(Math.max(1, (r + 0.05) / 0.22));
+    }
+
+    function placeSun() {
+      if (!canPlace()) return;
+      sounds.wake();
+      const way = lineWay();
+      line.sun.position.copy(hit.position);
+      line.sun.rotation.set(0, Math.atan2(-way.x, -way.z), 0);
+      line.sun.scale.setScalar(1);
+      line.sun.visible = true;
+      line.world.visible = true;
+      session.hold(line.sun);
+      walk = new Walk(walkId);
+      walk.start(performance.now());
+      passport.noteWalk();
+      mapLine = null;
+      ground = hit.position.y;
+      sizedBy = session.scaleFrom;
+      placed = true;
+      reticle.visible = false;
+      sounds.place();
+      const first = BODIES[1];
+      tell(`The Sun is down. ${first.name} is ${lengthWords(walk.scale.distance(first))} the way the arrow points, and light has just left for it.`);
+      showControls();
+      showWords();
+    }
+
+    /** The Sun taken up: the walk is over. */
+    function takeUp() {
+      if (!line) return;
+      if (placed) session.release(line.sun);
+      placed = false;
+      walk = new Walk(walkId);
+      mapLine = null;
+      line.sun.visible = false;
+      line.world.visible = false;
+      arrow.follow(camera, null);
+      closeCard();
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      takeUp();
+      closePassport();
+      news = null;
+    }
+
+    function chooseWalk(id) {
+      if (placed || !WALK_BY_ID[id]) return;
+      walkId = id;
+      localStorage.setItem(WALK_KEY, id);
+      walk = new Walk(walkId);
+      line.setWalk(walkId);
+      for (const button of $('walk-choice').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.walk === id));
+      showWords();
+    }
+
+    // ---------------------------------------------------------------- the line, each frame
+
+    /** Where the line is: the ground under the Sun, the way it runs, and the map's version of it further off. */
+    function lineNow(dt) {
+      const sunAt = line.sun.position.clone();
+      const way = new THREE.Vector3(0, 0, -1).applyQuaternion(line.sun.quaternion);
+      way.y = 0;
+      way.normalize();
+      const fromSun = Math.hypot(eye.x - sunAt.x, eye.z - sunAt.z);
+      // Near the Sun the map is lined up with it afresh: the tracking is right there, and the fit gets better as you stand.
+      if (geo.ready && (!mapLine || fromSun < ALIGN_NEAR)) {
+        const origin = geo.toPlace(sunAt);
+        const bearing = geo.bearingOf(way);
+        if (origin && Number.isFinite(bearing)) {
+          // A straight street: metres east and north of the Sun, on the ground about it.
+          const frame = new places.LocalFrame(origin);
+          const b = (bearing * Math.PI) / 180;
+          mapLine = { origin, bearing, at: (metres) => frame.toPlace(metres * Math.sin(b), metres * Math.cos(b)) };
+        }
+      }
+      const mapAt = mapLine && geo.ready ? (metres) => geo.toWorld(mapLine.at(metres)) : null;
+      // The ground near the camera, eased: the floor found, or the phone's height below it.
+      const floor = session.floor;
+      const below = floor && eye.y - floor.centre[1] > 0.5 && eye.y - floor.centre[1] < 2.5 ? floor.centre[1] : eye.y - PHONE_HEIGHT;
+      ground = ground === null ? below : ground + (below - ground) * (1 - Math.exp(-dt / 2));
+      return { sunAt, way, ground, mapAt };
+    }
+
+    function hear(events, now) {
+      for (const event of events) {
+        const body = BODY_BY_ID[event.body];
+        if (event.type === 'reached') {
+          const noted = passport.stamp(event.body, walk.scale.walk.id);
+          sounds.reach(event.index);
+          sounds.stamp();
+          if (event.beat) sounds.beat();
+          showCard(event.index, { reached: true, first: noted.first, beat: event.beat, lightIn: event.lightIn });
+          say(`${body.name} reached${event.beat ? ', before the light' : ''}. Stamped in your passport.`);
+          showPassport();
+        } else if (event.type === 'light') {
+          if (event.after) {
+            tell(`The light has just got to ${body.called}, after you.`);
+            sounds.shimmer();
+          } else if (event.index === walk.next || event.index <= 4) {
+            tell(`The light has got to ${body.called}, ${timeWords(walk.scale.lightTime(body))} after it left the Sun.`);
+          }
+        } else if (event.type === 'sent') {
+          tell('Light leaves the Sun again. Walk out ahead of it.');
+          sounds.shimmer();
+        } else if (event.type === 'done') {
+          sounds.done();
+          tell(`Neptune! You have walked the solar system: ${walk.scale.walk.words} in all.`);
+        }
+      }
+      void now;
+    }
+
+    function onFrame({ tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      const dt = Math.min(0.5, (now - lastFrame) / 1000);
+      lastFrame = now;
+      camera.updateMatrixWorld();
+      const at = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      eye.x = at.x;
+      eye.y = at.y;
+      eye.z = at.z;
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+      }
+
+      if (placed) {
+        const lineHere = lineNow(dt);
+        distances = line.layOut(lineHere, at);
+        walk.step(now, distances);
+        hear(walk.take(), now);
+        const next = walk.next;
+        const near = line.planets.filter((planet) => walk.reached.includes(planet.index)
+          && planet.distance < Math.max(3, walk.scale.reach(planet.index) * 1.6)).map((planet) => planet.index);
+        if (next) line.prepare(next);
+        const words = next ? `${BODIES[next].name}, ${distanceWords(distances[next])}` : '';
+        line.update(dt, { camera, eye: at, near, next, lightOut: walk.lightOut(now) });
+        const target = next ? line.planets[next - 1].at : null;
+        const way = target ? [target.x - at.x, 0, target.z - at.z] : null;
+        const length = way ? Math.hypot(way[0], way[2]) : 0;
+        // The arrow steps aside while you stand by a planet you have reached: its close-up is there to look at.
+        arrow.follow(camera, way && length > 1.5 && !near.length ? [way[0] / length, 0, way[2] / length] : null, words, 1);
+        showReadings(now);
+      } else {
+        line.update(dt, { camera, eye: at });
+        $('place-btn').disabled = !canPlace();
+      }
+
+      if (tracked) showTheHint(now);
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showGeoDetails(geo);
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- what the page says
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+      say(words);
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function placingHint() {
+      if (!hit) return 'Point the camera at the ground where the Sun should stand.';
+      if (session.scaleFrom === 'scene') return 'Finding the ground, to know the Sun\'s size: move the phone a step to the side.';
+      return '';
+    }
+
+    function walkingHint(now) {
+      if (news && now < news.until) return news.words;
+      const next = walk.next;
+      if (next === null) return 'You have walked the whole solar system. Look back at the light still on its way.';
+      const body = BODIES[next];
+      const far = distances[next];
+      if (!geo.ready && walk.scale.distance(body) > 60) {
+        const known = `${body.name} is ${distanceWords(far)} off. Where you are is not known yet, so the far planets stand by the tracking alone`;
+        return session.can.worldSpace ? `${known}.` : `${known}: ${geoAdvice(geo) || 'wait a moment'}`;
+      }
+      if (far < 6) return `${body.name} is just there, on its post: walk up to it.`;
+      return `Walk to ${body.name}: ${distanceWords(far)} the way the arrow points.`;
+    }
+
+    function showTheHint(now) {
+      const words = session.can.worldSpace ? {} : COACHING_WORDS;
+      coaching.options = placed ? { depth: false, words } : { surfaces: 'level', metres: true, words };
+      if (placed) {
+        showHint(coaching.update(), { aim: walkingHint(now) });
+        return;
+      }
+      const placing = session.can.worldSpace ? 'Pull a trigger to put the Sun down where the ring is.' : 'Put the Sun down where the ring is: the planets go the way its arrow points.';
+      showHint(coaching.update(), { aim: placingHint(), otherwise: placing });
+    }
+
+    function showReadings(now) {
+      const next = walk.next;
+      setText('next', next ? `${BODIES[next].name}, ${distanceWords(distances[next])}` : 'Done!');
+      const out = walk.lightOut(now);
+      const lit = Math.max(...walk.lit);
+      setText('light', out > walk.scale.walk.metres ? 'Past Neptune' : lit ? `Past ${BODIES[lit].name}` : `${lengthWords(out)} out`);
+    }
+
+    function showWords() {
+      const scale = walk.scale;
+      setText('walk', `${scale.walk.words} to Neptune: the Earth is ${lengthWords(scale.distance(BODIES[3]))} from the Sun`);
+      setText('sun-size', `${lengthWords(scale.size(BODIES[0]))} across` + (placed && sizedBy === 'height' ? `, if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the ground` : ''));
+      setText('earth-size', `${lengthWords(scale.size(BODIES[3]))} across, ${lengthWords(scale.distance(BODIES[3]))} from the Sun`);
+      setText('light-pace', `${lengthWords(scale.lightSpeed)} a second`);
+      setText('stamped', passport.stamped ? `${passport.stamped} of 8 stamped, on ${passport.walks} ${passport.walks === 1 ? 'walk' : 'walks'}` : 'None stamped');
+      setText('stand-by', !placed ? 'Not placed' : mapLine
+        ? `The tracking within ${MAP_WORDS}, the map further off`
+        : 'The tracking alone, until where you are is known');
+      if (!placed) setText('next', 'The Sun');
+      if (!placed) setText('light', 'Not yet');
+    }
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      $('walk-row').hidden = !placed;
+    }
+
+    // ---------------------------------------------------------------- the facts card
+
+    function showCard(index, { reached = false, first = false, beat = false, lightIn = 0 } = {}) {
+      const body = BODIES[index];
+      card = { index, reached };
+      drawBody($('card-picture'), body);
+      setText('card-title', body.name);
+      const stamp = passport.stamps[body.id];
+      setText('card-stamp', index === 0 ? 'Our star'
+        : reached ? (first ? 'Your first visit: stamped in your passport' : 'Stamped in your passport again')
+          : stamp ? 'In your passport'
+            : Number.isFinite(distances[index]) ? `Not reached yet: ${distanceWords(distances[index])} off` : 'Not reached yet');
+      const facts = $('card-facts');
+      facts.replaceChildren();
+      for (const [name, words] of factsOf(body)) {
+        const row = document.createElement('div');
+        row.style.display = 'contents';
+        const dt = document.createElement('dt');
+        dt.textContent = name;
+        const dd = document.createElement('dd');
+        dd.textContent = words;
+        row.append(dt, dd);
+        facts.append(row);
+      }
+      setText('card-fact', body.fact);
+      const scale = walk.scale;
+      let light = '';
+      if (index > 0) {
+        light = `Here: ${lengthWords(scale.size(body))} across, ${lengthWords(scale.distance(body))} from the Sun.`;
+        if (reached) light += beat ? ` You beat the light by ${timeWords(lightIn)}.` : ' The light got here first.';
+      } else {
+        light = `Here: ${lengthWords(scale.size(body))} across. Light goes ${lengthWords(scale.lightSpeed)} a second.`;
+      }
+      setText('card-light', light);
+      $('card').hidden = false;
+    }
+
+    function closeCard() {
+      $('card').hidden = true;
+      card = null;
+    }
+
+    /** A tap on the Sun or a planet's post: its facts. */
+    function bodyAlong(origin, direction) {
+      if (!placed) return null;
+      const from = new THREE.Vector3().fromArray(origin);
+      const towards = new THREE.Vector3().fromArray(direction).normalize();
+      const centres = [{ index: 0, at: line.sun.position.clone().add(new THREE.Vector3(0, line.sunCentre, 0)), size: line.sunRadius }];
+      for (const planet of line.planets) {
+        if (!planet.holder.visible) continue;
+        centres.push({ index: planet.index, at: planet.at.clone().add(new THREE.Vector3(0, POST, 0)), size: 0.12 });
+      }
+      let best = null;
+      for (const { index, at, size } of centres) {
+        const to = at.clone().sub(from);
+        const distance = to.length();
+        if (distance > 60) continue;
+        const angle = to.angleTo(towards);
+        const allowed = Math.max(THREE.MathUtils.degToRad(4), Math.atan2(size + 0.1, distance));
+        if (angle < allowed && (!best || angle < best.angle)) best = { index, angle };
+      }
+      return best ? best.index : null;
+    }
+
+    function tapAt(origin, direction) {
+      const index = bodyAlong(origin, direction);
+      if (index === null) return false;
+      sounds.wake();
+      showCard(index);
+      return true;
+    }
+
+    // ---------------------------------------------------------------- the passport
+
+    /** A day kept as 2026-12-21, in the reader's own words for it. */
+    function dayWords(kept, month = 'long') {
+      const day = new Date(`${kept}T12:00:00`);
+      return Number.isNaN(day.getTime()) ? kept : day.toLocaleDateString(undefined, { day: 'numeric', month, year: 'numeric' });
+    }
+
+    function showPassport() {
+      setText('passport-count', passport.stamped ? `${passport.stamped} of 8 planets stamped, on ${passport.walks} ${passport.walks === 1 ? 'walk' : 'walks'}` : 'No planet stamped yet');
+      if ($('passport').hidden) return;
+      const list = $('stamps');
+      list.replaceChildren();
+      for (const { body, stamp } of passport.entries()) {
+        const item = document.createElement('li');
+        if (!stamp) item.className = 'not-yet';
+        const picture = document.createElement('canvas');
+        picture.width = 176;
+        picture.height = 176;
+        picture.setAttribute('aria-hidden', 'true');
+        drawStamp(picture, body, stamp ? dayWords(stamp.first, 'short') : null);
+        const name = document.createElement('h3');
+        name.textContent = body.name;
+        const about = document.createElement('p');
+        about.textContent = stamp
+          ? `First ${dayWords(stamp.first)}${stamp.times > 1 ? `, ${stamp.times} visits` : ''}`
+          : 'Not yet visited';
+        item.append(picture, name, about);
+        list.append(item);
+      }
+    }
+
+    function openPassport() {
+      $('passport').hidden = false;
+      showPassport();
+      $('passport-close').focus();
+    }
+
+    function closePassport() {
+      $('passport').hidden = true;
+    }
+
+    // ---------------------------------------------------------------- the page
+
+    const ready = prepareSession({ capture: true, far: 400, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, scene, renderer } = prepared);
+      await prepareGeo(prepared);
+      ({ geo, places } = prepared);
+      await fontsReady();
+      wireCapture(session, { dock: $('dock') });
+      sounds = new SolarSounds();
+      arrow = new WayArrow(THREE);
+      scene.add(arrow.object);
+      scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x3a2d40, 0.7));
+
+      line = new SolarLine(THREE, { walk: walkId });
+      line.sun.visible = false;
+      line.world.visible = false;
+      scene.add(line.sun, line.world);
+      growth = new Growth(session);
+
+      reticle = sunMark(THREE);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || session.scaleFrom === 'scene') return;
+        growth.to(line.sun, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+
+      // A tap on the Sun or a planet shows its facts.
+      const stage = session.stage;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        press = isThePages(event.target) ? null : { x: event.clientX, y: event.clientY, at: performance.now(), id: event.pointerId };
+      });
+      stage.addEventListener('pointerup', (event) => {
+        const was = press;
+        press = null;
+        if (!was || was.id !== event.pointerId || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), performance.now() - was.at)) return;
+        const rect = stage.getBoundingClientRect();
+        const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+        if (sight) tapAt(sight.origin, sight.direction);
+      });
+      // On a headset (no page over the view) the trigger puts the Sun down, then shows what it points at.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) {
+          placeSun();
+          return;
+        }
+        const pointer = session.pointer();
+        if (pointer) tapAt(pointer.origin, pointer.direction);
+      });
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get line() { return line; },
+        get walk() { return walk; },
+        passport,
+        sounds,
+        placeSun,
+        chooseWalk,
+        sendLight: () => walk.sendLight(performance.now()),
+        /** The light as if it had left the Sun `seconds` ago, for tests and the console. */
+        lightLeft: (seconds) => {
+          walk.lightFrom = performance.now() - seconds * 1000;
+          walk.lit = [0];
+        },
+        showCard,
+        solarNow: () => ({
+          placed,
+          ready: canPlace(),
+          walk: walk.scale.walk.id,
+          sizedBy,
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          sun: placed ? {
+            position: line.sun.position.toArray(),
+            scale: line.sun.scale.x,
+            held: session.holds(line.sun),
+            located: session.located(line.sun),
+            way: new THREE.Vector3(0, 0, -1).applyQuaternion(line.sun.quaternion).toArray(),
+          } : null,
+          mapLine: mapLine ? { origin: mapLine.origin, bearing: mapLine.bearing } : null,
+          ground,
+          distances: [...distances],
+          card: card ? BODIES[card.index].id : null,
+          arrow: arrow.object.visible,
+          stamped: Object.keys(passport.stamps),
+          geo: geo.state,
+          drawn: line.state(),
+          ...walk.state(performance.now()),
+        }),
+      }));
+
+      // Everything the walk draws made ready behind the start screen.
+      const warmUp = () => {
+        try {
+          line.warmUp(renderer, scene, camera);
+        } catch {
+          // Made ready as it is first drawn, then.
+        }
+      };
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        line.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      for (const button of $('walk-choice').querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.walk === walkId));
+        button.addEventListener('click', () => chooseWalk(button.dataset.walk));
+      }
+      showWords();
+      showPassport();
+      return prepared;
+    });
+
+    wireSessionStart(ready, { start: startWithGeo, started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds?.wake());
+
+    $('place-btn').addEventListener('click', placeSun);
+    $('light-btn').addEventListener('click', () => {
+      sounds.wake();
+      walk.sendLight(performance.now());
+    });
+    $('passport-btn').addEventListener('click', openPassport);
+    $('passport-close').addEventListener('click', () => {
+      closePassport();
+      $('passport-btn').focus();
+    });
+    $('card-close').addEventListener('click', () => {
+      closeCard();
+      (placed ? $('light-btn') : $('place-btn')).focus();
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The Sun is taken up. Put it down again where the ring is.');
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.on = !sounds.on;
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!$('passport').hidden) {
+        event.preventDefault();
+        closePassport();
+        $('passport-btn').focus();
+      } else if (!$('card').hidden) {
+        event.preventDefault();
+        closeCard();
+      }
+    });
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+  </script>
+</body>
+</html>
