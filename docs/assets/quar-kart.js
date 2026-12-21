@@ -10,10 +10,10 @@
  * (where the start line is) towards +z.
  */
 
-import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=8c19b1ea12';
+import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=fa2eb6cee3';
 
 export { Circuit, Race };
-export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=8c19b1ea12';
+export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=fa2eb6cee3';
 
 /** Placed before the engine knows sizes: as large as the set would look from this far. */
 export const VIEW_DISTANCE = 2.2;

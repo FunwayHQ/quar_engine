@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -8838,9 +8838,15 @@ test.describe('Duskjar, catching fireflies', () => {
     // A firefly ahead, the trigger held with the controller on it, then pointed at the jar's mouth and let go.
     const ember = await offer(page, 'emberwink', { depth: 0.5 });
     const hand = await handBelowTheEyes(page, 'right');
-    // Aimed at the firefly where it is and the trigger pulled, the game held still meanwhile.
+    // Aimed at the firefly where it is and the trigger pulled, the game held still meanwhile,
+    // and the others moved up out of the way: a ray from below the eyes climbs through
+    // where they fly, and it catches the one it meets first.
     await holdStill(page, true);
     await page.evaluate(({ id, from }) => {
+      const flying = window.quarDemo.meadow.fireflies.filter((f) => f.state === 'flying' && f.id !== id);
+      flying.forEach((f, i) => {
+        f.at = [(i - 1) * 0.12, 0.25, -0.45];
+      });
       const at = window.quarDemo.meadow.fireflies.find((f) => f.id === id).at;
       const device = window.xrDevice;
       const d = at.map((v, i) => v - from[i]);
@@ -9377,6 +9383,508 @@ test.describe('the solar system on your street', () => {
  * iPhone a door put down that way "moves as I move": it stood further off
  * than the floor it seemed to stand on, and slid partly with the phone.
  */
+test.describe('the kite in the real sky', () => {
+  // One pixel per pixel: the sky's model and the kite drawn on the processor.
+  test.use({ deviceScaleFactor: 1 });
+
+  const kiteNow = (page) => page.evaluate(() => window.quarDemo.kiteNow());
+  /** Looking up from where the eye stands, `degrees` above the horizon, along -Z. */
+  const lookingUp = (degrees) => {
+    const r = (degrees * Math.PI) / 180;
+    return [[0, 0, 0], [0, Math.sin(r), -Math.cos(r)]];
+  };
+  /**
+   * The kite held still `elevation` degrees up and `aside` degrees to the
+   * right of where the camera faces along the ground: where a test wants it
+   * seen, whichever way the wind has drifted meanwhile.
+   */
+  const putAhead = (page, elevation, aside = 0) => page.evaluate(({ elevation, aside }) => {
+    const { THREE, camera, flight } = window.quarDemo;
+    camera.updateMatrixWorld();
+    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+    const heading = Math.atan2(ahead.x, -ahead.z) + (aside * Math.PI) / 180;
+    const up = (elevation * Math.PI) / 180;
+    flight.direction = [Math.sin(heading) * Math.cos(up), Math.sin(up), -Math.cos(heading) * Math.cos(up)];
+    flight.nose = flight.upward();
+    flight.held = true;
+  }, { elevation, aside });
+  /** Held down for `ms` with the mouse, as a finger holds a button. */
+  async function holdDown(page, selector, ms) {
+    const box = await page.locator(selector).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(ms);
+    await page.mouse.up();
+  }
+
+  test('the rules in the page: the wind and the kites, steering by a twist, the line, snagged where there is no sky, down, landed, the same wind from the same seed, the records kept, and the words', async ({ page }) => {
+    const { problems } = watch(page);
+    await page.goto('/kite-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    const found = await page.evaluate(async () => {
+      const m = await import(`./assets/quar-kite-flight.js?v=${Date.now()}`);
+      const fly = (kind, seed, seconds, input = () => ({})) => {
+        const f = new m.Flight({ kind, seed });
+        f.launch([0, 0, -1], { elevation: 16 });
+        let least = 90;
+        for (let t = 0; t < seconds && f.phase === 'flying'; t += 1 / 60) {
+          f.step(1 / 60, input(f, t));
+          if (f.phase === 'flying' && t > 5) least = Math.min(least, f.elevation);
+        }
+        return { phase: f.phase, cause: f.cause, aloft: f.aloft, least, direction: f.direction, line: f.line };
+      };
+      const r = (degrees) => (degrees * Math.PI) / 180;
+      const out = {};
+      out.kites = m.KITE_ORDER.map((id) => [id, m.KITES[id].name]);
+      out.wind = [m.windAtHeight(10), m.windAtHeight(40) > m.windAtHeight(20), m.windAtHeight(20) > m.windAtHeight(10), m.windAtHeight(0)];
+      // A camera twisted clockwise about its line of sight, as its holder
+      // sees the screen: the roll positive; looking straight up, none.
+      out.roll = [m.rollOf([0, 0, 0, 1]), m.rollOf([0, 0, -Math.sin(r(10)), Math.cos(r(10))]), m.rollOf([0, 0, Math.sin(r(15)), Math.cos(r(15))]), m.rollOf([Math.sin(r(45)), 0, 0, Math.cos(r(45))])];
+      out.steering = [m.steeringOf(3), m.steeringOf(35), m.steeringOf(-19.5), m.steeringOf(80), m.steeringOf(null)];
+      // Left alone, the diamond stays up a minute in each of five winds.
+      out.lazy = [1, 2, 3, 4, 5].map((seed) => fly('diamond', seed, 60));
+      // Steered hard over for three seconds, the box kite dives into the ground.
+      out.dive = fly('box', 3, 12, (f, t) => ({ steer: t > 4 && t < 7 ? 1 : 0 }));
+      // One seed, one wind: the same flight to the last digit.
+      out.same = JSON.stringify(fly('delta', 7, 30)) === JSON.stringify(fly('delta', 7, 30));
+      out.other = JSON.stringify(fly('delta', 7, 30)) !== JSON.stringify(fly('delta', 8, 30));
+      // Steered right, the nose turns right as the person sees it, and the kite goes that way.
+      const f = new m.Flight({ kind: 'diamond', seed: 3 });
+      f.launch([0, 0, -1], { elevation: 16 });
+      for (let i = 0; i < 180; i += 1) f.step(1 / 60, {});
+      const before = [...f.direction];
+      for (let i = 0; i < 60; i += 1) f.step(1 / 60, { steer: 1 });
+      out.right = { nose: f.noseAngle, across: f.direction[0] - before[0] };
+      // The line: let out and reeled in, within its least and most.
+      const g = new m.Flight({ kind: 'diamond', seed: 3 });
+      g.launch([0, 0, -1]);
+      const lines = [g.line];
+      for (let i = 0; i < 60; i += 1) g.step(1 / 60, { reel: -1 });
+      lines.push(g.line);
+      for (let i = 0; i < 60; i += 1) g.step(1 / 60, { reel: 1 });
+      lines.push(g.line);
+      for (let i = 0; i < 60 * 40; i += 1) g.step(1 / 60, { reel: -1 });
+      lines.push(g.line);
+      out.lines = lines;
+      // Snagged: no sky where it is for 0.6 s, once clear of the hand; less, and it is not.
+      const h = new m.Flight({ kind: 'diamond', seed: 3 });
+      h.launch([0, 0, -1]);
+      for (let i = 0; i < 60; i += 1) h.step(1 / 60, { sky: 0 });
+      out.early = h.phase;
+      for (let i = 0; i < 120; i += 1) h.step(1 / 60, { sky: 1 });
+      h.putAt(30, 0, { hold: true });
+      for (let i = 0; i < 30; i += 1) h.step(1 / 60, { sky: 0.1 });
+      out.brief = h.phase;
+      for (let i = 0; i < 60; i += 1) h.step(1 / 60, { sky: null });
+      out.unknown = [h.phase, h.snagging];
+      for (let i = 0; i < 40; i += 1) h.step(1 / 60, { sky: 0.1 });
+      out.snag = [h.phase, h.cause, h.take().map((event) => event.type)];
+      for (let i = 0; i < 140; i += 1) h.step(1 / 60, {});
+      out.after = [h.phase, h.take(), h.result];
+      // Brought in: landed, then told.
+      const l = new m.Flight({ kind: 'box', seed: 4 });
+      l.launch([1, 0, 0]);
+      for (let i = 0; i < 120; i += 1) l.step(1 / 60, {});
+      out.land = [l.land(), l.phase, l.land()];
+      for (let i = 0; i < 140; i += 1) l.step(1 / 60, {});
+      out.landed = [l.phase, l.take().map((event) => [event.type, event.cause])];
+      // Paused, nothing moves.
+      l.reset();
+      l.launch([0, 0, -1]);
+      l.paused = true;
+      l.step(1, {});
+      out.paused = l.aloft;
+      // The records: the longest flight and the highest climb, all told and by kite.
+      const kept = new Map();
+      const store = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+      const records = new m.KiteRecords(store);
+      out.first = records.note({ seconds: 40, highest: 20, kite: 'delta' }, new Date(2026, 11, 21));
+      out.second = records.note({ seconds: 70, highest: 12, kite: 'box' }, new Date(2026, 11, 22));
+      out.third = records.note({ seconds: 0.4, highest: 0.5, kite: 'diamond' });
+      out.records = JSON.parse(kept.get('quar-kite-records'));
+      out.again = new m.KiteRecords(store).entries().map((entry) => [entry.kite.id, entry.flights, entry.longest, entry.highest]);
+      kept.set('quar-kite-records', '{"version":1,"flights":"many","longest":{"seconds":-3},"byKite":{"box":{"flights":-1}}}');
+      const spoilt = new m.KiteRecords(store);
+      out.spoilt = [spoilt.flights, spoilt.longest, spoilt.highest];
+      const broken = new m.KiteRecords({ getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } });
+      broken.note({ seconds: 5, highest: 4, kite: 'diamond' });
+      out.broken = [broken.flights, broken.longest.seconds];
+      out.words = [m.timeWords(47), m.timeWords(72), m.timeWords(120), m.clockWords(725), m.metresWords(4.53), m.metresWords(23.4), m.CAUSES.snag.title, m.CAUSES.landed.title, m.dayOf(new Date(2026, 0, 5))];
+      out.windWords = [m.windWords({ speed: 4.52, way: [0, 0, -1], now: 'gust' }, [0, 0, -1]), m.windWords({ speed: 3, way: [0, 0, -1], now: null }, [0, 0, 1]), m.windWords({ speed: 3, way: [1, 0, 0], now: 'lull' }, [0, 0, -1])];
+      return out;
+    });
+    expect(found.kites).toEqual([['diamond', 'Diamond'], ['delta', 'Delta'], ['box', 'Box kite']]);
+    expect(found.wind).toEqual([1, true, true, Math.pow(0.05, 0.2)]);
+    expect(found.roll[0]).toBeCloseTo(0, 9);
+    expect(found.roll[1]).toBeCloseTo(20, 6);
+    expect(found.roll[2]).toBeCloseTo(-30, 6);
+    expect(found.roll[3]).toBeNull();
+    expect(found.steering).toEqual([0, 1, -0.5, 1, 0]);
+    for (const flight of found.lazy) {
+      expect(flight.phase).toBe('flying');
+      expect(flight.least).toBeGreaterThan(30);
+    }
+    expect([found.dive.phase, found.dive.cause]).toEqual(['down', 'dive']);
+    expect(found.same).toBe(true);
+    expect(found.other).toBe(true);
+    expect(found.right.nose).toBeGreaterThan(30);
+    expect(found.right.across).toBeGreaterThan(0.05);
+    expect(found.lines[0]).toBe(18);
+    expect(found.lines[1]).toBeCloseTo(19.6, 6);
+    expect(found.lines[2]).toBeCloseTo(17.5, 6);
+    expect(found.lines[3]).toBe(70);
+    expect(found.early).toBe('flying');
+    expect(found.brief).toBe('flying');
+    expect(found.unknown).toEqual(['flying', 0]);
+    expect(found.snag).toEqual(['snagged', 'snag', ['launch', 'snagged']]);
+    expect(found.after[0]).toBe('over');
+    expect(found.after[1].map((event) => event.type)).toEqual(['over']);
+    expect(found.after[2]).toMatchObject({ phase: 'snagged', cause: 'snag', kite: 'diamond' });
+    expect(found.after[2].seconds).toBeGreaterThan(4);
+    expect(found.land).toEqual([true, 'landed', false]);
+    expect(found.landed).toEqual(['over', [['launch', undefined], ['landed', 'landed'], ['over', 'landed']]]);
+    expect(found.paused).toBe(0);
+    expect(found.first).toMatchObject({ longer: true, higher: true, before: { longest: null, highest: null } });
+    expect(found.second).toMatchObject({ longer: true, higher: false });
+    expect(found.third).toMatchObject({ longer: false, higher: false });
+    expect(found.records).toMatchObject({
+      version: 1,
+      flights: 3,
+      longest: { seconds: 70, kite: 'box', day: '2026-12-22' },
+      highest: { metres: 20, kite: 'delta', day: '2026-12-21' },
+    });
+    expect(found.again).toEqual([['diamond', 1, 0.4, 0.5], ['delta', 1, 40, 20], ['box', 1, 70, 12]]);
+    expect(found.spoilt).toEqual([0, null, null]);
+    expect(found.broken).toEqual([1, 5]);
+    expect(found.words).toEqual(['47 s', '1 min 12 s', '2 min', '12:05', '4.5 m', '23 m', 'Snagged!', 'Landed', '2026-01-05']);
+    expect(found.windWords).toEqual(['4.5 m/s from behind you, gusting', '3.0 m/s from ahead of you', '3.0 m/s from your left, a lull']);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room, where there is no sky: a kite chosen and kept, launched the way the phone faces, steered by the keys and the buttons, the line let out and reeled in, an arrow to it out of view, brought in, its card, the records kept after a reload, and the sounds switched off', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/kite-demo.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#hint')).toHaveText('There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.', { timeout: 15_000 });
+    await expect(page.locator('#state')).toHaveText('Ready');
+    // The three kites, one chosen and kept on the device.
+    await expect(page.locator('#kite-diamond')).toHaveAttribute('aria-pressed', 'true');
+    await page.click('#kite-delta');
+    await expect(page.locator('#kite-delta')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#kite-diamond')).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => localStorage.getItem('quar-kite-kind'))).toBe('delta');
+    expect((await kiteNow(page)).drawn.kind).toBe('delta');
+    await page.click('#kite-box');
+    expect(await page.evaluate(() => localStorage.getItem('quar-kite-kind'))).toBe('box');
+
+    // Launched the way the phone faces (-Z here), at least 8 degrees up, from the hand.
+    await page.click('#launch-btn');
+    let now = await kiteNow(page);
+    expect(now.phase).toBe('flying');
+    expect(now.kite).toBe('box');
+    expect(now.line).toBe(18);
+    expect(now.wind.way[2]).toBeLessThan(-0.999);
+    expect(now.direction[2]).toBeLessThan(-0.9);
+    expect(Math.abs(now.direction[0])).toBeLessThan(0.05);
+    await expect(page.locator('#fly-row')).toBeVisible();
+    await expect(page.locator('#ready-row')).toBeHidden();
+    await expect(page.locator('#hint')).toHaveText('Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.');
+    // The kite drawn where the flight has it: from the hand, along its
+    // direction, the line's length off. Held still from here on (the nose
+    // still turns, and the line still runs), so that nothing below depends
+    // on how a kite steered about by a test flies.
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
+    await page.waitForTimeout(300);
+    const drawn = await page.evaluate(() => {
+      const { THREE, camera, view, flight } = window.quarDemo;
+      const hand = view.hand(camera);
+      const at = hand.map((v, i) => v + flight.direction[i] * flight.line);
+      return { hand, at, drawn: view.state().at, masked: view.state().masked, size: view.state().size };
+    });
+    for (let i = 0; i < 3; i += 1) expect(Math.abs(drawn.drawn[i] - drawn.at[i])).toBeLessThan(1e-6);
+    expect(drawn.masked).toBe(false);
+    expect(drawn.size).toBeGreaterThanOrEqual(1);
+    // Looked up at, the kite is in view, and its height is on the readout.
+    await setPreviewView(page, ...lookingUp((await kiteNow(page)).elevation));
+    await expect.poll(() => kiteNow(page).then((state) => state.inView), { timeout: 10_000 }).toBe(true);
+    now = await kiteNow(page);
+    expect(now.skyThere).toBeNull();
+    await expect(page.locator('#height')).toHaveText(/^\d+(\.\d)? m$/);
+    await page.screenshot({ path: testInfo.outputPath('kite-flying.png') });
+
+    // The arrow to the right steers right, the nose turning as seen, and the room's view does not walk.
+    const eye = await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray());
+    await page.evaluate(() => window.quarDemo.flight.putAt(40, 0, { hold: true }));
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(() => kiteNow(page).then((state) => state.steering), { timeout: 5_000 }).toBe(1);
+    await page.waitForTimeout(400);
+    await page.keyboard.up('ArrowRight');
+    now = await kiteNow(page);
+    expect(now.noseAngle).toBeGreaterThan(10);
+    expect(await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray())).toEqual(eye);
+    await expect.poll(() => kiteNow(page).then((state) => state.steering)).toBe(0);
+    // Left by the button, held.
+    await page.evaluate(() => window.quarDemo.flight.putAt(40, 0, { hold: true }));
+    await holdDown(page, '#left-btn', 500);
+    expect((await kiteNow(page)).noseAngle).toBeLessThan(-10);
+    // The line: let out by its button and W, reeled in by its button.
+    let line = (await kiteNow(page)).line;
+    await holdDown(page, '#out-btn', 800);
+    let longer = (await kiteNow(page)).line;
+    expect(longer).toBeGreaterThan(line + 0.5);
+    await page.keyboard.down('w');
+    await page.waitForTimeout(600);
+    await page.keyboard.up('w');
+    expect((await kiteNow(page)).line).toBeGreaterThan(longer + 0.3);
+    line = (await kiteNow(page)).line;
+    await holdDown(page, '#in-btn', 800);
+    expect((await kiteNow(page)).line).toBeLessThan(line - 0.5);
+    await expect(page.locator('#line')).toHaveText(/^\d+(\.\d)? m$/);
+
+    // Out of view, an arrow points to it, and the hint says where.
+    await page.evaluate(() => window.quarDemo.flight.putAt(30, 70, { hold: true }));
+    await expect(page.locator('#kite-arrow')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('#hint')).toHaveText('The kite is off to your right. Turn to find it.', { timeout: 10_000 });
+    await setPreviewView(page, ...lookingUp(30));
+    await putAhead(page, 30);
+    await expect(page.locator('#kite-arrow')).toBeHidden({ timeout: 5_000 });
+
+    // Brought in: landed, and its card.
+    await page.click('#land-btn');
+    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
+    now = await kiteNow(page);
+    expect(now.phase).toBe('over');
+    expect(now.card.cause).toBe('landed');
+    await expect(page.locator('#card-title')).toHaveText('Landed');
+    await expect(page.locator('#card-words')).toHaveText('You brought it in.');
+    await expect(page.locator('#card-how')).toHaveText(/^Up \d+ s, \d+(\.\d)? m at its highest\.$/);
+    // A first flight sets no record to speak of.
+    await expect(page.locator('#card-record')).toHaveText('');
+    await expect(page.locator('#again-btn')).toBeFocused();
+    const first = now.card;
+    let kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kite-records')));
+    expect(kept.flights).toBe(1);
+    expect(kept.longest.kite).toBe('box');
+    expect(kept.longest.seconds).toBeCloseTo(first.seconds, 3);
+
+    // Again, flown longer: the longest flight, said so.
+    await page.keyboard.press('Space');
+    await expect(page.locator('#ready-row')).toBeVisible();
+    await expect(page.locator('#card')).toBeHidden();
+    await page.click('#launch-btn');
+    await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
+    await page.waitForFunction((seconds) => window.quarDemo.flight.aloft > seconds + 1, first.seconds, { timeout: 60_000 });
+    await page.click('#land-btn');
+    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#card-record')).toHaveText(/longest flight/);
+    // The records, open over everything: the game waits.
+    await page.click('#card-records-btn');
+    await expect(page.locator('#records')).toBeVisible();
+    await expect(page.locator('#records-close')).toBeFocused();
+    await expect(page.locator('#records-flights')).toHaveText('2');
+    await expect(page.locator('#by-kite li')).toHaveCount(3);
+    await expect(page.locator('#by-kite li').nth(2)).toContainText('Box kite');
+    await expect(page.locator('#by-kite li').nth(2)).toContainText('2 flights');
+    await expect(page.locator('#by-kite li').nth(0)).toContainText('Not flown yet.');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#records')).toBeHidden();
+    await expect(page.locator('#card-records-btn')).toBeFocused();
+    // Paused while the records are open.
+    await page.click('#again-btn');
+    await page.click('#launch-btn');
+    await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
+    await page.evaluate(() => window.quarDemo.openRecords());
+    const aloft = (await kiteNow(page)).aloft;
+    await page.waitForTimeout(800);
+    now = await kiteNow(page);
+    expect(now.paused).toBe(true);
+    expect(now.aloft).toBe(aloft);
+    await page.click('#records-close');
+    await page.waitForTimeout(500);
+    expect((await kiteNow(page)).aloft).toBeGreaterThan(aloft);
+
+    // The sounds switched off under More.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    expect(await page.evaluate(() => window.quarDemo.sounds.on)).toBe(false);
+    await page.click('.readout-more');
+
+    // After a reload: the kite chosen and the records kept.
+    await page.goto('/kite-demo.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await expect(page.locator('#kite-box')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#flights')).toHaveText('2');
+    kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kite-records')));
+    expect(kept.byKite.box.flights).toBe(2);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, ready, flying and after a flight; the records over them all', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/kite-demo.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => kiteNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          if (element.closest('#card')) element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`kite-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('ready', ['kite-diamond', 'kite-delta', 'kite-box', 'launch-btn', 'records-btn']);
+    await page.click('#launch-btn');
+    // Held still in the sky, so that the hint stays as it is meanwhile.
+    await setPreviewView(page, ...lookingUp(30));
+    await putAhead(page, 30);
+    await checkAll('flying', ['left-btn', 'out-btn', 'in-btn', 'right-btn', 'land-btn']);
+    await page.click('#land-btn');
+    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
+    await checkAll('after', ['again-btn', 'card-records-btn']);
+    await page.click('#card-records-btn');
+    await expect(page.locator('#records')).toBeVisible();
+    const found = await new AxeBuilder({ page }).include('#records').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test.describe('on a desktop', () => {
+    test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
+
+    test('the start screen offers the made-up room, though the kite asks for the camera\'s picture', async ({ page }) => {
+      const { problems } = watch(page);
+      await page.goto('/kite-demo.html');
+      const link = page.locator('#preview-link');
+      await expect(link).toBeVisible({ timeout: 30_000 });
+      await expect(link).toHaveAttribute('href', '?tracking=preview');
+      expect(problems).toEqual([]);
+    });
+  });
+
+  test('on the engine in the park: launched once the sky is found and the world levelled, drawn only where the sky is, steered by twisting the phone, and snagged in the trees', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    await cameraInAPark(page, { pitch: 25 });
+    const { problems, requests } = watch(page);
+    await page.goto('/kite-demo.html?delegate=cpu&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
+    await expect(page.locator('#launch-btn')).toBeEnabled({ timeout: 180_000 });
+    expect(await page.evaluate(() => [window.quarDemo.session.backend, window.quarDemo.session.levelled, window.quarDemo.sky.ready])).toEqual(['engine', true, true]);
+    await expect(page.locator('#hint')).toHaveText('Choose a kite, face open sky with the wind at your back, and launch it.');
+    await page.click('#launch-btn');
+    // Held where the park's sky is, in view: drawn through the sky's mask.
+    await putAhead(page, 30);
+    await expect.poll(() => kiteNow(page).then((state) => [state.inView, state.drawn.masked]), { timeout: 20_000 }).toEqual([true, true]);
+    let now = await kiteNow(page);
+    expect(now.skyThere).toBeGreaterThan(0.7);
+    await page.screenshot({ path: testInfo.outputPath('kite-in-the-park.png') });
+    // Twisted 20 degrees clockwise, the kite steers right as seen.
+    await page.evaluate(() => {
+      window.quarDemo.flight.held = false;
+      window.skyCam.roll = 20;
+    });
+    await expect.poll(() => kiteNow(page).then((state) => state.roll), { timeout: 15_000 }).toBeGreaterThan(15);
+    now = await kiteNow(page);
+    expect(now.steering).toBeGreaterThan(0.3);
+    await expect.poll(() => kiteNow(page).then((state) => state.noseAngle), { timeout: 5_000 }).toBeGreaterThan(10);
+    await page.click('.readout-more');
+    await expect(page.locator('#twist-words')).toHaveText(/^\d+° right$/);
+    await page.click('.readout-more');
+    await page.evaluate(() => (window.skyCam.roll = 0));
+    await expect.poll(() => kiteNow(page).then((state) => Math.abs(state.roll)), { timeout: 15_000 }).toBeLessThan(3);
+    // Held low among the trees and the houses ahead, where the park's picture shows no sky: snagged.
+    await putAhead(page, 6, -4);
+    await expect.poll(() => kiteNow(page).then((state) => state.phase), { timeout: 20_000 }).toMatch(/^(snagged|over)$/);
+    now = await kiteNow(page);
+    expect(now.cause).toBe('snag');
+    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#card-title')).toHaveText('Snagged!');
+    await page.screenshot({ path: testInfo.outputPath('kite-snagged.png') });
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR with the camera\'s picture: the sky found in it, the kite drawn where the sky is, and snagged where it is not', async ({ page, baseURL }) => {
+    test.setTimeout(240_000);
+    const png = await pictureOfThePark(page.context(), { yaw: -70, pitch: 0, fovY: 90 });
+    await page.route('**/assets/a-park.png', (route) => route.fulfill({ contentType: 'image/png', body: png }));
+    await phoneWithWebXR(page, { camera: { picture: '/assets/a-park.png', side: 2.4, at: [0, 0, -1.2], fovy: 60, longest: 1280, bottomUp: true } });
+    // The way up of the browser's picture remembered from an earlier visit, as in the sky's test.
+    await page.addInitScript(() => localStorage.setItem('quar-camera-picture', 'as-read'));
+    const { problems, requests } = watch(page);
+    await page.goto('/kite-demo.html?delegate=cpu&seed=3');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await expect(page.locator('#launch-btn')).toBeEnabled({ timeout: 180_000 });
+    await press(page, 'launch-btn');
+    // Held where the park's sky is.
+    await putAhead(page, 20);
+    await expect.poll(() => kiteNow(page).then((state) => [state.inView, state.drawn.masked]), { timeout: 20_000 }).toEqual([true, true]);
+    expect((await kiteNow(page)).skyThere).toBeGreaterThan(0.7);
+    // Held low among the trees: snagged.
+    await putAhead(page, 3, -4);
+    await expect.poll(() => kiteNow(page).then((state) => state.cause), { timeout: 20_000 }).toBe('snag');
+    await expect(page.locator('#card-title')).toHaveText('Snagged!', { timeout: 10_000 });
+    // The AR view ended: back to the start, the kite in the hand.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await kiteNow(page)).phase).toBe('ready');
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('a thing put down on a floor taken to be there', () => {
   // One pixel per pixel: the room is paced by the pictures drawn, and the
   // processor draws the door and the railway slowly (below).
@@ -12442,25 +12950,34 @@ const PARK = fs.readFileSync(path.join(repo, 'tests', 'site', 'pictures', 'rooit
 /**
  * A phone's back camera standing in the park: Chromium's camera replaced by
  * the panorama (`PARK`) as a camera sees it, `width` by `height` and
- * `fovY` degrees across its height. `window.skyCam` ({ yaw, pitch } in
- * degrees: yaw from the panorama's middle towards +X, as the session's
- * world turns, and pitch up) is where the phone is to point; it turns
+ * `fovY` degrees across its height. `window.skyCam` ({ yaw, pitch, roll }
+ * in degrees: yaw from the panorama's middle towards +X, as the session's
+ * world turns, pitch up, and roll a twist clockwise about the line of
+ * sight, as a steering wheel's) is where the phone is to point; it turns
  * there at 30 degrees a second, as a hand would (`window.skyCamNow`): a
  * jump of the picture would lose the tracker's pose. The orientation sensor
- * says how far the phone is pitched. `window.skyTruth()` says how much of
+ * says how far the phone is pitched and twisted. `window.skyTruth()` says how much of
  * the picture shows the park's sky, by its colour: blue, as nothing else in
  * the park is.
  */
-async function cameraInAPark(page, { yaw = -70, pitch = 20, width = 360, height = 640, fovY = 70 } = {}) {
+async function cameraInAPark(page, { yaw = -70, pitch = 20, roll = 0, width = 360, height = 640, fovY = 70 } = {}) {
   await page.route('**/a-park.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: PARK }));
-  await page.addInitScript(({ yaw, pitch, width, height, fovY }) => {
-    window.skyCam = { yaw, pitch };
-    window.skyCamNow = { yaw, pitch };
+  await page.addInitScript(({ yaw, pitch, roll, width, height, fovY }) => {
+    window.skyCam = { yaw, pitch, roll };
+    window.skyCamNow = { yaw, pitch, roll };
     setInterval(() => {
       const [want, now] = [window.skyCam, window.skyCamNow];
-      for (const k of ['yaw', 'pitch']) now[k] += Math.max(-1, Math.min(1, want[k] - now[k]));
+      for (const k of ['yaw', 'pitch', 'roll']) now[k] += Math.max(-1, Math.min(1, (want[k] ?? 0) - (now[k] ?? 0)));
+      // The phone tipped up by the pitch and twisted clockwise by the roll
+      // (as a steering wheel, seen by the person holding it): as
+      // deviceorientation says it, whose third row is all that says which
+      // way is up, Rx(90 + pitch) Rz(-roll) = Rz(alpha) Rx(beta) Ry(gamma).
+      const tipped = ((90 + now.pitch) * Math.PI) / 180;
+      const twisted = ((now.roll ?? 0) * Math.PI) / 180;
+      const beta = now.roll ? 180 - (Math.asin(Math.sin(tipped) * Math.cos(twisted)) * 180) / Math.PI : 90 + now.pitch;
+      const gamma = now.roll ? (Math.atan2(-Math.sin(tipped) * Math.sin(twisted), -Math.cos(tipped)) * 180) / Math.PI : 0;
       // `skyCamSilent`: the orientation sensor says nothing (yet).
-      if (!window.skyCamSilent) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90 + now.pitch, gamma: 0 }));
+      if (!window.skyCamSilent) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta, gamma }));
     }, 1000 / 30);
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement('canvas');
@@ -12506,8 +13023,14 @@ async function cameraInAPark(page, { yaw = -70, pitch = 20, width = 360, height 
         const yawNow = (-window.skyCamNow.yaw * Math.PI) / 180;
         const pitchNow = (window.skyCamNow.pitch * Math.PI) / 180;
         const [cy, sy, cp, sp] = [Math.cos(yawNow), Math.sin(yawNow), Math.cos(pitchNow), Math.sin(pitchNow)];
-        // Turned about Y by the yaw after X by the pitch, column by column.
-        gl.uniformMatrix3fv(turn, false, new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));
+        // Turned about Y by the yaw after X by the pitch, column by column,
+        // then twisted clockwise about the line of sight by the roll.
+        const [x, y, z] = [[cy, 0, -sy], [sy * sp, cp, cy * sp], [sy * cp, -sp, cy * cp]];
+        const twist = ((window.skyCamNow.roll ?? 0) * Math.PI) / 180;
+        const [cr, sr] = [Math.cos(twist), Math.sin(twist)];
+        const right = x.map((v, i) => cr * v - sr * y[i]);
+        const up = x.map((v, i) => sr * v + cr * y[i]);
+        gl.uniformMatrix3fv(turn, false, new Float32Array([...right, ...up, ...z]));
         gl.viewport(0, 0, width, height);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       };
@@ -12522,7 +13045,7 @@ async function cameraInAPark(page, { yaw = -70, pitch = 20, width = 360, height 
       draw();
       return canvas.captureStream(30);
     };
-  }, { yaw, pitch, width, height, fovY });
+  }, { yaw, pitch, roll, width, height, fovY });
 }
 
 /**

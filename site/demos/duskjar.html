@@ -662,29 +662,37 @@ three: yes
      * go when the trigger is. Taken only where a headset's own pointers
      * press, never a phone's screen.
      */
+    /** The flying firefly a controller's ray meets first (within 3 degrees and its size), and how far along the ray. */
+    function fireflyAlong(ray) {
+      if (!session.can.worldSpace || !placed || paused) return null;
+      let best = null;
+      for (const firefly of meadow.fireflies) {
+        if (firefly.state !== 'flying') continue;
+        const to = firefly.at.map((a, i) => a - ray.origin[i]);
+        const along = to[0] * ray.direction[0] + to[1] * ray.direction[1] + to[2] * ray.direction[2];
+        if (!(along > 0.05)) continue;
+        const off = Math.hypot(...to.map((t, i) => t - ray.direction[i] * along));
+        const reach = Math.max(0.035, Math.tan((3 * Math.PI) / 180) * along) + KIND_BY_ID[firefly.kind].size;
+        if (off < reach && (!best || along < best.along)) best = { firefly, along };
+      }
+      return best;
+    }
+
     const taker = {
       meets(ray) {
-        if (!session.can.worldSpace || !placed || paused) return null;
-        let best = null;
-        for (const firefly of meadow.fireflies) {
-          if (firefly.state !== 'flying') continue;
-          const to = firefly.at.map((a, i) => a - ray.origin[i]);
-          const along = to[0] * ray.direction[0] + to[1] * ray.direction[1] + to[2] * ray.direction[2];
-          if (!(along > 0.05)) continue;
-          const off = Math.hypot(...to.map((t, i) => t - ray.direction[i] * along));
-          const reach = Math.max(0.035, Math.tan((3 * Math.PI) / 180) * along) + KIND_BY_ID[firefly.kind].size;
-          if (off < reach && (!best || along < best)) best = along;
-        }
-        return best;
+        return fireflyAlong(ray)?.along ?? null;
       },
       pressStart(ray) {
         // A press that meets no firefly is left to the session: the trigger then puts the jar down.
-        const depth = this.meets(ray);
-        if (depth === null) return false;
+        const met = fireflyAlong(ray);
+        if (!met) return false;
         const view = viewNow();
-        rayPress = { id: ray.id, depth };
+        rayPress = { id: ray.id, depth: met.along };
         sounds.wake();
-        if (!meadow.press({ id: `ray-${ray.id}`, point: alongRay(ray, depth), pinch: 0 }, view)) rayPress = null;
+        // Pressed where the firefly the ray met is, so that it is the one caught: pressed
+        // at the ray's point that far along, the firefly nearest that point as the eyes
+        // see it was caught, and none where the ray passed beside the one it met.
+        if (!meadow.press({ id: `ray-${ray.id}`, point: [...met.firefly.at], pinch: 0 }, view)) rayPress = null;
         else caughtWith = 'A controller\'s trigger';
         return true;
       },

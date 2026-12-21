@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A treasure hunt", "description": "A treasure hunt in AR in the phone's browser: five chests hidden in a room, a garden or a park, warmer or colder as you walk, opened with a tap, and shared by a link.", "url": "https://engine.quar.pro/treasure-hunt.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=8c19b1ea12">
+  <link rel="stylesheet" href="assets/quar.css?v=fa2eb6cee3">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -133,7 +133,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=8c19b1ea12" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=fa2eb6cee3" } }
   </script>
 
   <script type="module">
@@ -141,10 +141,10 @@
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
       landingOn, levelLabel,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
-    } from './assets/quar-demo.js?v=8c19b1ea12';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=8c19b1ea12';
-    import { Chest, CHEST, WayArrow, fontsReady, PlacesSounds } from './assets/quar-places.js?v=8c19b1ea12';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=8c19b1ea12';
+    } from './assets/quar-demo.js?v=fa2eb6cee3';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=fa2eb6cee3';
+    import { Chest, CHEST, WayArrow, fontsReady, PlacesSounds } from './assets/quar-places.js?v=fa2eb6cee3';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=fa2eb6cee3';
 
     const CHESTS = 5;
     /** Each area: how far from the middle the chests are hidden (metres), and how near one must come for a chest to come up. */

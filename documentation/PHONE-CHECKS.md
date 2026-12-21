@@ -1383,6 +1383,41 @@ On a Quest, in its browser (indoors, so only the first few planets): put
 the Sun down with the trigger, and point at the Sun and pull the trigger
 for its card.
 
+### 45. A kite in the real sky (either phone, out of doors)
+
+New on 2026-12-21 and not yet tried on a phone: a kite flown in the real
+sky, steered by twisting the phone, snagged on real trees and roofs.
+Checked on the engine in a park's panorama shown as the camera's
+picture, in the made-up room (which has no sky), and on an emulated
+phone with the panorama as its camera's picture.
+
+<https://engine.quar.pro/kite-demo.html>
+
+Out of doors, with open sky and a tree or a roof at one side. The first
+visit downloads about 14 MB for the sky model.
+
+- Does the start screen count the model's loading, and does the hint
+  then say "Choose a kite, face open sky with the wind at your back, and
+  launch it."? How long did the model take to load?
+- Launch the diamond facing open sky. Is the kite easy to find, and does
+  it climb and settle well up the sky?
+- Twist the phone clockwise like a steering wheel while you follow the
+  kite: does it turn right, and back left the other way? Is the twist
+  comfortable, and is the meter at the foot of the view a help?
+- Steer it towards the tree or the roof: does it go behind it (hidden
+  where the tree is) and then snag? Did it ever snag in open sky, or fly
+  through something without snagging?
+- Hold **Let out** and **Reel in**: does it climb, and does reeling in
+  keep it up in a lull?
+- Try the delta and the box kite: do they feel different?
+- After a flight, does the card say how long and how high, and do
+  **Records** keep the longest and highest?
+- Is it smooth (under **More**, the frames a second, and the sky model's
+  time a look), and how warm does the phone get?
+
+On Android on the browser's AR, the sky needs camera access, and the
+page asks for a little turn of the phone first.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

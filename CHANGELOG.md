@@ -207,6 +207,52 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A kite in the real sky** (2026-12-21; the user's choices: steered by
+  rolling the phone, snagged on real trees, gusts and a shifting wind,
+  three kites to choose, records kept, sounds, and no tutorial;
+  `kite-demo.html`, `quar-kite.js` (the drawing and the sounds, 38 KB,
+  11 KB gzipped), `quar-kite-flight.js` (the rules, no Three.js, 24 KB,
+  8 KB gzipped)). On the AR session with the sky module: the kite flies
+  on a sphere round the hand, as far off as the line is long (18 m at
+  launch, 10 to 70 m), on a simplified kinematic model of kite flight
+  (Erhard and Strauch, 2013): it goes the way its nose points as fast as
+  its glide times the wind along the line, and the wind pushes it back
+  towards straight downwind as hard as the wind across it, so that left
+  alone, nose up, a diamond climbs to about 62 degrees. The wind blows
+  the way the phone faced at launch, about 4.5 m/s, stronger higher up,
+  with a gustiness that wanders, a gust or a lull every ten to twenty
+  seconds, and now and then a shift of up to 25 degrees; one seed, one
+  day's wind. **Steered by twisting the phone like a steering wheel**
+  about its line of sight (`rollOf`, `steeringOf`: nothing under 4
+  degrees, full over at 35), or by the Left and Right buttons and the
+  arrow keys; **Let out** climbs and **Reel in** pulls wind through it,
+  which keeps it up in a lull. Without wind through it (a lull, flown
+  over the head or out to the edge of the wind) it sinks; nose down, it
+  dives. **Snagged on real things**: where the sky module finds no sky
+  along the kite (under 0.3) for 0.6 s, once 2.4 s from the launch, it is
+  caught (a tree, a roof or a post, as the model saw it), and it is drawn
+  through the sky's mask, so that it goes behind them. **Three kites**
+  (`KITES`): a diamond with a ribbon tail and bows (steady, flies in
+  light wind), a delta with two streamers (quick, flies high, wants a
+  firmer hand) and a box kite (pulls hard, flies lower, shrugs off
+  gusts), drawn no smaller than 2.6 degrees across so that one can be
+  followed at 70 m, its line a ribbon from the hand that sags as it
+  slackens; an arrow at the edge of the view where it is out of sight.
+  **Records** on the device (`quar-kite-records`): the longest flight and
+  the highest climb, all told and for each kite, said on the card when
+  beaten. **Sounds** made in the page as they play: the wind in the line
+  and the sail's flutter by the wind through it, the reel's ticks, a
+  launch, a gust, a snag, a fall and a chime for a record; a switch under
+  **More**. In the made-up room (no sky) it flies through the ceiling and
+  nothing catches it, and the start screen offers that room on a desktop
+  though the page asks for the camera's picture (`wireSessionStart`'s
+  new `preview`). Six site tests: the rules in the page, the made-up room
+  (chosen and kept, launched, steered by keys and buttons, the line, the
+  arrow, landed, the records after a reload), seven phone sizes with axe,
+  the desktop's start screen, the engine in the park (`cameraInAPark`
+  now twists the phone: `roll`; drawn through the mask, steered right by
+  a twist of 20 degrees, snagged low in the trees), and the browser's AR
+  with the camera's picture emulated.
 - **The solar system on your street** (2026-12-21; the user's choices: the
   planets in a line down the street, true scale for sizes and distances
   alike with a marker to find each by, facts at each planet, moons and
