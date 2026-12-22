@@ -18918,9 +18918,12 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
 
   // Pointed at the panel's Place marker: the ray stops on the panel, and
   // the ring stays where the controller last aimed in the room.
-  await aimController(page, 'right', first.places['Place marker']);
+  // (Where the button is now, once it stays put: what the readings say of the
+  // table makes the panel taller, and on a slow machine that comes late.)
+  const button = await placeOnPanel(page, 'Place marker');
+  await aimController(page, 'right', button);
   const from = [0.12, -0.3, -0.1];
-  const toButton = Math.hypot(...first.places['Place marker'].map((v, i) => v - from[i]));
+  const toButton = Math.hypot(...button.map((v, i) => v - from[i]));
   await expect.poll(async () => (await ray())?.length ?? null, { timeout: 10_000 }).toBeCloseTo(toButton, 2);
   expect(await ring()).toEqual(onTable);
   // Its trigger presses the page's button: one marker, on the table, and
@@ -18951,7 +18954,7 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
   await expect(page.locator('#placed')).toHaveText('1');
 
   // Pinned, it stays where it is while the headset turns away.
-  await aimController(page, 'right', first.places['Pin here']);
+  await aimController(page, 'right', await placeOnPanel(page, 'Pin here'));
   await pullTrigger(page, 'right');
   await expect.poll(async () => (await panelNow(page)).pinned, { timeout: 10_000 }).toBe(true);
   const turn = (degrees) => page.evaluate((degrees) => {
@@ -18964,7 +18967,7 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
   expect(Math.hypot(...pinned.at.map((v, i) => v - first.at[i]))).toBeLessThan(1e-6);
 
   // Followed again, it comes round ahead of the eyes, 60 degrees to the left.
-  await aimController(page, 'right', pinned.places['Follow me']);
+  await aimController(page, 'right', await placeOnPanel(page, 'Follow me'));
   await pullTrigger(page, 'right');
   await expect.poll(async () => {
     const now = await panelNow(page);
@@ -18976,13 +18979,13 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
   await turn(0);
   await expect.poll(async () => Math.hypot(...(await panelNow(page)).at.map((v, i) => v - first.at[i])), { timeout: 10_000 }).toBeLessThan(0.02);
   const open = await panelNow(page);
-  await aimController(page, 'right', open.places['Fold']);
+  await aimController(page, 'right', await placeOnPanel(page, 'Fold'));
   await pullTrigger(page, 'right');
   await expect.poll(async () => (await panelNow(page)).folded, { timeout: 10_000 }).toBe(true);
   const folded = await panelNow(page);
   expect(folded.size[1]).toBeLessThan(open.size[1] / 2);
   expect(folded.places['Clear']).toBeUndefined();
-  await aimController(page, 'right', folded.places['Open']);
+  await aimController(page, 'right', await placeOnPanel(page, 'Open'));
   await pullTrigger(page, 'right');
   await expect.poll(async () => (await panelNow(page)).folded, { timeout: 10_000 }).toBe(false);
 
@@ -18993,7 +18996,7 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
   await pullTrigger(page, 'right');
   await expect(page.locator('#placed')).toHaveText('2', { timeout: 10_000 });
   await expect.poll(async () => (await panelNow(page)).places['Clear'] ?? null, { timeout: 10_000 }).not.toBeNull();
-  await aimController(page, 'left', (await panelNow(page)).places['Clear']);
+  await aimController(page, 'left', await placeOnPanel(page, 'Clear'));
   await pullTrigger(page, 'left');
   await expect(page.locator('#placed')).toHaveText('0', { timeout: 10_000 });
   // The left hand's press on the panel left the aim with the right.

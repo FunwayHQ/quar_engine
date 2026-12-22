@@ -55,3 +55,6 @@ plugins/quar/evals/results/
 # The npm package's copies of the engine and the licence (sdk/package-engine.mjs)
 sdk/engine/
 sdk/LICENSE
+
+# Work kept on this machine only
+/zoo/
