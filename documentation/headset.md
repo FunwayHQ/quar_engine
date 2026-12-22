@@ -133,6 +133,7 @@ down. For each one:
 | [Slowpour, liquids on your table](https://engine.quar.pro/slowpour.html) | First pull: the glasses and bottles on the table. Then: a pull on a bottle chooses it; held on a glass, it pours into it. On the panel: Pour, Ice, Empty, Wipe, Cards, Move | A glass 13 cm tall; the layers read from the side; the stream landing in the glass pointed at |
 | [Waxglow, a glowing wax lamp](https://engine.quar.pro/waxglow.html) | First pull: the lamp on the table. Then: held on the glass, it warms the wax there. On the panel: the colours, Heat, Lamp, Dusk, Music, Move | 40 cm tall; the wax inside the glass with depth to it from both eyes; smooth close up? |
 | [Quickgleam, liquid metal over your table](https://engine.quar.pro/quickgleam.html) | First pull: the dish on the table. Then on the metal: a quick pull pokes it, held and moved away it stretches until it snaps, held still it rises in spikes. On the panel: the metals, the shapes, Slice, Music, Microphone, Move | Does the metal have depth to it from both eyes, and sit over the dish? It reflects a made-up room there: the browser gives no camera picture |
+| [Brookboard, a water puzzle on your table](https://engine.quar.pro/brookboard.html) | First pull: the board on the table. Then a pull on a cell sets the piece chosen, on a piece turns it; held on a piece, it moves it. On the panel: the pieces, Turn it, Take it off, Open the tap, Levels, Move | Easy to hit the right cell from a chair? Does the water sit on the board from both eyes? |
 
 ## 4. What should not work yet: confirm what happens
 

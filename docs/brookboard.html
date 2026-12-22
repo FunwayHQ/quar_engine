@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/brookboard.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Brookboard, a water puzzle on your table | QUAR Engine</title>
+  <meta name="description" content="Brookboard is a water puzzle in AR in the phone&#x27;s browser: set chutes, splitters and buckets on a board on your table, open the tap and fill the glasses. Ten levels.">
+  <link rel="canonical" href="https://engine.quar.pro/brookboard.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Brookboard, a water puzzle on your table | QUAR Engine">
+  <meta property="og:description" content="Brookboard is a water puzzle in AR in the phone&#x27;s browser: set chutes, splitters and buckets on a board on your table, open the tap and fill the glasses. Ten levels.">
+  <meta property="og:url" content="https://engine.quar.pro/brookboard.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Brookboard, a water puzzle on your table", "description": "Brookboard is a water puzzle in AR in the phone's browser: set chutes, splitters and buckets on a board on your table, open the tap and fill the glasses. Ten levels.", "url": "https://engine.quar.pro/brookboard.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=707058b7e0">
+  <style>
+    .start-board {
+      display: block;
+      width: auto;
+      height: min(30vh, 240px);
+      margin: 0 auto;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      padding-inline: 14px;
+      touch-action: manipulation;
+    }
+
+    .actions .btn[aria-checked="true"] {
+      background: var(--violet, #7c5cff);
+      color: #fff;
+    }
+
+    .tray {
+      display: flex;
+      gap: 6px;
+      margin: 0;
+      padding: 4px;
+      border: 0;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.85);
+    }
+
+    .tray button {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 66px;
+      height: 50px;
+      padding: 0 10px 0 8px;
+      border: 2px solid transparent;
+      border-radius: 11px;
+      background: rgba(238, 240, 255, 0.08);
+      color: var(--frame);
+      font: inherit;
+      font-weight: 800;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .tray button[aria-pressed="true"] {
+      border-color: var(--amber);
+      background: rgba(238, 240, 255, 0.18);
+    }
+
+    .tray button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .tray canvas {
+      width: 32px;
+      height: 32px;
+    }
+
+    .sheet {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(12, 8, 22, 0.72);
+      overflow: auto;
+    }
+
+    .sheet[hidden] {
+      display: none;
+    }
+
+    .sheet > div {
+      width: min(100%, 400px);
+      padding: 20px;
+      border-radius: 18px;
+      background: #1c1430;
+      color: var(--text);
+    }
+
+    .sheet h2 {
+      margin: 0 0 6px;
+      color: var(--frame);
+      font-size: 1.35rem;
+    }
+
+    .sheet p {
+      margin: 0 0 14px;
+    }
+
+    .stars {
+      color: var(--amber);
+      font-size: 2rem;
+      letter-spacing: 0.12em;
+      line-height: 1.2;
+    }
+
+    .sheet .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .level-list {
+      display: grid;
+      gap: 6px;
+      margin: 0 0 14px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .level-list button {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: rgba(238, 240, 255, 0.08);
+      color: var(--frame);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .level-list button[aria-current="true"] {
+      outline: 2px solid var(--amber);
+    }
+
+    .level-list button:disabled {
+      color: var(--muted);
+      cursor: default;
+    }
+
+    .level-list span:last-child {
+      color: var(--amber);
+      letter-spacing: 0.08em;
+    }
+
+    .level-list button:disabled span:last-child {
+      color: inherit;
+      letter-spacing: 0;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+
+      .actions .row {
+        justify-content: flex-start;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Level</dt><dd id="level-now">1</dd></div>
+        <div><dt>In the glass</dt><dd id="caught">0 ml</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not put down</dd></div>
+        <div><dt>Stars so far</dt><dd id="stars-all">0 of 30</dd></div>
+        <div><dt>Spilt</dt><dd id="spilt">0 ml</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">Sounds</button></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Choose a piece and tap the board to set it, or drag it there. Tap a piece on the board to turn it, drag it to move it, and drag it off the board to put it back. Then open the tap.</p>
+      <p>A chute leads the water into the next column. A splitter sends half of it each way. A bucket fills with 20 ml, then tips it out all at once. A wheel turned by 15 ml opens the red gate; a dark, heavy one turns only for a rush, as from a bucket.</p>
+      <p>Water that falls more than three cells splashes, and some is lost. Three stars are for keeping 95% of it, two for 80%.</p>
+      <p data-backend="engine">The engine finds the table once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances, the board is sized by how far away the table looks, then grows into its real size.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the board here</button>
+      </div>
+      <div class="row" id="piece-row" hidden>
+        <button class="btn" type="button" id="turn-btn">Turn it</button>
+        <button class="btn" type="button" id="out-btn">Take it off</button>
+      </div>
+      <div class="row" id="tray-row" hidden>
+        <div class="tray" id="tray" role="group" aria-label="Pieces left"></div>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn btn-primary" type="button" id="tap-btn">Open the tap</button>
+        <button class="btn" type="button" id="levels-btn">Levels</button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+    </footer>
+
+    <div class="sheet" id="card" role="dialog" aria-modal="true" aria-labelledby="card-title" data-xr-panel hidden>
+      <div>
+        <h2 id="card-title">Level done</h2>
+        <p class="stars" id="card-stars" role="img" aria-label="3 stars of 3">★★★</p>
+        <p id="card-words"></p>
+        <div class="row">
+          <button class="btn btn-primary" type="button" id="next-btn">Next level</button>
+          <button class="btn" type="button" id="again-btn">Again</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="levels" role="dialog" aria-modal="true" aria-labelledby="levels-title" data-xr-panel hidden>
+      <div>
+        <h2 id="levels-title">Levels</h2>
+        <ol class="level-list" id="level-list"></ol>
+        <button class="btn" type="button" id="close-btn">Close</button>
+      </div>
+    </div>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Brookboard, a water puzzle on your table</h1>
+      <p class="start-lede">A wooden board stands on your table, taps at its top and glasses at its foot. Set brass chutes, splitters and buckets on it, open the tap, and watch the water find its way. Ten levels, with stars for spilling little.</p>
+      <canvas class="start-board" id="start-board" width="480" height="560" role="img" aria-label="A wooden board with brass chutes, blue and yellow water running down them into a glass where they make green."></canvas>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The board, the water and their sounds are made on this device: nothing is downloaded for them.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=707058b7e0" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking,
+    } from './assets/quar-demo.js?v=707058b7e0';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=707058b7e0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=707058b7e0';
+    import {
+      BoardDrawing, BrookSounds, Game, LEVELS, PIECES, SIZE, boardMark, drawBoard, drawPiece, goalWords, missWords, VIEW_DISTANCE,
+    } from './assets/quar-brookboard.js?v=707058b7e0';
+
+    /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
+    const ASSUMED_FLOOR = 1.2;
+    const PHONE_HEIGHT = 1.4;
+    const JUDGE_FROM_S = 0.6;
+    const JUDGE_TO_S = 3.6;
+    const SLOW_FRAME_MS = 45;
+    const DETAIL_KEY = 'quar-brookboard-detail';
+    const STARS_KEY = 'quar-brookboard-stars';
+
+    const params = new URLSearchParams(location.search);
+    const asked = params.get('detail');
+    const read = (key) => {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    const keep = (key, value) => {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Kept for this visit only.
+      }
+    };
+    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+    /** The best stars of each level, as kept on this device. */
+    const stars = (() => {
+      let kept = [];
+      try {
+        kept = JSON.parse(read(STARS_KEY) || '[]');
+      } catch {
+        // Begun afresh.
+      }
+      return LEVELS.map((_, i) => (Array.isArray(kept) && [1, 2, 3].includes(kept[i]) ? kept[i] : 0));
+    })();
+    /** Every level up to the first not yet done. */
+    const reached = () => {
+      const first = stars.findIndex((one) => !one);
+      return first < 0 ? LEVELS.length - 1 : first;
+    };
+    const askedLevel = Number(params.get('level'));
+    let number = Number.isInteger(askedLevel) && askedLevel >= 1 && askedLevel <= LEVELS.length ? askedLevel - 1 : reached();
+
+    let THREE, session, camera, renderer, scene, view, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let fullPixels = 1;
+    const game = new Game(LEVELS[number]);
+    const sounds = new BrookSounds();
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let paused = false;
+    let judging = null;
+    let kind = 'chute';         // the piece the tray will set next
+    let chosen = null;          // the piece on the board last touched
+    let dragging = null;        // { piece, at: where on the board it is held, cell }
+    let cursor = null;
+    let news = null;
+    let holding = null;
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else setText('aim', 'Nothing level yet');
+      } else setText('aim', landing ? 'A wall' : 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function putDown() {
+      if (placed || !canPlace()) return false;
+      const { root } = view;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      light();
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      sounds.wake();
+      say(`The board stands on the table. Level ${number + 1}, ${game.level.name}. ${goalWords(game.level)}`);
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(view.root);
+      view.root.position.copy(ground.position);
+      view.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      holding = null;
+      if (game) game.stop();
+      chosen = null;
+      dragging = null;
+      if (guesses) guesses.clear();
+      if (view) {
+        growth.stop(view.root);
+        session.release(view.root);
+        view.root.visible = false;
+      }
+      sounds.update(game, false);
+      closeSheets();
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    // ---------------------------------------------------------------- the game
+
+    function loadLevel(next) {
+      number = Math.max(0, Math.min(LEVELS.length - 1, next));
+      game.load(LEVELS[number]);
+      chosen = null;
+      dragging = null;
+      news = null;
+      pickKind();
+      makeTray();
+      closeSheets();
+      say(`Level ${number + 1}, ${game.level.name}. ${goalWords(game.level)}`);
+      showControls();
+      showWords();
+    }
+
+    /** A piece that is still in the tray. */
+    function pickKind() {
+      if (!game.left[kind]) kind = Object.keys(game.left).find((one) => game.left[one]) || kind;
+    }
+
+    function setPiece(c, r) {
+      if (!game.left[kind]) return null;
+      // Towards the middle of the glasses, as a first guess.
+      const to = game.level.glasses.reduce((sum, glass) => sum + glass.c, 0) / game.level.glasses.length;
+      const piece = game.set(kind, c, r, c <= to ? 1 : -1);
+      if (piece) {
+        chosen = piece;
+        news = null;
+        say(`${PIECES[piece.kind].name} set in column ${c + 1}, row ${r + 1}.`);
+        pickKind();
+        changed();
+      }
+      return piece;
+    }
+
+    function turnPiece(piece = chosen) {
+      if (!piece || !game.turn(piece)) return;
+      say(`${PIECES[piece.kind].name} turned to the ${piece.dir > 0 ? 'right' : 'left'}.`);
+      changed();
+    }
+
+    function takeOut(piece = chosen) {
+      if (!piece || !game.takeOut(piece)) return;
+      say(`${PIECES[piece.kind].name} taken off.`);
+      kind = piece.kind;
+      if (chosen === piece) chosen = null;
+      changed();
+    }
+
+    function changed() {
+      showTray();
+      showControls();
+      showWords();
+    }
+
+    /** What a tap on a cell does: sets a piece, or turns the one there. */
+    function tapCell(cell) {
+      if (!cell?.on) return;
+      if (game.running) {
+        news = 'Close the tap to change the pieces.';
+        return;
+      }
+      const piece = game.pieceAt(cell.c, cell.r);
+      if (!piece) setPiece(cell.c, cell.r);
+      else if (!piece.fixed) {
+        chosen = piece;
+        if (PIECES[piece.kind].turns) turnPiece(piece);
+        else changed();
+      }
+    }
+
+    function openTap() {
+      if (game.running) {
+        game.stop();
+        say('The tap is closed.');
+      } else {
+        chosen = null;
+        news = null;
+        game.start();
+        say('The water runs.');
+      }
+      changed();
+    }
+
+    function finish(done) {
+      if (!done.stars) {
+        news = `${missWords(game.level, done.caught)} Change the pieces and try again.`;
+        say(news);
+        changed();
+        return;
+      }
+      const best = done.stars > stars[number];
+      if (best) {
+        stars[number] = done.stars;
+        keep(STARS_KEY, JSON.stringify(stars));
+      }
+      const last = number === LEVELS.length - 1;
+      setText('card-title', last && stars.every(Boolean) ? 'The whole board done' : `${game.level.name}: done`);
+      $('card-stars').textContent = '★'.repeat(done.stars) + '☆'.repeat(3 - done.stars);
+      $('card-stars').setAttribute('aria-label', `${done.stars} ${done.stars === 1 ? 'star' : 'stars'} of 3`);
+      const lost = Math.round(done.lost);
+      setText('card-words', lost ? `${lost} ml of ${game.poured} was lost.${done.stars < 3 ? ' Lose less for another star.' : ''}` : 'Not a drop was lost.');
+      $('next-btn').textContent = last ? 'All levels' : 'Next level';
+      changed();
+      openSheet('card', 'next-btn');
+    }
+
+    // ---------------------------------------------------------------- sheets
+
+    let back = null;
+
+    function openSheet(id, focus) {
+      back = document.activeElement;
+      $(id).hidden = false;
+      $(focus).focus({ preventScroll: true });
+    }
+
+    function closeSheets() {
+      const open = !$('card').hidden || !$('levels').hidden;
+      $('card').hidden = true;
+      $('levels').hidden = true;
+      if (open && back?.isConnected) back.focus({ preventScroll: true });
+      back = null;
+    }
+
+    function showLevels() {
+      closeSheets();
+      $('level-list').replaceChildren(...LEVELS.map((level, i) => {
+        const item = document.createElement('li');
+        const button = Object.assign(document.createElement('button'), { type: 'button', disabled: i > reached() && !stars[i] });
+        const name = Object.assign(document.createElement('span'), { textContent: `${i + 1}. ${level.name}` });
+        const got = Object.assign(document.createElement('span'), { textContent: button.disabled ? 'Not yet' : '★'.repeat(stars[i]) + '☆'.repeat(3 - stars[i]) });
+        button.setAttribute('aria-label', `Level ${i + 1}, ${level.name}: ${button.disabled ? 'not reached yet' : `${stars[i]} of 3 stars`}`);
+        if (i === number) button.setAttribute('aria-current', 'true');
+        button.append(name, got);
+        button.addEventListener('click', () => loadLevel(i));
+        item.append(button);
+        return item;
+      }));
+      openSheet('levels', 'close-btn');
+    }
+
+    // ---------------------------------------------------------------- the tray
+
+    function makeTray() {
+      $('tray').replaceChildren(...Object.keys(game.level.give).map((one) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', id: `tray-${one}` });
+        const picture = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+        picture.setAttribute('aria-hidden', 'true');
+        drawPiece(picture.getContext('2d'), one, 4, 4, 56);
+        const count = document.createElement('span');
+        button.append(picture, count);
+        button.addEventListener('click', () => {
+          kind = one;
+          showTray();
+        });
+        wireTrayDrag(button, one);
+        return button;
+      }));
+      showTray();
+    }
+
+    function showTray() {
+      for (const one of Object.keys(game.level.give)) {
+        const button = $(`tray-${one}`);
+        const left = game.left[one];
+        button.lastChild.textContent = `${left}`;
+        button.disabled = !left || game.running;
+        button.setAttribute('aria-pressed', String(kind === one && left > 0));
+        button.setAttribute('aria-label', `${PIECES[one].name}, ${left} left`);
+      }
+    }
+
+    const sightAt = (event) => {
+      const rect = session.stage.getBoundingClientRect();
+      return session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    };
+
+    /** Dragged off the tray onto the board. */
+    function wireTrayDrag(button, one) {
+      let from = null;
+      button.addEventListener('pointerdown', (event) => {
+        if (button.disabled) return;
+        from = { id: event.pointerId, x: event.clientX, y: event.clientY, off: false };
+        kind = one;
+        showTray();
+        button.setPointerCapture?.(event.pointerId);
+      });
+      button.addEventListener('pointermove', (event) => {
+        if (!from || event.pointerId !== from.id) return;
+        if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > 12) from.off = true;
+        if (!from.off) return;
+        const cell = view.along(sightAt(event));
+        cursor = cell?.on ? cell : null;
+      });
+      const lift = (event) => {
+        if (!from || event.pointerId !== from.id) return;
+        const { off } = from;
+        from = null;
+        if (!off || event.type !== 'pointerup') return;
+        const cell = cursor;
+        cursor = null;
+        if (cell && !game.pieceAt(cell.c, cell.r)) setPiece(cell.c, cell.r);
+      };
+      button.addEventListener('pointerup', lift);
+      button.addEventListener('pointercancel', lift);
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    const headset = () => session.can.worldSpace;
+
+    function playHint() {
+      if (news) return news;
+      if (game.running) return 'The water runs. Watch where it goes.';
+      if (!game.placed.length) {
+        const how = aimedByLooking(session) ? 'Look at the board and pinch' : headset() ? 'Point a controller at the board and pull the trigger' : 'Tap the board';
+        return `${goalWords(game.level)} ${how} to set a piece.`;
+      }
+      if (aimedByLooking(session)) return 'Pinch a piece to turn it, hold the pinch to move it. Then open the tap.';
+      if (headset()) return 'Pull the trigger on a piece to turn it, hold it to move it. Then open the tap.';
+      return 'Tap a piece to turn it, drag it to move it. Then open the tap.';
+    }
+
+    function showTheHint() {
+      coaching.options = placed ? { depth: false } : { surfaces: 'level', metres: true };
+      const place = aimedByLooking(session) ? 'Pinch to put the board where the outline is.'
+        : headset() ? 'Pull a trigger to put the board where the outline is.' : 'Put the board where the outline is.';
+      showHint(coaching.update(), placed ? { aim: guesses.hint('board') || playHint() } : {
+        aim: !hit ? (headset() ? 'Point a controller at a table.' : 'Point the camera at a table.')
+          : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+        otherwise: place,
+      });
+    }
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      for (const id of ['tray-row', 'play-row']) $(id).hidden = !placed;
+      $('piece-row').hidden = !placed || !chosen || game.running;
+      $('turn-btn').hidden = !chosen || !PIECES[chosen.kind].turns;
+      $('tap-btn').textContent = game.running ? 'Close the tap' : 'Open the tap';
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not put down';
+      if (guesses.waits(view.root)) return 'Guessed, until the table under it is found';
+      const real = `${Math.round(SIZE.tall * 100)} cm tall`;
+      if (sizedBy === 'metres') return `Real size: ${real}`;
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: ${real}`;
+      return 'Guessed, by how far the table looks';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('detail', detail === 'lite' ? 'Lighter: drawn in fewer pixels' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      setText('level-now', `${number + 1} of ${LEVELS.length}`);
+      setText('caught', `${game.caught.reduce((sum, [b, y]) => sum + b + y, 0)} ml`);
+      setText('spilt', `${game.lost} ml`);
+      setText('stars-all', `${stars.reduce((sum, one) => sum + one, 0)} of ${LEVELS.length * 3}`);
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function showPixels() {
+      if (renderer.xr.isPresenting) return;
+      renderer.setPixelRatio(detail === 'lite' ? 1 : fullPixels);
+    }
+
+    function setDetail(next, kept) {
+      if (next === detail) return;
+      detail = next;
+      view.setDetail(detail);
+      showPixels();
+      if (kept) keep(DETAIL_KEY, detail);
+      showWords();
+    }
+
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+      if (placed) {
+        judge(now);
+        paused = !session.located(view.root) || session.tracking === 'lost';
+        if (holding) {
+          const ray = session.pointers().find((one) => one.id === holding.id);
+          if (ray) dragTo(holding, ray);
+        }
+        if (!paused) game.step(delta);
+        const events = game.take();
+        view.hear(events);
+        sounds.hear(events);
+        sounds.update(game, !paused && !document.hidden);
+        const pointer = headset() && !holding && !game.running ? session.pointer() : null;
+        const over = pointer ? view.along(pointer) : null;
+        const cell = dragging ? dragging.cell : cursor || (over?.on ? over : null);
+        const there = cell && game.pieceAt(cell.c, cell.r);
+        view.point({ cursor: cell, wrong: Boolean(there && there !== dragging?.piece && (dragging || there.fixed)), chosen: dragging || game.running ? null : chosen });
+        view.update(paused ? 0 : delta, { game, renderer, dragged: dragging });
+        for (const event of events) if (event.type === 'done') finish(event);
+      }
+      if (tracked) showTheHint();
+      if (now - since < 400) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- presses
+
+    /** A press on the board: `{ cell, piece }`, moved with, then let go. */
+    function pressAt(sight) {
+      const cell = placed && sight ? view.along(sight) : null;
+      if (!cell?.near) return null;
+      const piece = cell.on ? game.pieceAt(cell.c, cell.r) : null;
+      return { cell, piece: piece && !piece.fixed && !game.running ? piece : null, moved: false };
+    }
+
+    function dragTo(press, sight) {
+      const cell = view.along(sight);
+      if (!cell) return;
+      if (cell.c !== press.cell.c || cell.r !== press.cell.r) press.moved = true;
+      if (!press.piece || !press.moved) return;
+      const middle = view.middle(cell.c, cell.r);
+      dragging = { piece: press.piece, at: middle, cell: cell.on ? cell : null, off: !cell.near };
+    }
+
+    function letGo(press, completed) {
+      const drop = dragging;
+      dragging = null;
+      if (!completed) return;
+      if (!press.moved) {
+        tapCell(press.cell);
+        return;
+      }
+      if (!drop) return;
+      chosen = drop.piece;
+      if (drop.off) takeOut(drop.piece);
+      else if (drop.cell && game.move(drop.piece, drop.cell.c, drop.cell.r)) say(`${PIECES[drop.piece.kind].name} moved to column ${drop.cell.c + 1}, row ${drop.cell.r + 1}.`);
+      changed();
+    }
+
+    function wirePresses() {
+      const { stage } = session;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || event.target.closest('.sheet') || !event.isPrimary || !session.running) return;
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY, on: pressAt(sightAt(event)) };
+        if (!press.on) return;
+        takeEvent(event);
+        sounds.wake();
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (press?.on && event.pointerId === press.id) dragTo(press.on, sightAt(event));
+      }, true);
+      const lift = (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (done.on) {
+          letGo(done.on, event.type === 'pointerup');
+          return;
+        }
+        if (event.type !== 'pointerup' || placed || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
+        if (session.backend === 'engine' || session.backend === 'preview') putDown();
+      };
+      stage.addEventListener('pointerup', lift, true);
+      stage.addEventListener('pointercancel', lift, true);
+    }
+
+    /** On a headset: a trigger pulled on a cell is a tap there; held on a piece, it moves it. */
+    const taker = {
+      meets(ray) {
+        const cell = placed ? view.along(ray) : null;
+        return cell?.near ? cell.distance : null;
+      },
+      pressStart(ray) {
+        const press = holding ? null : pressAt(ray);
+        if (!press) return false;
+        holding = { id: ray.id, ...press };
+        return true;
+      },
+      pressEnd(id, ray, completed) {
+        if (holding?.id !== id) return;
+        const press = holding;
+        holding = null;
+        letGo(press, completed);
+      },
+    };
+
+    const ready = prepareSession({ capture: true, far: 60, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      fullPixels = renderer.getPixelRatio();
+      showPixels();
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      view = new BoardDrawing(THREE, { detail });
+      scene.add(view.root);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      reticle = new THREE.Group();
+      solid = boardMark(THREE);
+      dashed = boardMark(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(view.root) || session.scaleFrom === 'scene') return;
+        growth.to(view.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) putDown();
+        else if (!headset()) tapCell(view.along(session.lineOfSight(0.5, 0.5)));
+      });
+      session.takePresses(taker);
+      wirePresses();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        game,
+        sounds,
+        guesses,
+        get view() { return view; },
+        putDown,
+        takeUp,
+        loadLevel,
+        openTap,
+        brookboardNow: () => ({
+          placed,
+          ready: canPlace(),
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          sizedBy,
+          detail,
+          holds: placed && session.holds(view.root),
+          located: placed && session.located(view.root),
+          root: view.root.position.toArray(),
+          scale: view.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(view.root) ? 'waiting' : 'set',
+          paused,
+          level: number + 1,
+          stars: [...stars],
+          kind,
+          chosen: chosen ? chosen.id : null,
+          drawn: view.state(),
+          game: game.state(),
+          sound: { on: sounds.on, ready: sounds.ready },
+        }),
+      }));
+
+      const warmUp = () => {
+        const shown = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          view.repaint();
+          view.warmUp(renderer, scene, camera, game);
+          reticle.visible = true;
+          solid.visible = true;
+          dashed.visible = true;
+          view.root.visible = false;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The board could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = shown;
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+        else view.repaint();
+      });
+      makeTray();
+      showWords();
+      return prepared;
+    });
+
+    drawBoard($('start-board'));
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+    $('place-btn').addEventListener('click', putDown);
+    $('turn-btn').addEventListener('click', () => turnPiece());
+    $('out-btn').addEventListener('click', () => takeOut());
+    $('tap-btn').addEventListener('click', openTap);
+    $('levels-btn').addEventListener('click', showLevels);
+    $('close-btn').addEventListener('click', closeSheets);
+    $('next-btn').addEventListener('click', () => {
+      if (number === LEVELS.length - 1) showLevels();
+      else loadLevel(number + 1);
+    });
+    $('again-btn').addEventListener('click', () => {
+      closeSheets();
+      game.empty();
+      changed();
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The board is taken up. Put it where the outline is.');
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeSheets();
+    });
+
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+  </script>
+</body>
+</html>

@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -12125,6 +12125,377 @@ test.describe('Quickgleam, liquid metal', () => {
 
 });
 
+test.describe('Brookboard, a water puzzle', () => {
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const brookNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.brookboardNow === 'function');
+    return page.evaluate(() => window.quarDemo.brookboardNow());
+  };
+  const AT_THE_TABLE = [[0, -0.15, -0.75], [0, -0.75, -1.5]];
+
+  /** One way to do each level with three stars: kind, column, row, direction. */
+  const BROOK_SOLUTIONS = [
+    [['chute', 2, 0, 1], ['chute', 3, 3, 1]],
+    [['chute', 3, 0, 1], ['chute', 4, 3, -1]],
+    [['split', 3, 0, 1], ['chute', 2, 3, -1], ['chute', 4, 3, 1]],
+    [['split', 3, 0, 1], ['chute', 2, 1, -1], ['chute', 4, 2, 1], ['chute', 1, 5, -1]],
+    [['chute', 1, 0, 1], ['bucket', 2, 1, 1], ['chute', 3, 4, 1]],
+    [['chute', 1, 0, 1], ['chute', 4, 0, 1], ['chute', 2, 3, 1], ['chute', 5, 1, 1], ['chute', 6, 5, -1]],
+    [['chute', 0, 0, 1], ['chute', 6, 0, -1], ['chute', 1, 3, 1], ['chute', 5, 1, -1], ['chute', 4, 3, -1], ['chute', 2, 4, 1]],
+    [['chute', 2, 0, -1], ['chute', 4, 1, -1], ['chute', 1, 1, 1], ['split', 2, 4, 1], ['chute', 3, 5, 1]],
+    [['chute', 3, 0, 1], ['split', 4, 1, 1], ['chute', 3, 2, -1], ['chute', 5, 2, 1], ['bucket', 2, 3, -1], ['chute', 1, 5, -1]],
+    [['chute', 1, 0, 1], ['chute', 5, 0, -1], ['split', 2, 1, 1], ['chute', 4, 1, -1], ['chute', 1, 2, -1], ['chute', 3, 2, 1]],
+  ];
+
+  test('the rules in the page: every level done with three stars from its own tray, the drops ending where the quick sum says, none lost count of; none done by nothing, nor without its wheel; splashes, a rush, and the tray', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async (solutions) => {
+      const { Game, LEVELS, flowOf, splashShare, HIGH } = await import('./assets/quar-brookboard-game.js');
+      const play = (level, pieces) => {
+        const game = new Game(level);
+        const set = pieces.every((piece) => Boolean(game.set(...piece)));
+        game.start();
+        const told = new Set();
+        while (game.running && game.time < 60) {
+          game.step(1 / 60);
+          for (const event of game.take()) told.add(event.type);
+        }
+        const inside = [...game.parts.values()].reduce((sum, part) => sum + part.held.length + part.next.length, 0);
+        const caught = game.caught.reduce((sum, [b, y]) => sum + b + y, 0);
+        return { set, stars: game.done?.stars, caught: game.caught, sum: flowOf(level, game.board), missing: game.poured - caught - game.lost - inside, told: [...told], time: game.time };
+      };
+      const levels = LEVELS.map((level, i) => {
+        const done = play(level, solutions[i]);
+        // Its wheel made of wood: the gate stays shut.
+        const without = level.fixed ? flowOf({ ...level, fixed: level.fixed.map((piece) => ({ ...piece, link: piece.kind === 'wheel' ? null : piece.link })) }, new Map([...(() => {
+          const game = new Game(level);
+          solutions[i].forEach((piece) => game.set(...piece));
+          return game.board;
+        })()].map(([cell, piece]) => [cell, piece.kind === 'wheel' ? { ...piece, link: null } : piece]))).stars : 0;
+        return { ...done, open: done.sum.open.size, sum: done.sum.caught, stars1: done.sum.stars, nothing: flowOf(level, new Game(level).board).stars, played: play(level, []).stars, without, gated: Boolean(level.fixed) };
+      });
+      // A tap over a glass with nothing between: seven cells down, some of it splashes.
+      const drop = play({ taps: [{ c: 0, ml: 100, hue: 'blue' }], glasses: [{ c: 0, need: 10, hue: 'blue' }], give: {} }, []);
+      const stiff = { taps: [{ c: 0, ml: 60, hue: 'blue' }], glasses: [{ c: 1, need: 10, hue: 'blue' }], fixed: [{ kind: 'wheel', c: 1, r: 3, link: 'a', stiff: true }, { kind: 'gate', c: 1, r: 6, link: 'a' }], give: { chute: 1, bucket: 1 } };
+      const rush = [play(stiff, [['chute', 0, 1, 1]]), play(stiff, [['bucket', 0, 1, 1]])].map((one) => [one.stars, one.sum.stars]);
+      const game = new Game(LEVELS[0]);
+      const first = game.set('chute', 1, 1);
+      const tray = [
+        game.set('chute', 1, 1), Boolean(game.set('chute', 2, 2)), game.set('chute', 3, 3), game.set('split', 3, 3), game.left.chute,
+        game.turn(first), first.dir, game.move(first, 2, 2), game.move(first, 0, 0), game.takeOut(first), game.left.chute,
+      ];
+      game.start();
+      tray.push(game.set('chute', 5, 5), game.running);
+      game.stop();
+      return { levels, drop: [drop.caught[0][0], 1 - splashShare(HIGH)], rush, tray };
+    }, BROOK_SOLUTIONS);
+    expect(result.levels).toHaveLength(10);
+    result.levels.forEach((level, i) => {
+      const name = `level ${i + 1}`;
+      expect([level.set, level.stars, level.stars1, level.missing], name).toEqual([true, 3, 3, 0]);
+      level.caught.forEach((glass, g) => glass.forEach((ml, k) => expect(Math.abs(ml - level.sum[g][k]), name).toBeLessThanOrEqual(2)));
+      expect([level.nothing, level.played, level.without], name).toEqual([0, 0, 0]);
+      if (level.gated) expect(level.open, name).toBe(1);
+      expect(level.time, name).toBeLessThan(20);
+    });
+    expect(Math.abs(result.drop[0] / 100 - result.drop[1])).toBeLessThan(0.02);
+    expect(result.rush[0]).toEqual([0, 0]);
+    expect(result.rush[1][0]).toBeGreaterThan(0);
+    expect(result.rush[1][0]).toBe(result.rush[1][1]);
+    expect(result.tray).toEqual([null, true, null, null, 0, true, -1, false, true, true, 1, null, true]);
+  });
+
+  test('in the made-up room: stood on the table at its real size; a level played with the mouse: pieces set, turned, moved, dragged off and out of the tray, missed, then done, its card; the levels; held while walking; nothing compiled after the start; moved, the stars kept', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/brookboard.html?tracking=preview&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the board where the outline is.');
+    await page.click('#place-btn');
+    const down = await brookNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy, down.level]).toEqual([true, true, true, 1, 'metres', 1]);
+    expect(Math.abs(down.root[1] + 0.75)).toBeLessThan(0.01);
+    const { root } = down;
+    await setPreviewView(page, [root[0], root[1] + 0.42, root[2] + 0.92], [root[0], root[1] + 0.21, root[2]]);
+    await page.waitForTimeout(500);
+    await expect(page.locator('#hint')).toHaveText('Fill the glass to its mark: 40 ml of blue. Tap the board to set a piece.');
+    const cell = (c, r) => page.evaluate(([c, r]) => {
+      const { view, camera, session } = window.quarDemo;
+      const seen = view.toWorld(view.middle(c, r)).project(camera);
+      const rect = session.stage.getBoundingClientRect();
+      return [rect.left + ((seen.x + 1) / 2) * rect.width, rect.top + ((1 - seen.y) / 2) * rect.height];
+    }, [c, r]);
+    const pieces = async () => (await brookNow(page)).game.placed.map(({ kind, c, r, dir }) => [kind, c, r, dir]);
+    const drag = async (from, to) => {
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 8 });
+      await page.mouse.up();
+    };
+    // Set, turned and turned back, moved, dragged off, and dragged out of the tray.
+    await page.mouse.click(...await cell(2, 1));
+    expect(await pieces()).toEqual([['chute', 2, 1, 1]]);
+    await page.mouse.click(...await cell(2, 1));
+    expect(await pieces()).toEqual([['chute', 2, 1, -1]]);
+    await page.click('#turn-btn');
+    await drag(await cell(2, 1), await cell(2, 2));
+    expect(await pieces()).toEqual([['chute', 2, 2, 1]]);
+    await drag(await cell(2, 2), [6, 600]);
+    expect(await pieces()).toEqual([]);
+    const tray = await page.locator('#tray-chute').boundingBox();
+    await drag([tray.x + tray.width / 2, tray.y + tray.height / 2], await cell(2, 2));
+    expect(await pieces()).toEqual([['chute', 2, 2, 1]]);
+    await expect(page.locator('#tray-chute')).toHaveAttribute('aria-label', 'Chute, 1 left');
+
+    // One chute is not enough; while the water runs nothing is changed.
+    await page.click('#tap-btn');
+    await page.mouse.click(...await cell(4, 4));
+    expect(await pieces()).toHaveLength(1);
+    await expect(page.locator('#hint')).toHaveText('The blue glass got 0 of 40 ml. Change the pieces and try again.', { timeout: 60_000 });
+    await expect(page.locator('#card')).toBeHidden();
+    await page.mouse.click(...await cell(3, 3));
+    await page.click('#tap-btn');
+    await expect.poll(async () => (await brookNow(page)).drawn.splats, { timeout: 20_000 }).toBeGreaterThan(5);
+    await expect.poll(async () => (await brookNow(page)).game.caught[0][0], { timeout: 30_000 }).toBeGreaterThan(10);
+    // The water is drawn blue on the wood where it falls to the glass.
+    const [wx, wy] = await cell(4, 5);
+    const shot = (await page.screenshot({ path: testInfo.outputPath('brookboard-preview.png') })).toString('base64');
+    const bluest = await page.evaluate(async ({ shot, wx, wy }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${shot}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+      const g = canvas.getContext('2d');
+      g.drawImage(image, 0, 0);
+      const { data } = g.getImageData(Math.round(wx) - 12, Math.round(wy) - 12, 24, 24);
+      let most = -255;
+      for (let i = 0; i < data.length; i += 4) most = Math.max(most, data[i + 2] - data[i]);
+      return most;
+    }, { shot, wx, wy });
+    expect(bluest).toBeGreaterThan(40);
+    await expect(page.locator('#card')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('#card-title')).toHaveText('First drops: done');
+    await expect(page.locator('#card-stars')).toHaveAttribute('aria-label', '3 stars of 3');
+    await expect(page.locator('#card-words')).toHaveText('Not a drop was lost.');
+    await expect(page.locator('#next-btn')).toBeFocused();
+    await page.click('#next-btn');
+    await expect(page.locator('#card')).toBeHidden();
+    expect((await brookNow(page)).level).toBe(2);
+    await page.click('#levels-btn');
+    await expect(page.locator('#level-list button')).toHaveCount(10);
+    await expect(page.locator('#level-list button').nth(1)).toBeEnabled();
+    await expect(page.locator('#level-list button').nth(2)).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#levels')).toBeHidden();
+    await expect(page.locator('#levels-btn')).toBeFocused();
+
+    // The last level, with everything on it: no program is compiled for it.
+    await page.evaluate((solution) => {
+      window.quarDemo.loadLevel(9);
+      for (const piece of solution) window.quarDemo.game.set(...piece);
+      window.quarDemo.openTap();
+    }, BROOK_SOLUTIONS[9]);
+    await expect.poll(async () => (await brookNow(page)).game.open, { timeout: 60_000 }).toEqual(['a']);
+    await page.screenshot({ path: testInfo.outputPath('brookboard-last-level.png') });
+    await expect(page.locator('#card')).toBeVisible({ timeout: 60_000 });
+    await page.click('#again-btn');
+    await setPreviewView(page, [root[0] - 0.7, 0, root[2] + 0.8], root);
+    await page.waitForTimeout(600);
+    expect(apart((await brookNow(page)).root, root)).toBeLessThan(1e-6);
+    await page.click('.readout-more');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Full');
+    await page.click('.readout-more');
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('#move-btn');
+    expect((await brookNow(page)).placed).toBe(false);
+    await page.reload();
+    const again = await brookNow(page);
+    expect([again.level, again.stars[0], again.stars[9]]).toEqual([2, 3, 3]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing and placed', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/brookboard.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, input') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions input')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`brookboard-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_TABLE);
+    };
+    await checkAll('placing', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('placed', ['tray-chute', 'tap-btn', 'levels-btn', 'move-btn']);
+    // Over 3.6 s after putting it down the page has judged its frames: on the
+    // processor here it may have chosen the lighter drawing, and kept that.
+    await page.waitForTimeout(4000);
+    const chosen = (await brookNow(page)).detail;
+    console.log(`brookboard: the page chose to draw in ${chosen} detail`);
+    if (chosen === 'lite') expect(await page.evaluate(() => window.localStorage.getItem('quar-brookboard-detail'))).toBe('lite');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: stood on level ground the engine has found, at its real size by the phone\'s height', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/brookboard.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => brookNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect.poll(() => brookNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1 && state.located), { timeout: 60_000 }).toBe(true);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.view.root.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#move-btn');
+    expect((await brookNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: stood at its real size, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/brookboard.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const down = await brookNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(down.root[1] + 1.55)).toBeLessThan(0.02);
+    await page.evaluate((solution) => { for (const piece of solution) window.quarDemo.game.set(...piece); }, BROOK_SOLUTIONS[0]);
+    await press(page, 'tap-btn');
+    await expect.poll(async () => (await brookNow(page)).stars[0], { timeout: 60_000 }).toBe(3);
+    await press(page, 'next-btn');
+    expect((await brookNow(page)).level).toBe(2);
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('brookboard-webxr.png') });
+    const walked = await brookNow(page);
+    expect(apart(walked.root, down.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await brookNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: stood with the trigger, a piece set, turned and moved with it, the tap opened from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/brookboard.html');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => brookNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const down = await brookNow(page);
+    expect([down.holds, down.scale, down.sizedBy]).toEqual([true, 1, 'metres']);
+    await expect(page.locator('#hint')).toHaveText('Fill the glass to its mark: 40 ml of blue. Point a controller at the board and pull the trigger to set a piece.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // Level with a cell, straight in front of it. The board may face any way: turned with it.
+    const pointAt = (c, r) => page.evaluate(([c, r]) => {
+      const { view, THREE } = window.quarDemo;
+      const at = view.toWorld([view.middle(c, r)[0], view.middle(c, r)[1], 0.5]);
+      const turn = view.root.getWorldQuaternion(new THREE.Quaternion());
+      const { right } = window.xrDevice.controllers;
+      right.position.set(at.x, window.headsetStartHeight + at.y, at.z);
+      right.quaternion.set(turn.x, turn.y, turn.z, turn.w);
+    }, [c, r]);
+    const trigger = (value) => page.evaluate((v) => { window.xrDevice.controllers.right.updateButtonValue('trigger', v); }, value);
+    const pieces = async () => (await brookNow(page)).game.placed.map(({ kind, c, r, dir }) => [kind, c, r, dir]);
+    await pointAt(2, 1);
+    await page.waitForTimeout(400);
+    await pullTrigger(page, 'right');
+    await expect.poll(pieces, { timeout: 10_000 }).toEqual([['chute', 2, 1, 1]]);
+    await pullTrigger(page, 'right');
+    await expect.poll(pieces, { timeout: 10_000 }).toEqual([['chute', 2, 1, -1]]);
+    await page.waitForTimeout(300);
+    await trigger(1);
+    await page.waitForTimeout(400);
+    await pointAt(3, 2);
+    await page.waitForTimeout(500);
+    await trigger(0);
+    await expect.poll(pieces, { timeout: 10_000 }).toEqual([['chute', 3, 2, -1]]);
+    await pressOnPanel(page, 'Open the tap');
+    await expect.poll(() => brookNow(page).then((state) => state.game.running), { timeout: 10_000 }).toBe(true);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await brookNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await brookNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+});
+
 test.describe('a thing put down on a floor taken to be there', () => {
   // One pixel per pixel: the room is paced by the pictures drawn, and the
   // processor draws the door and the railway slowly (below).
@@ -16640,7 +17011,8 @@ const PHONE_WORDS = /\b(phones?|cameras?|taps?|fingers?|swipes?|pinch(es)?)\b/i;
 /** Whatever the panel in the view says, it says nothing of a phone. */
 async function speaksOfNoPhone(page) {
   const words = await panelWords(page);
-  expect(words.filter((said) => PHONE_WORDS.test(said))).toEqual([]);
+  // Brookboard's tap is one that water comes out of.
+  expect(words.filter((said) => PHONE_WORDS.test(said.replace(/(open|close) the tap/gi, '')))).toEqual([]);
   return words;
 }
 

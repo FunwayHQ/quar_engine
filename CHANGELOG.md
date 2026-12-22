@@ -300,6 +300,18 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Brookboard, a water puzzle on your table** (2026-12-22; the user's
+  choices: levels to solve, pieces that snap to a grid, water wheels and
+  gates, splits and buckets, coloured water, sounds, and the name;
+  `brookboard.html`, `quar-brookboard.js`, `quar-brookboard-game.js` (the
+  rules, no Three.js)). A board of 7 by 7 cells stands on the table.
+  Chutes lead the water into the next column, splitters halve it, buckets
+  tip 20 ml at once, wheels open gates, long falls splash, and blue and
+  yellow make green. The water is let go a millilitre at a time and drawn
+  as drops melted together in a picture of its own. Ten levels, each held
+  by the tests to be solvable with three stars, with the stars kept on
+  the device. Everything is compiled on the start screen. Not tried on a
+  phone or a headset, and the page says so.
 - **Quickgleam, liquid metal over your table** (2026-12-22; the user's
   choices: floating over a dish on the table, touched with a finger on the
   screen, shapes, a magnet, dancing to sound, five metals, and reflecting

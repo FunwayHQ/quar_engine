@@ -1569,6 +1569,28 @@ made-up room, on the engine there, and on an emulated phone and headset.
 On a Quest: does the metal look round, with both eyes, and can it be
 pulled apart with the trigger?
 
+### 52. Brookboard, a water puzzle on your table (either phone, then a Quest)
+
+New on 2026-12-22 and not yet tried on a phone: a game of leading water
+down a board. Checked in the made-up room, on the engine there, and on an
+emulated phone and headset.
+
+<https://engine.quar.pro/brookboard.html>
+
+- Does the board stand still on the table, about half a metre tall, and is
+  a cell large enough to tap from where you sit?
+- Level 1: is it clear what to do without help? Set two chutes, turn one
+  with a tap, drag one, drag one off the board, open the tap.
+- Is the water smooth, and does it look like water? (**More**, the frames
+  a second, with the tap open.)
+- Levels 4 and 5: is it clear that the wheel opens the red gate, and that
+  the dark wheel wants a bucketful?
+- Which levels are too easy or too hard? Are the stars fair?
+- The sounds: trickle, plinks, the wheel's clack, the tune?
+
+On a Quest: is a cell easy to hit with the trigger, and can a piece be
+moved by holding it?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did
