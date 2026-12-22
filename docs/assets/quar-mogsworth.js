@@ -1,9 +1,9 @@
 /* Mogsworth, drawn, with his bowl, his tray, a cup and a feather, and his sounds. Three.js is handed over by the page.
  * His skin, his fur's pattern and his voice are made by `maker()` in quar-mogsworth-coats.js, in a worker. */
-import { BONES, BONE, restOf, HEAD_AT, HEAD_SIZE, EYE, eyeAxes, earAt, earAxes } from './quar-mogsworth-body.js?v=651beb8f8c';
-import { COATS, BOXES } from './quar-mogsworth-coats.js?v=651beb8f8c';
-import { solve, turn, add } from './quar-mogsworth-pose.js?v=651beb8f8c';
-export { COATS } from './quar-mogsworth-coats.js?v=651beb8f8c';
+import { BONES, BONE, restOf, HEAD_AT, HEAD_SIZE, EYE, eyeAxes, earAt, earAxes } from './quar-mogsworth-body.js?v=3c93c4252b';
+import { COATS, BOXES } from './quar-mogsworth-coats.js?v=3c93c4252b';
+import { solve, turn, add } from './quar-mogsworth-pose.js?v=3c93c4252b';
+export { COATS } from './quar-mogsworth-coats.js?v=3c93c4252b';
 
 const LIGHT = /* glsl */`
   uniform vec3 uSunAt, uSun, uSky, uGround;

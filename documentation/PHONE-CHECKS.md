@@ -1699,7 +1699,9 @@ says more than anything else (`documentation/RECORDING.md` says how).
 
 ### 56. Quaylight, a canal city (either phone, then a Quest)
 
-Not yet tried on a phone or a headset.
+Seen working on the iPhone (2026-12-22: "working good so far"; the questions
+below one by one, and the frames a second, not said). Not yet tried on Android
+or a headset.
 
 <https://engine.quar.pro/quaylight.html>
 
@@ -1732,3 +1734,42 @@ a rug. The outline is the city's edge with its canals.
 On a Quest: put down with the trigger, a boat taken with the trigger on it,
 steered with the thumbsticks, a grip for the bell. Is the water's mirror right
 in both eyes?
+
+### 57. Moara Roșie, the Red Mill (either phone, on a table, then at the mill)
+
+Not yet tried on a phone, at the mill or on a headset.
+
+<https://engine.quar.pro/moara-rosie.html>
+
+On a table first, with something on it to see:
+
+- How long does the start screen take the first time, and the second? Does its
+  picture of the mill come before **Start camera** can be pressed?
+- Does it begin in your phone's language? Change it with **RO**, **RU** or
+  **EN** at the top while the camera runs. Is every word right, in Romanian and
+  in Russian above all?
+- Is it 54 cm long at 1:40 (measure your table)? Drag it with a finger, turn it
+  and pinch it with two.
+- It slides from today to 1902 by itself. Then slide it by hand: is it clear
+  which side is which?
+- **Look inside**: do the engine, the belts and the stones turn smoothly? Tap
+  some of them, and some walls: does the card fit what you tapped?
+- The evening: are the lit windows easy to see? Is it too dark?
+- The frames a second under **More**, closed, half and half, and open; the
+  drawing it chose; does the phone get warm?
+
+At the mill (Strada Moara Roșie, on Inzov hill), from the pavement across the
+street, 20 to 30 m from its front, with **At the mill, in Chișinău** chosen:
+
+- How far from the real walls do its lines stand at first, and how far round
+  are they turned? How many metres does the page say you are from it?
+- **Here**, three times: are the three points easy to find on the real building
+  (the two corner posts and the tip of the tower's roof)? How well do the lines
+  lie on the walls afterwards?
+- Dragging the lines with one finger, turning and pinching with two: easier or
+  harder than the three points?
+- Slide between today and 1902. Do the windows and the ledge meet the real
+  ones? Which do not, and by how much? A photo of it half and half says most.
+- Walk ten steps to one side: does it stay on the building?
+- Open the front, then the evening.
+- What the real building has that the model has not, or the other way round.

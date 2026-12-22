@@ -23,6 +23,9 @@ All notable changes to QUAR Engine are documented in this file.
   on iPhone although the sensitivity is too much"). Its sticks are gentler
   since (below). Not yet tried on Android, with a real transmitter or on a
   headset.
+- **Quaylight works on an iPhone** (2026-12-22, the user's word: "working good
+  so far"). What was tried in it was not said. Not yet tried on Android or a
+  headset.
 
 ### Tried on a headset
 
@@ -360,6 +363,28 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Moara Roșie, the Red Mill of Chișinău** (2026-12-22; the user's words: "I
+  want to put this into the plan as a location based ar", "The Moara Rosie
+  should have an overlap of the current one with this reconstruction", "It
+  should also be possible to place it onto the table if you're too far"). A
+  demo (`moara-rosie.html`): a steam mill in Chișinău, a ruin today, rebuilt
+  as it stood about 1902 and modelled again as it stands now, both measured
+  from photographs, OpenStreetMap and an aerial picture (none of them in the
+  project). At the mill its lines are laid over the real walls by the
+  location module, then put right by aiming at three points of it (worked out
+  from the lines of sight: 20 to 35 cm out typically in simulation, aimed a
+  fifth to half a degree off) or dragged with the fingers, and today is the
+  real building; anywhere else, or far from it, it stands on a table at 1:40.
+  A slider goes from today to 1902, another from day into evening by the
+  sun's own way over Chișinău, with lamps behind the windows. The front opens
+  onto a boiler, a steam engine, belts, three pairs of stones, two roller
+  mills, sifting reels and a sack hoist, all turning (an invention, and the
+  page says so). A tap opens one of fourteen cards. In Romanian, Russian and
+  English, changed on the start screen or from the bar while the camera runs
+  (the user: "We better put a language switch here"). Its stone, brick and lime wash are painted by the graphics chip
+  while the start screen shows, and every program is compiled there at once.
+  Not tried on a phone, nor at the mill (`documentation/PHONE-CHECKS.md`,
+  check 57).
 - **Quaylight, a canal city** (2026-12-22; in the user's words "a small Venice
   like city, built on water channels with this high end water like in koi
   pond", with "fancy high end moving bridges like in Saint Petersburg" and
@@ -385,7 +410,7 @@ All notable changes to QUAR Engine are documented in this file.
     High water: a siren, walkways laid out, then the low squares under water,
     and boats that ride higher under the arches.
   - Its sounds, the bell and an accordion's waltz of its own are made as they
-    play. Not yet tried on a phone or a headset.
+    play. Not yet tried on Android or a headset.
 - **Mogsworth, a cat in your room** (2026-12-22; asked for by a friend: a
   high end cat that stays in the room, eats, uses his tray and puts his paws
   on the furniture). Nothing of him is downloaded: his skin, fur, movements

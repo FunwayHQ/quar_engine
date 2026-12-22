@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A picture that comes alive", "description": "An animated picture in AR, in the phone's browser: a painted harbour at dusk comes alive behind its frame, deep as a window, and its gulls fly out into the room.", "url": "https://engine.quar.pro/painting-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=651beb8f8c">
+  <link rel="stylesheet" href="assets/quar.css?v=3c93c4252b">
 </head>
 <body class="demo">
   <script>
@@ -102,16 +102,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=651beb8f8c" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3c93c4252b" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=651beb8f8c';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=651beb8f8c';
-    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=651beb8f8c';
+    } from './assets/quar-demo.js?v=3c93c4252b';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=3c93c4252b';
+    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=3c93c4252b';
 
     // Longest side of the painting as registered: it is found from about a
     // fifth of the camera's picture up to filling it.

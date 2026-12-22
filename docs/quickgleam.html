@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Quickgleam, liquid metal over your table", "description": "Quickgleam floats liquid metal over your table in AR in the phone's browser: it reflects your room, can be poked, pulled and sliced, changes shape, and dances to music.", "url": "https://engine.quar.pro/quickgleam.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=651beb8f8c">
+  <link rel="stylesheet" href="assets/quar.css?v=3c93c4252b">
   <style>
     .start-metal {
       display: block;
@@ -314,19 +314,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=651beb8f8c" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3c93c4252b" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=651beb8f8c';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=651beb8f8c';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=651beb8f8c';
+    } from './assets/quar-demo.js?v=3c93c4252b';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=3c93c4252b';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=3c93c4252b';
     import {
       MetalDrawing, MetalSounds, Metal, RoomMap, METALS, SHAPES, BALL, dishMark, drawMetal, metalWords, VIEW_DISTANCE,
-    } from './assets/quar-quickgleam.js?v=651beb8f8c';
+    } from './assets/quar-quickgleam.js?v=3c93c4252b';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;

@@ -15,12 +15,12 @@
 
 import {
   HOLES, BALL, CUP, CUP_DEPTH, FELT, RAIL_HEIGHT, RAIL_WIDTH, WATER, groundAt, insidePolygon, seeded,
-} from './quar-golf-game.js?v=651beb8f8c';
+} from './quar-golf-game.js?v=3c93c4252b';
 
 export {
   HOLES, PAR, BALL, CUP, FELT, MOST_STROKES, MAX_PUTT, MIN_PUTT, Golf, Scorecard, CARD_KEY, scoreWords, toPar,
   strengthFor, groundAt,
-} from './quar-golf-game.js?v=651beb8f8c';
+} from './quar-golf-game.js?v=3c93c4252b';
 
 /** How far off a hole of its real size is typically seen when it is put down: sizes it by distance where nothing else can. */
 export const VIEW_DISTANCE = 2.4;

@@ -1,0 +1,1386 @@
+title: Moara Roșie, the Red Mill of Chișinău
+heading: Moara Roșie, the Red Mill of Chișinău
+lede: A steam mill in Chișinău, a ruin today. Stand it on your table, or lay it over the real walls on Inzov Hill: slide from today back to 1902, open its front, and let evening come.
+description: Moara Roșie, a ruined steam mill in Chișinău, rebuilt in AR: lay it over the real walls or stand it on your table, slide back to 1902, look inside. In Romanian, Russian and English.
+note: Not yet tried on a phone, nor at the mill. Uses the camera and the motion sensor, and your location only at the mill. Nothing leaves this device.
+three: yes
+
+<style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    .start h1 .under {
+      display: block;
+      margin-top: 0.25em;
+      color: var(--text);
+      font-size: 0.55em;
+      font-weight: 600;
+      letter-spacing: 0;
+    }
+
+    .start-mill {
+      display: block;
+      width: min(100%, 25rem);
+      height: auto;
+      aspect-ratio: 4 / 3;
+    }
+
+    .start-making {
+      margin: 0;
+      min-height: 1.5em;
+      color: var(--muted);
+    }
+
+    /* A choice of a few: the language, and where one is. */
+    .choose {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    /* The language, changed while the camera runs. */
+    .language-btn {
+      flex: none;
+      appearance: none;
+      min-width: 44px;
+      min-height: 40px;
+      padding: 0 8px;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 9px;
+      background: transparent;
+      color: var(--frame);
+      font: 600 0.875rem/1 var(--font);
+      cursor: pointer;
+    }
+
+    .language-btn[aria-expanded="true"] { border-color: var(--lilac); background: rgba(154, 79, 216, 0.3); }
+
+    .languages {
+      position: absolute;
+      top: calc(var(--safe-top) + 70px);
+      right: calc(var(--safe-right) + 10px);
+      flex-direction: column;
+      min-width: 9.5rem;
+      padding: 8px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.94);
+      z-index: 22;
+    }
+
+    .languages[hidden] { display: none; }
+    .languages label, .languages span { width: 100%; }
+
+    .choose legend {
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 0;
+      color: var(--frame);
+      font-weight: 700;
+    }
+
+    .choose label { position: relative; cursor: pointer; }
+
+    .choose input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .choose span {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      box-sizing: border-box;
+      padding: 0 16px;
+      border: 1.5px solid rgba(238, 240, 255, 0.3);
+      border-radius: 22px;
+      color: var(--frame);
+    }
+
+    .choose input:checked + span { background: var(--violet); border-color: var(--violet); color: #fff; }
+    .choose input:focus-visible + span { outline: 3px solid var(--lilac); outline-offset: 2px; }
+    .where-note { margin: 0; color: var(--muted); }
+    .where-note[hidden] { display: none; }
+
+    /* The cross in the middle of the view, to aim at the real mill with. */
+    .cross {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44px;
+      height: 44px;
+      margin: -22px 0 0 -22px;
+      pointer-events: none;
+      z-index: 6;
+      background:
+        linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
+        linear-gradient(#fff, #fff) center / 100% 2px no-repeat;
+      filter: drop-shadow(0 0 2px rgba(19, 12, 34, 0.95));
+      -webkit-mask: radial-gradient(circle, transparent 4px, #000 5px);
+      mask: radial-gradient(circle, transparent 4px, #000 5px);
+    }
+
+    .cross[hidden] { display: none; }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * { pointer-events: auto; }
+
+    .actions .row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden],
+    .actions .card[hidden] { display: none; }
+
+    .actions .btn { min-height: 44px; touch-action: manipulation; }
+    #mill-row .btn { padding-inline: 15px; }
+    .actions .size { width: 44px; padding: 0; font-size: 1.35rem; line-height: 1; }
+
+    #look-btn[aria-pressed="true"] { background: var(--violet); color: #fff; }
+
+    /* Two sliders: the years, and the hours. */
+    .actions .slide {
+      flex-wrap: nowrap;
+      align-self: center;
+      width: min(100%, 460px);
+      box-sizing: border-box;
+      padding: 0 14px;
+      border-radius: 24px;
+      background: rgba(19, 12, 34, 0.76);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      color: var(--frame);
+      font-weight: 700;
+    }
+
+    .slide input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      margin: 0;
+      accent-color: var(--lilac);
+      touch-action: pan-y;
+    }
+
+    .slide output { min-width: 3em; font-variant-numeric: tabular-nums; text-align: right; }
+
+    .card {
+      align-self: center;
+      position: relative;
+      width: min(100%, 460px);
+      box-sizing: border-box;
+      max-height: min(46vh, 340px);
+      padding: 12px 16px 14px;
+      border-radius: 16px;
+      background: rgba(19, 12, 34, 0.9);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      color: var(--text);
+    }
+
+    .story-card { display: flex; flex-direction: column; }
+    .story-card[hidden] { display: none; }
+    .story-card:focus { outline: none; }
+    .story-card .words { min-height: 0; overflow: auto; margin-bottom: 8px; }
+    .story-card .words p:last-child { margin-bottom: 0; }
+    .card h2 { margin: 0 0 4px; color: var(--frame); font-size: 1.12rem; }
+    .card p { margin: 0 0 8px; }
+    .card .invented { color: var(--muted); font-size: 0.92rem; }
+    .card .invented:empty, .card .invented[hidden] { display: none; }
+    .card .row { justify-content: space-between; flex-wrap: nowrap; }
+    .card .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    /* Laying it over the real one: which corner to aim at. */
+    .lay-card { display: flex; gap: 14px; align-items: center; }
+    .lay-card svg { flex: none; width: 104px; height: auto; }
+    .lay-card .step { margin: 0 0 2px; color: var(--muted); font-size: 0.92rem; font-weight: 700; }
+    .lay-card .what { margin: 0; color: var(--frame); font-weight: 700; }
+    .lay-card .fingers { margin: 6px 0 0; font-size: 0.92rem; }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .details .developers { margin-top: 1rem; }
+    .details .developers h2 { margin: 0 0 6px; font-size: 1rem; }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge. */
+    .dock { display: contents; }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * { pointer-events: auto; }
+      .dock > .capture-rail { position: static; transform: none; margin-right: 2px; }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail { flex-direction: row; }
+      .card { max-height: 44vh; padding: 10px 14px; }
+      .lay-card svg { width: 84px; }
+      .lay-card .fingers { display: none; }
+    }
+
+    @media (orientation: landscape) {
+      .actions { margin-right: 70px; }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      /* On its side: the two sliders side by side, the card short. */
+      .actions { display: grid; grid-template-columns: 1fr 1fr; }
+      .actions > * { grid-column: 1 / -1; }
+      .actions > #year-row { grid-column: 1; }
+      .actions > #hour-row { grid-column: 2; }
+      .actions .slide { width: 100%; }
+      .card { max-height: 52vh; }
+      .lay-card .fingers { display: none; }
+    }
+</style>
+
+<start>
+      <fieldset class="choose" id="language">
+        <legend class="said" data-t="language">Language</legend>
+        <label><input type="radio" name="language" value="ro"><span lang="ro">Română</span></label>
+        <label><input type="radio" name="language" value="ru"><span lang="ru">Русский</span></label>
+        <label><input type="radio" name="language" value="en" checked><span lang="en">English</span></label>
+      </fieldset>
+      <canvas class="start-mill" id="start-mill" width="880" height="660" role="img" data-t-label="picture" aria-label="The Red Mill: the left half as it was about 1902, the right half as it stands today"></canvas>
+      <p class="start-making" id="start-making" role="status">Laying the stone and firing the brick</p>
+      <fieldset class="choose" id="where">
+        <legend data-t="where">Where are you?</legend>
+        <label><input type="radio" name="where" value="table" checked><span data-t="table">Anywhere: on a table</span></label>
+        <label><input type="radio" name="where" value="site"><span data-t="site">At the mill, in Chișinău</span></label>
+      </fieldset>
+      <p class="where-note" id="where-note" data-t="siteNote" hidden>The page then asks where you are. If you are far from the mill, it goes on a table.</p>
+</start>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="cross" id="cross" aria-hidden="true" hidden></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" data-t-label="all" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt data-t="state">State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt data-t="time">Time there</dt><dd id="time-now">07:52</dd></div>
+      </dl>
+      <button class="language-btn" type="button" id="language-btn" aria-expanded="false" aria-controls="languages" aria-label="EN, Language: English">EN</button>
+      <button class="readout-more" type="button" id="more-btn" aria-expanded="false" aria-controls="details" data-t="more">More</button>
+    </header>
+
+    <fieldset class="choose languages" id="languages" data-xr-ui data-xr-panel hidden>
+      <legend class="said" data-t="language">Language</legend>
+      <label><input type="radio" name="view-language" value="ro"><span lang="ro">Română</span></label>
+      <label><input type="radio" name="view-language" value="ru"><span lang="ru">Русский</span></label>
+      <label><input type="radio" name="view-language" value="en" checked><span lang="en">English</span></label>
+    </fieldset>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt data-t="rows.on">The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt data-t="rows.size">Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt data-t="rows.lay">Laid over the real mill</dt><dd id="lay-how">No</dd></div>
+        <div><dt data-t="rows.sun">The sun</dt><dd id="sun">Below the horizon</dd></div>
+        <div><dt data-t="rows.drawing">Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true" data-t="fullDetail">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt data-t="rows.sounds">Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+      </dl>
+      <p data-t="about.0">The mill was measured from photographs, a map and an aerial picture by this page's maker, to a few per cent: 21.5 m long and 11.7 m wide, its ridge 17.6 m up. It is not a survey.</p>
+      <p data-t="about.1">Guessed, because no photograph used shows it: the windows of the ground floor at the north-west end and low down behind, how the panes were divided, the roof's painted iron, the rain pipes, and everything inside.</p>
+      <p data-t="about.2">At the mill, the phone's location is right to some metres and its compass to some degrees, so the lines land near the real walls, not on them. Three points aimed at put them right. The sun is where it stands now over Chișinău. On a table it is a midsummer's day.</p>
+      <p data-t="sources">History: Natalia Procop, “Moara cu aburi, un simbol al Chișinăului industrial”, Dialogica 2/2022. The mill's place: © OpenStreetMap contributors.</p>
+      <div class="developers">
+        <h2 data-t="developers">For developers</h2>
+        <dl id="developers" lang="en">
+          <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+          <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+          <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+          <div><dt>Location</dt><dd data-geo="state">Not started</dd></div>
+          <div><dt>Compass</dt><dd data-geo="compass">None heard</dd></div>
+          <div><dt>North from</dt><dd data-geo="north">Not yet</dd></div>
+          <div><dt>GPS</dt><dd data-geo="fixes">None yet</dd></div>
+          <div><dt>Place known</dt><dd data-geo="place">Not yet</dd></div>
+          <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+          <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+          <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+          <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+          <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+          <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table or the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="place-row">
+        <button class="btn size" type="button" id="smaller-btn" data-t-label="smaller" aria-label="Smaller">−</button>
+        <button class="btn btn-primary" type="button" id="place-btn" data-t="place" disabled>Put the mill here</button>
+        <button class="btn size" type="button" id="larger-btn" data-t-label="larger" aria-label="Larger">+</button>
+      </div>
+      <div class="row" id="finding-row" hidden>
+        <button class="btn" type="button" id="instead-btn" data-t="instead">On a table instead</button>
+      </div>
+      <div class="card lay-card" id="lay" hidden>
+        <svg viewBox="0 0 220 190" aria-hidden="true">
+          <g fill="none" stroke="#d9d3e8" stroke-width="3" stroke-linejoin="round" id="lay-front">
+            <path d="M6 180V80l0 0h52v100zM58 180V30h162v150zM58 113h162M6 113h52M121 180V18l18-13 18 13v162" />
+          </g>
+          <g fill="none" stroke="#d9d3e8" stroke-width="3" stroke-linejoin="round" id="lay-back" hidden>
+            <path d="M0 180V30h162v150zM0 113h162M162 180V80h52v100zM162 113h52" />
+          </g>
+          <circle id="lay-dot" r="10" fill="#b99cff" stroke="#fff" stroke-width="3" />
+        </svg>
+        <div>
+          <p class="step" id="lay-step"></p>
+          <p class="what" id="lay-what" aria-live="polite"></p>
+          <p class="fingers" data-t="fingers"></p>
+        </div>
+      </div>
+      <div class="row" id="lay-row" hidden>
+        <button class="btn btn-primary" type="button" id="here-btn" data-t="here">Here</button>
+        <button class="btn" type="button" id="good-btn" data-t="good">It fits</button>
+        <button class="btn" type="button" id="restart-btn" data-t="restart">Start again</button>
+      </div>
+      <section class="card story-card" id="card" aria-labelledby="card-title" tabindex="-1" hidden>
+        <h2 id="card-title"></h2>
+        <div class="words" id="card-scroll">
+          <p id="card-words"></p>
+          <p class="invented" id="card-invented" data-t="invented" hidden></p>
+        </div>
+        <div class="row">
+          <button class="btn" type="button" id="next-btn" data-t="next">Next</button>
+          <span class="count" id="card-count"></span>
+          <button class="btn" type="button" id="shut-btn" data-t="shut">Close</button>
+        </div>
+      </section>
+      <div class="row slide" id="year-row" hidden>
+        <span data-t="today" aria-hidden="true" data-xr-panel="skip">Today</span>
+        <input type="range" id="year" min="0" max="1" step="0.01" value="1" data-t-label="years" aria-label="From today to 1902">
+        <span data-t="then" aria-hidden="true" data-xr-panel="skip">1902</span>
+      </div>
+      <div class="row slide" id="hour-row" hidden>
+        <span data-t="day" aria-hidden="true" data-xr-panel="skip">Day</span>
+        <input type="range" id="hour" min="0" max="1" step="0.01" value="0" data-t-label="hours" aria-label="From day into evening">
+        <span data-t="evening" aria-hidden="true" data-xr-panel="skip">Evening</span>
+      </div>
+      <div class="row" id="mill-row" hidden>
+        <button class="btn btn-primary" type="button" id="look-btn" aria-pressed="false">Look inside</button>
+        <button class="btn" type="button" id="story-btn" data-t="story">Its story</button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, setState, prepareSession, wireSessionStart, wireCapture, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, prepareGeo, startWithGeo, showGeoDetails,
+    } from './assets/quar-demo.js?v=0';
+    import { Gestures, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
+    import { MillShow, millMark, MILL } from './assets/quar-mill.js?v=0';
+    import { MILL_AT, NEAR_M, MARKS, sideSeen, placeFrom, nudged, between, placeByMap, inWorld, dayOf, clockAt } from './assets/quar-mill-place.js?v=0';
+    import { WORDS, CARDS, OUTSIDE, WITHIN, sharedWords, firstLanguage } from './assets/quar-mill-words.js?v=0';
+    import { MillSounds } from './assets/quar-mill-sounds.js?v=0';
+
+    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
+    const ASSUMED_FLOOR = 1.2;
+    /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
+    const PHONE_HEIGHT = 1.4;
+    /** On a table: one to forty, so that the mill is 54 cm long. */
+    const ON_A_TABLE = 1 / 40;
+    /** What a finger must meet to have it, in the mill's own metres. */
+    const MILL_BOX = { min: [-13.5, 0, -6], max: [8.3, 17.8, 6.4] };
+    const LEAST = 0.4;
+    const MOST = 2.5;
+    const SIZE_STEP = 1.25;
+    /** Where sizes are not known, it is as large as it would look from this far, in metres. */
+    const VIEW_DISTANCE = 1.1;
+    /** The whole length of it, with the wing. */
+    const LONG = 2 * MILL.half + MILL.wing;
+    const FITS_WITHIN_DEG = 2.5;
+    const NEWS_MS = 4200;
+    const TOLD_MS = 11000;
+    const INTRO_S = 3.2;
+    const OPENS_S = 1.7;
+    const JUDGE_FROM_S = 0.8;
+    const JUDGE_TO_S = 3.8;
+    const SLOW_FRAME_MS = 45;
+    const KEYS = { language: 'quar-mill-language', detail: 'quar-mill-detail' };
+
+    const params = new URLSearchParams(location.search);
+    const store = {
+      get(key) { try { return window.localStorage.getItem(key); } catch { return null; } },
+      set(key, value) { try { window.localStorage.setItem(key, value); } catch { /* For this visit only. */ } },
+    };
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const askedDetail = ['lite', 'full'].includes(params.get('detail')) ? params.get('detail') : null;
+    let detail = askedDetail ?? (store.get(KEYS.detail) === 'lite' ? 'lite' : 'full');
+    let language = firstLanguage(params.get('lang'), store.get(KEYS.language), navigator.languages ?? [navigator.language]);
+    let w = WORDS[language];
+
+    let THREE, session, camera, renderer, scene, geo, places, show, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, gestures;
+    const sounds = new MillSounds();
+    let where = params.get('where') === 'site' ? 'site' : 'table';
+    /** 'table' (to be put down, or standing there), 'finding' (where one is), 'lining' (its lines over the real mill), 'site' (standing there). */
+    let mode = 'table';
+    let hit = null;             // where it would go on a table: { position, turn, size, distance }
+    let assumed = false;
+    let size = 1;               // against one to forty, as chosen
+    let placed = false;
+    let sizedBy = null;
+    let place = null;           // at the mill: { position, yaw }
+    let laidBy = null;          // 'map' | 'hand' | { off }
+    let sights = [];            // the lines of sight so far, for the three points
+    let side = 'front';
+    let rescaled = false;
+    let share = 1;              // of the years: 0 today, 1 as in 1902
+    let intro = null;           // seconds into the first slide back
+    let opening = 0;            // 0 shut, 1 open: where the front is going
+    let hours = 0;              // 0 day, 1 dusk
+    let day = null;
+    let daySince = 0;
+    let card = null;            // the card shown, by its id
+    let sliding = 0;
+    let toldAt = -1e9;          // since when it has stood (or been open): what to do with it is said for a while
+    let news = null;
+    let paused = false;
+    let judging = null;
+    let drawn = 0;
+    let since = performance.now();
+
+    // ------------------------------------------------------------- languages
+
+    const wordOf = (key) => key.split('.').reduce((at, k) => at?.[k], w);
+
+    /** Every fixed word of the page in the language chosen. */
+    function speak() {
+      w = WORDS[language];
+      document.documentElement.lang = language;
+      document.title = `${w.title}, ${w.under} | QUAR Engine`;
+      const h1 = document.querySelector('#start h1');
+      const under = document.createElement('span');
+      under.className = 'under';
+      under.textContent = w.under;
+      h1.replaceChildren(document.createTextNode(`${w.title} `), under);
+      setText(document.querySelector('.start-lede'), w.lede);
+      setText(document.querySelector('.start-note'), w.note);
+      setText(document.querySelector('.start-back'), w.all);
+      for (const el of document.querySelectorAll('[data-t]')) setText(el, wordOf(el.dataset.t));
+      for (const el of document.querySelectorAll('[data-t-label]')) el.setAttribute('aria-label', wordOf(el.dataset.tLabel));
+      for (const input of document.querySelectorAll('input[name$="language"]')) input.checked = input.value === language;
+      const code = language.toUpperCase();
+      setText('language-btn', code);
+      $('language-btn').setAttribute('aria-label', `${code}, ${w.language}: ${document.querySelector(`#languages span[lang="${language}"]`).textContent}`);
+      nameTheStart();
+      for (const root of shared()) inOurWords(root);
+      showControls();
+      showWords();
+      showCard();
+    }
+
+    const nameTheStart = () => setText('start-btn', session?.backend === 'vr' ? w.startVR : w.start);
+
+    /** What the shared parts of the page draw themselves: the photo buttons and their sheet, the way into the made-up room. */
+    const shared = () => ['capture', 'capture-sheet', 'preview-link', 'room-setup'].map((id) => $(id)).filter(Boolean);
+
+    /** Their words put into the language chosen (each remembers what it said first). */
+    const said = new WeakMap();
+    function inOurWords(root) {
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const known = said.get(node);
+        const first = known && known.ours === node.data ? known.first : node.data;
+        const ours = language === 'en' ? first : sharedWords(first, language) ?? first;
+        if (node.data !== ours) node.data = ours;
+        said.set(node, { first, ours });
+      }
+    }
+
+    function watchShared() {
+      const watcher = new MutationObserver((changes) => {
+        for (const { target } of changes) inOurWords(target.nodeType === Node.TEXT_NODE ? target.parentNode : target);
+      });
+      for (const root of shared()) {
+        inOurWords(root);
+        watcher.observe(root, { childList: true, characterData: true, subtree: true });
+      }
+    }
+
+    // --------------------------------------------------------- on a table
+
+    const headset = () => session.can.worldSpace;
+    /** The words for how it is aimed: by a phone, a controller or a look. */
+    const handWords = () => (aimedByLooking(session) ? w.gaze : headset() ? w.headset : w);
+    const real = () => ON_A_TABLE * size;
+
+    function canPlace() {
+      return mode === 'table' && Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** One to forty where sizes are known, else by how far off the ground looks. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return real();
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE)) * real();
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      // A little from its right, as it is seen best.
+      towards.applyAxisAngle(up, -0.42);
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        const position = new THREE.Vector3().fromArray(ground.position);
+        hit = { position, distance: ground.distance };
+        setText('aim', landingOn(session, ground).what === 'floor' ? w.onFloor : w.onTable);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        const distance = at ? at.distanceTo(raycaster.ray.origin) : Infinity;
+        if (distance < 8) {
+          hit = { position: at, distance };
+          assumed = true;
+          setText('aim', w.guessedFloor);
+        } else {
+          setText('aim', w.nothing);
+        }
+      } else {
+        setText('aim', landing ? w.wall : w.nothing);
+      }
+      if (hit) {
+        hit.turn = facing(hit.position);
+        hit.size = sizeFor(hit.distance);
+        // The middle of the whole length where the view lands, the wing counted in.
+        const middle = new THREE.Vector3(MILL.wing / 2, 0, 0).multiplyScalar(hit.size).applyQuaternion(hit.turn);
+        hit.position.add(middle);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
+        reticle.quaternion.copy(hit.turn);
+        reticle.scale.setScalar(hit.size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function putDown() {
+      if (placed || !canPlace()) return false;
+      const { root } = show;
+      root.position.copy(hit.position);
+      root.quaternion.copy(hit.turn);
+      root.scale.setScalar(hit.size);
+      root.updateMatrixWorld(true);
+      root.visible = true;
+      show.real = false;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      stands();
+      return true;
+    }
+
+    /** It stands, on a table or at the mill: the years slide back to 1902 by themselves the first time. */
+    function stands() {
+      toldAt = performance.now();
+      judging = askedDetail ? null : { from: performance.now(), last: null, gaps: [] };
+      share = calm.matches ? 1 : 0;
+      intro = calm.matches ? null : 0;
+      opening = 0;
+      show.setOpen(0);
+      show.setShare(share);
+      setDay();
+      sounds.wake();
+      sounds.play(mode === 'site' ? 'lined' : 'placed', 0.8);
+      say(mode === 'site' ? w.lined : w.placedSaid);
+      showControls();
+      showWords();
+    }
+
+    function setOnGround(ground) {
+      growth.stop(show.root);
+      show.root.position.copy(ground.position);
+      show.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    /** On a table, once it stands on what was found there: dragged, turned and sized with the fingers. (On a headset a trigger on it asks for its story.) */
+    function inTheHand() {
+      if (placed && mode === 'table' && !headset() && gestures.object !== show.root && !guesses.waits(show.root)) gestures.take(show.root, MILL_BOX);
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      intro = null;
+      opening = 0;
+      card = null;
+      if (guesses) guesses.clear();
+      if (gestures) gestures.drop();
+      if (show) {
+        growth.stop(show.root);
+        session.release(show.root);
+        show.root.visible = false;
+        show.veil.visible = false;
+        show.pinAt(null);
+        show.setOpen(0);
+      }
+      sounds.quiet();
+    }
+
+    /** From the start, wherever that is. */
+    function begin() {
+      hit = null;
+      place = null;
+      laidBy = null;
+      sights = [];
+      hours = 0;
+      if (reticle) reticle.visible = false;
+      takeUp();
+      mode = where === 'site' ? 'finding' : 'table';
+      setDay();
+      showLanguages(headset());
+      showControls();
+      showWords();
+    }
+
+    function resize(ratio) {
+      const next = Math.min(MOST, Math.max(LEAST, size * ratio));
+      size = (size - 1) * (next - 1) < -1e-9 ? 1 : next;
+      say(sizeWords());
+      showWords();
+    }
+
+    // ---------------------------------------------------- at the mill itself
+
+    /** Not there after all: on a table, and why. */
+    function toTheTable(why) {
+      mode = 'table';
+      place = null;
+      if (show) show.root.visible = false;
+      setDay();
+      if (why) tell(why, 7000);
+      showControls();
+    }
+
+    /** Where one is, then the mill's lines where the map and the compass have them. */
+    function find() {
+      if (geo.state === 'refused' || geo.state === 'unavailable') {
+        toTheTable(w.noPlace);
+        return;
+      }
+      if (!geo.ready) return;
+      const far = geo.distanceTo(MILL_AT);
+      if (far === null) return;
+      if (far > NEAR_M) {
+        toTheTable(w.farOff(w.metres(far)));
+        return;
+      }
+      tell(w.found(w.metres(far)));
+      lineUp();
+    }
+
+    function lineUp({ again = false } = {}) {
+      if (again) {
+        const { position, quaternion } = show.root;
+        const front = new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion);
+        place = { position: position.toArray(), yaw: Math.atan2(front.x, front.z) };
+        takeUp();
+        laidBy = 'hand';
+      } else {
+        place = null;
+        laidBy = 'map';
+      }
+      mode = 'lining';
+      sights = [];
+      setDay();
+      showControls();
+      showWords();
+    }
+
+    const eyeAt = () => [...session.lineOfSight(0.5, 0.5).origin];
+
+    function byTheMap() {
+      const middle = geo.toWorld(MILL_AT, { above: 0 });
+      const front = geo.directionOf(MILL_AT.front);
+      return middle && front ? placeByMap(middle, front) : null;
+    }
+
+    /** While its lines are laid: by the map until a finger or a point says better. */
+    function layTheLines(delta) {
+      if (laidBy === 'map') {
+        const target = byTheMap();
+        if (target) place = place ? between(place, target, 1 - Math.exp(-delta / 0.6)) : target;
+      }
+      if (!place) return;
+      if (sights.length === 0) side = sideSeen(place, eyeAt());
+      standAt(place);
+      const mark = MARKS[side][sights.length];
+      show.showMark(side, mark ? mark.id : null);
+    }
+
+    function standAt({ position, yaw }) {
+      const { root } = show;
+      root.position.fromArray(position);
+      root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      root.scale.setScalar(1);
+      root.visible = true;
+      root.updateMatrixWorld(true);
+    }
+
+    /** One of the three points, along the middle of the view (or where a controller points). */
+    function markHere(sight = session.lineOfSight(0.5, 0.5)) {
+      if (mode !== 'lining' || !place || !sight) return;
+      const mark = MARKS[side][sights.length];
+      sights.push({ origin: [...sight.origin], direction: [...sight.direction], mark: mark.at });
+      sounds.wake();
+      sounds.play('mark', 0.7);
+      if (sights.length < 3) {
+        showLay();
+        return;
+      }
+      const found = placeFrom(sights);
+      sights = [];
+      if (!found || found.off > FITS_WITHIN_DEG) {
+        sounds.play('poor', 0.7);
+        tell(w.poor);
+        showLay();
+        return;
+      }
+      place = { position: found.position, yaw: found.yaw };
+      laidBy = { off: found.off };
+      standThere();
+    }
+
+    /** Held where its lines are now. */
+    function standThere() {
+      if (mode !== 'lining' || !place) return;
+      mode = 'site';
+      standAt(place);
+      show.showMark();
+      show.real = true;
+      session.hold(show.root);
+      placed = true;
+      sizedBy = session.scaleFrom;
+      stands();
+    }
+
+    /** The world was made larger or smaller: the mill keeps its true size, and is seen where it was. */
+    function trueAgain() {
+      rescaled = false;
+      if (mode === 'lining' && laidBy !== 'map') { laidBy = 'map'; sights = []; return; }
+      if (mode !== 'site' || !placed) return;
+      const { root } = show;
+      const eye = eyeAt();
+      const k = 1 / root.scale.x;
+      const position = root.position.toArray().map((v, i) => eye[i] + (v - eye[i]) * k);
+      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
+      session.release(root);
+      place = { position, yaw: Math.atan2(front.x, front.z) };
+      standAt(place);
+      session.hold(root);
+      sizedBy = session.scaleFrom;
+    }
+
+    /** Fingers on the view move the lines as they are seen: one drags them, two turn them and bring them nearer. */
+    function wireFingers() {
+      const { stage } = session;
+      const fingers = new Map();
+      let last = null;
+      const look = () => {
+        const points = [...fingers.values()].slice(0, 2);
+        const x = points.reduce((sum, p) => sum + p[0], 0) / points.length;
+        const y = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+        const [a, b] = points;
+        return { count: points.length, x, y, apart: b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0, angle: b ? Math.atan2(b[1] - a[1], b[0] - a[0]) : 0 };
+      };
+      const lining = () => session.running && mode === 'lining' && place;
+      stage.addEventListener('pointerdown', (event) => {
+        if (!lining() || event.pointerType === 'mouse' || isThePages(event.target)) return;
+        fingers.set(event.pointerId, [event.clientX, event.clientY]);
+        last = look();
+        takeEvent(event);
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!fingers.has(event.pointerId)) return;
+        if (!lining()) { fingers.clear(); return; }
+        fingers.set(event.pointerId, [event.clientX, event.clientY]);
+        const now = look();
+        if (last && last.count === now.count) {
+          const box = stage.getBoundingClientRect();
+          const [a, b] = [session.lineOfSight(0.45, 0.5), session.lineOfSight(0.55, 0.5)].map((one) => one.direction);
+          const perPixel = Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / (0.1 * box.width);
+          const eye = eyeAt();
+          const far = Math.hypot(place.position[0] - eye[0], place.position[2] - eye[2]);
+          const spin = Math.atan2(Math.sin(now.angle - last.angle), Math.cos(now.angle - last.angle));
+          place = nudged(place, eye, {
+            across: (now.x - last.x) * perPixel,
+            up: -(now.y - last.y) * perPixel * far,
+            closer: now.count === 2 && last.apart > 20 ? Math.min(1.2, Math.max(0.8, now.apart / last.apart)) : 1,
+            spin: now.count === 2 ? -spin : 0,
+          });
+          if (laidBy === 'map') { say(w.moved); }
+          laidBy = 'hand';
+        }
+        last = now;
+        takeEvent(event);
+      }, true);
+      for (const kind of ['pointerup', 'pointercancel']) {
+        stage.addEventListener(kind, (event) => {
+          if (!fingers.delete(event.pointerId)) return;
+          last = fingers.size ? look() : null;
+        }, true);
+      }
+    }
+
+    // ------------------------------------------------------- years and hours
+
+    function setDay() {
+      if (!places) return;
+      day = dayOf(places.sunPosition, new Date(), { today: mode === 'site' || mode === 'lining' });
+      daySince = performance.now();
+      setHours(hours);
+    }
+
+    function setHours(next) {
+      hours = next;
+      if (!show) return;
+      const { azimuth, elevation } = day.at(hours);
+      show.setSun(azimuth, elevation);
+      scene.environmentIntensity = show.skylight;
+      showSliders();
+    }
+
+    function setYears(next) {
+      intro = null;
+      sliding = Math.min(1, sliding + Math.abs(next - share) * 6);
+      share = next;
+      if (show) show.setShare(share);
+      showSliders();
+    }
+
+    function look(open) {
+      opening = open ? 1 : 0;
+      toldAt = performance.now();
+      if (open && share < 0.98) { intro = null; share = Math.max(share, 0.02); }
+      sounds.wake();
+      sounds.play(open ? 'open' : 'shut', 0.8);
+      say(open ? w.openSaid : w.shutSaid);
+      if (card && open !== WITHIN.includes(card)) openCard(null);
+      showControls();
+    }
+
+    // ------------------------------------------------------------- the story
+
+    const cardsNow = () => (opening ? [...WITHIN] : [...OUTSIDE]);
+
+    /** A card opened, at a point of the mill where one was touched, or shut (null). */
+    function openCard(id, at = null) {
+      const was = card;
+      card = id;
+      show.pinAt(id ? at ?? show.middleOf(id) : null);
+      if (id) { sounds.wake(); sounds.play('card', 0.8); }
+      showControls();
+      showCard();
+      if (id && !was) $('card').focus({ preventScroll: true });
+      if (!id && was) $('story-btn').focus({ preventScroll: true });
+    }
+
+    function showCard() {
+      if (!card) return;
+      const [title, words] = CARDS[language][card];
+      setText('card-title', title);
+      setText('card-words', words);
+      $('card-invented').hidden = !WITHIN.includes(card);
+      const list = WITHIN.includes(card) ? WITHIN : OUTSIDE;
+      setText('card-count', w.of(list.indexOf(card) + 1, list.length));
+      $('card-scroll').scrollTop = 0;
+    }
+
+    function nextCard() {
+      const list = WITHIN.includes(card) ? WITHIN : OUTSIDE;
+      openCard(list[(list.indexOf(card) + 1) % list.length]);
+    }
+
+    function tapAlong(sight) {
+      if (!placed || !sight) return null;
+      sounds.wake();
+      const spot = show.spotAlong([...sight.origin], [...sight.direction]);
+      openCard(spot ? spot.id : null, spot ? spot.at : null);
+      return spot ? spot.id : null;
+    }
+
+    function wireTaps() {
+      const { stage } = session;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || $('actions').contains(event.target) || !event.isPrimary || mode === 'lining') return;
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY };
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (!session.running || !isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
+        if (!placed) {
+          if (session.backend === 'engine' || session.backend === 'preview') putDown();
+          return;
+        }
+        const rect = stage.getBoundingClientRect();
+        tapAlong(session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height));
+      }, true);
+      stage.addEventListener('pointercancel', () => { press = null; }, true);
+    }
+
+    // ------------------------------------------------------- what the page says
+
+    function say(words) { setText('said', words); }
+
+    function tell(words, long = NEWS_MS) {
+      news = { words, until: performance.now() + long };
+      say(words);
+    }
+
+    function theHint() {
+      const now = performance.now();
+      const words = handWords();
+      if (news && now < news.until) return { aim: news.words };
+      if (mode === 'finding') {
+        const { state, details } = geo;
+        if (state === 'asking' || state === 'off') return { aim: w.geo.asking };
+        return { aim: !details.fixes ? w.geo.fixing : details.compass ? w.geo.turning : w.geo.walking };
+      }
+      if (mode === 'lining') return { aim: '' };
+      if (!placed) return { aim: !hit ? words.aim : assumed ? w.assumed : '', otherwise: words.put };
+      if (guesses.recent(now).length) return { aim: w.set };
+      if (guesses.waits(show.root)) return { aim: w.waits };
+      if (paused) return { aim: words.gone };
+      if (card || now - toldAt > TOLD_MS) return { aim: '' };
+      return { aim: opening ? words.playIn : words.play };
+    }
+
+    function showTheHint() {
+      const onTheWay = mode === 'finding' || mode === 'lining';
+      const words = headset() ? { ...w.coaching, lookBack: handWords().gone, surfaces: handWords().aim } : w.coaching;
+      coaching.options = placed || onTheWay ? { depth: false, words } : { surfaces: 'level', metres: true, words };
+      showHint(coaching.update(), theHint());
+    }
+
+    function showControls() {
+      const site = mode === 'site';
+      $('place-row').hidden = placed || mode !== 'table';
+      $('finding-row').hidden = mode !== 'finding';
+      $('lay').hidden = mode !== 'lining';
+      $('lay-row').hidden = mode !== 'lining';
+      $('cross').hidden = mode !== 'lining';
+      $('card').hidden = !card;
+      $('year-row').hidden = !placed || Boolean(card);
+      $('hour-row').hidden = !placed || Boolean(card);
+      $('mill-row').hidden = !placed || Boolean(card);
+      setText('look-btn', opening ? w.close : w.look);
+      $('look-btn').setAttribute('aria-pressed', String(Boolean(opening)));
+      setText('move-btn', site ? w.again : w.move);
+      if (mode === 'lining') showLay();
+      showSliders();
+    }
+
+    /** Which point to aim at, in words and on the little drawing. */
+    const DOTS = { front: { left: [58, 24], tower: [139, 6], right: [214, 24] }, back: { left: [6, 24], right: [162, 24], ledge: [4, 113] } };
+    function showLay() {
+      const mark = MARKS[side][sights.length] ?? MARKS[side][0];
+      setText('lay-step', w.markOf(sights.length + 1));
+      setText('lay-what', w.marks[`${side}-${mark.id}`]);
+      $('lay-front').style.display = side === 'front' ? '' : 'none';
+      $('lay-back').style.display = side === 'back' ? 'inline' : 'none';
+      const [x, y] = DOTS[side][mark.id];
+      $('lay-dot').setAttribute('cx', String(Math.max(12, Math.min(208, x))));
+      $('lay-dot').setAttribute('cy', String(Math.max(12, y)));
+      $('restart-btn').disabled = sights.length === 0;
+    }
+
+    function showSliders() {
+      if (!day) return;
+      const time = clockAt(day.at(hours).time, language);
+      setText('time-now', time);
+      if (Number($('year').value) !== share) $('year').value = String(share);
+      $('year').setAttribute('aria-valuetext', w.yearsAt(share));
+      if (Number($('hour').value) !== hours) $('hour').value = String(hours);
+      $('hour').setAttribute('aria-valuetext', time);
+    }
+
+    function sizeWords() {
+      if (mode === 'site' || mode === 'lining') return w.full;
+      const at = (s) => w.long(Math.round(1 / s), w.metres(LONG * s));
+      if (!placed) return at(real());
+      if (sizedBy === 'scene' || guesses.waits(show.root)) return w.guessedSize;
+      return `${at(show.root.scale.x)}${sizedBy === 'height' ? `, ${w.ifHeld}` : ''}`;
+    }
+
+    function showWords() {
+      setText('sound-btn', sounds.on ? w.on : w.off);
+      setText('sound', sounds.context && sounds.on ? w.madeHere : sounds.on ? w.silent : '');
+      setText('detail', detail === 'lite' ? w.lighter : w.whole);
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      if (!show) return;
+      setText('size', sizeWords());
+      const laid = mode === 'site' || mode === 'lining' ? laidBy : null;
+      setText('lay-how', !laid ? w.notLaid : laid === 'map' ? w.byMap : laid === 'hand' ? w.byHand : w.byPoints(Math.max(0.1, laid.off).toLocaleString(language, { maximumFractionDigits: 1 })));
+      const { azimuth, elevation } = day.at(hours);
+      setText('sun', elevation > -0.8 ? w.sunUp(Math.max(0, Math.round(elevation)), w.ways[Math.round(azimuth / 45) % 8]) : w.sunDown);
+      if (geo) showGeoDetails(geo);
+    }
+
+    // --------------------------------------------------------- lighter drawing
+
+    function setDetail(next, keep) {
+      if (next === detail) return;
+      detail = next;
+      show.setDetail(detail);
+      fitPixels();
+      if (keep) store.set(KEYS.detail, detail);
+      showWords();
+    }
+
+    const fitPixels = () => renderer.setPixelRatio(detail === 'lite' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+
+    /** Between 0.8 and 3.8 s after it stands: a typical frame over 45 ms draws it lighter from then on. */
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
+    }
+
+    // ------------------------------------------------------------- each frame
+
+    const STATES = { tracking: 'tracking', lost: 'lost' };
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (rescaled) trueAgain();
+      if (tracked) {
+        const state = session.tracking;
+        setState(STATES[state] ?? 'searching', w.states[state] ?? w.states.limited);
+        if (mode === 'finding') find();
+        if (mode === 'table') { if (!placed) aim(); else { guesses.update(); inTheHand(); } }
+      }
+      if (mode === 'lining') layTheLines(delta);
+      if (placed) {
+        judge(now);
+        paused = waitsFor(session, show.root, [0, 8, 0]);
+        if (intro !== null) {
+          intro += Math.min(delta, 0.1);
+          const t = Math.min(1, Math.max(0, intro - 0.6) / INTRO_S);
+          share = Math.round(t * t * (3 - 2 * t) * 1000) / 1000;
+          sliding = t > 0 && t < 1 ? 0.7 : 0;
+          show.setShare(share);
+          if (t >= 1) intro = null;
+          showSliders();
+        }
+        if (opening && share < 1 && intro === null && show.open < 1) { share = Math.min(1, share + delta / 1.2); show.setShare(share); showSliders(); }
+        if (show.open !== opening) show.setOpen(calm.matches ? opening : opening ? Math.min(1, show.open + delta / OPENS_S) : Math.max(0, show.open - delta / OPENS_S));
+        sliding = Math.max(0, sliding - delta * 2.4);
+      }
+      if (show.root.visible) {
+        camera.updateMatrixWorld();
+        show.running = !paused;
+        show.update(delta, camera, { outlined: mode === 'lining' });
+        const { root } = show;
+        const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        const far = eye.distanceTo(show.toWorld([0, 6, 0])) / root.scale.x;
+        sounds.update(delta, { running: placed && !paused && !document.hidden, open: show.open, turn: show.clock * show.inside.rate, near: Math.min(1, Math.max(0.12, 1.25 - far / 90)), sliding, dusk: show.dusk });
+      }
+      if (tracked) showTheHint();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      // At the mill the sun goes on by itself.
+      if (mode === 'site' && hours === 0 && now - daySince > 60000) setDay();
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // -------------------------------------------- made ready on the start screen
+
+    /** A step of the making said, and the browser given a moment to show it. */
+    const step = (id) => {
+      setText('start-making', w.making[id]);
+      return new Promise((go) => { setTimeout(go, 40); });
+    };
+
+    const ready = prepareSession({ capture: true, near: 0.03, far: 320, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      await prepareGeo(prepared);
+      ({ geo, places } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      // The row on photos and video says what it says in English: with the others for developers.
+      $('developers').append(document.querySelector('[data-capture]').closest('div'));
+      // The graphics can be taken from a page at any time, while it is still being made as well: painted again once they are back.
+      let lost = false;
+      let done = false;
+      let again = () => {};
+      const canvas = renderer.domElement;
+      canvas.addEventListener('webglcontextlost', () => { lost = true; });
+      canvas.addEventListener('webglcontextrestored', () => { if (done) again(); });
+      const whole = async () => {
+        if (!lost) return false;
+        for (let k = 0; k < 100 && renderer.getContext().isContextLost(); k += 1) await new Promise((go) => { setTimeout(go, 100); });
+        lost = false;
+        return true;
+      };
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      fitPixels();
+
+      const made = await MillShow.make(THREE, renderer, { detail, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()), scale: detail === 'lite' ? 0.5 : 1 }, step);
+      made.root.visible = false;
+      scene.add(made.root, made.world);
+      scene.environment = made.air.texture;
+      show = made;
+      setDay();
+
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      gestures = new Gestures(session, { on: 'level', realScale: ON_A_TABLE, least: LEAST, most: MOST });
+      gestures.onGesture(({ phase, kind }) => {
+        if (kind === 'pinch' || kind === 'size') { size = gestures.share; showWords(); }
+        if (phase === 'end') say(sizeWords());
+      });
+      reticle = new THREE.Group();
+      solid = millMark(THREE);
+      dashed = millMark(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(begin);
+      session.onRescale(() => {
+        if (mode === 'lining' || mode === 'site') { rescaled = true; return; }
+        if (!placed || guesses.waits(show.root) || session.scaleFrom === 'scene') return;
+        if (gestures.object !== show.root) growth.to(show.root, real());
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // Where the page is not shown over the view: a select puts it down, marks a point, or asks about what it meets.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        const sight = session.pointer() || session.lineOfSight(0.5, 0.5);
+        if (mode === 'lining') markHere(sight);
+        else if (!placed) putDown();
+        else tapAlong(sight);
+      });
+      wireTaps();
+      wireFingers();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get show() { return show; },
+        sounds, guesses, putDown, begin, tapAlong, openCard, markHere, standThere, resize,
+        setYears, setHours, look,
+        setDetail: (next) => setDetail(next, false),
+        speakIn: (id) => { language = id; speak(); },
+        /** A point of the mill (its own metres) in the world, as it stands now. */
+        millPoint: (at) => show.toWorld(at).toArray(),
+        pointIn: (at, point) => inWorld(at, point),
+        millNow: () => ({
+          mode, where, language, placed, ready: canPlace(), sizedBy, size, detail, assumed, paused,
+          ring: reticle.visible ? { at: reticle.position.toArray(), size: reticle.scale.x, turn: reticle.quaternion.toArray() } : null,
+          holds: placed && session.holds(show.root), located: placed && session.located(show.root), visible: show.root.visible,
+          root: show.root.position.toArray(), rotation: show.root.quaternion.toArray(), scale: show.root.scale.x,
+          guess: placed && guesses.waits(show.root), place, laidBy, side, marks: sights.length,
+          share, intro, opening, hours, card, drawn: show.state(), geo: geo.state,
+          sound: { on: sounds.on, ready: sounds.ready },
+        }),
+      }));
+
+      // Everything it draws made and compiled behind the start screen, so that putting it down does not stand the page still.
+      const warmUp = async (told) => {
+        const kept = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          await show.warmUp(scene, told);
+          reticle.visible = solid.visible = dashed.visible = true;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The mill could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = kept;
+        }
+      };
+      await step('light');
+      for (let k = 0; k < 4; k += 1) {
+        if (await whole()) show.repaint(scene);
+        await warmUp((come, all) => setText('start-making', all > 0 ? `${w.making.light} ${Math.round((100 * come) / all)}%` : w.making.light));
+        if (!lost) break;
+      }
+      const portrait = () => {
+        try {
+          show.portrait($('start-mill'), scene);
+        } catch (err) {
+          console.warn('The mill could not be drawn on the start screen:', err);
+        }
+      };
+      portrait();
+      setText('start-making', '');
+      done = true;
+      again = () => {
+        lost = false;
+        show.repaint(scene);
+        if (!placed) requestAnimationFrame(async () => { await warmUp(); portrait(); });
+      };
+      showControls();
+      showWords();
+      return prepared;
+    });
+    ready.then(() => { watchShared(); speak(); }, () => setText('start-making', ''));
+
+    wireSessionStart(ready, {
+      start: (prepared) => (where === 'site' ? startWithGeo(prepared) : prepared.session.start()),
+      started: begin,
+      ended: () => { begin(); nameTheStart(); if (show) show.root.visible = false; },
+    });
+    // After the session's own start: the sounds woken by the tap, and the button's word in the language chosen.
+    $('start-btn').addEventListener('click', () => {
+      sounds.wake();
+      setText('start-btn', w.starting);
+    });
+
+    /** The list of languages in the view, opened and shut from the bar (on a headset it stays on the panel). */
+    const showLanguages = (open) => {
+      $('languages').hidden = !open;
+      $('language-btn').setAttribute('aria-expanded', String(open));
+      if (open && !$('details').hidden) $('more-btn').click();
+    };
+    for (const input of document.querySelectorAll('input[name$="language"]')) {
+      input.addEventListener('change', () => {
+        language = input.value;
+        store.set(KEYS.language, language);
+        speak();
+      });
+    }
+    $('language-btn').addEventListener('click', () => {
+      showLanguages($('languages').hidden);
+      if (!$('languages').hidden) document.querySelector('#languages input:checked').focus();
+    });
+    $('more-btn').addEventListener('click', () => { if (!$('languages').hidden && !$('details').hidden) showLanguages(false); });
+    // Chosen with a finger or the mouse, it shuts; with the arrow keys it stays until Escape.
+    $('languages').addEventListener('click', (event) => {
+      if (event.target.name !== 'view-language' || event.detail === 0) return;
+      showLanguages(false);
+      $('language-btn').focus({ preventScroll: true });
+    });
+    $('languages').addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' && event.key !== 'Enter') return;
+      showLanguages(false);
+      $('language-btn').focus();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!$('languages').hidden && !event.target.closest?.('#languages, #language-btn')) showLanguages(false);
+    }, true);
+    const showWhere = () => {
+      $('where-note').hidden = where !== 'site';
+      for (const input of document.querySelectorAll('input[name="where"]')) input.checked = input.value === where;
+    };
+    for (const input of document.querySelectorAll('input[name="where"]')) {
+      input.addEventListener('change', () => { where = input.value; showWhere(); });
+    }
+    $('place-btn').addEventListener('click', putDown);
+    $('smaller-btn').addEventListener('click', () => resize(1 / SIZE_STEP));
+    $('larger-btn').addEventListener('click', () => resize(SIZE_STEP));
+    $('instead-btn').addEventListener('click', () => toTheTable(''));
+    $('here-btn').addEventListener('click', () => markHere());
+    $('good-btn').addEventListener('click', standThere);
+    $('restart-btn').addEventListener('click', () => { sights = []; showLay(); });
+    $('year').addEventListener('input', () => setYears(Number($('year').value)));
+    $('hour').addEventListener('input', () => { setHours(Number($('hour').value)); showWords(); });
+    $('look-btn').addEventListener('click', () => look(!opening));
+    $('story-btn').addEventListener('click', () => openCard(cardsNow()[0]));
+    $('next-btn').addEventListener('click', nextCard);
+    $('shut-btn').addEventListener('click', () => openCard(null));
+    $('card').addEventListener('keydown', (event) => { if (event.key === 'Escape') openCard(null); });
+    $('move-btn').addEventListener('click', () => {
+      if (mode === 'site') lineUp({ again: true });
+      else { takeUp(); showControls(); }
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      if (sounds.on) sounds.wake();
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      showWords();
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+    showWhere();
+    speak();
+</script>

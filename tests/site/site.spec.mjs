@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -13241,6 +13241,518 @@ test.describe('Hoverlea, a flying school', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await flyNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Moara Roșie, the Red Mill of Chișinău (`docs/moara-rosie.html`; its shape
+ * in `quar-mill-build.js` and `quar-mill-inside.js`, the drawing in
+ * `quar-mill.js`, where it stands in `quar-mill-place.js`, its words in
+ * `quar-mill-words.js`): `quarDemo.millNow()` gives where it stands and how
+ * it is drawn.
+ */
+test.describe('Moara Roșie, the Red Mill', () => {
+  // One pixel per pixel: the processor paints its stone and works out every pane.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const millNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.millNow === 'function');
+    return page.evaluate(() => window.quarDemo.millNow());
+  };
+  const AT_THE_TABLE = [[0, 0, -0.5], [0, -0.75, -1.6]];
+  const MILL = { latitude: 47.034494, longitude: 28.838136 };
+  /** A place so many metres from the mill's middle, by the bearing its front faces. */
+  const outFront = (metres, bearing = 52.7) => ({ latitude: MILL.latitude + (metres * Math.cos((bearing * Math.PI) / 180)) / 111_170, longitude: MILL.longitude + (metres * Math.sin((bearing * Math.PI) / 180)) / 76_020 });
+  const ready = async (page, address) => {
+    await page.goto(address);
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+  };
+  const start = async (page) => {
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  };
+  /** A slider set as a finger sets it. */
+  const slide = (page, id, to) => page.evaluate(([id, to]) => { const input = document.getElementById(id); input.value = String(to); input.dispatchEvent(new Event('input', { bubbles: true })); }, [id, to]);
+  /** A point of the mill (its own metres) on the page. */
+  const onPage = (page, at) => page.evaluate((at) => { const { show, camera, session } = window.quarDemo; const seen = show.toWorld(at).project(camera); const box = session.stage.getBoundingClientRect(); return { x: box.left + ((seen.x + 1) / 2) * box.width, y: box.top + ((1 - seen.y) / 2) * box.height }; }, at);
+
+  /** The colour a few pixels wide where a point of the mill is seen: [red, green, blue]. */
+  const colourAt = async (page, at) => {
+    const { x, y } = await onPage(page, at);
+    const picture = (await page.screenshot({ clip: { x: Math.round(x) - 5, y: Math.round(y) - 5, width: 10, height: 10 } })).toString('base64');
+    return page.evaluate(async (data) => { const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()); const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d'); ctx.drawImage(bitmap, 0, 0); const { data: d } = ctx.getImageData(0, 0, bitmap.width, bitmap.height); const sum = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k += 1) sum[k] += d[i + k] / (d.length / 4); return sum; }, picture);
+  };
+
+  test('the rules in the page: the shapes whole and in pieces small enough for every graphics chip, laid over the real one by three points, moved as it is seen, the sun of its day, and every word in three languages', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/index.html');
+    const found = await page.evaluate(async () => {
+      const [THREE, build, inside, place, words, geo] = await Promise.all(['vendor/three.module.min', 'quar-mill-build', 'quar-mill-inside', 'quar-mill-place', 'quar-mill-words', 'quar-geo'].map((name) => import(`./assets/${name}.js`)));
+      const v = (points) => points.map(([x, y]) => new THREE.Vector2(x, y));
+      const cut = (outline, holes) => THREE.ShapeUtils.triangulateShape(v(outline), holes.map(v));
+      const whole = (soups) => Object.values(soups).every(({ position, normal, uv, color, index }) => index.length % 3 === 0 && normal.length === position.length && color.length === position.length && uv.length === (position.length / 3) * 2 && [position, normal, uv, color].every((list) => list.every(Number.isFinite)) && index.every((i) => i < position.length / 3));
+      const box = (soups) => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const { position } of Object.values(soups)) for (let i = 0; i < position.length; i += 3) { b[0] = Math.min(b[0], position[i]); b[1] = Math.max(b[1], position[i]); b[2] = Math.min(b[2], position[i + 1]); b[3] = Math.max(b[3], position[i + 1]); } return b; };
+      const then = build.buildMill(cut); const now = build.buildMill(cut, { ruin: true }); const machines = inside.buildInside(cut);
+      // Laid over it by three points, seen from the street and from the yard, each aimed a fifth of a degree off.
+      let seed = 5; const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const errors = { front: [], back: [] };
+      for (let k = 0; k < 40; k += 1) {
+        const side = k % 2 ? 'back' : 'front'; const truth = { position: [8 * random(), -1.5, -8 * random()], yaw: 6 * random() - 3 }; const far = (side === 'front' ? 1 : -1) * (22 + 12 * random());
+        const eye = place.inWorld(truth, [10 * random() - 5, 1.5, far]); if (place.sideSeen(truth, eye) !== side) throw new Error('the wrong side');
+        const sights = place.MARKS[side].map(({ at }) => { const q = place.inWorld(truth, at).map((a, i) => a - eye[i]); const l = Math.hypot(...q); return { origin: eye, direction: q.map((a) => a / l + (random() - 0.5) * 0.007), mark: at }; });
+        const got = place.placeFrom(sights); errors[side].push([Math.hypot(...got.position.map((a, i) => a - truth.position[i])), Math.abs(place.wrap(got.yaw - truth.yaw)) * 57.3]);
+      }
+      const worst = (list, i) => Math.max(...list.map((one) => one[i]));
+      const nonsense = place.placeFrom([[-0.4, 0.1], [0.5, 0.1], [0.05, -0.6]].map(([x, y], i) => ({ origin: [0, 0, 0], direction: [x, y, -1], mark: place.MARKS.front[i].at })));
+      // Moved as it is seen: to the right, nearer, and turned on its foot.
+      const at = { position: [0, -1.5, -20], yaw: 0 }; const eye = [0, 0, 0];
+      const right = place.nudged(at, eye, { across: 0.1 }); const near = place.nudged(at, eye, { closer: 2 }); const spun = place.nudged(at, eye, { spin: 0.2 });
+      const winter = place.dayOf(geo.sunPosition, new Date('2026-12-22T09:00:00Z'), { today: true }); const night = place.dayOf(geo.sunPosition, new Date('2026-12-22T19:00:00Z'), { today: true }); const summer = place.dayOf(geo.sunPosition, new Date('2026-12-22T09:00:00Z'));
+      const keys = (o, p = '') => Object.entries(o).flatMap(([k, one]) => (typeof one === 'object' && !Array.isArray(one) ? keys(one, `${p}${k}.`) : [`${p}${k}${Array.isArray(one) ? one.length : typeof one}`]));
+      const empty = Object.values(words.WORDS).flatMap((one) => Object.values(one)).filter((one) => one === '');
+      return {
+        whole: [then, now, machines.still, ...machines.moving.map((one) => one.soups), ...machines.belts.map((one) => one.soups)].every(whole), then: box(then), now: box(now), parts: machines.moving.length,
+        front: [worst(errors.front, 0), worst(errors.front, 1)], back: [worst(errors.back, 0), worst(errors.back, 1)], nonsense: nonsense && nonsense.off,
+        right: right.position, rightYaw: right.yaw, near: near.position, spun: [spun.position, spun.yaw],
+        winter: [winter.at(0).time.toISOString(), winter.at(0).azimuth, winter.at(1).elevation, place.clockAt(winter.at(0).time, 'en')], night: [night.at(0).elevation > 6, night.at(1).elevation], summer: [summer.at(0).azimuth, summer.at(0).elevation, summer.at(1).elevation, place.clockAt(summer.at(0).time, 'ro')],
+        same: ['ro', 'ru'].map((id) => JSON.stringify(keys(words.WORDS[id])) === JSON.stringify(keys(words.WORDS.en)) && JSON.stringify(keys(words.CARDS[id])) === JSON.stringify(keys(words.CARDS.en))), empty: empty.length, cards: Object.keys(words.CARDS.en).sort(), order: [...words.OUTSIDE, ...words.WITHIN].sort(),
+        first: [words.firstLanguage('ru', 'ro', ['en']), words.firstLanguage('xx', 'ro', ['en']), words.firstLanguage(null, null, ['mo-MD', 'en']), words.firstLanguage(null, null, ['fr', 'ru-MD']), words.firstLanguage(null, null, ['fr'])], shared: [words.sharedWords('Photo', 'ru'), words.sharedWords('Stop 0:07', 'ro'), words.sharedWords('Photo', 'en'), words.sharedWords('Something else', 'ro')],
+      };
+    });
+    expect(found.whole).toBe(true);
+    // As wide with its wing, and as high, as it was measured.
+    expect(found.then[1] - found.then[0]).toBeGreaterThan(21.4);
+    expect(found.then[1] - found.then[0]).toBeLessThan(23.2);
+    expect(Math.abs(found.then[3] - 18.1)).toBeLessThan(0.6);
+    expect(found.parts).toBeGreaterThan(25);
+    for (const side of ['front', 'back']) {
+      expect(found[side][0], side).toBeLessThan(1.6);
+      expect(found[side][1], side).toBeLessThan(5);
+    }
+    expect(found.nonsense === null || found.nonsense > 2.5).toBe(true);
+    expect(found.right[0]).toBeGreaterThan(1.9);
+    expect(found.rightYaw).toBeCloseTo(-0.1, 6);
+    expect(found.near[2]).toBeCloseTo(-10, 6);
+    expect(found.near[1]).toBeCloseTo(-1.5, 6);
+    expect(found.spun[0]).toEqual([0, -1.5, -20]);
+    expect(found.spun[1]).toBeCloseTo(0.2, 6);
+    expect(found.winter[0]).toBe('2026-12-22T09:00:00.000Z');
+    expect(found.winter[1]).toBeGreaterThan(150);
+    expect(found.winter[1]).toBeLessThan(180);
+    expect(found.winter[2]).toBeCloseTo(-6, 0);
+    expect(found.winter[3]).toBe('11:00');
+    expect(found.night[0]).toBe(true);
+    expect(found.night[1]).toBeCloseTo(-6, 0);
+    expect(found.summer[0]).toBeLessThan(95);
+    expect(found.summer[1]).toBeGreaterThan(15);
+    expect(found.summer[2]).toBeCloseTo(-6, 0);
+    expect(found.summer[3]).toMatch(/^0[78]:\d\d$/);
+    expect(found.same).toEqual([true, true]);
+    expect(found.empty).toBe(0);
+    expect(found.order).toEqual(found.cards);
+    expect(found.first).toEqual(['ru', 'ro', 'ro', 'ru', 'en']);
+    expect(found.shared).toEqual(['Фото', 'Oprește 0:07', null, null]);
+  });
+
+  test('in the made-up room: on the table at one to forty with nothing compiled, today slid back to 1902 by itself, the edge moved; a wall and a machine clicked for their cards; the front opened and closed; into the evening; held while walking; three languages; moved and sized', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await ready(page, '/moara-rosie.html?tracking=preview&lang=en&detail=lite');
+    const painted = await page.evaluate(() => { const canvas = document.getElementById('start-mill'); const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let n = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 200) n += 1; return n / (canvas.width * canvas.height); });
+    expect(painted).toBeGreaterThan(0.2);
+    await expect(page.locator('#start-making')).toHaveText('');
+    await expect(page.locator('#start h1')).toHaveText('Moara Roșie The Red Mill of Chișinău');
+    // Another language, and back.
+    await page.locator('input[name="language"][value="ru"]').check({ force: true });
+    await expect(page.locator('#start-btn')).toHaveText('Включить камеру');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-mill-language'))).toBe('ru');
+    await page.locator('input[name="language"][value="en"]').check({ force: true });
+    await expect(page.locator('#start-btn')).toHaveText('Start the camera');
+    await start(page);
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    // On a table nothing asks where one is.
+    expect((await millNow(page)).geo).toBe('off');
+    await expect(page.locator('#hint')).toHaveText('Point the camera at a table or the floor.', { timeout: 15_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#larger-btn');
+    await expect.poll(async () => (await millNow(page)).size).toBeCloseTo(1.25, 6);
+    await page.click('#smaller-btn');
+    await expect.poll(async () => (await millNow(page)).size).toBe(1);
+    await page.click('#place-btn');
+    let now = await millNow(page);
+    expect([now.placed, now.holds, now.located, now.sizedBy, now.scale, now.mode]).toEqual([true, true, true, 'metres', 0.025, 'table']);
+    expect(Math.abs(now.root[1] + 0.75)).toBeLessThan(0.002);
+    const stood = now;
+    // From today back to 1902 by itself.
+    await expect.poll(async () => (await millNow(page)).drawn.now, { timeout: 10_000 }).toBe(true);
+    await expect.poll(async () => { const { share, drawn } = await millNow(page); return [share, drawn.then, drawn.now]; }, { timeout: 60_000 }).toEqual([1, true, false]);
+    await setPreviewView(page, [stood.root[0] - 0.15, -0.35, stood.root[2] + 0.75], [stood.root[0], stood.root[1] + 0.2, stood.root[2]]);
+    await slide(page, 'year', 0.5);
+    await expect.poll(async () => { const { drawn } = await millNow(page); return [drawn.then, drawn.now]; }).toEqual([true, true]);
+    await expect(page.locator('#year')).toHaveAttribute('aria-valuetext', '50% of it as in 1902');
+    await page.screenshot({ path: testInfo.outputPath('mill-half.png') });
+    // Painted: its brick red, its stone light, also where the graphics were lost and came back while it was made.
+    const brick = await colourAt(page, [-5.55, 9.75, 5.86]);
+    expect(brick[0]).toBeGreaterThan(70);
+    expect(brick[0]).toBeGreaterThan(1.3 * brick[2]);
+    const stone = await colourAt(page, [-6.9, 2.7, 5.86]);
+    expect(Math.min(...stone)).toBeGreaterThan(80);
+    // A click on the ruin's side of the edge, then on the older one's.
+    const press = async (at) => { const { x, y } = await onPage(page, at); await page.mouse.click(x, y); };
+    await press([5.2, 9.5, 5.85]);
+    await expect(page.locator('#card-title')).toHaveText('As it stands today');
+    expect((await millNow(page)).drawn.pin).not.toBeNull();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#card')).toBeHidden();
+    await expect(page.locator('#story-btn')).toBeFocused();
+    await press([-5.6, 9.6, 5.85]);
+    await expect(page.locator('#card-title')).toHaveText('Red brick, after 1901');
+    await expect(page.locator('#card-count')).toHaveText('2 of 6');
+    await page.click('#next-btn');
+    await expect(page.locator('#card-title')).toHaveText('Levenzon\'s mill');
+    await page.click('#shut-btn');
+    // The front opened: 1902 whole again, the engine turning.
+    await page.click('#look-btn');
+    await expect(page.locator('#said')).toHaveText('The front is open: the engine is running.');
+    await expect.poll(async () => { const { share, drawn } = await millNow(page); return [share, drawn.open, drawn.inside]; }, { timeout: 60_000 }).toEqual([1, 1, true]);
+    const turning = () => page.evaluate(() => window.quarDemo.show.inside.parts.find((one) => one.axis === 'z' && one.rate).group.rotation.z);
+    const before = await turning();
+    await expect.poll(turning).not.toBe(before);
+    await page.screenshot({ path: testInfo.outputPath('mill-open.png') });
+    await press([2.35, 1.7, 2.6]);
+    await expect(page.locator('#card-title')).toHaveText('The steam engine');
+    await expect(page.locator('#card-invented')).toBeVisible();
+    await page.click('#shut-btn');
+    // Into the evening: the lamps lit, the view dimmed.
+    expect((await millNow(page)).drawn.dusk).toBe(0);
+    await slide(page, 'hour', 1);
+    await expect.poll(async () => { const { drawn } = await millNow(page); return [drawn.dusk, drawn.veil]; }).toEqual([1, true]);
+    await page.screenshot({ path: testInfo.outputPath('mill-evening.png') });
+    await slide(page, 'hour', 0);
+    await page.click('#look-btn');
+    await expect.poll(async () => (await millNow(page)).drawn.inside, { timeout: 60_000 }).toBe(false);
+    // Held where it stands while one walks round it; nothing compiled since the start screen.
+    await setPreviewView(page, [stood.root[0] + 0.7, -0.3, stood.root[2] + 0.6], stood.root);
+    await page.waitForTimeout(400);
+    now = await millNow(page);
+    expect(apart(now.root, stood.root)).toBeLessThan(1e-6);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    // Larger with the wheel, as fingers would pinch it; kept when it is moved.
+    const over = await onPage(page, [0, 8, 5.9]);
+    await page.mouse.move(over.x, over.y);
+    await page.mouse.wheel(0, -130);
+    await expect.poll(async () => (await millNow(page)).size, { timeout: 10_000 }).toBeGreaterThan(1.1);
+    const { size } = await millNow(page);
+    expect((await millNow(page)).scale).toBeCloseTo(0.025 * size, 6);
+    // Under More, in Romanian too.
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText(/^1:3\d, 6\d cm long$/);
+    await page.evaluate(() => window.quarDemo.speakIn('ro'));
+    await expect(page.locator('#size')).toHaveText(/^1:3\d, 6\d cm lungime$/);
+    await expect(page.locator('#photo-btn span')).toHaveText('Foto');
+    await expect(page.locator('#look-btn')).toHaveText('Privește înăuntru');
+    await page.evaluate(() => window.quarDemo.speakIn('en'));
+    await expect(page.locator('#photo-btn span')).toHaveText('Photo');
+    // The language changed from the bar, with the mouse and with the keyboard; kept for the next visit.
+    await page.click('#language-btn');
+    await expect(page.locator('#languages')).toBeVisible();
+    await expect(page.locator('#details')).toBeHidden();
+    await page.locator('#languages input[value="ro"]').click();
+    await expect(page.locator('#languages')).toBeHidden();
+    await expect(page.locator('#language-btn')).toBeFocused();
+    await expect(page.locator('#language-btn')).toHaveText('RO');
+    await expect(page.locator('#language-btn')).toHaveAccessibleName('RO, Limba: Română');
+    await expect(page.locator('#look-btn')).toHaveText('Privește înăuntru');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-mill-language'))).toBe('ro');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#languages')).toBeHidden();
+    await page.click('#language-btn');
+    await page.click('#more-btn');
+    await expect(page.locator('#languages')).toBeHidden();
+    await page.click('#sound-btn');
+    expect((await millNow(page)).sound.on).toBe(false);
+    await page.click('.readout-more');
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    now = await millNow(page);
+    expect([now.placed, now.visible]).toEqual([false, false]);
+    expect(now.size).toBeCloseTo(size, 6);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('at the mill, in the made-up room: its lines by the map and the compass, dragged with a finger, put right by three points; the real one left to be seen today; the sun as it is now; far from the mill, and where the place is refused, on a table', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    const here = outFront(24);
+    await ready(page, `/moara-rosie.html?tracking=preview&lang=en&detail=lite&where=site&at=${here.latitude},${here.longitude},232.7`);
+    await expect(page.locator('#where-note')).toBeVisible();
+    await start(page);
+    await expect.poll(async () => (await millNow(page)).mode, { timeout: 15_000 }).toBe('lining');
+    await expect.poll(async () => (await millNow(page)).place, { timeout: 15_000 }).not.toBeNull();
+    let now = await millNow(page);
+    // Straight ahead, 24 m off, its front towards the eye, in lines alone.
+    expect(apart([now.root[0], now.root[2]], [0, -24])).toBeLessThan(0.3);
+    expect([now.scale, now.laidBy, now.drawn.outline, now.drawn.then, now.drawn.now, now.side]).toEqual([1, 'map', true, false, false, 'front']);
+    await expect(page.locator('#cross')).toBeVisible();
+    await expect(page.locator('#lay-what')).toHaveText('Put the cross on the top of the tall wall\'s left corner, by the low wing.');
+    await page.screenshot({ path: testInfo.outputPath('mill-lines.png') });
+    // A finger drags it to the right as it is seen: round the eye, no nearer.
+    await page.evaluate(() => {
+      const stage = window.quarDemo.session.stage; const send = (type, x) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: 330, bubbles: true, cancelable: true }));
+      send('pointerdown', 150); for (let x = 160; x <= 230; x += 10) send('pointermove', x); send('pointerup', 230);
+    });
+    await expect.poll(async () => (await millNow(page)).laidBy).toBe('hand');
+    await expect.poll(async () => (await millNow(page)).root[0]).toBeGreaterThan(1.5);
+    now = await millNow(page);
+    expect(Math.abs(Math.hypot(now.root[0], now.root[2]) - 24)).toBeLessThan(0.4);
+    // Three points aimed at, one after another, on a mill that truly stands a little elsewhere.
+    const truth = { position: [2.2, -1.7, -26], yaw: 0.16 };
+    const aimAt = (id) => page.evaluate(async ([truth, id]) => { const { MARKS } = await import('./assets/quar-mill-place.js'); const q = window.quarDemo; const eye = [...q.session.lineOfSight(0.5, 0.5).origin]; const at = q.pointIn(truth, MARKS.front.find((one) => one.id === id).at); q.markHere({ origin: eye, direction: at.map((v, i) => v - eye[i]) }); }, [truth, id]);
+    await aimAt('left');
+    await expect(page.locator('#lay-step')).toHaveText('Point 2 of 3');
+    await aimAt('tower');
+    await aimAt('right');
+    await expect.poll(async () => (await millNow(page)).mode).toBe('site');
+    now = await millNow(page);
+    expect(apart(now.root, truth.position)).toBeLessThan(0.01);
+    expect([now.holds, now.scale, now.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(now.laidBy.off).toBeLessThan(0.05);
+    await expect(page.locator('#said')).toHaveText('The mill is laid over the real one.');
+    // Today is the real one: no ruin is drawn, however far one slides.
+    await expect.poll(async () => (await millNow(page)).share, { timeout: 60_000 }).toBe(1);
+    await slide(page, 'year', 0.3);
+    await expect.poll(async () => { const { drawn } = await millNow(page); return [drawn.then, drawn.now, drawn.outline]; }).toEqual([true, false, false]);
+    const clock = await page.evaluate(async () => { const { dayOf, clockAt } = await import('./assets/quar-mill-place.js'); const { sunPosition } = await import('./assets/quar-geo.js'); return clockAt(dayOf(sunPosition, new Date(), { today: true }).at(0).time); });
+    const minutes = (words) => Number(words.slice(0, 2)) * 60 + Number(words.slice(3));
+    expect(Math.abs(minutes(await page.locator('#time-now').textContent()) - minutes(clock))).toBeLessThan(6);
+    await setPreviewView(page, [0, 0, 0], [0, 5, -20]);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('mill-at-its-place.png') });
+    await page.click('.readout-more');
+    await expect(page.locator('#lay-how')).toHaveText(/^By three points, within 0\.1°$/);
+    await expect(page.locator('#size')).toHaveText('Its real size');
+    await page.click('.readout-more');
+    // Lined up again, from where it is; three points that are not the mill's are refused.
+    await page.click('#move-btn');
+    now = await millNow(page);
+    expect([now.mode, now.placed]).toEqual(['lining', false]);
+    expect(apart(now.root, truth.position)).toBeLessThan(0.02);
+    await page.evaluate(() => { for (const [x, y] of [[-0.4, 0.1], [0.5, 0.1], [0.05, -0.6]]) window.quarDemo.markHere({ origin: [0, 0, 0], direction: [x, y, -1] }); });
+    await expect(page.locator('#hint')).toHaveText('Those three points do not fit the mill. Try them again.');
+    expect((await millNow(page)).mode).toBe('lining');
+    await page.click('#good-btn');
+    await expect.poll(async () => (await millNow(page)).mode).toBe('site');
+
+    // From Greenwich it goes on a table.
+    await ready(page, '/moara-rosie.html?tracking=preview&lang=en&detail=lite&where=site');
+    await start(page);
+    await expect(page.locator('#hint')).toHaveText(/^The mill is 2,1\d\d km from here, so it goes on a table\.$/, { timeout: 15_000 });
+    now = await millNow(page);
+    expect([now.mode, now.placed]).toEqual(['table', false]);
+    await expect(page.locator('#place-row')).toBeVisible();
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    expect((await millNow(page)).scale).toBe(0.025);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the buttons and sliders on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, in the longest words of three languages', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    const here = outFront(24);
+    await ready(page, `/moara-rosie.html?tracking=preview&lang=ru&detail=lite&at=${here.latitude},${here.longitude},232.7`);
+    await start(page);
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => { if (!element || element.closest('[hidden]')) return null; const r = element.getBoundingClientRect(); return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null; };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => { const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2); return Boolean(pressed && (pressed === element || pressed.closest('button') === element)); };
+      const controls = [...document.querySelectorAll('#actions button, #actions input')].filter((element) => box(element));
+      return { controls: controls.map((element) => { const at = box(element); return [element.id, at, reached(element, at)]; }), others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) } };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const language of ['ro', 'ru', 'en']) {
+        await page.evaluate((id) => window.quarDemo.speakIn(id), language);
+        for (const [width, height] of SIZES) {
+          await page.setViewportSize({ width, height });
+          await expect.poll(async () => {
+            const { controls, others } = await boxes(); const clashes = []; if (!others.photo || !others.record) clashes.push('photo and record not shown');
+            for (const id of wanted) if (!controls.some(([one]) => one === id)) clashes.push(`${id} not shown`);
+            for (const [id, at, reached] of controls) {
+              if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+              if (!reached) clashes.push(`${id} not what a press on it reaches`);
+              if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+              for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+              for (const [other, there] of controls) if (other !== id && meet(at, there)) clashes.push(`${id} on ${other}`);
+            }
+            return clashes;
+          }, { message: `${what} in ${language}, at ${width} by ${height}`, timeout: 15_000 }).toEqual([]);
+          if (width === 390 && height === 844) {
+            await page.screenshot({ path: testInfo.outputPath(`mill-controls-${what}-${language}.png`) });
+            const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+            expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), `${what} in ${language}`).toEqual([]);
+          }
+          if (width === 844) await page.screenshot({ path: testInfo.outputPath(`mill-controls-${what}-${language}-wide.png`) });
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    // The language in the bar, and its list, whole and reachable at each size.
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.click('#language-btn');
+      await expect.poll(() => page.evaluate(() => {
+        const wrong = [];
+        for (const element of [document.getElementById('language-btn'), ...document.querySelectorAll('#languages input')]) {
+          const r = element.getBoundingClientRect(); const name = element.value || 'button';
+          if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) wrong.push(`${name} off the screen`);
+          if (r.width < 44 || r.height < 40) wrong.push(`${name} too small`);
+          if (document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) !== element) wrong.push(`${name} not reached`);
+        }
+        for (const id of ['state', 'time-now']) { const element = document.getElementById(id); if (element.scrollWidth > element.clientWidth + 1) wrong.push(`${id} cut off`); }
+        return wrong;
+      }), { message: `the languages at ${width} by ${height}` }).toEqual([]);
+      if (width === 390 && height === 844) {
+        const found = await new AxeBuilder({ page }).include('#languages').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+      await page.keyboard.press('Escape');
+    }
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await checkAll('placing', ['smaller-btn', 'place-btn', 'larger-btn']);
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    // (Its hint, which goes after a while, is kept for the check.)
+    await page.evaluate(() => { const now = performance.now.bind(performance); const at = now(); performance.now = () => Math.min(now(), at + 9000); });
+    await checkAll('placed', ['year', 'hour', 'look-btn', 'story-btn', 'move-btn']);
+    await page.click('#story-btn');
+    await page.click('#next-btn');
+    await page.click('#next-btn');
+    await checkAll('card', ['next-btn', 'shut-btn']);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: put down once the outline lies on level ground the engine has found, at one to forty by the phone\'s height; opened, and moved', async ({ page, baseURL }) => {
+    test.setTimeout(300_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await ready(page, '/moara-rosie.html?lang=en&detail=lite');
+    await start(page);
+    await expect.poll(() => millNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 120_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    const now = await millNow(page);
+    expect([now.placed, now.holds, now.guess]).toEqual([true, true, false]);
+    await expect.poll(() => millNow(page).then((state) => state.sizedBy === 'height' && Math.abs(state.scale - 0.025) < 1e-6), { timeout: 90_000 }).toBe(true);
+    await expect.poll(() => millNow(page).then((state) => state.located), { timeout: 30_000 }).toBe(true);
+    expect(Math.abs(await page.evaluate(() => { const { session, show } = window.quarDemo; return session.aboveFloor(show.root.position.toArray()); }))).toBeLessThan(0.15);
+    await page.click('#look-btn');
+    await expect.poll(() => millNow(page).then((state) => state.drawn.open), { timeout: 60_000 }).toBe(1);
+    await page.click('#move-btn');
+    expect((await millNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: at the mill by the GPS and the compass, its lines over the real one, held there while the phone walks; and on the floor on a table\'s scale, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    await phoneWithWebXR(page);
+    // In the street before its front, the phone held up and facing it.
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ ...outFront(26), accuracy: 6 });
+    // (The compass reads magnetic north, here about seven degrees east of true.)
+    await page.addInitScript(() => { window.compassDown = 0; setInterval(() => { window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha: 360 - (232.7 - (window.declined ?? 0)), beta: 90 - window.compassDown, gamma: 0, absolute: true })); }, 50); });
+    const { problems, requests } = watch(page);
+    await ready(page, '/moara-rosie.html?lang=en&detail=lite&where=site');
+    await page.evaluate(async ([latitude, longitude]) => { const { declination } = await import('./assets/quar-geo.js'); window.declined = declination(latitude, longitude, new Date()); }, [MILL.latitude, MILL.longitude]);
+    await start(page);
+    await expect.poll(async () => (await millNow(page)).mode, { timeout: 60_000 }).toBe('lining');
+    await expect.poll(async () => { const { root } = await millNow(page); return Math.abs(Math.hypot(root[0], root[2]) - 26) < 2 && Math.abs(root[0]) < 3; }, { timeout: 60_000 }).toBe(true);
+    let now = await millNow(page);
+    expect([now.laidBy, now.scale, now.drawn.outline]).toEqual(['map', 1, true]);
+    await press(page, 'good-btn');
+    await expect.poll(async () => (await millNow(page)).holds).toBe(true);
+    const stood = await millNow(page);
+    expect([stood.mode, stood.placed]).toEqual(['site', true]);
+    await page.screenshot({ path: testInfo.outputPath('mill-webxr-site.png') });
+    await holdPhone(page, { x: 0.5, z: 0.6, down: 0 });
+    await page.waitForTimeout(800);
+    now = await millNow(page);
+    expect(apart(now.root, stood.root)).toBeLessThan(0.002);
+    expect(now.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    now = await millNow(page);
+    expect([now.placed, now.visible]).toEqual([false, false]);
+
+    // The other choice: on the floor, at one to forty.
+    await page.evaluate(() => { const input = document.querySelector('input[name="where"][value="table"]'); input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await press(page, 'place-btn');
+    const small = await millNow(page);
+    expect([small.placed, small.holds, small.located, small.sizedBy, small.scale]).toEqual([true, true, true, 'metres', 0.025]);
+    expect(Math.abs(small.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect.poll(async () => (await millNow(page)).share, { timeout: 90_000 }).toBe(1);
+    expect(await page.evaluate(() => { const { show, camera, THREE, tapAlong } = window.quarDemo; const eye = camera.getWorldPosition(new THREE.Vector3()); const way = show.toWorld([4, 16.4, 1]).sub(eye).normalize(); return tapAlong({ origin: eye.toArray(), direction: way.toArray() }); })).toBe('roof');
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(600);
+    expect(apart((await millNow(page)).root, small.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: put down with the trigger where a controller points, a wall asked with it, the front opened from the panel; nothing said of a phone; held while the headset walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(300_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/moara-rosie.html?lang=en&detail=lite');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to put the mill where the outline is.');
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => millNow(page).then((state) => state.placed), { timeout: 20_000 }).toBe(true);
+    const stood = await millNow(page);
+    expect([stood.holds, stood.scale, stood.sizedBy]).toEqual([true, 0.025, 'metres']);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger on a wall for its story. The panel has the rest.', { timeout: 15_000 });
+    await speaksOfNoPhone(page);
+    await expect.poll(async () => (await millNow(page)).share, { timeout: 90_000 }).toBe(1);
+    // The controller still points down at it: the trigger asks about the roof.
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#card-title')).toHaveText('The roof', { timeout: 10_000 });
+    await pressOnPanel(page, 'Close');
+    await expect(page.locator('#card')).toBeHidden();
+    // Its language, changed on the panel.
+    await pressOnPanel(page, 'Română');
+    await expect(page.locator('#look-btn')).toHaveText('Privește înăuntru');
+    await pressOnPanel(page, 'English');
+    await expect(page.locator('#look-btn')).toHaveText('Look inside');
+    await pressOnPanel(page, 'Look inside');
+    await expect.poll(async () => (await millNow(page)).drawn.open, { timeout: 60_000 }).toBe(1);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await millNow(page)).root, stood.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await millNow(page)).placed).toBe(false);
     expect(problems).toEqual([]);
   });
 });
