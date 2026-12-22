@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/quaylight.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Quaylight | QUAR Engine</title>
+  <meta name="description" content="Quaylight, a miniature canal city on your table in AR in the phone&#x27;s browser: raise its bridges, take the helm of its boats, turn day into night and let the high water in.">
+  <link rel="canonical" href="https://engine.quar.pro/quaylight.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Quaylight | QUAR Engine">
+  <meta property="og:description" content="Quaylight, a miniature canal city on your table in AR in the phone&#x27;s browser: raise its bridges, take the helm of its boats, turn day into night and let the high water in.">
+  <meta property="og:url" content="https://engine.quar.pro/quaylight.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Quaylight", "description": "Quaylight, a miniature canal city on your table in AR in the phone's browser: raise its bridges, take the helm of its boats, turn day into night and let the high water in.", "url": "https://engine.quar.pro/quaylight.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=651beb8f8c">
+  <style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The city on the start screen: its chart while it is being built, then the city itself. */
+    .start-city {
+      display: block;
+      width: min(100%, 26rem);
+      height: auto;
+      aspect-ratio: 4 / 3;
+    }
+
+    .start-building {
+      margin: 0;
+      min-height: 1.5em;
+      color: var(--muted);
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * { pointer-events: auto; }
+
+    .actions .row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden],
+    .transmitter[hidden],
+    .errand[hidden] { display: none; }
+
+    .actions .row .btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+
+    .actions .size {
+      width: 44px;
+      padding: 0;
+      font-size: 1.35rem;
+      line-height: 1;
+    }
+
+    #high-btn[aria-checked="true"] {
+      background: var(--violet);
+      color: #fff;
+    }
+
+    /* The hour: a slider from morning to morning. */
+    .hour {
+      flex-wrap: nowrap;
+      padding: 0 6px 0 0;
+      border-radius: 24px;
+      background: rgba(19, 12, 34, 0.72);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    .hour input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      margin: 0;
+      accent-color: var(--lilac);
+      touch-action: pan-y;
+    }
+
+    .hour output {
+      min-width: 3.4em;
+      color: var(--frame);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    /* The errand your boat is on, and how it went. */
+    .errand {
+      align-self: center;
+      width: min(100%, 360px);
+      box-sizing: border-box;
+      padding: 8px 14px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.86);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      color: var(--frame);
+      text-align: center;
+    }
+
+    .errand p { margin: 0; }
+    .errand p:empty { display: none; }
+    .errand .what { font-weight: 700; }
+    .errand .how { color: var(--text); font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+    .errand .stars { color: var(--amber); font-size: 1.5rem; line-height: 1.1; letter-spacing: 0.1em; }
+    .errand .stars[hidden] { display: none; }
+
+    /* The helm: a stick for each thumb. The left one goes ahead and astern,
+       the right one is the rudder; each springs back when let go. */
+    .transmitter {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 16px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .stick {
+      position: relative;
+      flex: none;
+      border: 1.5px solid rgba(238, 240, 255, 0.32);
+      border-radius: 30px;
+      background: rgba(19, 12, 34, 0.72);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .stick.go { width: 62px; height: 138px; }
+    .stick.steer { width: 138px; height: 62px; }
+
+    .stick::before {
+      content: '';
+      position: absolute;
+      border-radius: 3px;
+      background: rgba(238, 240, 255, 0.22);
+    }
+
+    .stick.go::before { inset: 18px 28px; }
+    .stick.steer::before { inset: 28px 18px; }
+
+    .stick .knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin: -24px 0 0 -24px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #b99cff, var(--violet) 60%, #4a2a96);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      transform: translate(var(--x, 0px), var(--y, 0px));
+      pointer-events: none;
+    }
+
+    .stick.held .knob { background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--lilac) 60%, #6b46c8); }
+
+    .stick:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .stick-label {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: -20px;
+      color: var(--frame);
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-align: center;
+      text-shadow: 0 1px 3px rgba(19, 12, 34, 0.9), 0 0 2px rgba(19, 12, 34, 0.9);
+      pointer-events: none;
+    }
+
+    .middle { margin-bottom: 7px; }
+    .middle .btn { min-height: 48px; }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge. */
+    .dock { display: contents; }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * { pointer-events: auto; }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail { flex-direction: row; }
+    }
+
+    @media (orientation: landscape) {
+      .actions { margin-right: 70px; }
+
+      /* On its side the errand and its buttons stand between the sticks. */
+      .actions.at-helm {
+        display: grid;
+        grid-template-columns: 70px 1fr 146px; /* the two sticks, and what stands between them */
+        align-items: end;
+      }
+
+      .actions.at-helm > .errand { grid-area: 1 / 2; justify-self: center; }
+      .actions.at-helm > #helm-row { grid-area: 2 / 2; }
+      .actions.at-helm > .transmitter { grid-area: 1 / 1 / 4 / 4; pointer-events: none; }
+      .actions.at-helm > .transmitter > * { pointer-events: auto; }
+      .actions.at-helm > .errand, .actions.at-helm > #helm-row { margin-bottom: 0; }
+      .actions.at-helm::after { content: ''; grid-area: 3 / 2; height: 52px; }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Hour</dt><dd id="hour">16:30</dd></div>
+        <div><dt>Your boat</dt><dd id="boat">None</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>On the water</dt><dd id="afloat">None yet</dd></div>
+        <div><dt>In the streets</dt><dd id="people">Nobody yet</dd></div>
+        <div><dt>The water</dt><dd id="water">At its usual height</dd></div>
+        <div><dt>The bridges</dt><dd id="bridges">Both down</dd></div>
+        <div><dt>Errands</dt><dd id="errands">None yet</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Quaylight is this demo's own city, not a copy of a real one, built on this phone from simple shapes: nothing is downloaded for it. It is 1 m across and 80 cm deep, on eight canals. On a table whose edge the browser knows, it is made as large as fits.</p>
+      <p>Two of its bridges rise, each in two leaves, as great city bridges do for ships at night: tap one, or ring for it from your boat. Its bell rings, the barriers come down, people clear it, and the leaves go up. From midnight to four both stand open. The sailing ship and the water bus are too tall for them when they are down.</p>
+      <p>Tap any boat to take its helm. The left stick goes ahead and astern, the right one is the rudder: it bites only while water runs past it, and a heavy boat takes its time to turn and to stop. On errands you fetch people or goods at one landing stage and bring them to another, for up to three stars: one for the errand, one for no bumps, one for good time.</p>
+      <p>The water is a sheet of small waves worked out as you watch: every boat, oar and bump sends its own, and they come back off the quays. The houses, boats and lamps are drawn a second time for its mirror.</p>
+      <p>High water comes up over the low squares in about a quarter of a minute, once walkways are out. Boats ride higher on it, so some arches are then too low for some of them.</p>
+      <p data-backend="engine">The engine finds a floor or a table once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances, the city's size is a guess. Where it has found nothing level, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is dashed.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The sounds, the tower's bell and the accordion's waltz are made on this phone by the browser, not recorded. The light is the city's own, by its own hour, not the room's. Your errands and stars are kept on this device only.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table or the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="place-row">
+        <button class="btn size" type="button" id="smaller-btn" aria-label="Smaller">−</button>
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the city here</button>
+        <button class="btn size" type="button" id="larger-btn" aria-label="Larger">+</button>
+      </div>
+      <div class="row hour" id="hour-row" hidden>
+        <button class="btn" type="button" id="pass-btn" role="switch" aria-checked="true" aria-label="Time passes">Pause</button>
+        <input type="range" id="hour-slider" min="6" max="29.75" step="0.25" value="16.5" aria-label="Hour of the day">
+        <output id="hour-now" for="hour-slider">16:30</output>
+      </div>
+      <div class="row" id="city-row" hidden>
+        <button class="btn btn-primary" type="button" id="helm-btn">Take the helm</button>
+        <button class="btn" type="button" id="high-btn" role="switch" aria-checked="false">High water</button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+      <div class="errand" id="errand" hidden>
+        <p class="stars" id="stars" role="img" hidden></p>
+        <p class="what" id="errand-what"></p>
+        <p class="how" id="errand-how"></p>
+      </div>
+      <div class="row" id="helm-row" hidden>
+        <button class="btn btn-primary" type="button" id="errand-btn">Take an errand</button>
+        <button class="btn" type="button" id="leave-btn">Leave the helm</button>
+      </div>
+      <div class="transmitter" id="transmitter" hidden data-xr-ui>
+        <div class="stick go" id="go-stick" data-xr-panel="skip" role="slider" tabindex="0" aria-label="Ahead and astern" aria-orientation="vertical" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Stopped" aria-describedby="sticks-said">
+          <span class="knob"></span><span class="stick-label" aria-hidden="true">Ahead</span>
+        </div>
+        <div class="middle">
+          <button class="btn" type="button" id="ring-btn">Ring</button>
+        </div>
+        <div class="stick steer" id="steer-stick" data-xr-panel="skip" role="slider" tabindex="0" aria-label="Rudder" aria-orientation="horizontal" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Amidships" aria-describedby="sticks-said">
+          <span class="knob"></span><span class="stick-label" aria-hidden="true">Rudder</span>
+        </div>
+      </div>
+      <p class="said" id="sticks-said" data-xr-panel="skip">Hold an arrow key: up and down go ahead and astern, left and right turn the rudder. Let go and it comes back to the middle.</p>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Quaylight</h1>
+      <p class="start-lede">Put a small city built on water on your table or your floor: canals, some 270 houses, a bell tower, people and boats going about their day. Raise its bridges to let the ships through, take the helm of any boat with two sticks, turn day into night, and let the high water in.</p>
+      <canvas class="start-city" id="start-city" width="880" height="660" role="img" aria-label="Quaylight: a small city of tiled roofs on an S of canals, with a bell tower, a domed church and two bridges that rise"></canvas>
+      <p class="start-building" id="start-building" role="status">Drawing the chart of the canals</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=651beb8f8c" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords,
+    } from './assets/quar-demo.js?v=651beb8f8c';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=651beb8f8c';
+    import { QuayCity, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-quaylight.js?v=651beb8f8c';
+    import { City, Ledger, clockWords } from './assets/quar-quaylight-life.js?v=651beb8f8c';
+    import { CITY, SQUARES, makePlan } from './assets/quar-quaylight-plan.js?v=651beb8f8c';
+    import { CitySounds } from './assets/quar-quaylight-sounds.js?v=651beb8f8c';
+
+    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
+    const ASSUMED_FLOOR = 1.2;
+    /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
+    const PHONE_HEIGHT = 1.4;
+    /** The city's plan is drawn from this number: every canal, bridge and house in its place. */
+    const PLAN_SEED = 7;
+    /** As small and as large as it may be made, against its real size. */
+    const LEAST = 0.35;
+    const MOST = 2;
+    const SIZE_STEP = 1.2;
+    /** The hour it opens at: late afternoon, dusk about a minute away. */
+    const FIRST_HOUR = 16.5;
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep some of the table or a rug in view.',
+      lookBack: 'Point the camera back at the city.',
+    };
+    /** How long a piece of news stays over the hint. */
+    const NEWS_MS = 3400;
+    /** The frames after placing that say whether this phone draws it quickly enough. */
+    const JUDGE_FROM_S = 0.8;
+    const JUDGE_TO_S = 3.8;
+    const SLOW_FRAME_MS = 45;
+    const DETAIL_KEY = 'quar-quaylight-detail';
+    /** A pinch held longer than this steers towards where you look; a quicker one is a press. */
+    const QUICK_PINCH_MS = 300;
+
+    const params = new URLSearchParams(location.search);
+    const askedSeed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : null;
+    const asked = params.get('detail');
+    let kept = null;
+    try {
+      kept = window.localStorage.getItem(DETAIL_KEY);
+    } catch {
+      kept = null;
+    }
+    let detail = asked === 'lite' || asked === 'full' ? asked : kept === 'lite' ? 'lite' : 'full';
+
+    let THREE, session, camera, renderer, scene, quay, city, plan, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth;
+    const sounds = new CitySounds();
+    const ledger = new Ledger((() => { try { return window.localStorage; } catch { return null; } })());
+    let hit = null;             // where the city would go: { position, turn, size, distance }
+    let assumed = false;
+    let share = 1;              // its size against its real size, as chosen
+    let placed = false;
+    let fromGuess = false;
+    let fitted = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let news = null;            // { words, until }
+    let paused = false;
+    let judging = null;
+    let ran = null;             // the errand last done, for its card
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** How large the city is drawn: its real size where sizes are known, else by how far the ground looks. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return share;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE)) * share;
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      return turned(towards.normalize());
+    }
+
+    function turned(front) {
+      const right = new THREE.Vector3().crossVectors(up, front);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, front));
+    }
+
+    /**
+     * On a table whose edge the browser knows: squared up with it, moved in
+     * from its edge and made as large as fits, up to the size chosen. (The
+     * engine's outlines end where it stopped seeing points, not at the edge.)
+     * Null where there is no such table.
+     */
+    function onTheTable(landing) {
+      if (session.backend === 'engine' || !landing.surface) return null;
+      const surface = session.surfaces.find((one) => one.id === landing.surface);
+      if (!surface || surface.upright || surface.floor || (surface.label && surface.label === 'floor')) return null;
+      const edge = [];
+      for (let i = 0; i + 2 < surface.outline.length; i += 3) edge.push([surface.outline[i], surface.outline[i + 2]]);
+      if (edge.length < 3) return null;
+      const inside = (x, z) => {
+        let is = false;
+        for (let i = 0, j = edge.length - 1; i < edge.length; j = i, i += 1) {
+          const [ax, az] = edge[i];
+          const [bx, bz] = edge[j];
+          if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) is = !is;
+        }
+        return is;
+      };
+      const at = new THREE.Vector3().fromArray(landing.position);
+      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(facing(at));
+      let way = Math.atan2(front.x, front.z);
+      // Along its longest edge, by the quarter turn nearest to facing the phone.
+      let long = 0;
+      let along = 0;
+      let around = 0;
+      edge.forEach(([ax, az], i) => {
+        const [bx, bz] = edge[(i + 1) % edge.length];
+        const l = Math.hypot(bx - ax, bz - az);
+        around += l;
+        if (l > long) { long = l; along = Math.atan2(bx - ax, bz - az); }
+      });
+      if (long > around * 0.2) way = along + Math.round((way - along) / (Math.PI / 2)) * (Math.PI / 2);
+      const [s, c] = [Math.sin(way), Math.cos(way)];
+      const fits = (x, z, size) => [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].every(([u, v]) => {
+        const [a, b] = [u * CITY.x * size, v * CITY.z * size];
+        return inside(x + a * c + b * s, z - a * s + b * c);
+      });
+      const largest = (x, z) => {
+        if (fits(x, z, share)) return share;
+        let [low, high] = [0, share];
+        for (let k = 0; k < 9; k += 1) { const middle = (low + high) / 2; if (fits(x, z, middle)) low = middle; else high = middle; }
+        return low;
+      };
+      const spots = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => { const x = at.x + (surface.centre[0] - at.x) * t; const z = at.z + (surface.centre[2] - at.z) * t; return { x, z, size: largest(x, z) }; });
+      const best = Math.max(...spots.map((spot) => spot.size));
+      if (best < LEAST) return null;
+      const spot = spots.find((one) => one.size >= best * 0.96);
+      return { position: new THREE.Vector3(spot.x, at.y, spot.z), turn: turned(new THREE.Vector3(s, 0, c)), size: spot.size };
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      fitted = false;
+      if (ground) {
+        const table = onTheTable(ground);
+        const position = new THREE.Vector3().fromArray(ground.position);
+        hit = table ? { ...table, distance: ground.distance } : { position, turn: facing(position), size: sizeFor(ground.distance), distance: ground.distance };
+        fitted = Boolean(table);
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        const distance = at ? at.distanceTo(raycaster.ray.origin) : Infinity;
+        if (distance < 8) {
+          hit = { position: at, turn: facing(at), size: sizeFor(distance), distance };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', landing ? 'A wall' : 'Nothing level yet');
+      }
+      if (hit) {
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * hit.size);
+        reticle.quaternion.copy(hit.turn);
+        reticle.scale.setScalar(hit.size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    /** The city put where the outline is, held there. */
+    function place() {
+      if (placed || !canPlace()) return false;
+      const { root } = quay;
+      root.position.copy(hit.position);
+      root.quaternion.copy(hit.turn);
+      root.scale.setScalar(hit.size);
+      root.updateMatrixWorld(true);
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      sounds.wake();
+      sounds.play('placed', 0.7);
+      say('The city stands. Tap a boat to take its helm, or a bridge to raise it.');
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(quay.root);
+      quay.root.position.copy(ground.position);
+      quay.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      ran = null;
+      if (guesses) guesses.clear();
+      if (quay) {
+        city.leaveHelm();
+        city.take();
+        growth.stop(quay.root);
+        session.release(quay.root);
+        quay.root.visible = false;
+        quay.dusk.visible = false;
+      }
+      sounds.quiet();
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    /** Larger or smaller: before it stands the outline changes, afterwards the city itself. */
+    function resize(ratio) {
+      const next = Math.min(MOST, Math.max(LEAST, share * ratio));
+      // Real size is stopped at on the way past it.
+      share = (share - 1) * (next - 1) < -1e-9 ? 1 : next;
+      say(`${Math.round(share * 100)}% of its real size.`);
+      showWords();
+    }
+
+    // ---------------------------------------------------------------- the helm
+
+    const headset = () => session.can.worldSpace;
+
+    function takeHelm(id) {
+      if (!placed || !city.takeHelm(id)) return false;
+      ran = null;
+      sounds.wake();
+      const boat = city.helm;
+      tell(`You have the helm of ${boat.name}, a ${boat.boat}.`);
+      showControls();
+      showWords();
+      return true;
+    }
+
+    /** Without a boat pointed at: the one nearest the middle of the view that is not too large for most canals. */
+    function takeAnyHelm() {
+      const middle = city.groundAlong(...quay.lineInCity(...sightOf(session.lineOfSight(0.5, 0.5)))) ?? [0, 0];
+      const boats = city.boats.filter((boat) => boat.state !== 'gone' && Math.abs(boat.x) < CITY.x && Math.abs(boat.z) < CITY.z);
+      const off = (boat) => Math.hypot(boat.x - middle[0], boat.z - middle[1]) + (boat.kind === 'taxi' ? 0 : boat.kind === 'gondola' || boat.kind === 'barge' ? 0.12 : 0.4);
+      boats.sort((a, b) => off(a) - off(b));
+      return boats.length > 0 && takeHelm(boats[0].id);
+    }
+
+    function leaveHelm() {
+      if (!city.leaveHelm()) return;
+      ran = null;
+      for (const stick of Object.values(wired)) stick.set(0);
+      showControls();
+      showWords();
+      $('helm-btn').focus({ preventScroll: true });
+    }
+
+    function takeErrand() {
+      if (!city.helm) return;
+      ran = null;
+      if (!city.newJob()) tell('There is nothing to fetch that this boat can reach from here. Sail on and ask again.');
+      showControls();
+    }
+
+    function ring() {
+      if (!city.helm) return;
+      sounds.wake();
+      const bridge = city.ringAhead();
+      if (bridge) {
+        if (bridge.state === 'down' || bridge.state === 'lowering') tell(`${nameOf(bridge)} is rising for you.`);
+        sounds.play('ding', 0.8);
+      } else {
+        sounds.play('horn', 0.6);
+        tell('No bridge that rises is near. Sail closer and ring again.');
+      }
+    }
+
+    const nameOf = (bridge) => bridge.name.replace(/^the /, 'The ');
+
+    // ---------------------------------------------------------------- the sticks
+
+    const sticks = { throttle: 0, rudder: 0 };
+    const keys = { throttle: 0, rudder: 0, held: new Set() };
+    let gamepad = { throttle: 0, rudder: 0 };
+    let gripHeld = false;
+    /** When the pinch held now began (a headset aimed by looking), or null. */
+    let pinchSince = null;
+
+    function steering() {
+      const from = [sticks, keys, gamepad];
+      return ['throttle', 'rudder'].map((name) => from.map((one) => one[name]).find((v) => Math.abs(v) > 0.02) ?? 0);
+    }
+
+    /** A stick: the knob follows the thumb along its one direction and springs back when let go. Each follows its own finger. */
+    function wireStick(el, axis, into, words) {
+      const knob = el.querySelector('.knob');
+      let finger = null;
+      const travel = () => (axis === 'y' ? el.clientHeight : el.clientWidth) / 2 - 26;
+      const set = (raw) => {
+        const value = Math.max(-1, Math.min(1, raw));
+        into(value);
+        const px = value * travel();
+        knob.style.setProperty(axis === 'y' ? '--y' : '--x', `${axis === 'y' ? -px : px}px`);
+        el.setAttribute('aria-valuenow', String(Math.round(value * 100)));
+        el.setAttribute('aria-valuetext', Math.abs(value) < 0.05 ? words[0] : `${words[value > 0 ? 1 : 2]}, ${Math.round(Math.abs(value) * 100)}%`);
+      };
+      const follow = (event) => {
+        const box = el.getBoundingClientRect();
+        set(axis === 'y' ? (box.top + box.height / 2 - event.clientY) / travel() : (event.clientX - box.left - box.width / 2) / travel());
+      };
+      el.addEventListener('pointerdown', (event) => {
+        if (finger !== null) return;
+        finger = event.pointerId;
+        el.setPointerCapture?.(event.pointerId);
+        el.classList.add('held');
+        sounds.wake();
+        follow(event);
+        event.preventDefault();
+      });
+      el.addEventListener('pointermove', (event) => { if (event.pointerId === finger) follow(event); });
+      const letGo = (event) => {
+        if (event.pointerId !== finger) return;
+        finger = null;
+        el.classList.remove('held');
+        set(0);
+      };
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(name, letGo);
+      // Focused, the arrow keys hold it over, as a thumb would.
+      const along = axis === 'y' ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
+      const key = (value) => (event) => {
+        if (!(event.key in along)) return;
+        set(value ? along[event.key] : 0);
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      el.addEventListener('keydown', key(true));
+      el.addEventListener('keyup', key(false));
+      el.addEventListener('blur', () => set(0));
+      return { set };
+    }
+
+    const wired = {
+      go: wireStick($('go-stick'), 'y', (v) => { sticks.throttle = v; }, ['Stopped', 'Ahead', 'Astern']),
+      steer: wireStick($('steer-stick'), 'x', (v) => { sticks.rudder = v; }, ['Amidships', 'Right', 'Left']),
+    };
+
+    /** The keyboard steers while you have a helm; it is taken before the made-up room walks with it. */
+    const KEYS = {
+      ArrowUp: 'ahead', KeyW: 'ahead', ArrowDown: 'astern', KeyS: 'astern',
+      ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+      Space: 'ring', Enter: 'errand', NumpadEnter: 'errand', Escape: 'leave',
+    };
+
+    function keyboard(event, down) {
+      if (!placed || !session?.running || !city.helm) return;
+      const what = KEYS[event.code];
+      if (!what || event.metaKey || event.ctrlKey || event.altKey) return;
+      const { target } = event;
+      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')) return;
+      // Space and Enter on a button press it, as ever.
+      if ((what === 'ring' || what === 'errand') && target?.closest?.('button, a, [role="switch"]')) return;
+      if (target?.closest?.('.stick') && what !== 'ring' && what !== 'leave') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (down) sounds.wake();
+      if (what === 'ring' || what === 'errand' || what === 'leave') {
+        if (down && !event.repeat) ({ ring, errand: takeErrand, leave: leaveHelm })[what]();
+        return;
+      }
+      if (down) keys.held.add(what);
+      else keys.held.delete(what);
+      keys.throttle = (keys.held.has('ahead') ? 1 : 0) - (keys.held.has('astern') ? 1 : 0);
+      keys.rudder = (keys.held.has('right') ? 1 : 0) - (keys.held.has('left') ? 1 : 0);
+    }
+
+    window.addEventListener('keydown', (event) => keyboard(event, true), true);
+    window.addEventListener('keyup', (event) => keyboard(event, false), true);
+    window.addEventListener('blur', () => { keys.held.clear(); keys.throttle = 0; keys.rudder = 0; });
+
+    /** A headset's thumbsticks, as the two sticks; a grip rings. Aimed by looking, a pinch held steers towards where you look. */
+    function readGamepads() {
+      gamepad = { throttle: 0, rudder: 0 };
+      const ray = session.pointer();
+      if (ray?.transient) {
+        pinchSince ??= performance.now();
+        const boat = city.helm;
+        const at = boat && performance.now() - pinchSince > QUICK_PINCH_MS ? city.groundAlong(...quay.lineInCity(...sightOf(ray))) : null;
+        if (at) {
+          const [dx, dz] = [at[0] - boat.x, at[1] - boat.z];
+          const apart = Math.hypot(dx, dz);
+          if (apart > boat.long * 0.6) {
+            const turn = Math.atan2(dx, dz) - boat.way;
+            gamepad.rudder = Math.max(-1, Math.min(1, -Math.atan2(Math.sin(turn), Math.cos(turn)) * 1.8));
+            gamepad.throttle = Math.min(1, 0.35 + apart / 0.25);
+          }
+        }
+      } else {
+        pinchSince = null;
+      }
+      const xr = renderer.xr.getSession?.();
+      let grip = false;
+      for (const source of xr?.inputSources ?? []) {
+        const pad = source.gamepad;
+        if (!pad || pad.mapping !== 'xr-standard') continue;
+        const dead = (v) => (Math.abs(v ?? 0) < 0.12 ? 0 : v);
+        if (source.handedness === 'left') gamepad.throttle = dead(-pad.axes[3]);
+        else gamepad.rudder = dead(pad.axes[2]);
+        if (pad.buttons[1]?.pressed) grip = true;
+      }
+      if (grip && !gripHeld && city.helm) ring();
+      gripHeld = grip;
+    }
+
+    // ---------------------------------------------------------------- presses
+
+    const sightOf = (sight) => [[...sight.origin], [...sight.direction]];
+
+    /** A press along a line of sight: a boat's helm, a bridge, or the pigeons. */
+    function tapAlong(sight) {
+      if (!placed || !sight) return null;
+      sounds.wake();
+      const [origin, direction] = quay.lineInCity(...sightOf(sight));
+      const boat = city.boatAlong(origin, direction);
+      const bridge = city.bridgeAlong(origin, direction);
+      if (boat && (boat.off < 0.002 || !bridge)) {
+        if (boat.boat === city.helm) {
+          city.say('horn', { id: boat.boat.id });
+          return 'horn';
+        }
+        // At a helm, only a boat plainly pressed takes you off it.
+        if (!city.helm || boat.off < 0.003) return takeHelm(boat.boat.id) ? 'boat' : null;
+      }
+      if (bridge) {
+        city.toggle(bridge.bridge);
+        return 'bridge';
+      }
+      const ground = city.groundAlong(origin, direction);
+      if (ground && city.scare(ground[0], ground[1], 0.07)) return 'pigeons';
+      if (!city.helm) tell(headset() ? 'Point at a boat to take its helm, or at a bridge to raise it.' : 'Tap a boat to take its helm, or a bridge to raise it.');
+      return null;
+    }
+
+    function wireTaps() {
+      const { stage } = session;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary) return;
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY };
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (!session.running || !isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
+        if (!placed) {
+          if (session.backend === 'engine' || session.backend === 'preview') place();
+          return;
+        }
+        const rect = stage.getBoundingClientRect();
+        tapAlong(session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height));
+      }, true);
+      stage.addEventListener('pointercancel', () => { press = null; }, true);
+    }
+
+    // ---------------------------------------------------------------- what the city says
+
+    function say(words) { setText('said', words); }
+
+    function tell(words) {
+      news = { words, until: performance.now() + NEWS_MS };
+      say(words);
+    }
+
+    /** Where a place in the city stands across the view: -1 at its left edge, 1 at its right. */
+    function panOf(x, z) {
+      return Math.max(-1, Math.min(1, quay.toWorld([x, CITY.quay, z]).project(camera).x));
+    }
+
+    function hear(events) {
+      quay.hear(events);
+      for (const event of events) {
+        const boat = event.id ? city.boats.find((one) => one.id === event.id) : null;
+        const pan = boat ? panOf(boat.x, boat.z) : 0;
+        switch (event.kind) {
+          case 'bell': sounds.play('bell', 0.6, panOf(...SQUARES[0].at)); break;
+          case 'flutter': sounds.play('flutter', Math.min(0.8, 0.2 + event.count * 0.05), panOf(...SQUARES[0].at)); break;
+          case 'bridge': {
+            const bridge = city.bridge(event.id);
+            const side = panOf(bridge.x, bridge.z);
+            if (event.state === 'up' || event.state === 'down') sounds.play('clunk', 0.6, side);
+            if (event.state === 'bell' && bridge.kept) tell(`The bell rings: ${bridge.name.replace(/^The /, 'the ')} is rising.`);
+            break;
+          }
+          case 'siren':
+            sounds.play('siren', 0.8);
+            tell('The siren: high water is coming. The walkways are going out.');
+            break;
+          case 'ebb':
+            sounds.play('ebb', 0.7);
+            tell('The water is going down again.');
+            break;
+          case 'moor': sounds.play('moor', 0.3, pan); break;
+          case 'horn': sounds.play('horn', 0.5, pan); break;
+          case 'bump': if (event.yours || event.hard > 0.3) sounds.play('bump', event.yours ? 0.35 + 0.6 * event.hard : 0.25, pan); break;
+          case 'oar': sounds.play('oar', 0.5, pan); break;
+          case 'wedged': tell(event.ahead ? 'Held fast between the walls. Go astern a little and turn the rudder.' : 'Held fast. Go ahead a little and turn the rudder.'); break;
+          case 'helm': case 'left': case 'job': sounds.play(event.kind, 0.7); break;
+          case 'loaded':
+            sounds.play('loaded', 0.8);
+            say(`On board: ${event.load}. Now to ${city.job.to.name}.`);
+            break;
+          case 'done': {
+            sounds.play('done', 0.9, 0, event.stars);
+            ledger.note(event.stars);
+            ran = { ...city.job };
+            say(`${capital(ran.load)} brought to ${ran.to.name}: ${starWords(ran.stars)}. ${howItWent(ran)}`);
+            showControls();
+            break;
+          }
+          default: break;
+        }
+      }
+    }
+
+    const capital = (words) => words[0].toUpperCase() + words.slice(1);
+    const starWords = (stars) => `${stars} of 3 stars`;
+    const bumpWords = (bumps) => (bumps === 0 ? 'No bumps' : bumps === 1 ? 'One bump' : `${bumps} bumps`);
+    const howItWent = ({ bumps, seconds, par }) => `${bumpWords(bumps)}, ${Math.round(seconds)} s (good time: ${par} s).`;
+
+    // ---------------------------------------------------------------- the hint and the words
+
+    function playHint() {
+      const now = performance.now();
+      if (news && now < news.until) return news.words;
+      const { helm, job } = city;
+      if (!helm) {
+        if (aimedByLooking(session)) return 'Look at a boat and pinch to take its helm, or at a bridge to raise it.';
+        if (headset()) return 'Pull a trigger on a boat to take its helm, or on a bridge to raise it.';
+        return 'Tap a boat to take its helm, or a bridge to raise it.';
+      }
+      const low = city.tooTall();
+      if (low?.rises && low.lift < 0.9) return low.state === 'down' ? `${nameOf(low)} is too low for this boat. Ring, and it rises.` : `${nameOf(low)} is on its way up. Wait for it.`;
+      if (low && !low.rises) return `${nameOf(low)} is too low for this boat${city.tide > 0.3 ? ' with the water so high' : ''}. Go another way.`;
+      if (job && job.state === 'fetch') return `Fetch ${job.load} at ${job.from.name}: follow the arrows and stop in the ring.`;
+      if (job && job.state === 'carry') return `Bring ${job.load} to ${job.to.name}, gently.`;
+      if (aimedByLooking(session)) return 'Hold a pinch to sail towards where you look.';
+      if (headset()) return 'The left thumbstick goes, the right one steers. A grip rings for a bridge.';
+      return 'The left stick goes ahead, the right one steers. Sail where you like, or take an errand.';
+    }
+
+    function showTheHint() {
+      const words = headset() ? {} : COACHING_WORDS;
+      coaching.options = placed ? { depth: false, words } : { surfaces: 'level', metres: true, words };
+      const how = aimedByLooking(session) ? 'Pinch to put the city where the outline is.' : headset() ? 'Pull a trigger to put the city where the outline is.' : 'Put the city where the outline is.';
+      showHint(coaching.update(), placed ? { aim: guesses.hint('city') || playHint() } : {
+        aim: !hit ? (headset() ? 'Point a controller at a table or the floor.' : 'Point the camera at a table or the floor.')
+          : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+        otherwise: how,
+      });
+    }
+
+    function showControls() {
+      const helm = Boolean(placed && city?.helm);
+      const job = helm ? city.job : null;
+      $('place-row').hidden = placed;
+      $('hour-row').hidden = !placed || helm;
+      $('city-row').hidden = !placed || helm;
+      $('helm-row').hidden = !helm;
+      $('transmitter').hidden = !helm;
+      $('actions').classList.toggle('at-helm', helm);
+      $('errand').hidden = !helm || !(job || ran);
+      setText('errand-btn', job && job.state !== 'done' ? 'Another errand' : ran ? 'Next errand' : 'Take an errand');
+      $('errand-btn').classList.toggle('btn-primary', !job || job.state === 'done');
+      $('stars').hidden = !ran;
+      if (ran) {
+        setText('stars', '★'.repeat(ran.stars) + '☆'.repeat(3 - ran.stars));
+        $('stars').setAttribute('aria-label', starWords(ran.stars));
+      }
+      showErrand();
+    }
+
+    function showErrand() {
+      const job = city?.helm ? city.job : null;
+      if (ran) {
+        setText('errand-what', `${capital(ran.load)} brought to ${ran.to.name}`);
+        setText('errand-how', howItWent(ran));
+      } else if (job) {
+        setText('errand-what', job.state === 'fetch' ? `${capital(job.load)} at ${job.from.name}` : `${capital(job.load)} to ${job.to.name}`);
+        setText('errand-how', job.state === 'fetch' ? '' : `${Math.round(job.seconds)} s of ${job.par} · ${bumpWords(job.bumps)}`);
+      }
+    }
+
+    function sizeWords() {
+      if (!placed) return share === 1 ? 'Not placed' : `Not placed, ${Math.round(share * 100)}% chosen`;
+      if (guesses.waits(quay.root)) return 'Guessed, until the floor under it is found';
+      const across = quay.root.scale.x * 2 * CITY.x;
+      if (sizedBy === 'metres') return `${heightWords(across)} across${fitted ? ', as large as fits the table' : ''}`;
+      if (sizedBy === 'height') return `${heightWords(across)} across, if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor`;
+      return 'Guessed, by how far away it looks';
+    }
+
+    function waterWords() {
+      if (city.tide > 0.98) return 'High: over the low squares';
+      if (city.tide > 0.02) return city.high ? 'Rising' : 'Going down';
+      return city.high ? 'Coming: the walkways are going out' : 'At its usual height';
+    }
+
+    function bridgeWords() {
+      const words = { down: 'down', bell: 'ringing', rising: 'rising', up: 'up', lowering: 'coming down' };
+      const both = city.bridges.filter((bridge) => bridge.rises);
+      return both[0].state === both[1].state ? `Both ${words[both[0].state]}` : both.map((bridge) => `${bridge.name}: ${words[bridge.state]}`).join(', ');
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('detail', detail === 'lite' ? 'Lighter: fewer pixels in the shadows and the mirror' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      setText('errands', ledger.runs ? `${ledger.runs} done, ${ledger.stars} of ${ledger.runs * 3} stars` : 'None yet');
+      if (!city) return;
+      setText('boat', placed && city.helm ? city.helm.name : 'None');
+      $('high-btn').setAttribute('aria-checked', String(city.high));
+      $('pass-btn').setAttribute('aria-checked', String(city.passing));
+      setText('pass-btn', city.passing ? 'Pause' : 'Play');
+      const boats = city.boats.filter((boat) => boat.state !== 'gone').length;
+      const out = city.people.filter((one) => one.out > 0.5).length;
+      setText('afloat', placed ? `${boats} boats` : 'None yet');
+      setText('people', placed ? `${out} people, ${city.birds.length} pigeons` : 'Nobody yet');
+      setText('water', waterWords());
+      setText('bridges', bridgeWords());
+    }
+
+    function showHour() {
+      const words = clockWords(city.hour);
+      if ($('hour').textContent === words) return;
+      setText('hour', words);
+      setText('hour-now', words);
+      if (document.activeElement !== $('hour-slider') || city.passing) $('hour-slider').value = String(city.hour);
+      $('hour-slider').setAttribute('aria-valuetext', words);
+    }
+
+    // ---------------------------------------------------------------- lighter drawing
+
+    function setDetail(next, keep) {
+      if (next === detail) return;
+      detail = next;
+      quay.setDetail(detail);
+      if (keep) {
+        try {
+          window.localStorage.setItem(DETAIL_KEY, detail);
+        } catch {
+          // Kept for this visit only.
+        }
+      }
+      showWords();
+    }
+
+    /** Between 0.8 and 3.8 s after placing it: a typical frame over 45 ms draws the city lighter from then on. */
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+
+      if (placed) {
+        judge(now);
+        readGamepads();
+        // Nothing moves while the city is out of its place or the tracking is lost.
+        paused = waitsFor(session, quay.root);
+        if (!paused) {
+          city.drive(...steering());
+          city.step(delta);
+        }
+        hear(city.take());
+        camera.updateMatrixWorld();
+        quay.update(paused ? 0 : delta, { camera, renderer, scene });
+        const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        sounds.update(paused ? 0 : delta, { open: !document.hidden && !paused, city, near: eye.distanceTo(quay.root.position) / quay.root.scale.x });
+        showHour();
+        if (city.helm) showErrand();
+      }
+
+      if (tracked) showTheHint();
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made as they play' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- building it, on the start screen
+
+    /** A step of the building said, and the browser given a moment to show it. */
+    const step = (words) => {
+      setText('start-building', words);
+      return new Promise((go) => { setTimeout(go, 40); });
+    };
+
+    const ready = prepareSession({ capture: true, far: 60, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+
+      await step('Drawing the chart of the canals');
+      plan = makePlan(PLAN_SEED);
+      drawChart($('start-city'), plan);
+      await step('People and boats are moving in');
+      city = new City(plan, { seed: askedSeed ?? (Date.now() % 2147483647) });
+      city.hour = FIRST_HOUR;
+      await step('Building the houses');
+      quay = new QuayCity(THREE, { plan, city, detail });
+      quay.root.visible = false;
+      quay.dusk.visible = false;
+      scene.add(quay.root, quay.world);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+
+      reticle = new THREE.Group();
+      solid = cityMark(THREE, plan);
+      dashed = cityMark(THREE, plan, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(quay.root) || session.scaleFrom === 'scene') return;
+        growth.to(quay.root, share);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // Where the page is not shown over the view (a headset, or a phone's
+      // AR without it): a select puts the city down, then presses along the
+      // controller's ray, a look, or the middle of the view.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) {
+          place();
+          return;
+        }
+        if (pinchSince !== null && performance.now() - pinchSince > QUICK_PINCH_MS) return;
+        tapAlong(session.pointer() || session.lineOfSight(0.5, 0.5));
+      });
+      wireTaps();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get city() { return city; },
+        get quay() { return quay; },
+        plan,
+        sounds,
+        ledger,
+        guesses,
+        place,
+        takeUp,
+        tapAlong,
+        takeHelm,
+        takeErrand,
+        ring,
+        resize,
+        setDetail: (next) => setDetail(next, false),
+        /** A place in the city in the world, as it stands now. */
+        cityPoint: (local) => quay.toWorld(local).toArray(),
+        quaylightNow: () => ({
+          placed,
+          ready: canPlace(),
+          sizedBy,
+          share,
+          fitted,
+          detail,
+          assumed,
+          ring: reticle.visible ? { at: reticle.position.toArray(), size: reticle.scale.x, turn: reticle.quaternion.toArray() } : null,
+          holds: placed && session.holds(quay.root),
+          located: placed && session.located(quay.root),
+          visible: quay.root.visible,
+          root: quay.root.position.toArray(),
+          rotation: quay.root.quaternion.toArray(),
+          scale: quay.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(quay.root) ? 'waiting' : 'set',
+          paused,
+          ran,
+          drawn: quay.state(),
+          city: city.state(),
+          sound: { on: sounds.on, ready: sounds.ready, loops: Object.keys(sounds.loops) },
+        }),
+      }));
+
+      // Everything the city draws made and compiled behind the start screen,
+      // so that putting it down does not stand the page still.
+      const warmUp = () => {
+        const shown = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          quay.warmUp(renderer, scene, camera);
+          // The outline as it is drawn: with the city and its sun hidden (its programs count the lights).
+          reticle.visible = true;
+          solid.visible = true;
+          dashed.visible = true;
+          quay.root.visible = false;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The city could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = shown;
+        }
+      };
+      await step('Lighting the lamps');
+      warmUp();
+      try {
+        quay.portrait($('start-city'), renderer, scene);
+      } catch (err) {
+        console.warn('The city could not be drawn on the start screen:', err);
+      }
+      setText('start-building', '');
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        quay.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      showControls();
+      showWords();
+      return prepared;
+    });
+    ready.catch(() => setText('start-building', ''));
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+    // The sounds woken by the Start tap, after the session's own start.
+    $('start-btn').addEventListener('click', () => sounds.wake());
+
+    $('place-btn').addEventListener('click', place);
+    $('smaller-btn').addEventListener('click', () => resize(1 / SIZE_STEP));
+    $('larger-btn').addEventListener('click', () => resize(SIZE_STEP));
+    $('helm-btn').addEventListener('click', () => {
+      if (takeAnyHelm()) $('errand-btn').focus({ preventScroll: true });
+    });
+    $('leave-btn').addEventListener('click', leaveHelm);
+    $('errand-btn').addEventListener('click', takeErrand);
+    $('ring-btn').addEventListener('click', ring);
+    $('high-btn').addEventListener('click', () => {
+      sounds.wake();
+      city.setHigh(!city.high);
+      showWords();
+    });
+    $('pass-btn').addEventListener('click', () => {
+      city.passing = !city.passing;
+      showWords();
+    });
+    $('hour-slider').addEventListener('input', () => {
+      city.setHour(Number($('hour-slider').value));
+      showHour();
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The city is taken up. Put it where the outline is.');
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      if (sounds.on) sounds.wake();
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+
+    // The controls' height, so that the photo and record buttons stand above them.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+  </script>
+</body>
+</html>

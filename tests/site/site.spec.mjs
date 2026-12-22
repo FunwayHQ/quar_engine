@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -6401,7 +6401,7 @@ test.describe('a car at its full size', () => {
     await expect(page.locator('#real-btn')).toBeHidden();
     await expect(page.locator('#adjust')).toBeVisible();
     await expect(page.locator('#openings')).toBeVisible();
-    await expect(page.locator('#hint')).toHaveText('Click a door, the bonnet or the boot to open it. Drag the car to move it; turn the wheel over it to size it.');
+    await expect(page.locator('#hint')).toHaveText('Click a door, the bonnet or the boot to open it. Drag the car to move it.');
     // Shrunk with Smaller, a quarter smaller at each press, to fit the room.
     for (let i = 0; i < 4; i += 1) await page.click('#smaller-btn');
     let now = await carNow(page);
@@ -13246,6 +13246,652 @@ test.describe('Hoverlea, a flying school', () => {
 });
 
 /**
+ * Quaylight, a small canal city on a table (`docs/quaylight.html`; its plan
+ * in `quar-quaylight-plan.js`, what happens in it in
+ * `quar-quaylight-life.js`, the drawing in `quar-quaylight.js`):
+ * `quarDemo.quaylightNow()` gives where it stands and the city's state; the
+ * rules are checked in the page, where they run, by importing them.
+ */
+test.describe('Quaylight, a canal city', () => {
+  // One pixel per pixel: the processor draws the city four times over (its shadows, its mirror, itself).
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const cityNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.quaylightNow === 'function');
+    return page.evaluate(() => window.quarDemo.quaylightNow());
+  };
+  /** Looking at the made-up room's table, 75 cm above its floor, and down at open floor beside it. */
+  const AT_THE_TABLE = [[0, 0, -0.5], [0, -0.75, -1.6]];
+  const overTheCity = (root) => [[root[0], root[1] + 0.8, root[2] + 0.75], [root[0], root[1], root[2] + 0.03]];
+  /** A place of the city (its axes) on the page, in CSS pixels, and what lies there on the page. */
+  const onPage = (page, local) => page.evaluate((at) => {
+    const { quay, camera, session } = window.quarDemo;
+    const seen = quay.toWorld(at).project(camera);
+    const rect = session.stage.getBoundingClientRect();
+    const x = rect.left + ((seen.x + 1) / 2) * rect.width;
+    const y = rect.top + ((1 - seen.y) / 2) * rect.height;
+    const under = document.elementFromPoint(x, y);
+    return { x, y, clear: Boolean(under) && !under.closest('button, .readout, .hint, .actions, .dock, .details') };
+  }, local);
+  /** The city stood still while a test finds a boat and presses it, and let go on again. */
+  const holdStill = (page, still) => page.evaluate((on) => {
+    const { city } = window.quarDemo;
+    if (on) city.step = () => {};
+    else delete city.step;
+  }, still);
+
+  test('the rules in the page: every island joined, boats kept to the water, bridges cleared before they rise and up for whoever is too tall, the night\'s lift, the tower\'s bell, high water over the walkways, errands and their stars', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const { makePlan, CITY } = await import('./assets/quar-quaylight-plan.js');
+      const { City, Ledger, clockWords, darkAt, starsFor } = await import('./assets/quar-quaylight-life.js');
+      const plan = makePlan(7);
+      const again = makePlan(7);
+      const corners = (house) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
+        const [c, s] = [Math.cos(house.turn), Math.sin(house.turn)];
+        const [a, b] = [(u * house.w) / 2, (v * house.d) / 2];
+        return [house.x + a * c + b * s, house.z - a * s + b * c];
+      });
+      const out = {
+        houses: plan.houses.length,
+        same: JSON.stringify(plan.houses.map(({ x, z, h }) => [x, z, h])) === JSON.stringify(again.houses.map(({ x, z, h }) => [x, z, h])),
+        inTheWater: plan.houses.filter((house) => corners(house).some(([x, z]) => plan.shore.at(x, z) < 0)).length,
+        crossings: plan.bridges.map((bridge, k) => plan.walks.kind.reduce((n, kind) => n + (kind === k + 2 ? 1 : 0), 0)),
+        stages: plan.stages.length,
+      };
+
+      // Two and a half minutes by themselves.
+      const run = (city, seconds, each) => {
+        const news = [];
+        for (let k = 0; k < seconds * 30; k += 1) {
+          city.step(1 / 30);
+          news.push(...city.take());
+          if (each) each(city, k);
+        }
+        return news;
+      };
+      const city = new City(plan, { seed: 3 });
+      let aground = -1;
+      let wave = 0;
+      let struck = 0;
+      let onRising = 0;
+      const lifted = new Set();
+      const passed = new Set();
+      const before = {};
+      const news = run(city, 150, () => {
+        for (const boat of city.boats) {
+          if (boat.state === 'gone' || Math.abs(boat.x) > CITY.x || Math.abs(boat.z) > CITY.z) continue;
+          aground = Math.max(aground, plan.shore.at(boat.x, boat.z) + boat.beam / 2);
+          for (const bridge of city.bridges) {
+            if (!bridge.rises || boat.tall < bridge.clear) continue;
+            if (!city.nearBridge(boat, bridge, -0.004)) continue;
+            if (bridge.lift < 0.9) struck += 1;
+            else passed.add(`${boat.kind} ${bridge.id}`);
+          }
+        }
+        for (const bridge of city.bridges) {
+          if (bridge.state === 'rising' && before[bridge.id] === 'bell' && bridge.on > 0) onRising += 1;
+          if (bridge.state === 'up') lifted.add(bridge.id);
+          before[bridge.id] = bridge.state;
+        }
+        wave = Math.max(wave, Math.abs(city.canals.heightAt(0.1, -0.05)));
+      });
+      out.life = { aground, wave, struck, onRising, lifted: [...lifted].sort(), passed: [...passed].length, kinds: [...new Set(news.map((one) => one.kind))].sort() };
+
+      // The same city from the same seed; another from another.
+      const [a, b, c] = [5, 5, 6].map((seed) => { const one = new City(plan, { seed }); run(one, 12); return JSON.stringify(one.state()); });
+      out.alike = [a === b, a === c];
+
+      // Midnight: both bridges stand open until four, twelve strokes; one stroke for another hour.
+      const night = new City(plan, { seed: 2, people: 20, pigeons: 6 });
+      night.passing = false;
+      night.setHour(23.9);
+      run(night, 3);
+      night.setHour(24.1);
+      out.midnight = { bells: run(night, 16).filter((one) => one.kind === 'bell').length, up: night.bridges.filter((bridge) => bridge.rises).map((bridge) => bridge.lift) };
+      night.setHour(28.2);
+      out.after = { bells: run(night, 14).filter((one) => one.kind === 'bell').length, up: night.bridges.filter((bridge) => bridge.rises).map((bridge) => bridge.lift) };
+
+      // High water: the siren, the walkways out, then the water; nobody stands deep in it; then it goes.
+      const flood = new City(plan, { seed: 4, people: 60 });
+      const low = flood.waterY;
+      flood.setHigh(true);
+      let first = null;
+      const heard = run(flood, 24, (one) => { if (first === null && one.tide > 0) first = one.walkways; });
+      out.flood = { heard: heard.filter((one) => one.kind === 'siren').length, first, rise: flood.waterY - low, tide: flood.tide };
+      flood.setHigh(false);
+      out.ebb = { heard: run(flood, 24).filter((one) => one.kind === 'ebb').length, tide: flood.tide, walkways: flood.walkways };
+
+      // An errand with a simple pilot at the helm: along the guide, slower for turns and near the stage.
+      const kept = new Map();
+      const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+      const wrap = (v) => Math.atan2(Math.sin(v), Math.cos(v));
+      const errand = (id, seed, seconds) => {
+        const one = new City(plan, { seed, people: 20, pigeons: 4 });
+        for (let k = 0; k < 1500 && one.boats.find((boat) => boat.id === id).state === 'gone'; k += 1) one.step(1 / 30);
+        one.takeHelm(id);
+        const job = one.newJob();
+        const boat = one.helm;
+        const heardThen = [];
+        let onBoard = null;
+        for (let t = 0; t < seconds && job.state !== 'done'; t += 1 / 30) {
+          const stage = job.state === 'fetch' ? job.from : job.to;
+          const [bx, bz] = stage.berth(boat.beam, boat.long);
+          const left = Math.hypot(boat.x - bx, boat.z - bz);
+          const to = one.guide(4, 0.008)[1] ?? { x: bx, z: bz };
+          const off = wrap(Math.atan2(to.x - boat.x, to.z - boat.z) - boat.way);
+          let want = boat.top * 0.75 * (1 - 0.7 * Math.min(1, Math.abs(off) / 1.2));
+          if (left < 0.09) want = Math.min(want, 0.004 + left * 0.35);
+          if (left < 0.014) want = 0;
+          const bridge = one.tooTall();
+          if (bridge?.rises && bridge.lift < 0.95) {
+            one.ringAhead();
+            if (Math.hypot(boat.x - bridge.x, boat.z - bridge.z) - boat.long / 2 < 0.035) want = 0;
+          }
+          one.drive((want - boat.v) * 45 + want / boat.top, -off * 2.2);
+          one.step(1 / 30);
+          heardThen.push(...one.take());
+          if (job.state === 'carry' && !onBoard) onBoard = boat.load;
+        }
+        return { state: job.state, stars: job.stars, load: job.load, onBoard, after: boat.load, bumps: job.bumps, seconds: job.seconds, par: job.par, kinds: heardThen.filter((n) => ['helm', 'job', 'loaded', 'done'].includes(n.kind)).map((n) => n.kind) };
+      };
+      out.errands = [errand('lucciola', 2, 90), errand('civetta', 3, 120), errand('line', 1, 120)];
+      const ledger = new Ledger(storage);
+      for (const { stars } of out.errands) ledger.note(stars);
+      const read = new Ledger(storage);
+      kept.set('quar-quaylight-log', '{"version":1,"runs":-3,"stars":"x"');
+      out.ledger = { runs: read.runs, stars: read.stars, spoilt: new Ledger(storage).runs, closed: new Ledger({ getItem() { throw new Error('closed'); }, setItem() { throw new Error('closed'); } }).runs };
+      out.stars = [starsFor({ bumps: 0, seconds: 10, par: 12 }), starsFor({ bumps: 1, seconds: 10, par: 12 }), starsFor({ bumps: 2, seconds: 20, par: 12 })];
+
+      // The ship held by a bridge that is down, and through it once it is rung for.
+      const ship = new City(plan, { seed: 1, people: 0, pigeons: 0 });
+      const palace = ship.bridge('palace');
+      const white = ship.boats.find((boat) => boat.kind === 'ship');
+      Object.assign(white, { state: 'moored', x: palace.x - Math.sin(palace.way) * 0.13, z: palace.z - Math.cos(palace.way) * 0.13, way: palace.way });
+      for (const boat of ship.boats) if (boat !== white) Object.assign(boat, { state: 'gone', wait: 1e9 });
+      ship.takeHelm(white.id);
+      const beyond = () => (white.x - palace.x) * Math.sin(palace.way) + (white.z - palace.z) * Math.cos(palace.way);
+      for (let k = 0; k < 9 * 30; k += 1) { ship.drive(0.6, 0); ship.step(1 / 30); }
+      out.held = { beyond: beyond(), too: ship.tooTall()?.id, bumps: ship.take().filter((one) => one.kind === 'bump' && one.by === 'bridge').length };
+      out.rung = ship.ringAhead()?.id;
+      for (let k = 0; k < 16 * 30; k += 1) {
+        const course = plan.courses.find((one) => one.id === 'grand');
+        // Along the canal's middle, once it is up.
+        let best = 0;
+        let far = Infinity;
+        for (let s = 0; s < course.long; s += 0.01) { const p = course.at(s); const d = Math.hypot(p.x - white.x, p.z - white.z); if (d < far) { far = d; best = s; } }
+        const to = course.at(Math.min(course.long, best + 0.07));
+        ship.drive(palace.lift > 0.95 || beyond() > -0.02 ? 0.9 : 0, -wrap(Math.atan2(to.x - white.x, to.z - white.z) - white.way) * 2);
+        ship.step(1 / 30);
+      }
+      out.through = beyond();
+      out.words = [clockWords(16.5), clockWords(25), clockWords(6)];
+      out.dark = [darkAt(12), darkAt(23)];
+      return out;
+    });
+    expect(result.houses).toBeGreaterThan(240);
+    expect(result.same).toBe(true);
+    expect(result.inTheWater).toBe(0);
+    expect(result.stages).toBe(12);
+    // Every bridge belongs to the ways people walk, which are all joined: no island is cut off.
+    expect(result.crossings).toHaveLength(11);
+    for (const cells of result.crossings) expect(cells).toBeGreaterThan(30);
+    expect(result.life.aground).toBeLessThan(0.0025);
+    expect(result.life.wave).toBeLessThan(0.004);
+    // No boat too tall was ever under a bridge that was not up, and nobody stood on one as it began to rise.
+    expect([result.life.struck, result.life.onRising]).toEqual([0, 0]);
+    expect(result.life.lifted).toEqual(['lamplighters', 'palace']);
+    expect(result.life.passed).toBeGreaterThan(0);
+    for (const kind of ['bell', 'bridge', 'moor']) expect(result.life.kinds).toContain(kind);
+    expect(result.alike).toEqual([true, false]);
+    expect(result.midnight).toEqual({ bells: 12, up: [1, 1] });
+    expect(result.after).toEqual({ bells: 1, up: [0, 0] });
+    expect(result.flood.heard).toBe(1);
+    expect(result.flood.first).toBeGreaterThan(0.9);
+    expect(result.flood.rise).toBeCloseTo(0.009, 4);
+    expect(result.ebb).toEqual({ heard: 1, tide: 0, walkways: 0 });
+    for (const one of result.errands) {
+      expect([one.state, one.onBoard, one.after]).toEqual(['done', one.load, null]);
+      expect(one.stars).toBe(1 + (one.bumps === 0 ? 1 : 0) + (one.seconds <= one.par ? 1 : 0));
+      expect(one.kinds).toEqual(['helm', 'job', 'loaded', 'done']);
+    }
+    expect(result.ledger).toEqual({ runs: 3, stars: result.errands.reduce((sum, one) => sum + one.stars, 0), spoilt: 0, closed: 0 });
+    expect(result.stars).toEqual([3, 2, 1]);
+    // Down, the bridge stops the ship short of it; rung for, it is sailed through.
+    expect(result.held.beyond).toBeLessThan(-0.05);
+    expect(result.held.too).toBe('palace');
+    expect(result.held.bumps).toBeGreaterThan(0);
+    expect(result.rung).toBe('palace');
+    expect(result.through).toBeGreaterThan(0.06);
+    expect(result.words).toEqual(['16:30', '01:00', '06:00']);
+    expect(result.dark[0]).toBe(0);
+    expect(result.dark[1]).toBe(1);
+  });
+
+  test('in the made-up room: as large as fits the table, squared up with it; a boat clicked and steered with a stick and the keys, a bridge rung for and one clicked, an errand; the hour, high water; held while walking; nothing compiled after the start; moved and made smaller', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/quaylight.html?tracking=preview&seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 90_000 });
+    // The start screen's picture is the city itself, drawn there.
+    const painted = await page.evaluate(() => {
+      const canvas = document.getElementById('start-city');
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let n = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 200) n += 1;
+      return n / (canvas.width * canvas.height);
+    });
+    expect(painted).toBeGreaterThan(0.2);
+    await expect(page.locator('#start-building')).toHaveText('');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+
+    // The wall ahead: nowhere to put it.
+    await expect(page.locator('#hint')).toHaveText('Point the camera at a table or the floor.', { timeout: 15_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    expect((await cityNow(page)).ring).toBeNull();
+
+    // The table is 1.2 by 0.8 m: the city goes to its middle at its real size, though the view lands to one side.
+    await setPreviewView(page, [0.2, 0, -0.5], [0.25, -0.75, -1.4]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(async () => (await cityNow(page)).fitted, { timeout: 15_000 }).toBe(true);
+    let now = await cityNow(page);
+    expect(now.ring.size).toBeGreaterThan(0.93);
+    expect(now.ring.size).toBeLessThanOrEqual(1);
+    expect(Math.abs(now.ring.at[1] + 0.748)).toBeLessThan(0.002);
+    // Its corners on the table, squared up with it.
+    const corners = await page.evaluate(() => {
+      const { THREE } = window.quarDemo;
+      const { ring } = window.quarDemo.quaylightNow();
+      const turn = new THREE.Quaternion(...ring.turn);
+      return [[-0.5, -0.4], [0.5, -0.4], [0.5, 0.4], [-0.5, 0.4]].map(([x, z]) => new THREE.Vector3(x, 0, z).multiplyScalar(ring.size).applyQuaternion(turn).add(new THREE.Vector3(...ring.at)).toArray());
+    });
+    for (const [x, , z] of corners) {
+      expect(Math.abs(x)).toBeLessThan(0.605);
+      expect(z).toBeLessThan(-1.195);
+      expect(z).toBeGreaterThan(-2.005);
+    }
+    expect(Math.min(Math.abs(corners[0][0] - corners[3][0]), Math.abs(corners[0][2] - corners[3][2]))).toBeLessThan(1e-3);
+    // Smaller, then back to its real size, stopped at on the way.
+    await page.click('#smaller-btn');
+    await expect.poll(async () => (await cityNow(page)).share).toBeCloseTo(1 / 1.2, 6);
+    await page.click('#larger-btn');
+    await expect.poll(async () => (await cityNow(page)).share).toBe(1);
+
+    await expect.poll(async () => (await cityNow(page)).fitted).toBe(true);
+    await page.click('#place-btn');
+    await expect(page.locator('#city-row')).toBeVisible();
+    const stood = await cityNow(page);
+    expect([stood.placed, stood.holds, stood.located, stood.visible, stood.sizedBy, stood.guess]).toEqual([true, true, true, true, 'metres', null]);
+    expect(Math.abs(stood.root[1] + 0.75)).toBeLessThan(0.002);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText(/^(9\d cm|1\.00 m) across, as large as fits the table$/);
+    await expect(page.locator('#afloat')).toHaveText(/^\d+ boats$/);
+    await page.click('.readout-more');
+    await setPreviewView(page, ...overTheCity(stood.root));
+    await expect(page.locator('#hint')).toHaveText('Tap a boat to take its helm, or a bridge to raise it.', { timeout: 15_000 });
+    await page.screenshot({ path: testInfo.outputPath('quaylight-preview.png') });
+
+    // The mirror is drawn, the water's plane at its usual height.
+    now = await cityNow(page);
+    expect(now.drawn.mirror).toBeGreaterThan(64);
+    expect(now.drawn.waterY).toBeCloseTo(0.044, 6);
+    expect(now.drawn.boats.length).toBeGreaterThan(2);
+
+    // A click on a bridge: its bell, then up it goes and stays; clicked again, down.
+    await holdStill(page, true);
+    const middle = await page.evaluate(() => { const { x, z } = window.quarDemo.city.bridge('lamplighters'); return [x, 0.064, z]; });
+    let at = await onPage(page, middle);
+    expect(at.clear).toBe(true);
+    await page.mouse.click(at.x, at.y);
+    await holdStill(page, false);
+    const bridge = async (id) => (await cityNow(page)).city.bridges.find((one) => one.id === id);
+    await expect.poll(async () => (await bridge('lamplighters')).state, { timeout: 15_000 }).toMatch(/bell|rising/);
+    await expect(page.locator('#said')).toHaveText("The bell rings: Lamplighters' Bridge is rising.");
+    await expect.poll(async () => (await bridge('lamplighters')).lift, { timeout: 60_000 }).toBe(1);
+    now = await cityNow(page);
+    expect(now.drawn.leaves.filter(({ id }) => id === 'lamplighters').every(({ turn }) => Math.abs(turn - 1.2) < 1e-6)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('quaylight-preview-bridge.png') });
+    await page.evaluate(() => window.quarDemo.city.toggle(window.quarDemo.city.bridge('lamplighters')));
+
+    // A click on a boat: its helm, the sticks and the bell.
+    await holdStill(page, true);
+    const boat = await page.evaluate(() => {
+      const { city, quay, camera, session } = window.quarDemo;
+      const rect = session.stage.getBoundingClientRect();
+      for (const one of city.boats) {
+        if (one.state === 'gone' || one.kind === 'ship' || Math.abs(one.x) > 0.45 || Math.abs(one.z) > 0.33) continue;
+        const seen = quay.toWorld([one.x, city.waterY + 0.004, one.z]).project(camera);
+        const x = rect.left + ((seen.x + 1) / 2) * rect.width;
+        const y = rect.top + ((1 - seen.y) / 2) * rect.height;
+        const under = document.elementFromPoint(x, y);
+        if (under && !under.closest('button, .readout, .hint, .actions, .dock')) return { id: one.id, name: one.name, kind: one.boat, x, y };
+      }
+      return null;
+    });
+    expect(boat).not.toBeNull();
+    await page.mouse.click(boat.x, boat.y);
+    await holdStill(page, false);
+    await expect(page.locator('#transmitter')).toBeVisible();
+    await expect(page.locator('#said')).toHaveText(`You have the helm of ${boat.name}, a ${boat.kind}.`);
+    await expect(page.locator('#boat')).toHaveText(boat.name);
+    expect((await cityNow(page)).city.helm).toBe(boat.id);
+    await expect.poll(async () => (await cityNow(page)).drawn.signs.ring).toBe(true);
+    // The left stick pushed up: ahead.
+    const stick = await page.locator('#go-stick').boundingBox();
+    const helmNow = async () => page.evaluate(() => { const { helm } = window.quarDemo.city; return { throttle: helm.throttle, rudder: helm.rudder, v: helm.v, x: helm.x, z: helm.z, way: helm.way }; });
+    await page.mouse.move(stick.x + stick.width / 2, stick.y + stick.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(stick.x + stick.width / 2, stick.y + 26, { steps: 4 });
+    await expect.poll(async () => (await helmNow()).throttle).toBe(1);
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', 'Ahead, 100%');
+    await expect.poll(async () => (await helmNow()).v, { timeout: 15_000 }).toBeGreaterThan(0.004);
+    await page.mouse.up();
+    await expect.poll(async () => (await helmNow()).throttle).toBe(0);
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', 'Stopped');
+    // The keys: they steer the boat and leave the room's view alone.
+    const eye = await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray());
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.down('KeyW');
+    await page.keyboard.down('KeyD');
+    await expect.poll(async () => { const { throttle, rudder } = await helmNow(); return [throttle, rudder]; }).toEqual([1, 1]);
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up('KeyW');
+    await expect.poll(async () => { const { throttle, rudder } = await helmNow(); return [throttle, rudder]; }).toEqual([0, 0]);
+    expect(apart(await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray()), eye)).toBeLessThan(1e-9);
+
+    // An errand: what to fetch and where, the way on the water, and its stars once it is done.
+    await page.click('#errand-btn');
+    await expect(page.locator('#errand')).toBeVisible();
+    now = await cityNow(page);
+    expect(now.city.job.state).toBe('fetch');
+    await expect.poll(async () => { const { signs } = (await cityNow(page)).drawn; return signs.pin && signs.way > 0; }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('quaylight-preview-helm.png') });
+    const alongside = (which) => page.evaluate((end) => {
+      const { city } = window.quarDemo;
+      const { helm, job } = city;
+      const stage = job[end];
+      [helm.x, helm.z] = stage.berth(helm.beam, helm.long);
+      Object.assign(helm, { way: stage.way, v: 0, slip: 0, spin: 0 });
+    }, which);
+    await alongside('from');
+    await expect.poll(async () => (await cityNow(page)).city.job.state, { timeout: 30_000 }).toBe('carry');
+    await expect(page.locator('#errand-how')).toHaveText(/^\d+ s of \d+ · No bumps$/);
+    await alongside('to');
+    await expect(page.locator('#stars')).toBeVisible({ timeout: 30_000 });
+    now = await cityNow(page);
+    expect(now.ran.stars).toBeGreaterThanOrEqual(1);
+    await expect(page.locator('#stars')).toHaveAttribute('aria-label', `${now.ran.stars} of 3 stars`);
+    expect(await page.evaluate(() => JSON.parse(window.localStorage.getItem('quar-quaylight-log')).runs)).toBe(1);
+    await expect(page.locator('#errand-btn')).toHaveText('Next errand');
+
+    // Rung for from the boat: the bridge near it rises.
+    await page.evaluate(() => {
+      const { city } = window.quarDemo;
+      const { helm } = city;
+      const bridge_ = city.bridge('palace');
+      Object.assign(helm, { x: bridge_.x - Math.sin(bridge_.way) * 0.1, z: bridge_.z - Math.cos(bridge_.way) * 0.1, way: bridge_.way, v: 0, slip: 0 });
+    });
+    await page.click('#ring-btn');
+    await expect.poll(async () => (await bridge('palace')).state, { timeout: 15_000 }).toMatch(/bell|rising|up/);
+    await page.click('#leave-btn');
+    await expect(page.locator('#city-row')).toBeVisible();
+    expect((await cityNow(page)).city.helm).toBeNull();
+
+    // The hour, from its slider, with the clock stopped: night, and the lamps lit.
+    await page.click('#pass-btn');
+    await expect(page.locator('#pass-btn')).toHaveText('Play');
+    await page.locator('#hour-slider').fill('22');
+    await expect(page.locator('#hour')).toHaveText('22:00');
+    await expect.poll(async () => (await cityNow(page)).drawn.dark).toBe(1);
+    await page.screenshot({ path: testInfo.outputPath('quaylight-preview-night.png') });
+    await page.locator('#hour-slider').fill('12');
+    // High water, from its switch.
+    await page.click('#high-btn');
+    await expect(page.locator('#high-btn')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#said')).toHaveText('The siren: high water is coming. The walkways are going out.');
+    await expect.poll(async () => (await cityNow(page)).city.tide, { timeout: 90_000 }).toBeGreaterThan(0.3);
+    expect((await cityNow(page)).drawn.walkways).toBe(true);
+
+    // Walking round it: it stays where it was put, and nothing has been compiled since the start screen.
+    await setPreviewView(page, [stood.root[0] - 1.3, 0, stood.root[2] + 0.5], stood.root);
+    await page.waitForTimeout(600);
+    now = await cityNow(page);
+    expect(apart(now.root, stood.root)).toBeLessThan(1e-6);
+    expect(now.located).toBe(true);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+
+    // Full detail and back, the sound off and on, under More.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    expect((await cityNow(page)).sound.on).toBe(false);
+    await page.click('#sound-btn');
+    expect((await cityNow(page)).sound.on).toBe(true);
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Full');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Lighter: fewer pixels in the shadows and the mirror');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-quaylight-detail'))).toBe('lite');
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('.readout-more');
+
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    now = await cityNow(page);
+    expect([now.placed, now.visible]).toEqual([false, false]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons and sticks on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing, placed, at the helm and on an errand', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    await page.goto('/quaylight.html?tracking=preview&seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 90_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, .stick') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions .stick, #actions input')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+            for (const [other, there] of controls) if (other !== id && meet(at, there)) clashes.push(`${id} on ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}`, timeout: 15_000 }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`quaylight-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+        if (what === 'errand' && width === 844) await page.screenshot({ path: testInfo.outputPath('quaylight-controls-errand-wide.png') });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_TABLE);
+    };
+    await checkAll('placing', ['smaller-btn', 'place-btn', 'larger-btn']);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await checkAll('placed', ['pass-btn', 'hour-slider', 'helm-btn', 'high-btn', 'move-btn']);
+    await page.click('#helm-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    await checkAll('helm', ['go-stick', 'steer-stick', 'ring-btn', 'errand-btn', 'leave-btn']);
+    await page.click('#errand-btn');
+    await expect(page.locator('#errand')).toBeVisible();
+    await checkAll('errand', ['go-stick', 'steer-stick', 'ring-btn', 'errand-btn', 'leave-btn']);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: put down once the outline lies on level ground the engine has found, at its real size by the phone\'s height; a boat\'s helm taken and steered', async ({ page, baseURL }) => {
+    test.setTimeout(300_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/quaylight.html?seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 90_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => cityNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 120_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    const now = await cityNow(page);
+    expect([now.placed, now.holds, now.guess, now.fitted]).toEqual([true, true, null, false]);
+    await expect.poll(() => cityNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 90_000 }).toBe(true);
+    await expect.poll(() => cityNow(page).then((state) => state.located), { timeout: 30_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, quay } = window.quarDemo;
+      return session.aboveFloor(quay.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#helm-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.city.helm.v), { timeout: 60_000 }).toBeGreaterThan(0.004);
+    await page.keyboard.up('ArrowUp');
+    await page.click('#leave-btn');
+    await page.click('#move-btn');
+    expect((await cityNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor at its real size, a bridge raised along the view, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/quaylight.html?seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 90_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await press(page, 'place-btn');
+    const stood = await cityNow(page);
+    expect([stood.placed, stood.holds, stood.located, stood.scale, stood.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(stood.root[1] + 1.55)).toBeLessThan(0.02);
+    // Along a line of sight to a bridge: it rises.
+    expect(await page.evaluate(() => {
+      const { city, quay, camera, THREE, tapAlong } = window.quarDemo;
+      const { x, z } = city.bridge('lamplighters');
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      const way = quay.toWorld([x, 0.064, z]).sub(eye).normalize();
+      return tapAlong({ origin: eye.toArray(), direction: way.toArray() });
+    })).toBe('bridge');
+    await expect.poll(async () => (await cityNow(page)).city.bridges.find((one) => one.id === 'lamplighters').lift, { timeout: 60_000 }).toBeGreaterThan(0.5);
+    await press(page, 'helm-btn');
+    await expect.poll(async () => (await cityNow(page)).city.helm).not.toBeNull();
+    await page.screenshot({ path: testInfo.outputPath('quaylight-webxr.png') });
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await cityNow(page);
+    expect(apart(walked.root, stood.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    const gone = await cityNow(page);
+    expect([gone.placed, gone.city.helm]).toEqual([false, null]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: put down with the trigger where a controller points, a boat\'s helm taken with it and steered with the thumbsticks, a grip for the bell; each eye\'s own mirror; nothing said of a phone; held while the headset walks, gone when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(300_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/quaylight.html?seed=3&detail=lite');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await speaksOfNoPhone(page);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to put the city where the outline is.');
+    await pullTrigger(page, 'right');
+    await expect.poll(() => cityNow(page).then((state) => state.placed), { timeout: 20_000 }).toBe(true);
+    const stood = await cityNow(page);
+    expect([stood.holds, stood.scale, stood.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(Math.abs(stood.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger on a boat to take its helm, or on a bridge to raise it.', { timeout: 15_000 });
+    await speaksOfNoPhone(page);
+    // Each eye sees the houses mirrored for itself.
+    const mirrors = await page.evaluate(() => {
+      const { quay } = window.quarDemo;
+      return quay.mirrors.map(({ matrix, target }) => [matrix.elements.slice(), target.width]);
+    });
+    expect(mirrors.every(([, width]) => width > 32)).toBe(true);
+    expect(Math.max(...mirrors[0][0].map((v, i) => Math.abs(v - mirrors[1][0][i])))).toBeGreaterThan(1e-3);
+    // A boat brought under the controller's ray: the trigger takes its helm.
+    await page.evaluate(() => {
+      const { city, quay, session } = window.quarDemo;
+      city.step = () => {};
+      const ray = session.pointer();
+      const [x, z] = city.groundAlong(...quay.lineInCity([...ray.origin], [...ray.direction]));
+      Object.assign(city.boats.find((one) => one.id === 'lucciola'), { state: 'moored', stage: null, wait: 1e9, x, z });
+    });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => cityNow(page).then((state) => state.city.helm), { timeout: 20_000 }).toBe('lucciola');
+    await page.evaluate(() => {
+      const { city } = window.quarDemo;
+      const stage = city.plan.stages.find((one) => one.id === 'fish');
+      const { helm } = city;
+      [helm.x, helm.z] = stage.berth(helm.beam, helm.long);
+      Object.assign(helm, { way: stage.way, v: 0 });
+      delete city.step;
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, -1);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 0.6, 0);
+    });
+    await expect.poll(() => page.evaluate(() => { const { helm } = window.quarDemo.city; return [helm.throttle, Math.round(helm.rudder * 10) / 10, helm.v > 0.004]; }), { timeout: 30_000 }).toEqual([1, 0.6, true]);
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, 0);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 0, 0);
+    });
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    const walked = await cityNow(page);
+    expect(apart(walked.root, stood.root)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await cityNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
  * Mogsworth, a cat in your room (2026-12-22): a cat whose skin, fur and voice
  * are made as the page opens and whose life goes by what he wants. He goes
  * round what the tracking has found, puts his paws up on it, jumps on to it,
@@ -18059,9 +18705,26 @@ async function pointController(page, hand, { x, z, below = 0.4, down = 90 }) {
 
 /** Pull a controller's trigger and let it go, as a person placing something does. */
 async function pullTrigger(page, hand) {
-  await page.evaluate((hand) => window.xrDevice.controllers[hand].updateButtonValue('trigger', 1), hand);
-  await page.waitForTimeout(250);
-  await page.evaluate((hand) => window.xrDevice.controllers[hand].updateButtonValue('trigger', 0), hand);
+  // Held, and let go, for at least three frames each: IWER reads its buttons
+  // once a frame, and where a frame takes longer than the pull it went unseen
+  // (on GitHub, 2026-12-22).
+  await page.evaluate(async (hand) => {
+    const frames = (ms) => new Promise((resolve) => {
+      const from = performance.now();
+      let seen = 0;
+      const tick = () => {
+        seen += 1;
+        if (seen >= 3 && performance.now() - from >= ms) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const { [hand]: controller } = window.xrDevice.controllers;
+    controller.updateButtonValue('trigger', 1);
+    await frames(250);
+    controller.updateButtonValue('trigger', 0);
+    await frames(0);
+  }, hand);
 }
 
 test('on a headset\'s own AR: both eyes drawn, the ring where a controller points, a marker placed with its trigger', async ({ page }) => {

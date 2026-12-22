@@ -61,12 +61,17 @@ All notable changes to QUAR Engine are documented in this file.
   lasts a fifth of a second from when its drop landed, so a page drawing
   fewer than five frames a second never showed one. It is counted from the
   first frame that draws it now.
+- **The car's hint is short enough for a small phone** (2026-12-22): held
+  upright on a screen under 620 px high it could run to four lines and sit on
+  the turn buttons.
 - **The site tests run to their end on GitHub again** (2026-12-22). They had
   outgrown the hour allowed them, and every run from the evening of
   2026-12-18 to the 22nd was cut off before its end. They now run in twelve
   parts, each on a machine of its own, one test at a time. In eight parts,
   two tests at a time, 23 of 444 failed there on time alone; checks now wait
   longer on GitHub's machines, which have no graphics chip.
+  The headset tests hold their trigger for three frames of the page at
+  least: let go sooner, a pull went unseen there once.
 - **Icewell's headset test struck with a trigger too short to be seen**
   (2026-12-20): the test held the emulated trigger for 60 ms, and IWER
   reads its buttons once a frame; on a busy machine the press fell between
@@ -355,6 +360,32 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Quaylight, a canal city** (2026-12-22; in the user's words "a small Venice
+  like city, built on water channels with this high end water like in koi
+  pond", with "fancy high end moving bridges like in Saint Petersburg" and
+  ships). A city of its own design, 1 m by 80 cm, on a table or the floor.
+  Nothing is downloaded for it.
+  - Eight canals, 275 houses (their fronts, windows and shutters worked out in
+    the shader), a domed church, a bell tower with a clock that is right,
+    markets, wells, washing lines and 151 lamps. On a table whose edge the
+    browser knows it is squared up with the table and made as large as fits.
+  - Its water is a sheet of small waves (250 by 200 cells): every boat, oar and
+    bump sends its own, and they come back off the quays. The houses, boats and
+    lamps are drawn a second time for its mirror, once for each eye of a
+    headset.
+  - Two bridges rise, each in two leaves: a tap raises one; a boat too tall
+    rings for it; its bell rings, the barriers come down, people clear it, and
+    up it goes. Both stand open from midnight to four.
+  - The helm of any of ten boats (rowing boats, motor launches, barges, a water
+    bus, a sailing ship) with two sticks, the keys or a headset's thumbsticks.
+    Houses between you and your boat open like glass. Errands from quay to
+    quay, for up to three stars, kept on the device.
+  - Day into night on a slider or by itself (an hour in 18 seconds): the sun
+    goes round, lamps and windows light, people go home, the tower strikes.
+    High water: a siren, walkways laid out, then the low squares under water,
+    and boats that ride higher under the arches.
+  - Its sounds, the bell and an accordion's waltz of its own are made as they
+    play. Not yet tried on a phone or a headset.
 - **Mogsworth, a cat in your room** (2026-12-22; asked for by a friend: a
   high end cat that stays in the room, eats, uses his tray and puts his paws
   on the furniture). Nothing of him is downloaded: his skin, fur, movements

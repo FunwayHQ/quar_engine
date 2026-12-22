@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A car in your street", "description": "A full-size car in augmented reality in the phone's browser: a grand saloon of QUAR's own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.", "url": "https://engine.quar.pro/car-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=039989872e">
+  <link rel="stylesheet" href="assets/quar.css?v=651beb8f8c">
   <style>
     /* Two readings share the bar. */
     .readout-values > div:not(:first-child) { flex: none; }
@@ -582,17 +582,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=039989872e" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=651beb8f8c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=039989872e';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=039989872e';
-    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=039989872e';
-    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=039989872e';
+    } from './assets/quar-demo.js?v=651beb8f8c';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=651beb8f8c';
+    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=651beb8f8c';
+    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=651beb8f8c';
 
     /** How high above the floor the phone is taken to be held, in metres. */
     const PHONE_HEIGHT = 1.4;
@@ -951,8 +951,8 @@
       if (gestured > 0) return '';
       if (session.can.worldSpace) return 'Point a controller at a door and pull the trigger to open it. Hold the trigger on the car to move it.';
       return session.backend === 'preview'
-        ? 'Click a door, the bonnet or the boot to open it. Drag the car to move it; turn the wheel over it to size it.'
-        : 'Tap a door, the bonnet or the boot to open it. Pinch the car smaller with two fingers if there is no room for it.';
+        ? 'Click a door, the bonnet or the boot to open it. Drag the car to move it.'
+        : 'Tap a door, the bonnet or the boot to open it. No room? Pinch the car smaller.';
     }
 
     function forget() {

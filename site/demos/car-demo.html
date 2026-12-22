@@ -909,8 +909,8 @@ three: yes
       if (gestured > 0) return '';
       if (session.can.worldSpace) return 'Point a controller at a door and pull the trigger to open it. Hold the trigger on the car to move it.';
       return session.backend === 'preview'
-        ? 'Click a door, the bonnet or the boot to open it. Drag the car to move it; turn the wheel over it to size it.'
-        : 'Tap a door, the bonnet or the boot to open it. Pinch the car smaller with two fingers if there is no room for it.';
+        ? 'Click a door, the bonnet or the boot to open it. Drag the car to move it.'
+        : 'Tap a door, the bonnet or the boot to open it. No room? Pinch the car smaller.';
     }
 
     function forget() {

@@ -167,6 +167,18 @@ function mogsworthIns() {
 }
 const MOGSWORTH = mogsworthIns();
 
+/** Where Quaylight's bridge begins to rise in its shot, so that it does on the downbeat two seconds into it. */
+function quayIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  try {
+    const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', 'quay-bridge.json'), 'utf8'));
+    return { bridge: Math.max(0, Math.round((marks.rises - 2) * 30) / 30) || 0 };
+  } catch {
+    return { bridge: 0 };
+  }
+}
+const QUAYLIGHT = quayIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -657,6 +669,54 @@ export const CUTS = {
   },
 
   /**
+   * Quaylight's own video (2026-12-22; made as Mogsworth's was: upright,
+   * 30 s, a theme of its own, the city first and QUAR last, and the card
+   * ending on the demo's own address). Its music is Quaylight's waltz
+   * (music/quaylight.js, `music/render.mjs --theme quaylight`), 180 beats a
+   * minute in three: a bar of it is a second, and the shots lie on every
+   * second one. The city is put down at 1 s; the bridge's leaves begin to rise
+   * on 10 s, where the band comes in (the shot notes when, and `quayIns` lines
+   * it up); the end card is on 24 s.
+   */
+  quaylight: {
+    name: 'quaylight',
+    file: 'quaylight',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'quaylight-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'quay-place', in: 0 }], tag: ROOM, what: 'The outline squared up with the table, the city put down at 1 s' },
+      { start: 4, end: 6, layout: 'full', clips: [{ clip: 'quay-life', in: 0.2 }], wordsAt: 'top', tag: ROOM, what: 'Low along the Grand Canal: a rowing boat, the houses mirrored' },
+      { start: 6, end: 8, layout: 'full', clips: [{ clip: 'quay-flood', in: 0.2 }], tag: ROOM, what: 'High water over the great square, four times as fast as it comes' },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'quay-bridge', in: QUAYLIGHT.bridge }], tag: ROOM, what: "The Palace Bridge's bell, and its leaves rising from the downbeat at 10 s" },
+      { start: 12, end: 14, layout: 'full', clips: [{ clip: 'quay-ship', in: 0.2 }], tag: ROOM, what: 'The white ship between the raised leaves' },
+      { start: 14, end: 18, layout: 'full', clips: [{ clip: 'quay-helm', in: 0.1, y: 480 }], wordsAt: 'top', tag: ROOM, what: "A launch under two thumbs (the foot of the phone's picture)" },
+      { start: 18, end: 22, layout: 'full', clips: [{ clip: 'quay-night', in: 0 }], tag: ROOM, what: 'Sunset into night: the lamps, the windows and their light on the water' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Quaylight: a canal city on your table.' },
+      { start: 4, end: 6, text: 'Boats, people, and water that mirrors it all.' },
+      { start: 6, end: 8, text: 'Let the high water in.' },
+      { start: 8, end: 12, text: 'Ring, and the bridge rises.' },
+      { start: 12, end: 14, text: 'Here comes the ship.' },
+      { start: 14, end: 18, text: 'Take the helm of any boat.' },
+      { start: 18, end: 22, text: 'Turn day into night.' },
+      { start: 22, end: 24, text: 'AR in the browser. No app.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'A canal city, in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/quaylight.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
+
+  /**
    * Mogsworth's own video (2026-12-22; made as Hoverlea's was: upright, 30 s,
    * a theme of its own, the cat first and QUAR last, and the card ending on
    * the demo's own address). Its music is Mogsworth's theme
@@ -730,6 +790,7 @@ GEOMETRY.bees = GEOMETRY.vertical;
 GEOMETRY.brookboard = GEOMETRY.vertical;
 GEOMETRY.hoverlea = GEOMETRY.vertical;
 GEOMETRY.mogsworth = GEOMETRY.vertical;
+GEOMETRY.quaylight = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

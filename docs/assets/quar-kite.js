@@ -15,7 +15,7 @@
  * beyond the first few metres, which are always in front.
  */
 
-import { KITES, vectors } from './quar-kite-flight.js?v=039989872e';
+import { KITES, vectors } from './quar-kite-flight.js?v=651beb8f8c';
 
 const { add, sub, scale, cross, unit, dot, length } = vectors;
 

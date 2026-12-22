@@ -11,7 +11,7 @@
  * The walk itself, its figures and its rules, are in quar-solar-walk.js.
  */
 
-import { BODIES, WalkScale, MOONS_FASTER, lengthWords } from './quar-solar-walk.js?v=039989872e';
+import { BODIES, WalkScale, MOONS_FASTER, lengthWords } from './quar-solar-walk.js?v=651beb8f8c';
 
 const FONT = '"Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif';
 

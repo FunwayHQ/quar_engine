@@ -16,11 +16,11 @@
 
 import {
   DOMINO, BALL, PADDLE, STAIRS, MOST, FINALES, seeded,
-} from './quar-domino-game.js?v=039989872e';
+} from './quar-domino-game.js?v=651beb8f8c';
 
 export {
   DOMINO, SPACING, MOST, CONNECT, STAIRS, FORK, FINALES, BALL, PADDLE, STEP_S, Run, seeded,
-} from './quar-domino-game.js?v=039989872e';
+} from './quar-domino-game.js?v=651beb8f8c';
 
 const { height: H, width: W, thick: T } = DOMINO;
 

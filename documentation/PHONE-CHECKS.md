@@ -1696,3 +1696,39 @@ ring never lands, and the same page with `?tracking=engine` shows the
 camera, the phone's AR is getting no camera picture: restart the phone and
 try again. It has happened twice on the A51 (2026-12-14 and 18). For anything about tracking, a recording from the record page
 says more than anything else (`documentation/RECORDING.md` says how).
+
+### 56. Quaylight, a canal city (either phone, then a Quest)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/quaylight.html>
+
+Best on a table about a metre across, with a cloth or some things on it, or on
+a rug. The outline is the city's edge with its canals.
+
+- How long does the start screen take, and does the picture of the city come
+  before **Start camera** can be pressed?
+- **-** and **+** before it is put down: is it easy to fit it to your table?
+- Is it about 1 m across at its real size (measure your table), and does it
+  stay where it stands as you walk round it and bend down to it?
+- The water: do the houses stand upside down in it, and do they stay in place
+  in it as you move? Any flicker, stripes or black spots?
+- Tap a bridge, then a boat, then the pigeons on the large square: does each
+  do what you meant? How near do you have to be to hit a boat?
+- **Take the helm**: do both thumbs reach the sticks while you hold the phone,
+  and can you see enough of the city between them? Is a boat easy or hard to
+  steer, and do the houses in front of it open?
+- **Take an errand**: is it clear where to go, and when you have stopped in the
+  right place?
+- **Ring** in front of a bridge in the water bus or the ship.
+- The hour's slider to 21:00: the lamps, the windows and their light on the
+  water. Is it too dark?
+- **High water**: do you see the walkways, and the square go under?
+- The frames a second under **More**, from above and close to, and the drawing
+  it chose; does the phone get warm?
+- The sounds: the bell, the bridge, the accordion in the evening. Too loud, too
+  often?
+
+On a Quest: put down with the trigger, a boat taken with the trigger on it,
+steered with the thumbsticks, a grip for the bell. Is the water's mirror right
+in both eyes?

@@ -1,6 +1,6 @@
 /* Mogsworth's coats: what colour his hair is at each place of him at rest. No Three.js here. */
-import { HEAD_AT, HEAD_SIZE as HS, EYE as EYE_, buildBody } from './quar-mogsworth-body.js?v=039989872e';
-import { CALLS, makeCall, makeHiss, makePurr } from './quar-mogsworth-voice.js?v=039989872e';
+import { HEAD_AT, HEAD_SIZE as HS, EYE as EYE_, buildBody } from './quar-mogsworth-body.js?v=651beb8f8c';
+import { CALLS, makeCall, makeHiss, makePurr } from './quar-mogsworth-voice.js?v=651beb8f8c';
 
 /** The head's measures as they are written here, before it was made larger. */
 const EYE = { at: EYE_.at.map((v) => v / HS), r: EYE_.r / HS };

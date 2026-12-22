@@ -18,7 +18,8 @@
  * Brookboard's (brook-place, brook-play, brook-gate, brook-green),
  * Hoverlea's (fly-place, fly-sticks, fly-flip, fly-wall, fly-cut), and
  * Mogsworth's (cat-in, cat-stroke, cat-cup, cat-feather, cat-bowl,
- * cat-floor) (all of them if none is named). With --stills, a
+ * cat-floor) and Quaylight's (quay-place, quay-life, quay-flood,
+ * quay-bridge, quay-ship, quay-helm, quay-night) (all of them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import fs from 'node:fs';
@@ -2615,6 +2616,194 @@ const CAT_SHOTS = {
   },
 };
 Object.assign(SHOTS, CAT_SHOTS);
+
+// -------------------------------------------------- Quaylight, a canal city
+
+/** A place of the city's axes in the made-up room: it stands on the table's middle at its real size. */
+const quayAt = (x, y, z) => [x, -0.75 + y, -1.6 + z];
+
+/**
+ * Quaylight in the made-up room at full detail, put on the table unless
+ * `place` is false, at `hour`, its clock stopped. `run(seconds)` lets the
+ * city go on by itself first; `city(body)` runs a piece of code on the city.
+ */
+async function openQuaylight(browser, { hour = 16.5, place = true, run = 0, high = false } = {}) {
+  const { context, page } = await openRoom(browser, 'quaylight.html', '&seed=3&detail=full');
+  const table = aim([0, 0.05, -0.55], [0, -0.75, -1.6]);
+  await runFrames(page, 30, () => setView(page, table));
+  await until(page, () => !document.getElementById('place-btn').disabled && window.quarDemo.quaylightNow().fitted, { what: 'the table under the outline' });
+  const city = (body, arg) => page.evaluate(([body, arg]) => {
+    // eslint-disable-next-line no-new-func
+    return new Function('city', 'quay', 'arg', body)(window.quarDemo.city, window.quarDemo.quay, arg);
+  }, [body, arg]);
+  await city('city.hour = arg; city.passing = false; city.strikes = 0;', hour);
+  if (place) {
+    await press(page, 'place-btn');
+    await runFrames(page, 4);
+    if (high) await city('city.high = true; city.walkways = 1; city.tide = 0.2;');
+    for (let s = 0; s < run; s += 1) await city('for (let k = 0; k < 30; k += 1) { city.step(1 / 30); city.take(); }');
+  }
+  return { context, page, city };
+}
+
+/** A view from one place of the city's axes to another, eased: `eyes` and `looks` are pairs. */
+const overCity = (eyes, looks, seconds, shape = easeInOut) => (t) => {
+  const s = shape(Math.min(1, t / seconds));
+  return aim(quayAt(...lerp3(eyes[0], eyes[1], s)), quayAt(...lerp3(looks[0], looks[1], s)));
+};
+
+const QUAY_SHOTS = {
+  /** The outline squared up with the table, the city put down on the third beat, a slow drift round and down to it. */
+  async 'quay-place'(browser, stills) {
+    const { context, page } = await openQuaylight(browser, { place: false });
+    const view = (t) => {
+      const s = easeInOut((t - 0.7) / 3.6);
+      return aim(lerp3([0.02, 0.1, -0.62], quayAt(-0.34, 0.5, 0.62), s), lerp3(quayAt(0, 0.02, 0.02), quayAt(0.02, 0.0, 0.03), s));
+    };
+    await runFrames(page, 8, () => setView(page, view(0)));
+    await film(page, {
+      name: 'quay-place',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 1.0, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.5, 1.3, 2.4, 4.2],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+
+  /** Over the Grand Canal in the afternoon: a rowing boat leaving the market's steps, people on the great square, the tower's clock. */
+  async 'quay-life'(browser, stills) {
+    const { context, page, city } = await openQuaylight(browser, { hour: 16.2, run: 12 });
+    await city(`const boat = city.boats.find((one) => one.id === 'civetta'); const stage = city.plan.stages.find((one) => one.id === 'market');
+      const [x, z] = stage.berth(boat.beam, boat.long); Object.assign(boat, { state: 'moored', stage, wait: 0, x, z, way: stage.way }); city.sendOff(boat);`);
+    const view = overCity([[0.115, 0.19, -0.185], [0.095, 0.17, -0.165]], [[0.1, 0.035, 0.03], [0.1, 0.04, 0.04]], 2.6, (t) => t);
+    await runFrames(page, 20, () => setView(page, view(0)));
+    await film(page, {
+      name: 'quay-life', seconds: 2.5, view,
+      stills: stills && [0.2, 1.2, 2.3],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+
+  /** High water over the great square (four times as fast as it comes): the walkways, the church, the tower. */
+  async 'quay-flood'(browser, stills) {
+    const { context, page } = await openQuaylight(browser, { hour: 9.4, run: 3, high: true });
+    const view = overCity([[0.05, 0.2, 0.3], [0.07, 0.17, 0.27]], [[0.1, 0.045, 0.1], [0.1, 0.05, 0.1]], 2.6, (t) => t);
+    await runFrames(page, 12, () => setView(page, view(0)));
+    await film(page, {
+      name: 'quay-flood', seconds: 2.5,
+      view: async (t) => { await page.evaluate((v) => { window.quarDemo.city.tide = v; }, Math.min(1, 0.22 + t * 0.27)); return view(t); },
+      stills: stills && [0, 1.2, 2.4],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+
+  /** The Palace Bridge rung for: its bell, people clearing it, the barriers, and its two leaves up; the ship comes on. Notes when they begin to rise. */
+  async 'quay-bridge'(browser, stills) {
+    const { context, page, city } = await openQuaylight(browser, { hour: 17.4, run: 8 });
+    // The ship a little way off, on its way to it.
+    await city(`const bridge = city.bridge('palace'); const white = city.boats.find((one) => one.kind === 'ship'); const course = city.plan.courses.find((one) => one.id === 'grand');
+      const p = course.at(bridge.s + arg); Object.assign(white, { state: 'moored', stage: null, wait: 1e9, x: p.x, z: p.z, way: p.way + Math.PI, v: 0.02 });`, 0.2);
+    await city('city.toggle(city.bridge("palace"));');
+    const palace = await city('const { x, z, way } = city.bridge("palace"); return [x, z, way];');
+    const [x, z] = palace;
+    const view = overCity([[-0.545, 0.165, 0.15], [-0.52, 0.125, 0.125]], [[-0.33, 0.05, 0.12], [-0.32, 0.062, 0.12]], 5.4);
+    let rises = null;
+    await runFrames(page, 6, () => setView(page, view(0)));
+    await film(page, {
+      name: 'quay-bridge', seconds: 6.5,
+      view: async (t) => { if (rises === null && await city('return city.bridge("palace").state === "rising";')) rises = +t.toFixed(3); return view(t); },
+      stills: stills && [0.3, 1.8, 2.8, 4, 5.6],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    noteMarks('quay-bridge', { rises });
+    await context.close();
+  },
+
+  /** The white ship between the raised leaves, seen from low over the water. */
+  async 'quay-ship'(browser, stills) {
+    const { context, page, city } = await openQuaylight(browser, { hour: 17.7, run: 4 });
+    await city(`const bridge = city.bridge('palace'); Object.assign(bridge, { lift: 1, state: 'up', kept: true }); const white = city.boats.find((one) => one.kind === 'ship'); const course = city.plan.courses.find((one) => one.id === 'grand');
+      const p = course.at(bridge.s + 0.075); Object.assign(white, { state: 'moored', stage: null, x: p.x, z: p.z, way: p.way + Math.PI, v: 0.03 }); city.lay(white, city.chart.at('grand', 0.02)); white.state = 'under way';`);
+    const [x, z, way] = await city('const { x, z, way } = city.bridge("palace"); return [x, z, way];');
+    const back = (d, side, up) => [x - Math.sin(way) * d + Math.cos(way) * side, up, z - Math.cos(way) * d - Math.sin(way) * side];
+    const view = overCity([back(0.15, 0.02, 0.078), back(0.14, 0.018, 0.072)], [[x, 0.08, z], [x, 0.086, z]], 2.6, (t) => t);
+    await runFrames(page, 14, () => setView(page, view(0)));
+    await film(page, {
+      name: 'quay-ship', seconds: 2.5, view,
+      stills: stills && [0.1, 1.2, 2.4],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+
+  /** A launch under two thumbs along the Grand Canal, the page's own sticks touched (the foot of the phone's picture). */
+  async 'quay-helm'(browser, stills) {
+    const { context, page, city } = await openQuaylight(browser, { hour: 17.9, run: 6 });
+    await page.addStyleTag({ content: '#transmitter, #transmitter * { visibility: visible !important; } #sticks-said { visibility: hidden !important; }' });
+    await city(`const boat = city.boats.find((one) => one.id === 'lucciola'); const p = city.plan.courses.find((one) => one.id === 'grand').at(0.36); for (const other of city.boats) if (other !== boat && Math.hypot(other.x - p.x, other.z - p.z) < 0.3) Object.assign(other, { state: 'gone', wait: 30, course: null });
+      Object.assign(boat, { state: 'moored', stage: null, x: p.x, z: p.z, way: p.way });`);
+    await page.evaluate(() => window.quarDemo.takeHelm('lucciola'));
+    const cdp = await page.context().newCDPSession(page);
+    const go = await middleOf(page, 'go-stick');
+    const steer = await middleOf(page, 'steer-stick');
+    const reach = 43;
+    // Behind the boat and above it, a moment behind.
+    let eye = null;
+    let look = null;
+    const view = async () => {
+      const [x, z, way] = await city('const { x, z, way } = city.helm; return [x, z, way];');
+      const [s, c] = [Math.sin(way), Math.cos(way)];
+      const at = [x - s * 0.13, 0.2, z - c * 0.13 + 0.05];
+      const to = [x + s * 0.03, 0.03, z + c * 0.03];
+      eye = eye ? lerp3(eye, at, 0.06) : at;
+      look = look ? lerp3(look, to, 0.12) : to;
+      return aim(quayAt(...eye), quayAt(...look));
+    };
+    await runFrames(page, 12, async () => setView(page, await view()));
+    let thumb = 0;
+    let push = 0;
+    const touch = () => [[go[0], go[1] - reach * push], [steer[0] + reach * thumb, steer[1]]];
+    const actions = [{ at: 0.2, run: () => touchScreen(page, cdp, 'touchStart', touch()) }];
+    for (let i = 7; i <= 132; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          const off = await city(`const course = city.plan.courses.find((one) => one.id === 'grand'); const { helm } = city; let best = 0, far = 1e9;
+            for (let s = 0; s < course.long; s += 0.005) { const p = course.at(s); const d = Math.hypot(p.x - helm.x, p.z - helm.z); if (d < far) { far = d; best = s; } }
+            const to = course.at(Math.min(course.long, best + 0.075)); const off = Math.atan2(to.x - helm.x, to.z - helm.z) - helm.way; return Math.atan2(Math.sin(off), Math.cos(off));`);
+          thumb += (Math.max(-0.9, Math.min(0.9, -off * 1.9)) - thumb) * 0.35;
+          push = Math.min(1, (t - 0.2) / 0.5);
+          await touchScreen(page, cdp, 'touchMove', touch());
+        },
+      });
+    }
+    await film(page, {
+      name: 'quay-helm', seconds: 4.5, view, actions,
+      stills: stills && [0.4, 1.4, 2.6, 4.2],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+
+  /** From sunset into night over the water: the lamps and windows light, and their light lies on the canal. */
+  async 'quay-night'(browser, stills) {
+    const { context, page } = await openQuaylight(browser, { hour: 18.5, run: 10 });
+    const view = overCity([[-0.26, 0.3, 0.42], [-0.18, 0.13, 0.05]], [[0.03, 0.03, 0.0], [0.0, 0.052, -0.09]], 4.4);
+    await runFrames(page, 12, () => setView(page, view(0)));
+    await film(page, {
+      name: 'quay-night', seconds: 4.5,
+      view: async (t) => { await page.evaluate((h) => { window.quarDemo.city.hour = h; }, lerp(18.5, 21.2, easeInOut(Math.min(1, t / 2.8)))); return view(t); },
+      stills: stills && [0, 1.2, 2.2, 3.2, 4.4],
+      note: { page: 'quaylight.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, QUAY_SHOTS);
 
 // -------------------------------------------------------------------- main
 
