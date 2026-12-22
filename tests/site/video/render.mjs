@@ -21,7 +21,7 @@
  * before each pass for room on the disk: 4 GB left free besides what the pass
  * writes (`waitForSpace` in lib.mjs).
  *
- *   node tests/site/video/render.mjs [wide] [vertical] [glasswell] [skidway] [icewell] [feltway] [kite] [bees] [brookboard] [--silent] [--now] [--layer t,t,...]
+ *   node tests/site/video/render.mjs [wide] [vertical] [glasswell] [skidway] [icewell] [feltway] [kite] [bees] [brookboard] [hoverlea] [--silent] [--now] [--layer t,t,...]
  *
  * --silent leaves the music out; --layer saves only the layer, at those
  * times, as PNGs in layer/ (for looking at the words and phones).

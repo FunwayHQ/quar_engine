@@ -14,8 +14,9 @@
  * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round), and
  * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed),
  * Feltway's (golf-place, golf-putt, golf-next, golf-round), the bees'
- * (bees-open, bees-life, bees-queen, bees-drone, bees-out), and
- * Brookboard's (brook-place, brook-play, brook-gate, brook-green) (all of
+ * (bees-open, bees-life, bees-queen, bees-drone, bees-out),
+ * Brookboard's (brook-place, brook-play, brook-gate, brook-green), and
+ * Hoverlea's (fly-place, fly-sticks, fly-flip, fly-wall, fly-cut) (all of
  * them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
@@ -2122,6 +2123,232 @@ const BROOK_SHOTS = {
   },
 };
 Object.assign(SHOTS, BROOK_SHOTS);
+
+// ---------------------------------------------------------------- Hoverlea
+
+/** Where Hoverlea's pad is put down: the open floor to the right of the table. */
+const FLY_PAD = [1.5, -1.5, -2.2];
+/** A place in the pad's own axes (its front to the phone), in the room. */
+const flyAt = (x, y, z) => [FLY_PAD[0] + x, FLY_PAD[1] + y, FLY_PAD[2] + z];
+
+/**
+ * Hoverlea opened in the made-up room with one of its aircraft and (unless
+ * `place` is false) its pad put down, in free flight. From then on
+ * `window.__fly(t, dt, craft, pilot)`, where there is one, holds the sticks
+ * (or has the page's own pilot hold them) before each step, `t` counted from
+ * `begin`; what it writes in `window.__marks` is when things happened.
+ */
+async function openHoverlea(browser, { craft, place = true, query = '' }) {
+  const { context, page } = await openRoom(browser, 'hoverlea.html', `&seed=3&craft=${craft}${query}`);
+  await page.addStyleTag({ content: '.sheet, .result { display: none !important; }' });
+  const from = [FLY_PAD[0], -0.1, FLY_PAD[2] + 1.9];
+  await runFrames(page, 20, () => setView(page, aim(from, FLY_PAD)));
+  await until(page, () => !document.getElementById('place-btn').disabled, { what: 'the floor under the pad', tries: 600 });
+  await page.evaluate(() => {
+    const { craft, pilot } = window.quarDemo;
+    const step = craft.step.bind(craft);
+    window.__marks = {};
+    window.__t = 0;
+    craft.step = (dt) => {
+      window.__t += dt;
+      window.__fly?.(window.__t, dt, craft, pilot);
+      step(dt);
+    };
+  });
+  const put = async () => {
+    await press(page, 'place-btn');
+    await page.evaluate(() => window.quarDemo.take(null));
+  };
+  if (place) await put();
+  /** Who flies it from here, with the wall on the right (3 m from the room's middle) to hit. */
+  const fly = (plan) => page.evaluate(([plan, wall]) => {
+    const { craft } = window.quarDemo;
+    craft.field.set({ walls: [{ from: [wall, -5], to: [wall, 5], top: 2.6 }] });
+    craft.field.set = () => {};
+    // eslint-disable-next-line no-eval
+    window.__fly = (0, eval)(`(${plan})`);
+  }, [plan.toString(), 3 - FLY_PAD[0]]);
+  /** In the air at once, hovering where it is put, so that a shot need not wait for it. */
+  const aloft = (at) => page.evaluate((at) => {
+    const { craft } = window.quarDemo;
+    craft.start();
+    craft.position = [...at];
+    craft.phase = 'on';
+    craft.grounded = false;
+    if (craft.hover) craft.omega = craft.hover.omega;
+    else craft.motors.fill(0.4);
+  }, at);
+  const begin = () => page.evaluate(() => { window.__t = 0; window.__marks = {}; });
+  const marks = () => page.evaluate(() => window.__marks);
+  return { context, page, put, fly, aloft, begin, marks };
+}
+
+/**
+ * A view that turns after the aircraft a moment behind it: `eye(t, look)` and
+ * `beside(t)`, what is added to where it looks, in the pad's own axes.
+ */
+function flyChase(page, { eye, beside = () => [0, 0, 0], lag = 0.2 }) {
+  let look = null;
+  return async (t) => {
+    const at = await page.evaluate(() => [...window.quarDemo.craft.position]);
+    const wanted = at.map((v, i) => v + beside(t)[i]);
+    look = look ? lerp3(look, wanted, 1 - Math.exp(-1 / FPS / lag)) : wanted;
+    return aim(flyAt(...eye(t, look)), flyAt(...look));
+  };
+}
+
+/** What a shot found out about when things happened in it, for the cut (`hoverleaIns` in edit.mjs). */
+function noteMarks(name, marks) {
+  console.log(`  ${name}: ${JSON.stringify(marks)}`);
+  const notes = path.join(SHOTS_FOLDER, `${name}.json`);
+  if (fs.existsSync(notes)) fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(fs.readFileSync(notes, 'utf8')), marks }, null, 2));
+}
+
+const FLY_SHOTS = {
+  /** The footprint on the floor, the pad put down a second in, the 5-inch quadcopter spun up at 1.9 s and away. */
+  async 'fly-place'(browser, stills) {
+    const { context, page, put, fly, begin } = await openHoverlea(browser, { craft: 'quad', place: false, query: '&help=level' });
+    const view = (t) => {
+      const s = easeInOut((t - 0.9) / 3.1);
+      return aim(lerp3([FLY_PAD[0] + 0.1, -0.1, FLY_PAD[2] + 1.7], flyAt(0.42, 0.62, 0.88), s), lerp3(FLY_PAD, flyAt(0, 0.5, 0), s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await fly((t, dt, craft, pilot) => {
+      if (craft.phase === 'on') pilot.fly(dt, { at: [0, 0.62, 0], heading: 0.5, speed: 1 });
+    });
+    await film(page, {
+      name: 'fly-place',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 0, run: begin }, { at: 1.0, run: put }, { at: 1.9, run: () => press(page, 'main-btn') }],
+      stills: stills && [0.3, 0.9, 1.3, 2.6, 3.2, 3.9],
+      note: { page: 'hoverlea.html?tracking=preview&craft=quad', placedAt: 1.0 },
+    });
+    await context.close();
+  },
+
+  /** "Show me": the palm quadcopter flies its square, the page's own sticks moving as it does. */
+  async 'fly-sticks'(browser, stills) {
+    const { context, page } = await openHoverlea(browser, { craft: 'whoop' });
+    await page.addStyleTag({ content: '#left-stick, #left-stick *, #right-stick, #right-stick * { visibility: visible !important; }' });
+    await page.evaluate(() => {
+      window.quarDemo.take('square');
+      window.quarDemo.showMe();
+    });
+    const high = await page.evaluate(() => window.quarDemo.craft.spec.field.high);
+    const view = flyChase(page, { eye: (t, look) => [look[0] * 0.8 + lerp(-0.06, 0.06, t / 4), high + 0.2, look[2] + 0.55], beside: () => [0, 0.09, 0], lag: 0.16 });
+    await runFrames(page, Math.round(4.2 * FPS), async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'fly-sticks',
+      seconds: 4.5,
+      view,
+      stills: stills && [0.1, 1.2, 2.4, 3.6],
+      note: { page: 'hoverlea.html?tracking=preview&craft=whoop', lesson: 'square' },
+    });
+    await context.close();
+  },
+
+  /** The 5-inch quadcopter pops up and rolls right over, with no help, about two seconds in. */
+  async 'fly-flip'(browser, stills) {
+    const { context, page, fly, aloft, begin, marks } = await openHoverlea(browser, { craft: 'quad', query: '&help=level&feel=quick' });
+    await aloft([-0.5, 0.55, 0.1]);
+    await fly((t, dt, craft, pilot) => {
+      const marks = window.__marks;
+      const up = 1 - 2 * (craft.rotation[0] ** 2 + craft.rotation[2] ** 2);
+      if (!marks.pop) {
+        pilot.fly(dt, { at: [t < 0.2 ? -0.5 : 0, 0.55, 0.1], heading: 0.35, speed: 0.6 });
+        if (window.__go && t >= 1.45) marks.pop = t;
+      } else if (t < marks.pop + 0.22) craft.sticks = { throttle: 0.75, yaw: 0, pitch: 0, roll: 0 };
+      else if (!marks.over) {
+        craft.help = 'rate';
+        craft.sticks = { throttle: -0.5, yaw: 0, pitch: 0, roll: 1 };
+        if (up < 0 && !marks.under) marks.under = t;
+        if (up < -0.97 && !marks.flip) marks.flip = t;
+        if (marks.under && up > 0.75) marks.over = t;
+      } else {
+        craft.help = 'level';
+        pilot.fly(dt, { at: [0, 0.8, 0.1], heading: 0.35, speed: 1.5 });
+      }
+    });
+    const view = flyChase(page, { eye: (t) => { const s = easeInOut(t / 5); return [lerp(-0.55, 0.45, s), lerp(0.5, 0.62, s), lerp(1.25, 1.1, s)]; }, beside: () => [0, 0.06, 0], lag: 0.14 });
+    await runFrames(page, 60, async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'fly-flip',
+      seconds: 5,
+      view,
+      actions: [{ at: 0, run: async () => { await begin(); await page.evaluate(() => { window.__go = true; }); } }],
+      stills: stills && [0.1, 1.6, 1.8, 1.9, 2.0, 2.1, 2.3, 3.2],
+      note: { page: 'hoverlea.html?tracking=preview&craft=quad&help=level&feel=quick' },
+    });
+    noteMarks('fly-flip', await marks());
+    await context.close();
+  },
+
+  /** Flown at the wall about two seconds in: propellers broken, bits on the floor, and it lies there. */
+  async 'fly-wall'(browser, stills) {
+    const { context, page, fly, aloft, begin, marks } = await openHoverlea(browser, { craft: 'quad', query: '&help=level&feel=quick' });
+    await aloft([-0.7, 0.75, 0.1]);
+    await fly((t, dt, craft, pilot) => {
+      const marks = window.__marks;
+      if (craft.phase === 'crashed') {
+        if (!marks.crash) marks.crash = t;
+        return;
+      }
+      if (!window.__go || t < 1.1) pilot.fly(dt, { at: [-0.7, 0.75, 0.1], heading: -0.9 });
+      else {
+        pilot.fly(dt, { at: [4, 0.8, 0.1], heading: -1.2, speed: 3.4 });
+      }
+    });
+    const view = flyChase(page, { eye: (t) => lerp3([-0.5, 0.95, 1.4], [0.55, 0.72, 0.98], easeInOut((t - 0.8) / 1.6)), beside: () => [0, 0.05, 0], lag: 0.07 });
+    await runFrames(page, 60, async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'fly-wall',
+      seconds: 5.5,
+      view,
+      actions: [{ at: 0, run: async () => { await begin(); await page.evaluate(() => { window.__go = true; }); } }],
+      stills: stills && [0.2, 1.5, 1.9, 2.1, 2.3, 2.6, 3.4, 4.2],
+      note: { page: 'hoverlea.html?tracking=preview&craft=quad&help=level&feel=quick' },
+    });
+    noteMarks('fly-wall', await marks());
+    await context.close();
+  },
+
+  /** The 450 helicopter, its motor cut in the air: down on what its rotor has left, and softly. */
+  async 'fly-cut'(browser, stills) {
+    const { context, page, fly, aloft, begin, marks } = await openHoverlea(browser, { craft: 'heli', query: '&help=level' });
+    await aloft([0, 1.55, 0]);
+    await fly((t, dt, craft, pilot) => {
+      const marks = window.__marks;
+      pilot.flare = [5, 1.5, 0, 0.5];
+      if (!marks.cut) {
+        pilot.fly(dt, { at: [0, 1.55, 0], heading: 0.75 });
+        if (window.__go && t >= 1.3) {
+          craft.cut();
+          marks.cut = t;
+        }
+      } else {
+        pilot.autorotate(dt);
+        if (craft.grounded && !marks.down) marks.down = t;
+      }
+    });
+    const view = (t) => {
+      const down = easeInOut((t - 1.35) / 1.5);
+      return aim(lerp3(flyAt(-0.7, 1.0, 1.55), flyAt(-0.55, 0.55, 1.5), easeInOut(t / 4)), lerp3(flyAt(0.1, 1.45, 0), flyAt(0.1, 0.22, 0), down));
+    };
+    await runFrames(page, 120, () => setView(page, view(0)));
+    await film(page, {
+      name: 'fly-cut',
+      seconds: 5,
+      view,
+      actions: [{ at: 0, run: async () => { await begin(); await page.evaluate(() => { window.__go = true; }); } }],
+      stills: stills && [0.2, 1.2, 1.7, 2.2, 2.7, 3.2, 3.9],
+      note: { page: 'hoverlea.html?tracking=preview&craft=heli&help=level' },
+    });
+    noteMarks('fly-cut', { ...await marks(), phase: await page.evaluate(() => window.quarDemo.craft.phase) });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, FLY_SHOTS);
 
 // -------------------------------------------------------------------- main
 

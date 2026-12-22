@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -5908,8 +5908,11 @@ test.describe('Skidway, a kart race', () => {
     await page.click('#race-btn');
     await expect(page.locator('#race')).toHaveText('Lap 1 of 3', { timeout: 30_000 });
     await expect.poll(async () => Math.min(...(await kartNow(page)).karts.slice(1).map((kart) => kart.progress)), { timeout: 30_000 }).toBeGreaterThan(0.1);
-    const racing = await kartNow(page);
-    expect(racing.located).toBe(true);
+    // The race goes on while the track is ahead, though the engine, given a
+    // frame or so a second while the processor draws, is sure of the track's
+    // place only now and then; it becomes sure of it again by itself.
+    expect((await kartNow(page)).waiting).toBe(null);
+    await expect.poll(async () => (await kartNow(page)).located, { timeout: 30_000, intervals: [250] }).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('kart-engine.png') });
     expect(problems).toEqual([]);
   });
@@ -12537,6 +12540,619 @@ test.describe('Brookboard, a water puzzle', () => {
 
 });
 
+test.describe('Hoverlea, a flying school', () => {
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const flyNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.hoverleaNow === 'function');
+    return page.evaluate(() => window.quarDemo.hoverleaNow());
+  };
+  const begin = async (page, address) => {
+    await page.goto(address);
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  };
+  // Open floor beside the made-up room's table, and where the pilot stands to it.
+  const AT_THE_FLOOR = [[1.6, 0, 0.6], [1.8, -1.5, -1]];
+  const fromTheFootprints = (root) => [[root[0], 0, root[2] + 1.5], [root[0], root[1] + 0.7, root[2]]];
+  /** Its own pilot flies the lesson with the page's sticks, as a person who can: its stars count. */
+  const flownByThePilot = (page) => page.evaluate(() => {
+    const { craft, pilot } = window.quarDemo;
+    const step = craft.step.bind(craft);
+    craft.step = (dt) => {
+      if (window.quarDemo.lesson && !window.quarDemo.lesson.done && craft.phase !== 'off') pilot.teach(dt, window.quarDemo.lesson);
+      step(dt);
+    };
+  });
+
+  test('the rules in the page: every lesson flown by the pilot on every aircraft, with most help and with none; hovering, climbing, sinking without a motor and the ground\'s cushion as models of each size do; its drift, a tumble with no help, crashes, walls, furniture, wind, batteries; the stick modes; stars kept', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const F = await import('./assets/quar-hoverlea-flight.js');
+      const DT = 1 / 60;
+      const lessons = {};
+      for (const id of F.CRAFT_ORDER) {
+        for (const help of ['full', 'rate']) {
+          for (const { id: which, charge } of F.LESSONS[id]) {
+            const craft = new F.Craft(id, { help, seed: 5, wind: 'light' });
+            craft.reset({ charge: charge ?? 1 });
+            const lesson = new F.Lesson(id, which);
+            const pilot = new F.Pilot(craft);
+            const eye = [0, 1.5, F.CRAFT[id].field.stand];
+            for (let t = 0; t < 80 && !lesson.done; t += DT) {
+              pilot.teach(DT, lesson);
+              craft.step(DT);
+              lesson.hear(craft.take());
+              lesson.step(DT, craft, eye);
+            }
+            lessons[`${id} ${help} ${which}`] = lesson.done;
+          }
+        }
+      }
+      /** In the air at a height, held there a while. */
+      const aloft = (id, help, height = 20, more = {}) => {
+        const craft = new F.Craft(id, { help, battery: false, seed: 2, ...more });
+        craft.position[1] = height;
+        craft.phase = 'on';
+        craft.grounded = false;
+        if (craft.hover) craft.omega = craft.hover.omega;
+        const pilot = new F.Pilot(craft);
+        for (let t = 0; t < 6; t += DT) {
+          pilot.fly(DT, { at: [0, height, 0], heading: 0 });
+          craft.step(DT);
+        }
+        craft.take();
+        return [craft, pilot];
+      };
+      const still = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
+      const run = (craft, seconds, sticks) => {
+        for (let t = 0; t < seconds; t += DT) {
+          if (sticks) craft.sticks = { ...sticks };
+          craft.step(DT);
+        }
+        return craft;
+      };
+      const figures = {};
+      for (const id of F.CRAFT_ORDER) {
+        const [hover] = aloft(id, 'level');
+        const lift = hover.lift / (hover.spec.mass * 9.81);
+        const lean = hover.state().lean;
+        const [climb] = aloft(id, 'level');
+        run(climb, 2.5, { ...still, throttle: 1 });
+        const [low] = aloft(id, 'level', F.standsAt(id) + 0.03);
+        const [free] = aloft(id, 'full');
+        const from = [...free.position];
+        run(free, 3, still);
+        const [turned] = aloft(id, 'full');
+        run(turned, 0.6, { ...still, yaw: 0.6 });
+        const [tilted] = aloft(id, 'rate');
+        run(tilted, 0.35, { ...still, throttle: 0.1, roll: 0.7 });
+        const leant = tilted.state().lean;
+        run(tilted, 0.5, { ...still, throttle: 0.1 });
+        const [levelled] = aloft(id, 'level');
+        run(levelled, 0.5, { ...still, roll: 0.9 });
+        const over = levelled.state().lean;
+        const right = levelled.velocity[0];
+        run(levelled, 0.8, still);
+        figures[id] = {
+          lift, lean, climb: climb.velocity[1], effortHigh: hover.drawn, effortLow: low.drawn, tail: hover.tail,
+          drift: Math.hypot(free.position[0] - from[0], free.position[2] - from[2]), sank: free.position[1] - from[1],
+          turned: turned.heading, leant, stays: tilted.state().lean, over, right, back: levelled.state().lean,
+        };
+      }
+      // A 450's motor cut high up: how fast it settles, its rotor still turning. A micro's too light a rotor.
+      const [glide, pilot] = aloft('heli', 'level', 70);
+      glide.cut();
+      for (let t = 0; t < 7; t += DT) {
+        pilot.fly(DT, { at: [0, 0, 0] });
+        glide.sticks.throttle = -0.7;
+        glide.step(DT);
+      }
+      const settling = [-glide.velocity[1], glide.rotorShare, glide.drawn];
+      // Crashes: upside down off its roll, into a wall, bounced off one in its rings, on to a table; dropped.
+      const tell = (craft) => craft.take().map(({ type, what }) => (what ? `${type}:${what}` : type));
+      const crash = (id, options, set) => {
+        const [craft] = aloft(id, 'level', 1.2, options);
+        craft.field.set({ walls: [{ from: [1, -5], to: [1, 5], top: 2.5 }], boxes: [{ x: 0, z: -2, turn: 0.3, half: [0.6, 0.6], base: 0, top: 0.7 }] });
+        set(craft);
+        return craft;
+      };
+      const wall = crash('quad', {}, (craft) => { craft.velocity[0] = 3; });
+      run(wall, 2);
+      const wallTold = tell(wall);
+      const wallAt = Math.max(wall.position[0], 0);
+      const ring = crash('whoop', {}, (craft) => { craft.velocity[0] = 1.2; });
+      run(ring, 1.5, still);
+      const ringTold = tell(ring);
+      const unbroken = crash('heli', { damage: false }, (craft) => { craft.velocity[0] = 4; });
+      run(unbroken, 2);
+      const table = crash('whoop', {}, (craft) => { craft.position = [0, 0.9, -2]; });
+      run(table, 3, { ...still, throttle: -1 });
+      const roof = crash('micro', {}, (craft) => { craft.field.ceiling = 1.9; });
+      run(roof, 2, { ...still, throttle: 1 });
+      const fall = crash('quad', {}, (craft) => craft.cut());
+      run(fall, 2);
+      const lying = [Math.hypot(...fall.velocity), Math.hypot(...fall.rates)];
+      // The same seed, the same flight.
+      const twice = [0, 1].map(() => {
+        const [craft] = aloft('micro', 'level', 3, { wind: 'gusty', seed: 9 });
+        run(craft, 2, still);
+        return [...craft.position, ...craft.rotation];
+      });
+      const gusts = new F.Wind(4, 'gusty');
+      const speeds = [];
+      for (let t = 0; t < 40; t += 0.02) {
+        gusts.step(0.02);
+        speeds.push(Math.hypot(...gusts.at(10)));
+      }
+      gusts.wander = [0, 0, 0];
+      const nearGround = Math.hypot(...gusts.at(0.3)) / Math.hypot(...gusts.at(10));
+      // A battery hovered flat.
+      const flat = new F.Craft('whoop', { help: 'full', seed: 1 });
+      flat.start();
+      const keeper = new F.Pilot(flat);
+      const told = [];
+      let minutes = 0;
+      while (flat.charge > 0 && minutes < 10) {
+        for (let t = 0; t < 1; t += DT) {
+          keeper.fly(DT, { at: [0, 1, 0], heading: 0 });
+          flat.step(DT);
+        }
+        told.push(...flat.take().map(({ type }) => type));
+        minutes += 1 / 60;
+      }
+      run(flat, 2, still);
+      const store = new Map();
+      const storage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+      const progress = new F.Progress(storage);
+      const notes = [progress.next('heli'), progress.note('heli', 'up', 'level'), progress.note('heli', 'up', 'full'), progress.next('heli'), progress.total('heli')];
+      const again = new F.Progress(storage);
+      const broken = new F.Progress({ getItem: () => '{', setItem: () => { throw new Error('full'); } });
+      return {
+        lessons, figures, settling,
+        crashes: {
+          wall: wallTold, wallAt, ring: ringTold, ringPhase: ring.phase, ringAt: ring.position[0], unbroken: [unbroken.phase, unbroken.whole], broken: wall.whole.filter((w) => w < 0.5).length,
+          roof: [tell(roof), roof.position[1]], table: [table.phase, table.grounded, table.position[1]], fall: tell(fall), lying, height: fall.position[1],
+        },
+        twice, gusts: [Math.min(...speeds), Math.max(...speeds)], nearGround,
+        flat: { told, minutes, height: flat.position[1], start: flat.start() },
+        modes: [1, 2, 3, 4].map((mode) => F.sticksIn(mode, [0.1, 0.2], [0.3, 0.4])),
+        notes, again: again.got('heli', 'up'), broken: [broken.note('whoop', 'up', 'rate'), broken.got('whoop', 'up')],
+      };
+    });
+    expect(Object.keys(result.lessons)).toHaveLength(64);
+    expect(Object.entries(result.lessons).filter(([, done]) => done !== 'passed')).toEqual([]);
+    console.log(`Hoverlea's figures: ${JSON.stringify(result.figures)}; settling ${result.settling}; flat after ${result.flat.minutes.toFixed(1)} min`);
+    // Full climbs of models of each size, from modest to strong.
+    const CLIMBS = { whoop: [4, 10], quad: [15, 28], micro: [2.5, 6], heli: [6, 12] };
+    for (const [id, one] of Object.entries(result.figures)) {
+      expect(Math.abs(one.lift - 1), id).toBeLessThan(0.06);
+      expect(one.climb, id).toBeGreaterThan(CLIMBS[id][0]);
+      expect(one.climb, id).toBeLessThan(CLIMBS[id][1]);
+      expect(one.effortLow, `${id} near the ground`).toBeLessThan(one.effortHigh);
+      expect(one.drift, `${id} let go`).toBeGreaterThan(0.02);
+      expect(one.drift, `${id} let go`).toBeLessThan(2);
+      expect(Math.abs(one.sank), `${id} let go`).toBeLessThan(0.1);
+      expect(one.turned, `${id} turned right`).toBeLessThan(-0.15);
+      expect(one.leant, id).toBeGreaterThan(12);
+      expect(Math.abs(one.stays - one.leant), `${id} with no help`).toBeLessThan(one.leant * 0.45);
+      expect(one.over, id).toBeGreaterThan(12);
+      expect(one.right, id).toBeGreaterThan(0.2);
+      expect(one.back, `${id} let go`).toBeLessThan(10);
+    }
+    // A helicopter hovers leaning against its tail's push, to the right; a quadcopter level.
+    for (const id of ['micro', 'heli']) {
+      expect(result.figures[id].lean).toBeGreaterThan(3);
+      expect(result.figures[id].lean).toBeLessThan(10);
+      expect(result.figures[id].tail).toBeLessThan(0);
+    }
+    for (const id of ['whoop', 'quad']) expect(result.figures[id].lean).toBeLessThan(1.5);
+    expect(result.settling[0]).toBeGreaterThan(4);
+    expect(result.settling[0]).toBeLessThan(8);
+    expect(result.settling[1]).toBeGreaterThan(0.65);
+    expect(result.settling[2]).toBe(0);
+    const { crashes } = result;
+    expect(crashes.wall).toContain('crash:wall');
+    expect(crashes.wallAt).toBeLessThan(1);
+    expect(crashes.broken).toBeGreaterThan(0);
+    expect(crashes.ring).toContain('bump:wall');
+    expect(crashes.ringPhase).toBe('on');
+    expect(crashes.ringAt).toBeLessThan(0.96);
+    expect(crashes.unbroken[0]).toBe('crashed');
+    expect(crashes.unbroken[1]).toEqual([1, 1]);
+    expect(crashes.table.slice(0, 2)).toEqual(['on', true]);
+    expect(Math.abs(crashes.table[2] - 0.712)).toBeLessThan(0.01);
+    expect(crashes.roof[0]).toContain('crash:ceiling');
+    expect(crashes.roof[1]).toBeLessThan(1.9);
+    expect(crashes.fall).toContain('cut');
+    expect(crashes.fall.some((one) => one.startsWith('crash:'))).toBe(true);
+    expect(Math.max(...crashes.lying)).toBeLessThan(0.05);
+    expect(crashes.height).toBeGreaterThan(0);
+    expect(result.twice[0]).toEqual(result.twice[1]);
+    expect(result.gusts[1]).toBeGreaterThan(result.gusts[0] + 2);
+    expect(result.nearGround).toBeGreaterThan(0.4);
+    expect(result.nearGround).toBeLessThan(0.65);
+    expect(result.flat.told).toEqual(expect.arrayContaining(['on', 'low', 'empty']));
+    expect(result.flat.minutes).toBeGreaterThan(3);
+    expect(result.flat.minutes).toBeLessThan(5);
+    expect(result.flat.height).toBeLessThan(0.1);
+    expect(result.flat.start).toBe(false);
+    expect(result.modes).toEqual([
+      { throttle: 0.4, yaw: 0.1, pitch: 0.2, roll: 0.3 }, { throttle: 0.2, yaw: 0.1, pitch: 0.4, roll: 0.3 },
+      { throttle: 0.4, yaw: 0.3, pitch: 0.2, roll: 0.1 }, { throttle: 0.2, yaw: 0.3, pitch: 0.4, roll: 0.1 },
+    ]);
+    expect(result.notes).toEqual(['up', true, false, 'tail', 2]);
+    expect(result.again).toBe(2);
+    expect(result.broken).toEqual([true, 3]);
+  });
+
+  test('in the made-up room: the pad put down at its real size; taken off and landed with a stick under the mouse; a lesson shown, then passed, its star kept; crashed and set back; flown by the keyboard; aircraft, help and stick modes changed; held while walking; nothing compiled after the start', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await begin(page, '/hoverlea.html?tracking=preview&seed=3');
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await setPreviewView(page, ...AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the pad two steps ahead of you, with room round it.');
+    await page.click('#place-btn');
+    const down = await flyNow(page);
+    expect([down.placed, down.holds, down.scale, down.sizedBy, down.lesson.id, down.craft.phase]).toEqual([true, true, 1, 'metres', 'up', 'off']);
+    expect(Math.abs(down.root[1] + 1.5)).toBeLessThan(0.01);
+    const { root } = down;
+    await setPreviewView(page, ...fromTheFootprints(root));
+    await expect.poll(async () => (await flyNow(page)).surroundings.walls, { timeout: 10_000 }).toBeGreaterThan(0);
+
+    // Up with the left stick, then let go: it holds its height; down again on to the pad.
+    await page.click('#main-btn');
+    await expect(page.locator('#main-btn')).toHaveText('Stop');
+    const stick = await page.locator('#left-stick').boundingBox();
+    const middle = [stick.x + stick.width / 2, stick.y + stick.height / 2];
+    await page.mouse.move(...middle);
+    await page.mouse.down();
+    await page.mouse.move(middle[0], middle[1] - 26, { steps: 3 });
+    await expect.poll(async () => (await flyNow(page)).craft.height, { timeout: 20_000 }).toBeGreaterThan(0.35);
+    await page.mouse.up();
+    const let1 = await flyNow(page);
+    expect(let1.sticks.throttle).toBeLessThan(0.7);
+    await page.waitForTimeout(500);
+    const held = await flyNow(page);
+    await page.waitForTimeout(700);
+    expect(Math.abs((await flyNow(page)).craft.height - held.craft.height)).toBeLessThan(0.12);
+    await expect(page.locator('#main-btn')).toHaveText('Cut');
+    await page.screenshot({ path: testInfo.outputPath('hoverlea-hover.png') });
+    await page.mouse.move(...middle);
+    await page.mouse.down();
+    await page.mouse.move(middle[0], middle[1] + 30, { steps: 3 });
+    await expect.poll(async () => (await flyNow(page)).craft.grounded, { timeout: 20_000 }).toBe(true);
+    await page.mouse.up();
+    expect((await flyNow(page)).craft.phase).toBe('on');
+    await page.click('#main-btn');
+    await expect(page.locator('#main-btn')).toHaveText('Start');
+
+    // Shown how, no star for that; then flown.
+    await page.click('#show-btn');
+    await expect(page.locator('#show-btn')).toHaveText('My turn');
+    await expect(page.locator('#left-stick')).toHaveClass(/shown/);
+    await expect(page.locator('#hint')).toContainText('Watch the sticks.', { timeout: 10_000 });
+    await expect(page.locator('#result')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('#result-title')).toHaveText('That is how it goes');
+    expect((await flyNow(page)).stars).toEqual({});
+    await page.click('#next-btn');
+    await flownByThePilot(page);
+    await page.click('#main-btn');
+    await expect(page.locator('#result')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('#result-title')).toHaveText('Up and down: passed');
+    await expect(page.locator('#result-stars')).toHaveAttribute('aria-label', '1 star of 3');
+    expect((await flyNow(page)).stars).toEqual({ up: 1 });
+    await page.screenshot({ path: testInfo.outputPath('hoverlea-passed.png') });
+    await page.click('#less-btn');
+    let now = await flyNow(page);
+    expect([now.craft.help, now.lesson.id, now.lesson.done, now.craft.phase, now.sticks.throttle]).toEqual(['level', 'up', null, 'off', -1]);
+    // The throttle now stays where it is left.
+    await page.mouse.move(...middle);
+    await page.mouse.down();
+    await page.mouse.move(middle[0], middle[1] - 20, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(async () => (await flyNow(page)).sticks.throttle).toBeGreaterThan(-0.85);
+
+    // Free flight on the lessons' list, the keyboard, a crash, and set back.
+    await page.click('#lessons-btn');
+    await expect(page.locator('#lesson-list button')).toHaveCount(9);
+    await expect(page.locator('#lesson-list button').first()).toHaveAttribute('aria-label', 'Lesson 1, Up and down: 1 of 3 stars');
+    expect((await flyNow(page)).paused).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#lessons')).toBeHidden();
+    await expect(page.locator('#lessons-btn')).toBeFocused();
+    await page.click('#lessons-btn');
+    await page.locator('#lesson-list button').last().click();
+    expect((await flyNow(page)).lesson).toBe(null);
+    await page.evaluate(() => window.quarDemo.change('help', 'full'));
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Enter');
+    await page.keyboard.down('w');
+    await expect.poll(async () => (await flyNow(page)).craft.height, { timeout: 20_000 }).toBeGreaterThan(0.3);
+    await page.keyboard.up('w');
+    expect((await flyNow(page)).from).toBe('keys');
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(async () => (await flyNow(page)).craft.velocity[0], { timeout: 10_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowRight');
+    await page.evaluate(() => {
+      const { craft } = window.quarDemo;
+      craft.rotation = [0, 0, 1, 0];
+      craft.velocity = [0, -3, 0];
+    });
+    await expect.poll(async () => (await flyNow(page)).craft.phase, { timeout: 10_000 }).toBe('crashed');
+    now = await flyNow(page);
+    expect(now.craft.whole.some((w) => w < 0.5)).toBe(true);
+    expect(now.drawn.bits).toBeGreaterThan(0);
+    await expect(page.locator('#hint')).toHaveText('It crashed. Reset puts a whole one back on the pad.');
+    await page.keyboard.press('r');
+    now = await flyNow(page);
+    expect([now.craft.phase, now.craft.whole, now.drawn.bits]).toEqual(['off', [1, 1, 1, 1], 0]);
+
+    // Set up: another aircraft, another mode; the sticks say what they do.
+    await page.click('#setup-btn');
+    await page.check('#craft-heli', { force: true });
+    await expect(page.locator('#craft-words')).toContainText('71 cm rotor');
+    await page.check('#mode-1', { force: true });
+    await expect(page.locator('#mode-words')).toHaveText('Left stick: forward and turn. Right stick: climb and sideways.');
+    await page.screenshot({ path: testInfo.outputPath('hoverlea-setup.png') });
+    const found = await new AxeBuilder({ page }).include('#setup').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    await page.click('#setup-close');
+    await expect(page.locator('#right-stick .what-up')).toHaveText('Climb');
+    now = await flyNow(page);
+    expect([now.craft.id, now.drawn.id, now.lesson.id]).toEqual(['heli', 'heli', 'up']);
+    await page.click('#main-btn');
+    await expect.poll(async () => (await flyNow(page)).craft.phase, { timeout: 30_000 }).toBe('on');
+    expect((await flyNow(page)).drawn.blur[0]).toBeGreaterThan(0.9);
+    await setPreviewView(page, [root[0] - 0.8, 0.1, root[2] + 1.1], [root[0], root[1] + 0.5, root[2]]);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('hoverlea-heli.png') });
+    expect(apart((await flyNow(page)).root, root)).toBeLessThan(1e-6);
+    // Every other aircraft and every lesson's marks shown: no program is compiled for them.
+    for (const id of ['quad', 'micro', 'whoop']) {
+      await page.evaluate((id) => {
+        window.quarDemo.change('craft', id);
+        window.quarDemo.take('eight');
+      }, id);
+      await page.waitForTimeout(200);
+    }
+    await page.evaluate(() => window.quarDemo.take('spot'));
+    await page.waitForTimeout(200);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('#move-btn');
+    expect((await flyNow(page)).placed).toBe(false);
+    await page.reload();
+    now = await flyNow(page);
+    expect([now.stars, now.craft.id, now.craft.help]).toEqual([{ up: 1 }, 'whoop', 'full']);
+    expect(await page.evaluate(() => window.quarDemo.setup.mode)).toBe('1');
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('a game controller flies it as it is, its button starting the motor; a transmitter the browser does not know is learned stick by stick, then flies it', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.addInitScript(() => {
+      window.pad = { id: 'A made-up controller', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+      navigator.getGamepads = () => [window.pad];
+    });
+    const { problems } = watch(page);
+    await begin(page, '/hoverlea.html?tracking=preview&seed=3');
+    await setPreviewView(page, ...AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await setPreviewView(page, ...fromTheFootprints((await flyNow(page)).root));
+    const pressPad = async (i) => {
+      await page.evaluate((i) => { window.pad.buttons[i].pressed = true; }, i);
+      await page.waitForTimeout(250);
+      await page.evaluate((i) => { window.pad.buttons[i].pressed = false; }, i);
+    };
+    const axes = (...values) => page.evaluate((v) => { window.pad.axes = v; }, values);
+    await pressPad(0);
+    await expect.poll(async () => (await flyNow(page)).craft.phase).toBe('on');
+    await axes(0, -0.6, 0, 0);
+    await expect.poll(async () => (await flyNow(page)).craft.height, { timeout: 20_000 }).toBeGreaterThan(0.3);
+    await axes(0, 0, 0.8, 0);
+    await expect.poll(async () => (await flyNow(page)).sticks).toEqual({ throttle: 0, yaw: 0, pitch: 0, roll: 0.8 });
+    expect((await flyNow(page)).from).toBe('pad');
+    await axes(0, 0, 0, 0);
+    await pressPad(1);
+    await expect.poll(async () => (await flyNow(page)).craft.phase).toBe('off');
+
+    // A transmitter: roll, pitch, throttle (which stays where it is left) and turning, two of them the other way about.
+    await page.evaluate(() => {
+      window.pad.id = 'A made-up transmitter';
+      window.pad.mapping = '';
+      window.pad.axes = [0, 0, -0.9, 0, 0, 0];
+    });
+    await page.click('#setup-btn');
+    await expect(page.locator('#pad-words')).toHaveText('Found. Set up its sticks before you fly.');
+    const next = page.locator('#pad-btn');
+    await next.click();
+    await expect(page.locator('#pad-words')).toContainText('1 of 5.');
+    for (const at of [[-0.9, 0.8, -0.9, 0.7, 0, 0], [0.9, -0.8, 0.9, -0.7, 0, 0], [0, 0, -0.9, 0, 0, 0]]) {
+      await axes(...at);
+      await page.waitForTimeout(250);
+    }
+    await next.click();
+    await next.click();
+    // (Its throttle at its foot reads as a stick held over: asked for the climb, it has to be right up.)
+    await page.click('#setup-close');
+    await page.click('#setup-btn');
+    await next.click();
+    for (const at of [[-0.9, 0.8, -0.9, 0.7, 0, 0], [0.9, -0.8, 0.9, -0.7, 0, 0], [0, 0, 0, 0, 0, 0]]) {
+      await axes(...at);
+      await page.waitForTimeout(250);
+    }
+    await next.click();
+    await next.click();
+    await expect(page.locator('#pad-words')).toContainText('No stick was held over.');
+    for (const at of [[0, 0, 0.9, 0, 0, 0], [0, 0, 0, -0.7, 0, 0], [0, 0.8, 0, 0, 0, 0], [0.9, 0, 0, 0, 0, 0]]) {
+      await axes(...at);
+      await next.click();
+    }
+    await expect(page.locator('#pad-words')).toHaveText('Its sticks are set up.');
+    await page.click('#setup-close');
+    await axes(0.45, 0.8, 0, -0.35, 0, 0);
+    await expect.poll(async () => Object.values((await flyNow(page)).sticks).map((v) => Math.round(v * 100) / 100)).toEqual([0, 0.5, 1, 0.5]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons and sticks on the screen, a fingertip each, reachable and clear of each other, the photo and record buttons, the readout and the hint at seven phone sizes, placing, placed and with a result', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await begin(page, '/hoverlea.html?tracking=preview&seed=3');
+    await setPreviewView(page, ...AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, .stick') === element));
+      };
+      return {
+        controls: [...document.querySelectorAll('#actions button, #actions .stick')].filter((element) => box(element)).map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          controls.forEach(([id, at, reached], i) => {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+            for (const [other, there] of controls.slice(i + 1)) if (meet(at, there)) clashes.push(`${id} on ${other}`);
+          });
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if ([844, 390].includes(height) || height === 548) await page.screenshot({ path: testInfo.outputPath(`hoverlea-${what}-${width}x${height}.png`) });
+        if (width === 390 && height === 844) {
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('placing', ['take-whoop', 'take-quad', 'take-micro', 'take-heli', 'place-btn']);
+    await setPreviewView(page, ...AT_THE_FLOOR);
+    await page.click('#place-btn');
+    await checkAll('placed', ['left-stick', 'right-stick', 'main-btn', 'show-btn', 'lessons-btn', 'setup-btn', 'move-btn']);
+    await flownByThePilot(page);
+    await setPreviewView(page, ...fromTheFootprints((await flyNow(page)).root));
+    await page.click('#main-btn');
+    await expect(page.locator('#result')).toBeVisible({ timeout: 60_000 });
+    await checkAll('passed', ['left-stick', 'right-stick', 'next-btn', 'again-btn', 'less-btn']);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: the pad on level ground the engine has found, at its real size by the phone\'s height, and flown there', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await begin(page, '/hoverlea.html?seed=3');
+    await expect.poll(() => flyNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect.poll(() => flyNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1 && state.located), { timeout: 60_000 }).toBe(true);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.view.root.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.evaluate(() => { window.quarDemo.craft.field.set = () => {}; window.quarDemo.craft.field.walls = []; });
+    await page.click('#show-btn');
+    await expect.poll(async () => (await flyNow(page)).lesson?.held, { timeout: 60_000 }).toBeGreaterThan(1);
+    await page.click('#move-btn');
+    expect((await flyNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: the pad at its real size, a lesson shown, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await begin(page, '/hoverlea.html?seed=3');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const down = await flyNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(down.root[1] + 1.55)).toBeLessThan(0.02);
+    await holdPhone(page, { x: 0.9, z: 0.9, down: 50 });
+    // The office's own ceiling, desk and walls, to be hit.
+    await expect.poll(async () => (await flyNow(page)).surroundings.ceiling, { timeout: 10_000 }).toBeGreaterThan(2);
+    expect((await flyNow(page)).surroundings.walls).toBeGreaterThan(2);
+    await press(page, 'show-btn');
+    await expect(page.locator('#result')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('#result-title')).toHaveText('That is how it goes');
+    await holdPhone(page, { x: 0.2, z: 0.9, down: 50 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('hoverlea-webxr.png') });
+    const walked = await flyNow(page);
+    expect(apart(walked.root, down.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await flyNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the pad put down and the motor started with the trigger, flown with the thumbsticks; a lesson shown from the panel; nothing said of a phone; held while the headset walks', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/hoverlea.html?seed=3');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => flyNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const down = await flyNow(page);
+    expect([down.holds, down.scale, down.sizedBy]).toEqual([true, 1, 'metres']);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => flyNow(page).then((state) => state.craft.phase), { timeout: 10_000 }).toBe('on');
+    await page.evaluate(() => window.xrDevice.controllers.left.updateAxes('thumbstick', 0, -0.7));
+    await expect.poll(() => flyNow(page).then((state) => state.craft.height), { timeout: 20_000 }).toBeGreaterThan(0.3);
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, 0);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 0.5, 0);
+    });
+    await expect.poll(async () => (await flyNow(page)).sticks).toEqual({ throttle: 0, yaw: 0, pitch: 0, roll: 0.5 });
+    await page.evaluate(() => window.xrDevice.controllers.right.updateAxes('thumbstick', 0, 0));
+    await expect(page.locator('#flown-with')).toHaveText('The thumbsticks');
+    await speaksOfNoPhone(page);
+    await page.evaluate(() => window.quarDemo.setBack());
+    await pressOnPanel(page, 'Show me');
+    await expect.poll(() => flyNow(page).then((state) => state.showing), { timeout: 10_000 }).toBe(true);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await flyNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await flyNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('a thing put down on a floor taken to be there', () => {
   // One pixel per pixel: the room is paced by the pictures drawn, and the
   // processor draws the door and the railway slowly (below).
@@ -17975,6 +18591,34 @@ test.describe('in VR, aimed by looking and pinching', () => {
     await holdPinch(page, false);
     await page.waitForTimeout(500);
     expect((await kartNow()).input.use).toBeFalsy();
+    expect(problems).toEqual([]);
+  });
+
+  test('Hoverlea: the pad put down and the motor started by a pinch, then flown to where the head looks while a pinch is held, and held in its place once let go', async ({ page }) => {
+    test.setTimeout(180_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/hoverlea.html?seed=3');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const now = () => page.evaluate(() => window.quarDemo.hoverleaNow());
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).placed, { timeout: 20_000 }).toBe(true);
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).craft.phase, { timeout: 20_000 }).toBe('on');
+    await expect(page.locator('#hint')).toHaveText('Hold a pinch and look where it should go.', { timeout: 10_000 });
+    await lookInVR(page, { pitch: -38 });
+    await page.waitForTimeout(500);
+    await holdPinch(page, true);
+    await expect.poll(async () => (await now()).craft.position[2], { timeout: 30_000 }).toBeLessThan(-0.3);
+    await holdPinch(page, false);
+    await expect.poll(async () => (await now()).sticks, { timeout: 10_000 }).toEqual({ throttle: 0, yaw: 0, pitch: 0, roll: 0 });
+    const { height } = (await now()).craft;
+    await page.waitForTimeout(800);
+    expect(Math.abs((await now()).craft.height - height)).toBeLessThan(0.15);
     expect(problems).toEqual([]);
   });
 

@@ -13,6 +13,13 @@ All notable changes to QUAR Engine are documented in this file.
   user's word: "works fine"), on the QUAR engine. Not yet tried on
   Android; the React tutorial's page not yet on either phone.
 
+- **Duskjar works on an iPhone** (2026-12-22, the user's word: "works
+  fine"), the fireflies caught with a real hand. Not yet tried on Android or
+  a headset.
+- **Brookboard works on an iPhone** (2026-12-22, the user's word: "3 levels
+  on iPhone work fine"), after the fix below for its water standing still.
+  Not yet tried on Android.
+
 ### Tried on a headset
 
 - **The hoop works on a Meta Quest 3** (2026-12-19, the user's word: "it
@@ -191,8 +198,9 @@ All notable changes to QUAR Engine are documented in this file.
   and was not sure where the board stood; the game waited for it, in full
   view and without a word. The game now waits only where its thing is not
   ahead of the phone (`waitsFor` in `quar-demo.js`), and so do Slowpour,
-  Waxglow, Quickgleam, Stillmere, Icewell, Feltway, Tumbleline, Duskjar and
-  the bees, which had the same rule. Brookboard's readout also fits an
+  Waxglow, Quickgleam, Stillmere, Icewell, Feltway, Tumbleline, Duskjar,
+  the bees, and Skidway, whose race stopped with
+  "Waiting" while its track was in full view. Brookboard's readout also fits an
   iPhone's width ("2/10", "Glass").
 - **Brookboard's video** (2026-12-22; not on the site, and no video file in
   the repository): upright, 30 seconds, with a theme of its own, the game
@@ -313,6 +321,31 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Hoverlea, a flying school for RC helicopters and quadcopters**
+  (2026-12-22; the user's idea: "the rc ar simulator for training with rc
+  helicopter and quadrocopter in AR with realistic physics and controls").
+  Four aircraft at their real size: a palm quadcopter with its propellers in
+  rings, a 5-inch quadcopter, a micro helicopter and a 450 helicopter.
+  - Each is a rigid body flown by the forces on it 500 times a second: motors
+    with a lag, a helicopter's rotor by blade elements and momentum with its
+    speed as a flywheel, the tail's push, the ground's cushion, settling into
+    its own wash, drag, wind and gusts, a battery that sags. Autorotation is
+    not scripted: a 450 with its motor cut settles at 5.9 m/s with its rotor
+    at 79%. Sizes and weights are typical of models of each size, not
+    measured from any one.
+  - Two sticks on the screen in any of the four modes, a game controller, a
+    transmitter the browser reports as one (its sticks learned one by one),
+    the keyboard, a headset's thumbsticks, or a pinch where a headset is
+    aimed by looking.
+  - Eight lessons for each aircraft, from up and down to landing without a
+    motor, with three grades of help (levels itself and holds its height,
+    levels itself, none) worth one to three stars; "Show me" flies the lesson
+    and moves the sticks on the screen as it goes.
+  - Wind, crashes that break blades, batteries, a motor that may fail, and
+    the floors, walls, ceilings and furniture found by the tracking to hit.
+  - Tested by a pilot of its own that flies every lesson on every aircraft
+    with the same sticks. Not tried on a phone, with a real transmitter or on
+    a headset (`documentation/PHONE-CHECKS.md`, check 53).
 - **Brookboard, a water puzzle on your table** (2026-12-22; the user's
   choices: levels to solve, pieces that snap to a grid, water wheels and
   gates, splits and buckets, coloured water, sounds, and the name;

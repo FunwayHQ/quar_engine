@@ -357,7 +357,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking,
+      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
     import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=0';
@@ -959,10 +959,10 @@ three: yes
       takeUp();
     }
 
-    /** Why the race should wait now: the page hidden, or the track out of sight or the tracking lost. */
-    function waitsFor() {
+    /** Why the race should wait now: the page hidden, or the track out of sight with the tracking unsure of it. */
+    function whyWait() {
       if (document.hidden) return 'hidden';
-      if (!session.located(set.root) || session.tracking === 'lost') return 'lost';
+      if (waitsFor(session, set.root)) return 'lost';
       return null;
     }
 
@@ -1001,7 +1001,7 @@ three: yes
 
       if (placed) {
         // The race waits while you cannot see it, and goes on a moment after it is back.
-        const reason = waitsFor();
+        const reason = whyWait();
         if (reason) {
           waiting = reason;
           backFor = 0;

@@ -1,0 +1,1701 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/hoverlea.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Hoverlea, a flying school for RC helicopters and quadcopters | QUAR Engine</title>
+  <meta name="description" content="Hoverlea is an RC flight trainer in AR in the phone&#x27;s browser: fly model helicopters and quadcopters at real size in your own space, with real stick modes, eight lessons and wind.">
+  <link rel="canonical" href="https://engine.quar.pro/hoverlea.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Hoverlea, a flying school for RC helicopters and quadcopters | QUAR Engine">
+  <meta property="og:description" content="Hoverlea is an RC flight trainer in AR in the phone&#x27;s browser: fly model helicopters and quadcopters at real size in your own space, with real stick modes, eight lessons and wind.">
+  <meta property="og:url" content="https://engine.quar.pro/hoverlea.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hoverlea, a flying school for RC helicopters and quadcopters", "description": "Hoverlea is an RC flight trainer in AR in the phone's browser: fly model helicopters and quadcopters at real size in your own space, with real stick modes, eight lessons and wind.", "url": "https://engine.quar.pro/hoverlea.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=ede5907494">
+  <style>
+    .start-hangar {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin: 0 auto;
+    }
+
+    .start-hangar canvas {
+      width: min(20vw, 88px);
+      height: min(20vw, 88px);
+    }
+
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .actions [hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      padding-inline: 14px;
+      touch-action: manipulation;
+    }
+
+    /* The hangar: which aircraft to fly. */
+    .hangar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 92px));
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .hangar button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 2px;
+      min-height: 92px;
+      padding: 6px 4px;
+      border: 2px solid transparent;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.85);
+      color: var(--frame);
+      font: 650 0.8125rem/1.15 var(--font);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .hangar button[aria-pressed="true"] {
+      border-color: var(--amber);
+      background: rgba(58, 40, 98, 0.92);
+    }
+
+    .hangar button:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .hangar canvas {
+      width: 48px;
+      height: 48px;
+    }
+
+    /* The transmitter: a stick for each thumb, going every way. The rows of
+       buttons lie above it held upright, and between the sticks on its side. */
+    .transmitter {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      grid-template-areas: 'row row row' 'left middle right';
+      align-items: end;
+      gap: 8px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .transmitter > .row { grid-area: row; }
+    .stick.left { grid-area: left; }
+    .stick.right { grid-area: right; }
+
+    .middle {
+      grid-area: middle;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .middle .btn {
+      width: 100%;
+      max-width: 132px;
+      min-height: 48px;
+      padding-inline: 4px;
+      touch-action: manipulation;
+    }
+
+    .stick {
+      position: relative;
+      width: 132px;
+      height: 132px;
+      border: 1.5px solid rgba(238, 240, 255, 0.34);
+      border-radius: 30px;
+      background:
+        linear-gradient(rgba(238, 240, 255, 0.16), rgba(238, 240, 255, 0.16)) 50% 50% / 1.5px 84px no-repeat,
+        linear-gradient(rgba(238, 240, 255, 0.16), rgba(238, 240, 255, 0.16)) 50% 50% / 84px 1.5px no-repeat,
+        rgba(19, 12, 34, 0.72);
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .stick .knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 46px;
+      height: 46px;
+      margin: -23px 0 0 -23px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #b99cff, var(--violet) 60%, #4a2a96);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      transform: translate(var(--x, 0px), var(--y, 0px));
+      pointer-events: none;
+    }
+
+    .stick.held .knob {
+      background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--lilac) 60%, #6b46c8);
+    }
+
+    .stick.shown .knob {
+      background: radial-gradient(circle at 35% 30%, #ffe0a8, var(--amber) 60%, #a8660a);
+    }
+
+    .stick:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .stick span:not(.knob) {
+      position: absolute;
+      color: var(--frame);
+      font: 650 0.75rem/1 var(--font);
+      pointer-events: none;
+    }
+
+    .stick .what-up { left: 0; right: 0; top: 7px; text-align: center; }
+    .stick .what-side { left: 0; right: 0; bottom: 7px; text-align: center; }
+
+    .result {
+      align-self: center;
+      width: min(100%, 380px);
+      padding: 12px 16px 14px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.92);
+      color: var(--text);
+      text-align: center;
+    }
+
+    .result h2 {
+      margin: 0 0 2px;
+      color: var(--frame);
+      font-size: 1.2rem;
+    }
+
+    .result p { margin: 0 0 10px; }
+
+    .stars {
+      color: var(--amber);
+      letter-spacing: 0.1em;
+    }
+
+    .result .stars { margin: 0 0 4px; font-size: 1.5rem; line-height: 1.1; }
+
+    .sheet {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      display: grid;
+      place-items: center;
+      padding: calc(var(--safe-top) + 14px) 14px calc(var(--safe-bottom) + 14px);
+      background: rgba(12, 8, 22, 0.72);
+      overflow: auto;
+    }
+
+    .sheet[hidden] { display: none; }
+
+    .sheet > div {
+      width: min(100%, 420px);
+      padding: 18px;
+      border-radius: 18px;
+      background: #1c1430;
+      color: var(--text);
+    }
+
+    .sheet h2 {
+      margin: 0 0 8px;
+      color: var(--frame);
+      font-size: 1.35rem;
+    }
+
+    .lesson-list {
+      display: grid;
+      gap: 6px;
+      margin: 0 0 14px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .lesson-list button {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 46px;
+      padding: 4px 14px;
+      border: 0;
+      border-radius: 10px;
+      background: rgba(238, 240, 255, 0.08);
+      color: var(--frame);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .lesson-list button[aria-current="true"] { outline: 2px solid var(--amber); }
+    .lesson-list .stars { flex: none; }
+
+    .setup fieldset {
+      margin: 0 0 14px;
+      padding: 0;
+      border: 0;
+    }
+
+    .setup legend {
+      padding: 0 0 6px;
+      color: var(--frame);
+      font-weight: 700;
+    }
+
+    .setup .choices {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .setup .choices:has(label:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .setup .choices label {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 44px;
+      padding: 4px 8px;
+      border: 2px solid transparent;
+      border-radius: 10px;
+      background: rgba(238, 240, 255, 0.08);
+      color: var(--frame);
+      text-align: center;
+      line-height: 1.15;
+      cursor: pointer;
+    }
+
+    .setup .choices input {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .setup .choices label:has(input:checked) {
+      border-color: var(--amber);
+      background: rgba(238, 240, 255, 0.18);
+    }
+
+    .setup .choices label:has(input:focus-visible) {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .setup .words { margin: 6px 0 0; font-size: 0.9375rem; }
+
+    .setup .switches {
+      display: grid;
+      gap: 6px;
+      margin: 0 0 14px;
+    }
+
+    .setup .switches .btn {
+      justify-content: space-between;
+      width: 100%;
+      min-height: 46px;
+      text-align: left;
+    }
+
+    .setup .switches .btn::after { content: 'Off'; color: var(--muted); }
+    .setup .switches .btn[aria-checked="true"]::after { content: 'On'; color: var(--amber); }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .dock { display: contents; }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * { pointer-events: auto; }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail { flex-direction: row; }
+      .stick { width: 124px; height: 124px; }
+      .hangar button { min-height: 76px; }
+      .hangar canvas { width: 34px; height: 34px; }
+    }
+
+    @media (orientation: landscape) {
+      .actions { margin-right: 84px; }
+
+      .transmitter {
+        grid-template-areas: 'left row right' 'left middle right';
+        grid-template-rows: 1fr auto;
+      }
+
+      .middle {
+        flex-direction: row;
+        justify-content: center;
+      }
+
+      .result { padding: 8px 14px 10px; }
+    }
+
+    @media (orientation: landscape) and (max-height: 480px) {
+      .hangar button { min-height: 64px; }
+      .hangar canvas { width: 30px; height: 30px; }
+      .actions:has(.result:not([hidden])) .transmitter > .row { display: none; }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Height</dt><dd id="height">0.0 m</dd></div>
+        <div><dt>Battery</dt><dd id="battery">100%</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Aircraft</dt><dd id="craft-now">Palm quadcopter</dd></div>
+        <div><dt>Lesson</dt><dd id="lesson-now">None</dd></div>
+        <div><dt>Stars</dt><dd id="stars-now">0 of 24</dd></div>
+        <div><dt>Speed</dt><dd id="speed">0.0 m/s</dd></div>
+        <div><dt>Rotor or motors</dt><dd id="rotor">0%</dd></div>
+        <div><dt>Wind there</dt><dd id="wind-now">Calm</dd></div>
+        <div><dt>Flown with</dt><dd id="flown-with">The sticks on the screen</dd></div>
+        <div><dt>Walls and furniture</dt><dd id="surroundings">None found yet</dd></div>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not put down</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">Sounds</button></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Each aircraft is flown by the forces on it, five hundred times a second: motors that take a moment to answer, a rotor that slows when it is asked for too much, a tail that has to hold the body straight, the cushion of air near the ground, wind, and a battery that sags. Their sizes, weights and rotor speeds are typical of models of each size, not measured from any one, so a real one will feel a little different.</p>
+      <p>The left stick climbs and turns, the right one leans it forward and sideways: that is mode 2, the commonest. The other three modes are in the set-up. With most help the left stick springs back to its middle, which holds the height; with less, it stays where you leave it, as on a real transmitter.</p>
+      <p>Start with most help and take it away as you improve: a lesson passed with none is worth three stars. Show me flies the lesson for you, and the sticks on the screen move as they are flown.</p>
+      <p>A game controller can fly it too: press one of its buttons to wake it. A real transmitter joined to the phone or computer by a cable works where the browser reports it as a game controller, once its sticks are set up under Set up. On a keyboard, W and S climb and sink, A and D turn, the arrows lean it, Enter starts and stops the motors, and R sets it back. On a headset the controllers' thumbsticks fly it.</p>
+      <p>Only the floor, walls and furniture that the tracking has found can be hit: it flies through the rest. The small aircraft suit a room about three metres across, the larger ones a garden or a field. Keep looking where you step.</p>
+      <p data-backend="engine">The engine finds the floor once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Sizes are real once it has measured distances from the phone's motion; until then they go by the phone being held 1.4 m above the floor.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="hangar" id="hangar" role="group" aria-label="Aircraft"></div>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the pad here</button>
+      </div>
+      <div class="result" id="result" hidden>
+        <h2 id="result-title">Passed</h2>
+        <p class="stars" id="result-stars" role="img" aria-label="1 star of 3">★☆☆</p>
+        <p id="result-words"></p>
+        <div class="row">
+          <button class="btn btn-primary" type="button" id="next-btn">Next lesson</button>
+          <button class="btn" type="button" id="again-btn">Again</button>
+          <button class="btn" type="button" id="less-btn">With less help</button>
+        </div>
+      </div>
+      <div class="transmitter" id="transmitter" hidden>
+        <div class="row">
+          <button class="btn" type="button" id="lessons-btn">Lessons</button>
+          <button class="btn" type="button" id="setup-btn">Set up</button>
+          <button class="btn" type="button" id="move-btn">Move</button>
+        </div>
+        <div class="stick left" id="left-stick" role="group" tabindex="0" data-xr-ui data-xr-panel="skip"><span class="what-up" aria-hidden="true"></span><span class="what-side" aria-hidden="true"></span><span class="knob"></span></div>
+        <div class="middle">
+          <button class="btn" type="button" id="show-btn">Show me</button>
+          <button class="btn btn-primary" type="button" id="main-btn">Start</button>
+        </div>
+        <div class="stick right" id="right-stick" role="group" tabindex="0" data-xr-ui data-xr-panel="skip"><span class="what-up" aria-hidden="true"></span><span class="what-side" aria-hidden="true"></span><span class="knob"></span></div>
+      </div>
+    </footer>
+
+    <div class="sheet" id="lessons" role="dialog" aria-modal="true" aria-labelledby="lessons-title" data-xr-panel hidden>
+      <div>
+        <h2 id="lessons-title">Lessons</h2>
+        <ol class="lesson-list" id="lesson-list"></ol>
+        <button class="btn" type="button" id="lessons-close">Close</button>
+      </div>
+    </div>
+
+    <div class="sheet setup" id="setup" role="dialog" aria-modal="true" aria-labelledby="setup-title" data-xr-panel hidden>
+      <div>
+        <h2 id="setup-title">Set up</h2>
+        <fieldset><legend>Aircraft</legend><div class="choices" data-choice="craft"></div><p class="words" id="craft-words"></p></fieldset>
+        <fieldset><legend>Help</legend><div class="choices" data-choice="help"></div><p class="words" id="help-words"></p></fieldset>
+        <fieldset><legend>How sharply it answers</legend><div class="choices" data-choice="feel"></div></fieldset>
+        <fieldset><legend>Wind</legend><div class="choices" data-choice="wind"></div><p class="words" id="wind-words"></p></fieldset>
+        <fieldset><legend>Stick mode</legend><div class="choices" data-choice="mode"></div><p class="words" id="mode-words"></p></fieldset>
+        <div class="switches">
+          <button class="btn" type="button" role="switch" id="damage-btn" aria-checked="true">Crashes break it</button>
+          <button class="btn" type="button" role="switch" id="battery-btn" aria-checked="true">The battery runs down</button>
+          <button class="btn" type="button" role="switch" id="failures-btn" aria-checked="false">The motor may fail in free flight</button>
+        </div>
+        <fieldset><legend>Game controller or transmitter</legend>
+          <p class="words" id="pad-words">None found. Join it, then press a button or move a stick on it.</p>
+          <div class="row"><button class="btn" type="button" id="pad-btn" disabled>Set up its sticks</button></div>
+        </fieldset>
+        <button class="btn btn-primary" type="button" id="setup-close">Done</button>
+      </div>
+    </div>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Hoverlea, a flying school for RC helicopters and quadcopters</h1>
+      <p class="start-lede">Learn to fly a radio-controlled helicopter or quadcopter where you stand, with two sticks as on a real transmitter. Palm-size ones for a room, larger ones for a field, each at its real size, with eight lessons, wind, batteries and crashes that cost nothing.</p>
+      <div class="start-hangar" role="img" aria-label="Four aircraft seen from above: a palm-size quadcopter, a larger quadcopter, a micro helicopter and a larger helicopter.">
+        <canvas width="176" height="176" data-craft="whoop"></canvas>
+        <canvas width="176" height="176" data-craft="quad"></canvas>
+        <canvas width="176" height="176" data-craft="micro"></canvas>
+        <canvas width="176" height="176" data-craft="heli"></canvas>
+      </div>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The aircraft, how they fly and how they sound are worked out on this device: nothing is downloaded for them.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ede5907494" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+    } from './assets/quar-demo.js?v=ede5907494';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=ede5907494';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=ede5907494';
+    import {
+      CRAFT, CRAFT_ORDER, Craft, FEELS, HELPS, HELP_ORDER, HoverleaSounds, HoverleaView, LESSONS, Lesson, MODES, Pilot, Progress, WHY, WINDS,
+      drawCraft, lessonWords, padMark, sticksIn,
+    } from './assets/quar-hoverlea.js?v=ede5907494';
+
+    /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
+    const ASSUMED_FLOOR = 1.2;
+    const PHONE_HEIGHT = 1.4;
+    const SETUP_KEY = 'quar-hoverlea-setup';
+    const PADS_KEY = 'quar-hoverlea-controllers';
+    /** Set back by itself this long after a crash that breaks nothing. */
+    const STANDS_UP_S = 1.8;
+    const WORDS = { throttle: 'Climb', yaw: 'Turn', pitch: 'Forward', roll: 'Sideways' };
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug, a path or some furniture in view.',
+      lookBack: 'Point the camera back at the pad.',
+    };
+
+    const params = new URLSearchParams(location.search);
+    const read = (key) => {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    const keep = (key, value) => {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Kept for this visit only.
+      }
+    };
+    const setup = { craft: 'whoop', help: 'full', feel: 'soft', wind: 'calm', mode: '2', damage: true, battery: true, failures: false };
+    const CHOICES = {
+      craft: CRAFT_ORDER.map((id) => [id, CRAFT[id].short]),
+      help: HELP_ORDER.map((id) => [id, HELPS[id].short]),
+      feel: Object.entries(FEELS).map(([id, { name }]) => [id, name]),
+      wind: Object.entries(WINDS).map(([id, { name }]) => [id, name]),
+      mode: ['1', '2', '3', '4'].map((id) => [id, `Mode ${id}`]),
+    };
+    try {
+      const kept = JSON.parse(read(SETUP_KEY) || '{}');
+      for (const [name, options] of Object.entries(CHOICES)) if (options.some(([id]) => id === kept?.[name])) setup[name] = kept[name];
+      for (const name of ['damage', 'battery', 'failures']) if (typeof kept?.[name] === 'boolean') setup[name] = kept[name];
+    } catch {
+      // As made.
+    }
+    for (const name of Object.keys(CHOICES)) if (CHOICES[name].some(([id]) => id === params.get(name))) setup[name] = params.get(name);
+
+    const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6);
+    const craft = new Craft(setup.craft, { seed, help: setup.help, feel: setup.feel, wind: setup.wind, damage: setup.damage, battery: setup.battery });
+    const pilot = new Pilot(craft);
+    const progress = new Progress((() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })());
+    const sounds = new HoverleaSounds();
+
+    let THREE, session, camera, renderer, scene, view, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let paused = false;
+    let lesson = null;
+    let showing = false;       // the pilot flies the lesson to show it
+    let clock = 0;
+    let surroundingsAt = 0;
+    let failAt = null;         // in free flight, when the motor will fail
+    let news = null;
+    let eye = [0, 1.5, 2];
+    let pinched = null;        // where a held pinch sends it (a headset aimed by looking)
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** As large as it would look from where one stands to fly it. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.2, distance / (CRAFT[setup.craft].field.stand + 0.8)));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const from = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = from.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * from.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else setText('aim', 'Nothing level yet');
+      } else setText('aim', landing ? 'A wall' : 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.003 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size * CRAFT[setup.craft].field.pad);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function putDown() {
+      if (placed || !canPlace()) return false;
+      const { root } = view;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      light();
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      surroundingsAt = 0;
+      sounds.wake();
+      take(progress.next(setup.craft));
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(view.root);
+      view.root.position.copy(ground.position);
+      view.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      showing = false;
+      lesson = null;
+      failAt = null;
+      craft.reset();
+      craft.take();
+      if (guesses) guesses.clear();
+      if (view) {
+        growth.stop(view.root);
+        session.release(view.root);
+        view.root.visible = false;
+      }
+      sounds.update(craft, { running: false });
+      $('result').hidden = true;
+      closeSheets();
+      letGoOfSticks();
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    /**
+     * What the tracking has found of the room, in the field's own axes: walls
+     * to hit, furniture to hit and to land on, table tops to land on.
+     */
+    function surroundings() {
+      const { root } = view;
+      root.updateMatrixWorld();
+      const toField = root.matrixWorld.clone().invert();
+      const walls = [];
+      const boxes = [];
+      let ceiling = Infinity;
+      for (const surface of session.surfaces) {
+        const corners = [];
+        for (let i = 0; i + 2 < surface.outline.length; i += 3) corners.push(new THREE.Vector3(surface.outline[i], surface.outline[i + 1], surface.outline[i + 2]).applyMatrix4(toField));
+        if (corners.length < 3) continue;
+        const heights = corners.map((one) => one.y);
+        const low = Math.min(...heights);
+        const high = Math.max(...heights);
+        // Along its longest side.
+        let along = null;
+        let long = 0;
+        corners.forEach((one, i) => {
+          const other = corners[(i + 1) % corners.length];
+          const [dx, dz] = [other.x - one.x, other.z - one.z];
+          if (Math.hypot(dx, dz) > long) {
+            long = Math.hypot(dx, dz);
+            along = [dx / long, dz / long];
+          }
+        });
+        if (!along) continue;
+        if (surface.upright) {
+          const normal = new THREE.Vector3().fromArray(surface.normal).transformDirection(toField);
+          const way = Math.hypot(normal.x, normal.z);
+          if (way < 1e-3 || low > 1.6) continue;
+          const side = [-normal.z / way, normal.x / way];
+          const centre = new THREE.Vector3().fromArray(surface.centre).applyMatrix4(toField);
+          const reach = corners.map((one) => (one.x - centre.x) * side[0] + (one.z - centre.z) * side[1]);
+          const [from, to] = [Math.min(...reach) - 0.2, Math.max(...reach) + 0.2];
+          // Not one that cuts through the pad: the tracking's mistake, or the pad was put down against it.
+          if (Math.abs(centre.x * normal.x + centre.z * normal.z) / way < CRAFT[craft.id].reach * 1.3) continue;
+          walls.push({ from: [centre.x + side[0] * from, centre.z + side[1] * from], to: [centre.x + side[0] * to, centre.z + side[1] * to], top: Math.max(high, 2.2) });
+        } else if (surface.label === 'ceiling' || low > eye[1] + 0.25) ceiling = Math.min(ceiling, low);
+        else if (low > 0.15) {
+          const across = [-along[1], along[0]];
+          const u = corners.map((one) => one.x * along[0] + one.z * along[1]);
+          const v = corners.map((one) => one.x * across[0] + one.z * across[1]);
+          const middle = [(Math.min(...u) + Math.max(...u)) / 2, (Math.min(...v) + Math.max(...v)) / 2];
+          boxes.push({
+            x: along[0] * middle[0] + across[0] * middle[1], z: along[1] * middle[0] + across[1] * middle[1], turn: Math.atan2(-along[1], along[0]),
+            half: [(Math.max(...u) - Math.min(...u)) / 2, (Math.max(...v) - Math.min(...v)) / 2], base: (low + high) / 2 - 0.04, top: (low + high) / 2,
+          });
+        }
+      }
+      const scale = root.scale.x || 1;
+      const back = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+      for (const mesh of session.meshes ? session.meshes() : []) {
+        if (!mesh.box) continue;
+        const centre = new THREE.Vector3().fromArray(mesh.box.centre).applyMatrix4(toField);
+        const half = new THREE.Vector3().fromArray(mesh.box.size).multiplyScalar(0.5 / scale);
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(back.clone().multiply(new THREE.Quaternion().fromArray(mesh.box.rotation)));
+        // Not what the pad itself stands on.
+        if (centre.y + half.y < 0.15 || centre.y - half.y > 1.9) continue;
+        boxes.push({ x: centre.x, z: centre.z, turn: Math.atan2(-side.z, side.x), half: [half.x, half.z], base: centre.y - half.y, top: centre.y + half.y });
+      }
+      craft.field.set({ walls, boxes, ceiling });
+      setText('surroundings', walls.length || boxes.length ? `${walls.length} ${walls.length === 1 ? 'wall' : 'walls'}, ${boxes.length} ${boxes.length === 1 ? 'thing' : 'things'}` : 'None found yet');
+    }
+
+    // ---------------------------------------------------------------- flying and lessons
+
+    /** A lesson begun from the pad, or free flight (null). */
+    function take(id) {
+      lesson = id ? new Lesson(setup.craft, id) : null;
+      showing = false;
+      closeSheets();
+      setBack();
+      say(lesson ? `${lesson.about.name}. ${lesson.about.words}` : 'Free flight.');
+      news = lesson ? { words: `${lesson.about.name}: ${lesson.about.words}`, until: performance.now() + 7000 } : null;
+      showControls();
+    }
+
+    /** Back on the pad, whole. */
+    function setBack() {
+      if (!placed) return;
+      if (lesson && (lesson.done || lesson.index || lesson.time)) lesson = new Lesson(setup.craft, lesson.id);
+      craft.reset({ charge: lesson?.about.charge ?? 1 });
+      craft.take();
+      view.tidy();
+      pilot.landing = false;
+      failAt = null;
+      $('result').hidden = true;
+      letGoOfSticks();
+      showControls();
+      showWords();
+    }
+
+    function mainPress() {
+      if (!placed) return;
+      sounds.wake();
+      const done = craft.phase === 'crashed' || (craft.motorCut && craft.grounded) || craft.charge <= 0;
+      if (done) setBack();
+      else if (craft.phase === 'off') {
+        if (lesson?.done) setBack();
+        letGoOfSticks();
+        craft.start();
+        news = null;
+      } else if (craft.grounded || craft.phase === 'spool') craft.stop();
+      else craft.cut();
+      showControls();
+    }
+
+    function showMe() {
+      if (!placed || !lesson) return;
+      if (showing) {
+        showing = false;
+        setBack();
+        return;
+      }
+      setBack();
+      showing = true;
+      news = null;
+      sounds.wake();
+      say(`Watch: ${lesson.about.name}.`);
+      showControls();
+    }
+
+    /** How much floor its lessons take, each way. */
+    function roomWords() {
+      const { field } = CRAFT[setup.craft];
+      const wide = Math.ceil(field.side * 2.5 + field.near * 2);
+      return ` Its lessons need about ${wide} m clear each way${field.stand > 3 ? ': try the palm quad or the micro heli here' : ''}.`;
+    }
+
+    function finish() {
+      const passed = lesson.done === 'passed';
+      const list = LESSONS[setup.craft];
+      const at = list.findIndex(({ id }) => id === lesson.id);
+      if (showing) {
+        showing = false;
+        setText('result-title', passed ? 'That is how it goes' : 'It did not get there');
+        $('result-stars').hidden = true;
+        setText('result-words', passed ? 'Now you. It is back on the pad.' : `${WHY[lesson.why] || ''}${lesson.why === 'room' ? roomWords() : ''}`);
+        const { id } = lesson;
+        lesson = new Lesson(setup.craft, id);
+        craft.reset({ charge: lesson.about.charge ?? 1 });
+        craft.take();
+        letGoOfSticks();
+        $('next-btn').textContent = 'My turn';
+        $('next-btn').dataset.does = 'again';
+        $('again-btn').hidden = true;
+        $('less-btn').hidden = true;
+      } else if (passed) {
+        const { stars } = HELPS[craft.help];
+        const best = progress.note(setup.craft, lesson.id, craft.help);
+        setText('result-title', `${lesson.about.name}: passed`);
+        $('result-stars').hidden = false;
+        $('result-stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+        $('result-stars').setAttribute('aria-label', `${stars} ${stars === 1 ? 'star' : 'stars'} of 3`);
+        setText('result-words', `${lesson.time.toFixed(0)} s, with ${HELPS[craft.help].short.toLowerCase()}.${best ? '' : ' You have done as well before.'}`);
+        const last = at === list.length - 1;
+        $('next-btn').textContent = last ? 'Free flight' : 'Next lesson';
+        $('next-btn').dataset.does = last ? 'free' : 'next';
+        $('again-btn').hidden = false;
+        $('less-btn').hidden = stars === 3;
+      } else {
+        setText('result-title', 'Not this time');
+        $('result-stars').hidden = true;
+        setText('result-words', `${WHY[lesson.why] || 'Try again.'}${lesson.why === 'room' ? roomWords() : ''}`);
+        $('next-btn').textContent = 'Try again';
+        $('next-btn').dataset.does = 'again';
+        $('again-btn').hidden = true;
+        $('less-btn').hidden = true;
+      }
+      $('result').hidden = false;
+      say(`${$('result-title').textContent}. ${$('result-words').textContent}`);
+      showControls();
+    }
+
+    // ---------------------------------------------------------------- the sticks
+
+    /** What each way of flying it asks for now, as two sticks: [right, up], -1 to 1. */
+    const thumbs = { left: [0, 0], right: [0, 0] };
+    const keys = { held: new Set(), left: [0, 0], right: [0, 0] };
+    let from = 'screen';       // which of them flies it: 'screen', 'keys', 'pad', 'headset'
+    let padHeld = true;        // a springy throttle does nothing until it is first moved
+    let padWas = null;
+
+    const throttleOn = () => (MODES[setup.mode].left[0] === 'throttle' ? 'left' : 'right');
+    /** With the most help the throttle springs back to its middle; else it stays where it is left. */
+    const springs = () => setup.help === 'full';
+
+    const gimbals = {};
+    function wireGimbal(side) {
+      const el = $(`${side}-stick`);
+      const knob = el.querySelector('.knob');
+      let finger = null;
+      const travel = () => el.clientWidth / 2 - 27;
+      const show = ([x, y]) => {
+        knob.style.setProperty('--x', `${(x * travel()).toFixed(1)}px`);
+        knob.style.setProperty('--y', `${(-y * travel()).toFixed(1)}px`);
+      };
+      const set = (x, y) => {
+        thumbs[side] = [Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y))];
+        show(thumbs[side]);
+      };
+      const rest = () => set(0, throttleOn() === side && !springs() ? thumbs[side][1] : 0);
+      el.addEventListener('pointerdown', (event) => {
+        if (finger || showing) return;
+        // The stick moves as far as the thumb does from where it lands: a thumb rarely lands on its middle.
+        finger = { id: event.pointerId, x: event.clientX, y: event.clientY, from: [...thumbs[side]] };
+        el.setPointerCapture?.(event.pointerId);
+        el.classList.add('held');
+        from = 'screen';
+        sounds.wake();
+        event.preventDefault();
+      });
+      el.addEventListener('pointermove', (event) => {
+        if (event.pointerId !== finger?.id) return;
+        set(finger.from[0] + (event.clientX - finger.x) / travel(), finger.from[1] - (event.clientY - finger.y) / travel());
+      });
+      const letGo = (event) => {
+        if (event && event.pointerId !== finger?.id) return;
+        finger = null;
+        el.classList.remove('held');
+        rest();
+      };
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, letGo);
+      // Focused, the arrows hold it over, as a thumb would.
+      const WAYS = { ArrowUp: [1, 1], ArrowDown: [1, -1], ArrowRight: [0, 1], ArrowLeft: [0, -1] };
+      el.addEventListener('keydown', (event) => {
+        const way = WAYS[event.key];
+        if (!way) return;
+        from = 'screen';
+        const next = [...thumbs[side]];
+        if (way[0] === 1 && throttleOn() === side && !springs()) next[1] += way[1] * 0.06;
+        else next[way[0]] = way[1] * 0.6;
+        set(...next);
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      el.addEventListener('keyup', (event) => {
+        if (!WAYS[event.key]) return;
+        rest();
+        event.stopPropagation();
+      });
+      gimbals[side] = { el, show, set, rest };
+    }
+
+    /** Both let go, the throttle at its foot or its middle: on the pad, before the motors start. */
+    function letGoOfSticks() {
+      for (const side of ['left', 'right']) gimbals[side]?.set(0, throttleOn() === side && !springs() ? -1 : 0);
+      keys.held.clear();
+      keys.left = [...thumbs.left];
+      keys.right = [...thumbs.right];
+      padHeld = true;
+    }
+
+    const KEYS = {
+      KeyW: ['climb', 1], KeyS: ['climb', -1], KeyA: ['turn', -1], KeyD: ['turn', 1],
+      ArrowUp: ['ahead', 1], ArrowDown: ['ahead', -1], ArrowLeft: ['side', -1], ArrowRight: ['side', 1],
+    };
+
+    /** The keyboard flies it once the pad is down; it is taken before the made-up room walks with it. */
+    function keyboard(event, down) {
+      if (!placed || !session?.running || sheetOpen()) return;
+      const { target } = event;
+      if (target?.closest?.('input, textarea, select, .stick')) return;
+      if (event.code === 'Enter' && !target?.closest?.('button, a')) {
+        if (down && !event.repeat) mainPress();
+      } else if (event.code === 'KeyR') {
+        if (down && !event.repeat) setBack();
+      } else if (KEYS[event.code]) {
+        if (down) {
+          keys.held.add(event.code);
+          from = 'keys';
+          sounds.wake();
+        } else keys.held.delete(event.code);
+      } else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+
+    /** Keys press all or nothing: eased, so that they fly like a gentle thumb. */
+    function readKeys(dt) {
+      const want = { climb: 0, turn: 0, ahead: 0, side: 0 };
+      for (const code of keys.held) want[KEYS[code][0]] += KEYS[code][1] * 0.6;
+      const now = keys.now || (keys.now = { throttle: 0, yaw: 0, pitch: 0, roll: 0 });
+      const ease = 1 - Math.exp(-dt / 0.09);
+      now.yaw += (want.turn - now.yaw) * ease;
+      now.pitch += (want.ahead - now.pitch) * ease;
+      now.roll += (want.side - now.roll) * ease;
+      if (springs()) now.throttle += (want.climb * 1.3 - now.throttle) * ease;
+      else {
+        if (craft.phase === 'off') now.throttle = -1;
+        now.throttle = Math.max(-1, Math.min(1, now.throttle + want.climb * dt * 1.5));
+      }
+      return { ...now };
+    }
+
+    // ---- controllers
+
+    const pads = (() => {
+      try {
+        const kept = JSON.parse(read(PADS_KEY) || '{}');
+        return kept && typeof kept === 'object' ? kept : {};
+      } catch {
+        return {};
+      }
+    })();
+    let calibrating = null;
+
+    const currentPad = () => [...(navigator.getGamepads?.() || [])].find((pad) => pad?.connected && pad.axes.length >= 4 && pad.mapping !== 'xr-standard') || null;
+
+    /** The sticks of a controller: by its own set-up where it has had one, else by the usual layout. */
+    function readPad() {
+      const pad = currentPad();
+      if (!pad) return null;
+      const dead = (v) => (Math.abs(v) < 0.06 ? 0 : v);
+      const own = pads[pad.id];
+      if (own) {
+        const one = ({ axis, low, middle, high, way }) => {
+          const v = pad.axes[axis] ?? 0;
+          const share = v > middle ? (v - middle) / Math.max(0.05, high - middle) : (v - middle) / Math.max(0.05, middle - low);
+          return dead(Math.max(-1, Math.min(1, share * way)));
+        };
+        return { pad, springy: Boolean(own.springy), sticks: { throttle: one(own.throttle), yaw: one(own.yaw), pitch: one(own.pitch), roll: one(own.roll) } };
+      }
+      const [lx, ly, rx, ry] = pad.axes;
+      return { pad, springy: true, sticks: sticksIn(setup.mode, [dead(lx), dead(-ly)], [dead(rx), dead(-ry)]) };
+    }
+
+    let buttonsWere = [];
+    function padButtons(pad) {
+      const now = pad.buttons.map((button) => button.pressed);
+      const pressed = (i) => now[i] && !buttonsWere[i];
+      if (!sheetOpen()) {
+        if (pressed(0) || pressed(9)) mainPress();
+        if (pressed(1)) setBack();
+      }
+      buttonsWere = now;
+    }
+
+    /** What the sticks ask for now, from whichever way of flying was last moved. */
+    function readSticks(dt) {
+      const got = readPad();
+      if (got && !calibrating) {
+        padButtons(got.pad);
+        const values = Object.values(got.sticks);
+        if (padWas && values.some((v, i) => Math.abs(v - padWas[i]) > 0.02 && Math.abs(v) > 0.1)) from = 'pad';
+        padWas = values;
+        if (from === 'pad') {
+          // A throttle that springs to its middle would lift off as the motors start.
+          if (got.springy && !springs()) {
+            if (Math.abs(got.sticks.throttle) > 0.15 && craft.phase === 'on') padHeld = false;
+            if (padHeld) got.sticks.throttle = -1;
+          }
+          return got.sticks;
+        }
+      }
+      const headset = readThumbsticks();
+      if (headset) {
+        if (!springs()) {
+          if (Math.abs(headset.throttle) > 0.15 && craft.phase === 'on') padHeld = false;
+          if (padHeld) headset.throttle = -1;
+        }
+        return headset;
+      }
+      if (from === 'keys') return readKeys(dt);
+      return sticksIn(setup.mode, thumbs.left, thumbs.right);
+    }
+
+    /** A headset's controllers, held as a transmitter. */
+    function readThumbsticks() {
+      const xr = renderer.xr.getSession?.();
+      if (!xr || !session.can.worldSpace) return null;
+      const got = { left: [0, 0], right: [0, 0] };
+      let found = false;
+      for (const source of xr.inputSources) {
+        const pad = source.gamepad;
+        if (pad?.mapping !== 'xr-standard' || !got[source.handedness] || pad.axes.length < 4) continue;
+        const dead = (v) => (Math.abs(v) < 0.1 ? 0 : v);
+        got[source.handedness] = [dead(pad.axes[2]), dead(-pad.axes[3])];
+        found = true;
+      }
+      if (!found) return null;
+      from = 'headset';
+      return sticksIn(setup.mode, got.left, got.right);
+    }
+
+    /** A controller's sticks learned: its whole reach first, then which way each of the four goes. */
+    const ASK = [
+      ['reach', 'Move both sticks all the way round, twice. Then let go and press Next.'],
+      ['throttle', 'Hold the climbing stick right up, and press Next.'],
+      ['yaw', 'Hold the turning stick right over to the right, and press Next.'],
+      ['pitch', 'Hold the leaning stick right forward, and press Next.'],
+      ['roll', 'Hold the leaning stick right over to the right, and press Next.'],
+    ];
+    function calibrate() {
+      const pad = currentPad();
+      if (!pad) return;
+      if (!calibrating) {
+        calibrating = { id: pad.id, step: 0, low: pad.axes.map((v) => v), high: pad.axes.map((v) => v), middle: null, got: {} };
+      } else {
+        const now = [...pad.axes];
+        const [what] = ASK[calibrating.step];
+        if (what === 'reach') calibrating.middle = now;
+        else {
+          const used = Object.values(calibrating.got).map(({ axis }) => axis);
+          const moved = now.map((v, i) => {
+            const wide = Math.max(0.1, calibrating.high[i] - calibrating.low[i]);
+            // (A throttle may have been left at its foot: from there, not from a middle.)
+            return used.includes(i) || calibrating.high[i] - calibrating.low[i] < 0.4 ? 0 : (v - (calibrating.low[i] + calibrating.high[i]) / 2) / wide;
+          });
+          const axis = moved.reduce((best, v, i) => (Math.abs(v) > Math.abs(moved[best]) ? i : best), 0);
+          if (Math.abs(moved[axis]) < 0.25) {
+            setText('pad-words', `No stick was held over. ${ASK[calibrating.step][1]}`);
+            return;
+          }
+          const [low, high] = [calibrating.low[axis], calibrating.high[axis]];
+          calibrating.got[what] = { axis, low, high, middle: (low + high) / 2, way: Math.sign(moved[axis]) };
+          if (what === 'throttle') calibrating.got.springy = Math.abs(calibrating.middle[axis] - (low + high) / 2) < 0.25 * (high - low);
+        }
+        calibrating.step += 1;
+        if (calibrating.step >= ASK.length) {
+          pads[calibrating.id] = calibrating.got;
+          keep(PADS_KEY, JSON.stringify(pads));
+          calibrating = null;
+          from = 'pad';
+          showPad('Its sticks are set up.');
+          return;
+        }
+      }
+      showPad();
+    }
+
+    function watchPad() {
+      if (!calibrating) return;
+      const pad = currentPad();
+      if (!pad) {
+        calibrating = null;
+        showPad();
+        return;
+      }
+      if (calibrating.step === 0) {
+        pad.axes.forEach((v, i) => {
+          calibrating.low[i] = Math.min(calibrating.low[i], v);
+          calibrating.high[i] = Math.max(calibrating.high[i], v);
+        });
+      }
+    }
+
+    function showPad(words = null) {
+      const pad = currentPad();
+      const button = $('pad-btn');
+      button.disabled = !pad;
+      button.textContent = calibrating ? 'Next' : pads[pad?.id] ? 'Set up its sticks again' : 'Set up its sticks';
+      setText('pad-words', calibrating ? `${calibrating.step + 1} of ${ASK.length}. ${ASK[calibrating.step][1]}`
+        : words || (!pad ? 'None found. Join it, then press a button or move a stick on it.'
+          : pads[pad.id] ? 'Found, its sticks set up.' : pad.mapping === 'standard' ? 'Found. It flies as it is; set up its sticks only if they go the wrong way.' : 'Found. Set up its sticks before you fly.'));
+    }
+
+    // ---------------------------------------------------------------- sheets
+
+    let back = null;
+    const sheetOpen = () => !$('lessons').hidden || !$('setup').hidden;
+
+    function openSheet(id, focus) {
+      closeSheets();
+      back = document.activeElement;
+      $(id).hidden = false;
+      $(id).scrollTop = 0;
+      $(focus).focus({ preventScroll: true });
+    }
+
+    function closeSheets() {
+      const open = sheetOpen();
+      $('lessons').hidden = true;
+      $('setup').hidden = true;
+      calibrating = null;
+      if (open && back?.isConnected) back.focus({ preventScroll: true });
+      back = null;
+    }
+
+    function openLessons() {
+      const list = LESSONS[setup.craft];
+      const row = (label, stars, current, press, name) => {
+        const item = document.createElement('li');
+        const button = Object.assign(document.createElement('button'), { type: 'button' });
+        const words = Object.assign(document.createElement('span'), { textContent: label });
+        button.append(words);
+        if (stars !== null) button.append(Object.assign(document.createElement('span'), { className: 'stars', textContent: '★'.repeat(stars) + '☆'.repeat(3 - stars) }));
+        button.setAttribute('aria-label', name);
+        if (current) button.setAttribute('aria-current', 'true');
+        button.addEventListener('click', press);
+        item.append(button);
+        return item;
+      };
+      $('lesson-list').replaceChildren(
+        ...list.map((one, i) => {
+          const stars = progress.got(setup.craft, one.id);
+          return row(`${i + 1}. ${one.name}`, stars, lesson?.id === one.id, () => take(one.id), `Lesson ${i + 1}, ${one.name}: ${stars} of 3 stars`);
+        }),
+        row('Free flight', null, !lesson, () => take(null), 'Free flight'),
+      );
+      setText('lessons-title', CRAFT[setup.craft].name);
+      openSheet('lessons', 'lessons-close');
+    }
+
+    function makeChoices() {
+      for (const box of document.querySelectorAll('[data-choice]')) {
+        const name = box.dataset.choice;
+        box.replaceChildren(...CHOICES[name].map(([id, words]) => {
+          const label = document.createElement('label');
+          const input = Object.assign(document.createElement('input'), { type: 'radio', name, value: id, id: `${name}-${id}`, checked: setup[name] === id });
+          input.addEventListener('change', () => change(name, id));
+          label.append(input, words);
+          return label;
+        }));
+      }
+      for (const name of ['damage', 'battery', 'failures']) {
+        const button = $(`${name}-btn`);
+        button.setAttribute('aria-checked', String(setup[name]));
+        button.addEventListener('click', () => {
+          button.setAttribute('aria-checked', String(!setup[name]));
+          change(name, !setup[name]);
+        });
+      }
+      const hangar = $('hangar');
+      hangar.replaceChildren(...CRAFT_ORDER.map((id) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', id: `take-${id}` });
+        const drawing = Object.assign(document.createElement('canvas'), { width: 96, height: 96 });
+        drawing.setAttribute('aria-hidden', 'true');
+        drawCraft(drawing, id);
+        button.append(drawing, CRAFT[id].short);
+        button.setAttribute('aria-pressed', String(setup.craft === id));
+        button.addEventListener('click', () => change('craft', id));
+        return button;
+      }));
+    }
+
+    function change(name, value) {
+      setup[name] = value;
+      keep(SETUP_KEY, JSON.stringify(setup));
+      if (name === 'craft') {
+        craft.choose(value);
+        view?.choose(value);
+        for (const id of CRAFT_ORDER) {
+          $(`take-${id}`).setAttribute('aria-pressed', String(id === value));
+          $(`craft-${id}`).checked = id === value;
+        }
+        surroundingsAt = 0;
+        if (placed) {
+          lesson = new Lesson(value, progress.next(value));
+          showing = false;
+          setBack();
+          say(`${CRAFT[value].name}. ${lesson.about.name}.`);
+        }
+      } else if (name === 'help') {
+        craft.help = value;
+        craft.holdAt = null;
+        if (placed && craft.phase !== 'on') letGoOfSticks();
+        else if (placed && throttleOn()) gimbals[throttleOn()].set(0, 0);
+      } else if (name === 'feel') craft.feel = value;
+      else if (name === 'wind') craft.wind.set(value);
+      else if (name === 'damage') craft.damage = value;
+      else if (name === 'battery') craft.batteryOn = value;
+      else if (name === 'mode') letGoOfSticks();
+      showSetup();
+      showControls();
+      showWords();
+    }
+
+    function showSetup() {
+      const { place, words } = CRAFT[setup.craft];
+      setText('craft-words', `${words}. ${place}.`);
+      setText('help-words', HELPS[setup.help].words);
+      const strong = WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].mass < 0.1;
+      setText('wind-words', strong ? 'More than an aircraft this small can hold its place in.' : '');
+      $('wind-words').hidden = !strong;
+      const { left, right } = MODES[setup.mode];
+      const pair = ([a, b]) => `${WORDS[a].toLowerCase()} and ${WORDS[b].toLowerCase()}`;
+      setText('mode-words', `Left stick: ${pair(left)}. Right stick: ${pair(right)}.`);
+      for (const [side, [a, b]] of Object.entries({ left, right })) {
+        const el = $(`${side}-stick`);
+        el.querySelector('.what-up').textContent = WORDS[a];
+        el.querySelector('.what-side').textContent = WORDS[b];
+        el.setAttribute('aria-label', `${side === 'left' ? 'Left' : 'Right'} stick: up and down for ${WORDS[a].toLowerCase()}, left and right for ${WORDS[b].toLowerCase()}. The arrow keys move it.`);
+      }
+      showPad();
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    const headset = () => session.can.worldSpace;
+
+    function flyHint() {
+      if (news && performance.now() < news.until) return news.words;
+      news = null;
+      if (showing) return `Watch the sticks. ${lessonWords(lesson, craft, lesson.offHeading(craft, eye))}`;
+      if (craft.phase === 'crashed') return lesson?.done ? '' : craft.damage ? 'It crashed. Reset puts a whole one back on the pad.' : 'It crashed. It will stand up again.';
+      if (craft.charge <= 0) return 'The battery is empty. Reset puts in a full one.';
+      if (craft.phase === 'off') {
+        if (lesson?.done) return '';
+        const how = aimedByLooking(session) ? 'Pinch to start its motor, then hold a pinch: it flies to where you look'
+          : headset() ? 'Stand on the footprints and pull a trigger to start its motor' : 'Stand on the footprints, its tail towards you, and press Start';
+        return `${how}.`;
+      }
+      if (craft.phase === 'spool') return 'The rotor is coming up to speed.';
+      const near = Math.hypot(eye[0] - craft.position[0], eye[2] - craft.position[2]);
+      if (!craft.grounded && near < CRAFT[craft.id].field.stand * 0.4) return 'Too close. Step back: a real one could hurt you.';
+      if (craft.motorCut && !craft.grounded && !lesson) return craft.spec.kind === 'heli' ? 'No motor! Climb stick right down, keep it level, then pull up just above the ground.' : 'No motor!';
+      const strange = craft.grounded && !craft.flown;
+      if (strange) return aimedByLooking(session) ? 'Hold a pinch and look where it should go.' : `Push the ${throttleOn()} stick up${setup.help === 'full' ? ' a little' : ' slowly, just past its middle,'} to take off.`;
+      if (lesson && !lesson.done) return lessonWords(lesson, craft, lesson.offHeading(craft, eye));
+      if (craft.charge < 0.2 && setup.battery) return 'Battery low. Land soon.';
+      return lesson ? '' : 'Free flight.';
+    }
+
+    function showTheHint() {
+      coaching.options = placed ? { depth: false, words: COACHING_WORDS } : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+      const place = aimedByLooking(session) ? 'Pinch to put the pad where the ring is.' : headset() ? 'Pull a trigger to put the pad where the ring is.'
+        : `Put the pad ${CRAFT[setup.craft].field.stand > 3 ? 'about four big steps' : 'two steps'} ahead of you, with room round it.`;
+      showHint(coaching.update(), placed ? { aim: guesses.hint('pad') || flyHint() } : {
+        aim: !hit ? (headset() ? 'Point a controller at the floor.' : 'Point the camera at the floor.')
+          : assumed ? 'Move the phone a step to the side to find what is under the ring.' : '',
+        otherwise: place,
+      });
+    }
+
+    function showControls() {
+      $('hangar').hidden = placed;
+      $('place-row').hidden = placed;
+      $('transmitter').hidden = !placed;
+      const main = $('main-btn');
+      const done = craft.phase === 'crashed' || (craft.motorCut && craft.grounded) || craft.charge <= 0;
+      const [words, label] = done ? ['Reset', 'Reset: a whole aircraft on the pad']
+        : craft.phase === 'off' ? ['Start', 'Start the motor']
+          : craft.grounded || craft.phase === 'spool' ? ['Stop', 'Stop the motor'] : ['Cut', 'Cut the motor in the air'];
+      if (main.textContent !== words) {
+        main.textContent = words;
+        main.setAttribute('aria-label', label);
+      }
+      main.disabled = showing;
+      const show = $('show-btn');
+      show.hidden = !lesson || (!showing && craft.phase !== 'off' && craft.phase !== 'crashed');
+      show.textContent = showing ? 'My turn' : 'Show me';
+      for (const side of ['left', 'right']) $(`${side}-stick`).classList.toggle('shown', showing);
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not put down';
+      if (guesses.waits(view.root)) return 'Guessed, until the floor under it is found';
+      if (sizedBy === 'metres') return 'Real size';
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor`;
+      return 'Guessed, by how far the floor looks';
+    }
+
+    function windWords() {
+      const [x, , z] = craft.wind.at(craft.position[1]);
+      const speed = Math.hypot(x, z);
+      return speed < 0.1 ? 'Calm' : `${speed.toFixed(1)} m/s`;
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('height', `${Math.max(0, craft.position[1] + craft.spec.feet[0][1]).toFixed(1)} m`);
+      setText('battery', setup.battery ? `${Math.ceil(craft.charge * 100)}%` : 'Endless');
+      setText('craft-now', CRAFT[setup.craft].name);
+      setText('lesson-now', lesson ? lesson.about.name : 'Free flight');
+      setText('stars-now', `${progress.total(setup.craft)} of ${LESSONS[setup.craft].length * 3}`);
+      setText('speed', `${Math.hypot(...craft.velocity).toFixed(1)} m/s`);
+      setText('rotor', `${Math.round(craft.rotorShare * 100)}%`);
+      setText('wind-now', windWords());
+      setText('flown-with', { screen: 'The sticks on the screen', keys: 'The keyboard', pad: 'A game controller', headset: 'The thumbsticks' }[from]);
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function ears() {
+      const at = view.toField(new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld).toArray());
+      eye = at;
+      const side = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(view.root.getWorldQuaternion(new THREE.Quaternion()).invert());
+      return { away: craft.position.map((v, i) => v - at[i]), right: side.toArray() };
+    }
+
+    function fly(dt) {
+      clock += dt;
+      if (showing) {
+        pilot.teach(dt, lesson);
+        const { left, right } = MODES[setup.mode];
+        gimbals.left.show([craft.sticks[left[1]], craft.sticks[left[0]]]);
+        gimbals.right.show([craft.sticks[right[1]], craft.sticks[right[0]]]);
+      } else if (pinched) {
+        const { field } = craft.spec;
+        if (craft.phase === 'on') pilot.fly(dt, { at: [pinched[0], field.high, pinched[2]], heading: null });
+      } else if (aimedByLooking(session)) craft.sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
+      else craft.sticks = readSticks(dt);
+      craft.step(dt);
+      const events = craft.take();
+      if (lesson) {
+        lesson.hear(events);
+        lesson.step(dt, craft, eye);
+        events.push(...lesson.take());
+      } else if (setup.failures && craft.phase === 'on' && !craft.motorCut) {
+        if (craft.grounded) failAt = null;
+        else {
+          failAt ??= craft.flown + 12 + Math.random() * 35;
+          if (craft.flown > failAt) craft.cut();
+        }
+      }
+      return events;
+    }
+
+    function hear(events) {
+      if (!events.length) return;
+      view.hear(events, craft);
+      sounds.hear(events, craft);
+      for (const event of events) {
+        if (event.type === 'crash') {
+          say('It crashed.');
+          navigator.vibrate?.(60);
+        } else if (event.type === 'low') say('Battery low.');
+        else if (event.type === 'away') news = { words: 'Out of range. Turn it round and bring it back.', until: performance.now() + 4000 };
+        else if (event.type === 'cut' && !lesson) say('The motor is cut.');
+        else if (event.type === 'next' && lesson && !lesson.done) say(lessonWords(lesson, craft, null));
+        else if (event.type === 'passed' || event.type === 'failed') finish();
+      }
+      showControls();
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+      watchPad();
+      if (placed) {
+        const heard = ears();
+        if (now - surroundingsAt > 700) {
+          surroundingsAt = now;
+          surroundings();
+        }
+        paused = sheetOpen() || document.hidden || waitsFor(session, view.root, craft.position);
+        if (!paused) {
+          followPinch();
+          hear(fly(delta));
+          if (craft.phase === 'crashed' && !craft.damage && craft.phaseFor > STANDS_UP_S && !lesson?.done) setBack();
+        } else if (from === 'pad' || currentPad()) buttonsWere = currentPad()?.buttons.map((button) => button.pressed) || [];
+        view.update(paused ? 0 : delta, { craft, lesson, eye, help: setup.help, time: clock });
+        sounds.update(craft, { ...heard, running: !paused });
+      }
+      if (tracked) showTheHint();
+      if (now - since < 200) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showControls();
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    /** A headset aimed by looking and pinching has no sticks: a pinch held sends it to where you look. */
+    function followPinch() {
+      const ray = session.pointer();
+      pinched = null;
+      if (!ray?.transient || craft.phase !== 'on') return;
+      const at = session.hitTest();
+      if (at && !at.upright) pinched = view.toField(at.position);
+    }
+
+    // ---------------------------------------------------------------- made ready
+
+    const ready = prepareSession({ capture: true, far: 200, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      view = new HoverleaView(THREE);
+      view.choose(setup.craft);
+      scene.add(view.root);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      reticle = new THREE.Group();
+      solid = padMark(THREE);
+      dashed = padMark(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(view.root) || session.scaleFrom === 'scene') return;
+        growth.to(view.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) putDown();
+        else if (craft.phase === 'off' || craft.phase === 'crashed' || (craft.motorCut && craft.grounded)) mainPress();
+      });
+      const { stage } = session;
+      let press = null;
+      stage.addEventListener('pointerdown', (event) => {
+        press = isThePages(event.target) || !event.isPrimary ? null : { x: event.clientX, y: event.clientY, at: performance.now() };
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        const was = press;
+        press = null;
+        if (!was || placed || !session.running || !isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), performance.now() - was.at)) return;
+        if (session.backend === 'engine' || session.backend === 'preview') putDown();
+      }, true);
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        craft,
+        pilot,
+        progress,
+        sounds,
+        guesses,
+        setup,
+        change,
+        get view() { return view; },
+        get lesson() { return lesson; },
+        putDown,
+        takeUp,
+        setBack,
+        take,
+        showMe,
+        hoverleaNow: () => ({
+          placed,
+          ready: canPlace(),
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          sizedBy,
+          holds: placed && session.holds(view.root),
+          located: placed && session.located(view.root),
+          root: view.root.position.toArray(),
+          rotation: view.root.quaternion.toArray(),
+          scale: view.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(view.root) ? 'waiting' : 'set',
+          paused,
+          showing,
+          from,
+          eye: [...eye],
+          sticks: { ...craft.sticks },
+          craft: craft.state(),
+          lesson: lesson ? lesson.state() : null,
+          stars: { ...progress.stars[setup.craft] },
+          surroundings: { walls: craft.field.walls.length, boxes: craft.field.boxes.length, ceiling: Number.isFinite(craft.field.ceiling) ? craft.field.ceiling : null },
+          drawn: view.state(),
+          sound: { on: sounds.on, ready: sounds.ready },
+        }),
+      }));
+
+      const warmUp = () => {
+        const shown = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          view.repaint();
+          view.warmUp(renderer, scene, camera);
+          reticle.visible = true;
+          solid.visible = true;
+          dashed.visible = true;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The aircraft could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = shown;
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+        else view.repaint();
+      });
+      showWords();
+      return prepared;
+    });
+
+    for (const canvas of document.querySelectorAll('.start-hangar canvas')) drawCraft(canvas, canvas.dataset.craft);
+    makeChoices();
+    wireGimbal('left');
+    wireGimbal('right');
+    letGoOfSticks();
+    showSetup();
+    wireSessionStart(ready, { started: forget, ended: forget });
+    window.addEventListener('keydown', (event) => keyboard(event, true), true);
+    window.addEventListener('keyup', (event) => keyboard(event, false), true);
+    window.addEventListener('blur', () => keys.held.clear());
+    window.addEventListener('gamepadconnected', () => showPad());
+    window.addEventListener('gamepaddisconnected', () => {
+      if (from === 'pad') from = 'screen';
+      showPad();
+    });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+    $('place-btn').addEventListener('click', putDown);
+    $('main-btn').addEventListener('click', mainPress);
+    $('show-btn').addEventListener('click', showMe);
+    $('lessons-btn').addEventListener('click', openLessons);
+    $('lessons-close').addEventListener('click', closeSheets);
+    $('setup-btn').addEventListener('click', () => {
+      showSetup();
+      openSheet('setup', 'setup-close');
+    });
+    $('setup-close').addEventListener('click', closeSheets);
+    $('pad-btn').addEventListener('click', calibrate);
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The pad is taken up. Put it where the ring is.');
+    });
+    $('next-btn').addEventListener('click', () => {
+      const { does } = $('next-btn').dataset;
+      if (does === 'free') take(null);
+      else if (does === 'next') take(LESSONS[setup.craft][LESSONS[setup.craft].findIndex(({ id }) => id === lesson.id) + 1].id);
+      else setBack();
+    });
+    $('again-btn').addEventListener('click', setBack);
+    $('less-btn').addEventListener('click', () => {
+      const next = HELP_ORDER[Math.min(2, HELP_ORDER.indexOf(setup.help) + 1)];
+      $(`help-${next}`).checked = true;
+      change('help', next);
+      setBack();
+      news = { words: `${HELPS[next].name}. ${HELPS[next].words}`, until: performance.now() + 7000 };
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+    });
+    document.addEventListener('visibilitychange', () => sounds.rest(document.hidden));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeSheets();
+    });
+
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+  </script>
+</body>
+</html>

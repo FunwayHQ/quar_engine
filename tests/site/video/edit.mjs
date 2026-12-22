@@ -129,6 +129,25 @@ function beesIns() {
 }
 const BEES = beesIns();
 
+/**
+ * Where Hoverlea's shots begin, by when things happened in them (their
+ * notes): the quadcopter upside down on 10 s, into the wall on 14 s, both
+ * two seconds into their shots, and the helicopter's motor cut at 17.3 s.
+ */
+function hoverleaIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const at = (name, mark, wanted) => {
+    try {
+      const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+      return Math.max(0, Math.round((marks[mark] - wanted) * 30) / 30) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return { flip: at('fly-flip', 'flip', 2), wall: at('fly-wall', 'crash', 2), cut: at('fly-cut', 'cut', 1.3) };
+}
+const HOVERLEA = hoverleaIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -569,6 +588,54 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Hoverlea's own video (2026-12-22; made as Brookboard's was: upright, 30 s,
+   * a theme of its own, the flying first and QUAR last, and the card ending on
+   * the demo's own address). Its music is Hoverlea's theme (music/hoverlea.js,
+   * `music/render.mjs --theme hoverlea`), 120 beats a minute: a bar is 2 s.
+   * The pad is put down at 1 s and the motors spun up at 1.9; the quadcopter
+   * is upside down on the downbeat of bar 6 (10 s) and into the wall on bar 8
+   * (14 s), where the band stops with it; the helicopter's motor is cut at
+   * 17.3 s and it is down at about 18.9; the end card on bar 13 (24 s). The
+   * aircraft fly by their own physics, so the shots note when each happened
+   * and `hoverleaIns` lines them up.
+   */
+  hoverlea: {
+    name: 'hoverlea',
+    file: 'hoverlea',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'hoverlea-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'fly-place', in: 0 }], wordsAt: 'top', tag: ROOM, what: 'The footprint on the floor, the pad put down on the third beat, the 5-inch quadcopter lifting off' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'fly-sticks', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: "Show me: the palm quadcopter flies its square and the page's sticks move as it does (the foot of the phone's picture)" },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'fly-flip', in: HOVERLEA.flip }], wordsAt: 'top', tag: ROOM, what: 'A flip with no help, upside down on the downbeat at 10 s' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'fly-wall', in: HOVERLEA.wall }], wordsAt: 'top', tag: ROOM, what: 'Into the wall on the downbeat at 14 s, bits of propeller on the floor' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'fly-cut', in: HOVERLEA.cut }], wordsAt: 'top', tag: ROOM, what: "The 450 helicopter's motor cut at 17.3 s: down on what its rotor has left" },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Hoverlea: a flying school in your room.' },
+      { start: 4, end: 8, text: 'Two sticks. It shows you first.' },
+      { start: 8, end: 12, text: 'Real physics, 500 times a second.' },
+      { start: 12, end: 16, text: 'Crash all you like.' },
+      { start: 16, end: 20, text: 'Motor out? Land it anyway.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Helicopters and quadcopters, in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/hoverlea.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -593,6 +660,7 @@ GEOMETRY.feltway = GEOMETRY.vertical;
 GEOMETRY.kite = GEOMETRY.vertical;
 GEOMETRY.bees = GEOMETRY.vertical;
 GEOMETRY.brookboard = GEOMETRY.vertical;
+GEOMETRY.hoverlea = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

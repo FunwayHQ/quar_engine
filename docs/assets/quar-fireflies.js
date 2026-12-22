@@ -9,9 +9,9 @@
  * Made with the page's own Three.js, from simple shapes and pictures drawn
  * here: nothing is downloaded. Lengths are metres.
  */
-import { JAR, KINDS, KIND_BY_ID } from './quar-fireflies-game.js?v=a0b2b2cf1a';
+import { JAR, KINDS, KIND_BY_ID } from './quar-fireflies-game.js?v=ede5907494';
 
-export * from './quar-fireflies-game.js?v=a0b2b2cf1a';
+export * from './quar-fireflies-game.js?v=ede5907494';
 
 /** At most this many fireflies are drawn at once, each with this many points of its trail. */
 export const MOST_DRAWN = 48;

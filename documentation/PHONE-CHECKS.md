@@ -1310,7 +1310,12 @@ one domino push it?
 
 ### 43. Duskjar, catching fireflies (either phone, then a Quest)
 
-New on 2026-12-21 and not yet tried on a phone or a headset: fireflies
+Tried on the iPhone on 2026-12-22: "works fine", and the fireflies were
+caught with a real hand ("Yes I was able to catch them with hand"). How
+long the hand model took to come, the frames a second, Android and a
+headset are still to try.
+
+New on 2026-12-21: fireflies
 pinched out of the air with your own hand and carried to a jar. Checked
 in the made-up room (with the mouse, and with a hand made in the page),
 before a drawn hand (the hand model finds it), on the engine there, and
@@ -1577,12 +1582,11 @@ pulled apart with the trigger?
 
 Tried on the iPhone on 2026-12-22: at level 2 the tap was opened and no
 water came. The game was waiting because the engine, over a dim cloth, was
-not sure where the board stood ("Few features"). Put right the same day:
-**open the tap at level 2 over the same cloth, in the same light; does the
-water run?**
+not sure where the board stood ("Few features"). Put right the same day, and
+three levels then worked there ("brookboard: 3 levels on iPhone work
+fine"). Levels 4 to 10, Android and a headset are still to try.
 
-New on 2026-12-22 and not yet tried on a phone: a game of leading water
-down a board. Checked in the made-up room, on the engine there, and on an
+New on 2026-12-22: a game of leading water down a board. Checked in the made-up room, on the engine there, and on an
 emulated phone and headset.
 
 <https://engine.quar.pro/brookboard.html>
@@ -1600,6 +1604,35 @@ emulated phone and headset.
 
 On a Quest: is a cell easy to hit with the trigger, and can a piece be
 moved by holding it?
+
+### 53. Hoverlea, a flying school (either phone, then a Quest)
+
+New on 2026-12-22 and not yet tried on a phone: model helicopters and
+quadcopters flown with two sticks. Checked in the made-up room, on the
+engine there, and on an emulated phone and headset; flown there by a pilot
+of its own, never by a person.
+
+<https://engine.quar.pro/hoverlea.html>
+
+- Palm quad, most help, lesson 1: press **Show me** first. Is it clear
+  what the sticks do? Then your turn: can you take off, hold it and land?
+- Do both thumbs work at once, and can you still see the aircraft over them
+  while you hold the phone?
+- Is it too twitchy or too slow? (**Set up**, how sharply it answers.) Try
+  some help, then none.
+- If you fly real ones: does it feel right? What is wrong first: the
+  climb, the turn, the drift, or how it stops?
+- Does the pad stay where you put it while you look up at the aircraft?
+- The frames a second under **More**, in the air.
+- The sounds: does each sound like what it is, and does it get quieter as
+  it flies away?
+- Out of doors: the 450 helicopter, four big steps away. Can it be seen in
+  daylight?
+- A Bluetooth controller, or a real transmitter on a cable: does **Set
+  up** find it?
+
+On a Quest: the trigger puts the pad down and starts the motor, the
+thumbsticks fly. Is it easier than on the phone?
 
 ## When something goes wrong
 

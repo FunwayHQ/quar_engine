@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Duskjar", "description": "Duskjar, catching fireflies in AR in the phone's browser: stand a jar in your room, dusk falls, and you pinch fireflies out of the air with your own hand and carry them to the jar.", "url": "https://engine.quar.pro/duskjar.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=a0b2b2cf1a">
+  <link rel="stylesheet" href="assets/quar.css?v=ede5907494">
   <style>
     /* While the hand model loads: a jar filling with lights as the files
        come, beside how far they have come. */
@@ -416,24 +416,24 @@
       </div>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The picture is looked at on this device and sent nowhere. The hand model and what runs it, about 11 MB, come the first time.</p>
+      <p class="start-note">Seen working on an iPhone; not yet tried on Android. Uses the camera and the motion sensor. The picture is looked at on this device and sent nowhere. The hand model and what runs it, about 11 MB, come the first time.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a0b2b2cf1a" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ede5907494" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, Growth, handsOptions, DemoError, waitsFor,
-    } from './assets/quar-demo.js?v=a0b2b2cf1a';
-    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=a0b2b2cf1a';
+    } from './assets/quar-demo.js?v=ede5907494';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=ede5907494';
     import {
       Duskjar, DuskSounds, Meadow, FireflyLog, KINDS, KIND_BY_ID, LoadingJar, jarMark, drawFirefly, ROUND_SECONDS, JAR,
-    } from './assets/quar-fireflies.js?v=a0b2b2cf1a';
+    } from './assets/quar-fireflies.js?v=ede5907494';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
@@ -1039,7 +1039,7 @@
     }).then(async (prepared) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       try {
-        handsModule = await import('./assets/quar-hands.js?v=a0b2b2cf1a');
+        handsModule = await import('./assets/quar-hands.js?v=ede5907494');
       } catch (err) {
         throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
       }
