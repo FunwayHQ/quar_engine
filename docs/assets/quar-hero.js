@@ -8,7 +8,7 @@
  */
 import {
   SIM, makeRoom, intrinsics, truePose, project, visibleTags, quaternionToMatrix, angleBetween, createSimulation,
-} from './quar-sim.js?v=34cb26f575';
+} from './quar-sim.js?v=930534e339';
 
 const TWO_PI = Math.PI * 2;
 const FRAME_MS = 33;            // the simulated camera delivers about 30 frames a second
@@ -206,7 +206,7 @@ function record(now, phase, result) {
 /** The simulation in a worker: `{ step(phase, restart) -> Promise<result> }`. */
 function startInWorker() {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./hero-worker.js?v=34cb26f575', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./hero-worker.js?v=930534e339', import.meta.url), { type: 'module' });
     let pending = null;
     const fail = (err) => {
       worker.terminate();
@@ -236,8 +236,8 @@ function startInWorker() {
 
 /** The same simulation on the page's own thread, for browsers without module workers. */
 async function startOnPage() {
-  const engine = await import('../pkg/quar_engine.js?v=34cb26f575');
-  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=34cb26f575', import.meta.url) });
+  const engine = await import('../pkg/quar_engine.js?v=930534e339');
+  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=930534e339', import.meta.url) });
   const simulation = createSimulation(engine.Tracker6DoFHandle);
   return { step: async (phase, restart) => simulation.step(phase, restart) };
 }

@@ -1635,6 +1635,38 @@ gentler sticks, Android, a real transmitter and a headset.
 On a Quest: the trigger puts the pad down and starts the motor, the
 thumbsticks fly. Is it easier than on the phone?
 
+### 54. Mogsworth, a cat in your room (either phone, then a Quest)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/mogsworth.html>
+
+Best in a room with a couch or a low table. Look slowly round at the
+furniture and a wall first, then at the floor, and let him in.
+
+- How long does the start screen take before **Meet him** can be pressed?
+- Does he look like a cat, near and far? His fur, his eyes, his ears, how he
+  walks, how he sits down?
+- Is he the right size, and do his paws stay on the floor as he walks and as
+  you walk round him?
+- **More**, **Furniture he has found**: does it list your couch or table, at
+  about its real height? A plain, soft couch may be missed.
+- Does he put his paws up on it, jump on to it, scratch the wall? Are his
+  paws on the edge and on the wall, neither in them nor short of them?
+- **Stroke him with your own hand**: hold the phone in one hand and reach in
+  front of the camera with the other. Does he purr? Is he hidden behind your
+  hand where he should be? How near does your hand have to be?
+- His voice and his purr: loud enough on the phone's speaker, and not too
+  often?
+- **Fill his bowl**, **Clean his tray**, **Feather**, **Call him**: is it
+  clear what each does?
+- The frames a second under **More**, near him and across the room, and how
+  many layers of fur; does the phone get warm?
+- Leave him, come back an hour later: does he remember, and is he hungry?
+
+On a Quest, whose room setup knows the couch and the table: does he use
+them? Stroke him with the trigger held on him.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

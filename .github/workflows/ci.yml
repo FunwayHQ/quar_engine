@@ -171,11 +171,18 @@ jobs:
   # the libraries it needs whatever the runner's operating system is. Keep
   # the tag in step with @playwright/test in tests/site/package.json.
   integration:
-    name: Site Tests
+    name: Site Tests (${{ matrix.part }} of 8)
     runs-on: ubuntu-latest
-    # It takes 8 to 29 minutes. On 2026-12-14 one run's container never
-    # started, and without a limit the job would have waited six hours.
+    # In eight parts, each on a machine of its own: in one, the tests had
+    # outgrown the hour allowed, and every run from the evening of 2026-12-18
+    # to the 22nd was cut off before it ended. The limit stays: on 2026-12-14
+    # one run's container never started, and without it the job would have
+    # waited six hours.
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     container:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
 
@@ -188,7 +195,7 @@ jobs:
 
       - name: Run the site tests
         working-directory: tests/site
-        run: npx playwright test
+        run: npx playwright test --fully-parallel --shard=${{ matrix.part }}/8
         env:
           HOME: /root
 
@@ -197,6 +204,7 @@ jobs:
       # cases, and get-quar.mjs. (The starter pages themselves run in the
       # site tests above.)
       - name: Test the Claude Code plugin
+        if: matrix.part == 1
         run: node --test tests/skill/get-quar.test.mjs tests/skill/skill.test.mjs
 
   # Release job (only on main)

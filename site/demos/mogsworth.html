@@ -1,0 +1,1053 @@
+title: Mogsworth, a cat in your room
+lede: Let a cat into your room. He walks round your furniture, puts his paws up on it, jumps on the couch and sleeps there, scratches your wall and knocks a cup off the table. Feed him, keep his tray clean, wave a feather for him, and stroke him with your own hand.
+description: Mogsworth is a lifelike cat in AR in the phone's browser: he lives in your room, eats, naps, climbs your real furniture, uses his tray, and lets you stroke him with your own hand.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. The picture is looked at on this device and sent nowhere. The hand model and what runs it, about 11 MB, are downloaded the first time.
+button: Meet him
+three: yes
+
+<style>
+    /* While he is made and the hand model comes: his paw prints, one after
+       another, beside how far it has got. */
+    .start-loading {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      width: min(100%, 24rem);
+    }
+
+    .loading-paws {
+      flex: none;
+      width: 92px;
+      height: 104px;
+    }
+
+    .loading-words {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .loading-words p {
+      margin: 0 0 10px;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .loading-bar {
+      position: relative;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--ink-line);
+    }
+
+    .loading-bar > i {
+      position: absolute;
+      inset: 0;
+      border-radius: 2px;
+      background: var(--amber);
+      transform: scaleX(var(--progress, 0));
+      transform-origin: left;
+      transition: transform 0.2s linear;
+    }
+
+    .loading-bar[data-known="no"] > i {
+      right: auto;
+      width: 30%;
+      transform: none;
+      animation: loading-runs 1.4s ease-in-out infinite;
+    }
+
+    @keyframes loading-runs {
+      from { left: -30%; }
+      to { left: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .loading-bar[data-known="no"] > i { animation: none; left: 0; }
+    }
+
+    .hint[data-loading] {
+      padding-bottom: 11px;
+      background-image: linear-gradient(var(--amber), var(--amber));
+      background-repeat: no-repeat;
+      background-position: 14px calc(100% - 5px);
+      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
+    }
+
+    /* The page's buttons in rows, wrapping. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+    }
+
+    /* His coats, before he is let in. */
+    .coats {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    .coats label {
+      position: relative;
+      display: inline-flex;
+    }
+
+    .coats input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .coats span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 0 12px 0 8px;
+      border: 1.5px solid rgba(238, 240, 255, 0.3);
+      border-radius: 999px;
+      background: rgba(19, 12, 34, 0.72);
+      color: var(--frame);
+      font: 650 0.875rem/1 var(--font);
+      white-space: nowrap;
+    }
+
+    .coats i {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1px solid rgba(238, 240, 255, 0.4);
+      background: var(--coat);
+    }
+
+    .coats input:checked + span {
+      border-color: var(--lilac);
+      background: rgba(76, 46, 150, 0.85);
+    }
+
+    .coats input:focus-visible + span {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .coats input:disabled + span {
+      opacity: 0.55;
+    }
+</style>
+
+<start>
+      <div class="start-loading" id="loading">
+        <canvas class="loading-paws" id="loading-paws" width="184" height="208" aria-hidden="true"></canvas>
+        <div class="loading-words">
+          <p id="loading-words">Mogsworth is getting ready</p>
+          <div class="loading-bar" id="loading-bar" role="progressbar" aria-label="Getting ready" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+      </div>
+</start>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Bowl</dt><dd id="bowl">None</dd></div>
+        <div><dt>Tray</dt><dd id="tray">None</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>His mood</dt><dd id="mood">Not in yet</dd></div>
+        <div><dt>He is</dt><dd id="doing">Not in yet</dd></div>
+        <div><dt>How well he knows you</dt><dd id="trust">Not at all yet</dd></div>
+        <div><dt>Furniture he has found</dt><dd id="furniture">None yet</dd></div>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Stroked with</dt><dd id="stroked-with">Nothing yet</dd></div>
+        <div><dt>Fur</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full</button> <span id="fur">0 layers</span></dd></div>
+        <div><dt>The hand model runs on</dt><dd id="delegate">Loading</dd></div>
+        <div><dt>Model time a frame</dt><dd id="model-time">0 ms</dd></div>
+        <div><dt>Hands</dt><dd id="hands-found">None</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Mogsworth, his fur, how he moves and his voice are this demo's own, made on this phone as the page opens: no model of a cat and no recording of one is used. He is a middling cat's size, 25 cm at the shoulder. His life is made up of what he wants: food, sleep, play, company, somewhere to scratch and some mischief.</p>
+      <p>He finds furniture as the tracking does: look round the room slowly, at the couch, the table and the walls, and he can use them. He puts his paws up on what stands 26 to 56 cm high, and jumps on to what stands up to 1.15 m high. A phone's tracking may miss a soft, plain couch.</p>
+      <p>Google's MediaPipe finds your hand here, on this device: the camera's picture is sent nowhere. He likes his head and back stroked gently. Where no hand can be seen, stroke him with a finger on the screen.</p>
+      <p>He remembers. What he wanted, what was in his bowl and how well he knows you are kept on this phone; while you are away he gets hungry, and uses his tray.</p>
+      <p data-backend="engine">He is his real size, taking the phone to be held 1.4 m above the floor until the engine has measured distances from the phone's motion.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Your hand is looked for only where it hands its camera's picture over. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="coat-row">
+        <fieldset class="coats" id="coats" aria-label="His coat"></fieldset>
+      </div>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Let him in here</button>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn btn-primary" type="button" id="feed-btn">Fill his bowl</button>
+        <button class="btn" type="button" id="clean-btn" disabled>Clean his tray</button>
+        <button class="btn" type="button" id="play-btn" aria-pressed="false">Feather</button>
+        <button class="btn" type="button" id="call-btn">Call him</button>
+        <button class="btn" type="button" id="move-btn">Take him out</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, Growth, handsOptions, DemoError, waitsFor,
+    } from './assets/quar-demo.js?v=0';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { maker } from './assets/quar-mogsworth-coats.js?v=0';
+    import { Moves } from './assets/quar-mogsworth-pose.js?v=0';
+    import { Life, BOWL, TRAY, TOPS, insideOf } from './assets/quar-mogsworth-life.js?v=0';
+    import { CatSet, CatSounds, COATS, SHELLS } from './assets/quar-mogsworth.js?v=0';
+
+    /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
+    const PHONE_HEIGHT = 1.4;
+    const KEPT_KEY = 'quar-mogsworth';
+    const DETAIL_KEY = 'quar-mogsworth-detail';
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at where Mogsworth was.',
+    };
+    const NEWS_MS = 4200;
+    /** A typical frame longer than this: his fur is drawn in fewer layers. */
+    const SLOW_FRAME_MS = 40;
+    /** What each thing he does is called. */
+    const DOING = {
+      arrive: 'Looking round', wander: 'Having a wander', eat: 'At his bowl', tray: 'At his tray', accident: 'Doing what he should not', sleep: 'Having a nap', climb: 'Climbing the furniture', paws: 'Putting his paws up',
+      scratch: 'Scratching the wall', wash: 'Washing', come: 'Coming to see you', stroked: 'Being stroked', leave: 'Walking off', hunt: 'After the feather', next: 'Thinking',
+    };
+
+    const params = new URLSearchParams(location.search);
+    const store = {
+      get(key) { try { return window.localStorage.getItem(key); } catch { return null; } },
+      set(key, value) { try { window.localStorage.setItem(key, value); } catch { /* Kept for this visit only. */ } },
+    };
+    let kept = (() => { try { return JSON.parse(store.get(KEPT_KEY) || 'null'); } catch { return null; } })();
+    let away = 0;             // hours since he was last here
+    let coat = [params.get('coat'), kept?.coat].find((id) => COATS[id]) || 'tabby';
+    const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6) + 1;
+    const making = maker();
+    const sounds = new CatSounds();
+    let life = null;
+    let moves = null;
+
+    let THREE, light, session, camera, renderer, scene, set, reticle, coaching, up, hands, handsModule, growth;
+    const occluders = [];
+    let hit = null;
+    let placed = false;
+    let sizedBy = null;
+    let paused = false;
+    let news = null;
+    let drawn = 0;
+    let since = performance.now();
+    let surroundingsAt = 0;
+    let keptAt = 0;
+    let playing = false;
+    let stroking = null;      // a finger or the mouse on him: { id, at }
+    let dangling = null;      // a finger leading the feather: { id, x, y }
+    let rayPress = null;      // a headset's trigger on him: { id }
+    let strokedWith = null;
+    let changing = false;     // another coat is being made
+    let lastHand = new Map();
+    let lite = (params.get('detail') || store.get(DETAIL_KEY)) === 'lite';
+    let judging = null;       // the frames since he came in, to see how fast this phone draws him
+    let eye = [0, 1.4, 1];
+
+    // ---------------------------------------------------------------- the start screen
+
+    let body = 0;             // how far he is made, and the hand model has come (0 to 1)
+    let model = null;
+    const paws = $('loading-paws').getContext('2d');
+    function drawPaws(share) {
+      const g = paws;
+      g.clearRect(0, 0, 184, 208);
+      for (let i = 0; i < 5; i += 1) {
+        const lit = Math.max(0, Math.min(1, share * 5 - i));
+        const [x, y] = [i % 2 ? 122 : 62, 184 - i * 38];
+        g.fillStyle = lit > 0 ? `rgba(242, 176, 72, ${0.25 + 0.75 * lit})` : 'rgba(238, 240, 255, 0.16)';
+        g.beginPath();
+        g.ellipse(x, y, 13, 10.5, 0, 0, Math.PI * 2);
+        for (const [a, b] of [[-15, -11], [-5.5, -18], [5.5, -18], [15, -11]]) { g.moveTo(x + a + 5, y + b); g.ellipse(x + a, y + b, 5, 6.2, a * 0.02, 0, Math.PI * 2); }
+        g.fill();
+      }
+    }
+    function showLoading() {
+      const share = model?.stage === 'failed' || model?.stage === 'ready' ? 1 : model?.share ?? 0;
+      const all = body * 0.5 + share * 0.5;
+      drawPaws(all);
+      setText('loading-words', body < 1 ? 'Growing his fur' : model?.stage === 'failed' ? 'He is ready. The hand model did not load: stroke him with a finger.' : share < 1 ? `Getting the hand model ready: ${Math.floor(share * 100)}%` : 'He is ready');
+      const bar = $('loading-bar');
+      bar.dataset.known = 'yes';
+      bar.setAttribute('aria-valuenow', String(Math.floor(all * 100)));
+      bar.style.setProperty('--progress', String(all));
+    }
+    showLoading();
+
+    for (const [id, one] of Object.entries(COATS)) {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'coat', value: id, id: `coat-${id}`, checked: id === coat });
+      const span = document.createElement('span');
+      const spot = document.createElement('i');
+      spot.style.setProperty('--coat', { tabby: 'repeating-linear-gradient(100deg, #9a9187 0 5px, #3b332c 5px 8px)', ginger: 'repeating-linear-gradient(100deg, #d18f55 0 5px, #a65a26 5px 8px)', black: '#241f21', tuxedo: 'linear-gradient(90deg, #241f21 50%, #f2efe9 50%)', siamese: 'radial-gradient(circle, #3a2a22 28%, #d9c9b0 60%)' }[id] || '#888');
+      span.append(spot, one.name);
+      label.append(input, span);
+      input.addEventListener('change', () => wear(id));
+      $('coats').append(label);
+    }
+    async function wear(id) {
+      if (changing || !set || id === set.cat.coat) return;
+      changing = true;
+      coat = id;
+      say(`${COATS[id].name}: growing his fur.`);
+      showControls();
+      try { set.cat.setCoat(await making.coat(id)); } finally { changing = false; }
+      say(`${COATS[id].name}.`);
+      keepHim();
+      showControls();
+    }
+
+    // ---------------------------------------------------------------- letting him in
+
+    function canPlace() {
+      return Boolean(hit) && !changing && session.scaleFrom !== 'scene' && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      hit = null;
+      const above = landing ? session.aboveFloor?.(landing.position) ?? null : null;
+      if (landing && !landing.upright && !(above > 0.12)) {
+        hit = { position: new THREE.Vector3().fromArray(landing.position), distance: landing.distance };
+        setText('aim', landingOn(session, landing).words);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
+        reticle.quaternion.copy(facing(hit.position));
+      } else setText('aim', landing ? landingOn(session, landing).words : 'Nothing level yet');
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    /** Its +z towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const from = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = from.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * from.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function letIn() {
+      if (placed || !canPlace()) return false;
+      const { root } = set;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(1);
+      root.updateMatrixWorld(true);
+      root.visible = true;
+      session.hold(root);
+      sizedBy = session.scaleFrom;
+      placed = true;
+      reticle.visible = false;
+      const known = Boolean(kept?.life);
+      away = known && Number.isFinite(kept.when) ? Math.max(0, (Date.now() - kept.when) / 3.6e6) : 0;
+      life = new Life({ seed, kept: kept?.life ?? null, hours: away });
+      moves = new Moves(seed);
+      set.cup.visible = false;
+      sounds.wake();
+      eyeInTheSet();
+      surroundings();
+      furnish();
+      judging = [];
+      tell(known && away > 0.05 ? welcomeBack() : 'Mogsworth is in. He is having a look round.');
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function welcomeBack() {
+      const hours = away < 1 ? 'a little while' : away < 24 ? `${Math.round(away)} ${Math.round(away) === 1 ? 'hour' : 'hours'}` : `${Math.round(away / 24)} ${Math.round(away / 24) === 1 ? 'day' : 'days'}`;
+      return life.bowl < 1 && life.wants.food > 0.6 ? `You were gone ${hours}. He is hungry.` : `You were gone ${hours}. He is glad to see you, though he would not say so.`;
+    }
+
+    function takeOut() {
+      if (placed) keepHim();
+      placed = false;
+      stroking = null;
+      dangling = null;
+      rayPress = null;
+      playing = false;
+      lastHand.clear();
+      $('play-btn').setAttribute('aria-pressed', 'false');
+      sounds.rest();
+      if (set) {
+        growth.stop(set.root);
+        session.release(set.root);
+        set.root.visible = false;
+      }
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeOut();
+    }
+
+    /** What he remembers, kept on this device. */
+    function keepHim() {
+      kept = placed ? { version: 1, when: Date.now(), coat, life: life.keep() } : { ...kept, version: 1, coat };
+      store.set(KEPT_KEY, JSON.stringify(kept));
+    }
+
+    // ---------------------------------------------------------------- his room
+
+    function eyeInTheSet() {
+      camera.updateMatrixWorld();
+      eye = set.root.worldToLocal(new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld)).toArray();
+      return eye;
+    }
+
+    /** What the tracking has found, in his own axes: the floor, tops he can use, and walls. */
+    function surroundings() {
+      const { root } = set;
+      root.updateMatrixWorld();
+      const toSet = root.matrixWorld.clone().invert();
+      const tops = [];
+      const walls = [];
+      let floor = null;
+      for (const surface of session.surfaces) {
+        const corners = [];
+        for (let i = 0; i + 2 < surface.outline.length; i += 3) corners.push(new THREE.Vector3(surface.outline[i], surface.outline[i + 1], surface.outline[i + 2]).applyMatrix4(toSet));
+        if (corners.length < 3) continue;
+        const centre = new THREE.Vector3().fromArray(surface.centre).applyMatrix4(toSet);
+        if (Math.hypot(centre.x, centre.z) > 6) continue;
+        const outline = corners.map((one) => [one.x, one.z]);
+        const area = Math.abs(outline.reduce((sum, [x, z], i) => { const [u, v] = outline[(i + 1) % outline.length]; return sum + x * v - u * z; }, 0)) / 2;
+        if (surface.upright) {
+          const normal = new THREE.Vector3().fromArray(surface.normal).transformDirection(toSet);
+          const way = Math.hypot(normal.x, normal.z);
+          const heights = corners.map((one) => one.y);
+          // Low enough to scratch, high enough to be a wall.
+          if (way < 1e-3 || Math.min(...heights) > 0.75 || Math.max(...heights) < 0.5) continue;
+          let out = [normal.x / way, normal.z / way];
+          // (Facing the room: the side he was let in on.)
+          if (-(centre.x * out[0] + centre.z * out[1]) < 0) out = [-out[0], -out[1]];
+          const side = [-out[1], out[0]];
+          const reach = corners.map((one) => (one.x - centre.x) * side[0] + (one.z - centre.z) * side[1]);
+          const [from, to] = [Math.min(...reach), Math.max(...reach)];
+          if (to - from < 0.3 || Math.abs(centre.x * out[0] + centre.z * out[1]) < 0.25) continue;
+          walls.push({ id: surface.id, a: [centre.x + side[0] * from, centre.z + side[1] * from], b: [centre.x + side[0] * to, centre.z + side[1] * to], out });
+        } else if (surface.label === 'ceiling' || centre.y > 1.3) continue;
+        else if (centre.y > 0.18 && area > 0.06 && !insideOf(outline, 0, 0)) tops.push({ id: surface.id, y: centre.y, outline, area, soft: ['couch', 'bed', 'seat', 'chair'].includes(surface.label) || (!surface.label && centre.y < 0.6 && area > 0.3) });
+        else if (Math.abs(centre.y) < 0.12 && area > 4 && insideOf(outline, 0, 0) && (!floor || area > floor.area)) floor = Object.assign(outline, { area });
+      }
+      const room = life.room;
+      room.floor = floor;
+      // A top he is on keeps being the one he is on.
+      room.tops = tops.map((top) => { const was = room.tops.find((one) => one.id === top.id); return was ? Object.assign(was, top) : top; });
+      if (life.on && !room.tops.includes(life.on)) room.tops.push(life.on);
+      room.walls = walls;
+      if (!room.cup || (room.cup.fallen && room.cup.again < life.age && life.on?.id !== room.cup.top)) standCup();
+    }
+
+    /** His bowl to one side and his tray further off, each where there is floor for it. */
+    function furnish() {
+      const { room } = life;
+      const spot = (wanted, wide, but) => {
+        for (let r = 0; r < 1; r += 0.12) for (let a = 0; a < 6.2; a += 0.7) {
+          const at = [wanted[0] + r * Math.cos(a), 0, wanted[1] + r * Math.sin(a)];
+          if (life.free(at[0], at[2], wide) && (!but || Math.hypot(at[0] - but[0], at[2] - but[2]) > 0.55)) return at;
+        }
+        return [wanted[0], 0, wanted[1]];
+      };
+      const bowl = spot([0.5, 0.05], 0.2);
+      const tray = spot([-0.72, -0.35], 0.34, bowl);
+      room.bowl = { at: bowl };
+      room.tray = { at: tray, turn: 0.5 };
+      set.bowl.root.position.set(...bowl);
+      set.bowl.root.rotation.y = Math.atan2(eye[0] - bowl[0], eye[2] - bowl[2]) - Math.PI / 2;
+      set.tray.root.position.set(...tray);
+      set.tray.root.rotation.y = 0.5;
+      // What he left on another visit stays where it was, if there is floor there.
+      life.mess = life.mess.filter((one) => Math.hypot(one.at[0], one.at[2]) < room.reach);
+    }
+
+    /** A cup near the edge of the highest top he can reach. */
+    function standCup() {
+      const { room } = life;
+      const top = room.tops.filter((one) => one.y >= 0.35 && one.y <= TOPS.jump[1] && !one.soft && one.area > 0.12).sort((a, b) => b.y - a.y)[0];
+      if (!top) { room.cup = null; return; }
+      let best = null;
+      top.outline.forEach((a, i) => {
+        const b = top.outline[(i + 1) % top.outline.length];
+        const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (long < 0.25) return;
+        const mid = [(a[0] * 0.38 + b[0] * 0.62), (a[1] * 0.38 + b[1] * 0.62)];
+        let out = [(b[1] - a[1]) / long, -(b[0] - a[0]) / long];
+        if (insideOf(top.outline, mid[0] + out[0] * 0.03, mid[1] + out[1] * 0.03)) out = [-out[0], -out[1]];
+        const at = [mid[0] - out[0] * 0.13, mid[1] - out[1] * 0.13];
+        const far = Math.hypot(mid[0] - eye[0], mid[1] - eye[2]);
+        if (insideOf(top.outline, ...at) && (!best || far < best.far)) best = { far, at, out };
+      });
+      room.cup = best ? { top: top.id, at: [best.at[0], top.y, best.at[1]], out: best.out, toEdge: 0.135, turn: 1 } : null;
+    }
+
+    // ---------------------------------------------------------------- stroking him
+
+    const local = (point) => set.root.worldToLocal(new THREE.Vector3().fromArray(point)).toArray();
+    const less = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const size = (a) => Math.hypot(a[0], a[1], a[2]);
+
+    /** The part of him a line of sight (in his axes) meets, within `spare` of it: `{ where, at, along, off }`. */
+    function partAlong(origin, way, spare = 0) {
+      let best = null;
+      for (const part of set.parts(life)) {
+        const to = less(part.at, origin);
+        const along = to[0] * way[0] + to[1] * way[1] + to[2] * way[2];
+        if (along < 0.05) continue;
+        const off = size(less(to, way.map((v) => v * along)));
+        if (off < part.r + spare && (!best || off / part.r < best.off / best.r)) best = { ...part, along, off, on: origin.map((o, i) => o + way[i] * along) };
+      }
+      return best;
+    }
+
+    /** Hands the model sees: touching him where they lie over him in the picture, about as far off as he is. */
+    function strokeWithHands(delta) {
+      const found = hands && hands.ready && !hands.error ? hands.hands : [];
+      let touched = false;
+      for (const hand of found) {
+        const j = hand.joints;
+        // The middle of the palm, and the tips of the two middle fingers.
+        const points = [hand.palm.position, [j[24], j[25], j[26]], [j[36], j[37], j[38]]].map((p) => local(Array.from(p)));
+        const was = lastHand.get(hand.id);
+        lastHand.set(hand.id, points[0]);
+        const speed = was && delta > 0 ? size(less(points[0], was)) / delta : 0;
+        for (const point of points) {
+          const far = size(less(point, eye));
+          const part = partAlong(eye, less(point, eye).map((v) => v / far), 0.02);
+          // (One camera knows a hand's distance to a tenth or so: near enough counts.)
+          if (!part || Math.abs(part.along - far) > 0.14 + 0.14 * far) continue;
+          life.stroke(part.where, delta, speed);
+          strokedWith = 'Your own hand';
+          touched = true;
+          break;
+        }
+      }
+      for (const id of lastHand.keys()) if (!found.some((hand) => hand.id === id)) lastHand.delete(id);
+      return touched;
+    }
+
+    function sightAt(event) {
+      const rect = session.stage.getBoundingClientRect();
+      const ray = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+      if (!ray) return null;
+      const from = local(ray.origin);
+      const to = local(ray.origin.map((o, i) => o + ray.direction[i]));
+      const way = less(to, from);
+      return { from, way: way.map((v) => v / size(way)) };
+    }
+
+    /** A finger or the mouse: on him it strokes him; with the feather out, anywhere else leads the feather. */
+    function wirePresses() {
+      const stage = session.stage;
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !session.running || !placed || paused || stroking || dangling) return;
+        if (event.pointerType === 'mouse' && event.button > 0) return;
+        const sight = sightAt(event);
+        const part = sight && partAlong(sight.from, sight.way, 0.012);
+        sounds.wake();
+        if (part) {
+          takeEvent(event);
+          stroking = { id: event.pointerId, on: part.on, where: part.where, moved: 0 };
+          strokedWith = event.pointerType === 'mouse' ? 'The mouse' : 'A finger on the screen';
+        } else if (playing) {
+          takeEvent(event);
+          dangling = { id: event.pointerId, sight };
+        }
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (stroking?.id === event.pointerId) {
+          takeEvent(event);
+          const sight = sightAt(event);
+          const part = sight && partAlong(sight.from, sight.way, 0.02);
+          if (part) { stroking.moved += size(less(part.on, stroking.on)); stroking.on = part.on; stroking.where = part.where; } else stroking.where = null;
+        } else if (dangling?.id === event.pointerId) {
+          takeEvent(event);
+          dangling.sight = sightAt(event);
+        }
+      }, true);
+      const lift = (event) => {
+        if (stroking?.id === event.pointerId) { takeEvent(event); stroking = null; }
+        if (dangling?.id === event.pointerId) { takeEvent(event); dangling = null; }
+      };
+      stage.addEventListener('pointerup', lift, true);
+      stage.addEventListener('pointercancel', lift, true);
+    }
+
+    const rayHere = (ray) => { const from = local(ray.origin); const way = less(local(ray.origin.map((o, i) => o + ray.direction[i])), from); return { from, way: way.map((v) => v / size(way)) }; };
+    /** On a headset a trigger held with its ray on him strokes him. */
+    const taker = {
+      meets(ray) { if (!placed || paused || !session.can.worldSpace) return null; const { from, way } = rayHere(ray); return partAlong(from, way, 0.01)?.along ?? null; },
+      pressStart(ray) { if (taker.meets(ray) === null) return false; rayPress = { id: ray.id }; strokedWith = 'A controller'; return true; },
+      pressEnd(id) { if (rayPress?.id === id) rayPress = null; },
+    };
+
+    function strokes(delta) {
+      let touched = strokeWithHands(delta);
+      if (stroking?.where) {
+        life.stroke(stroking.where, delta, Math.min(1.5, stroking.moved / Math.max(delta, 0.001)));
+        stroking.moved = 0;
+        touched = true;
+      }
+      if (rayPress) {
+        const ray = session.pointers().find((one) => one.id === rayPress.id);
+        const part = ray && (({ from, way }) => partAlong(from, way, 0.02))(rayHere(ray));
+        if (part) { life.stroke(part.where, delta, rayPress.on ? size(less(part.on, rayPress.on)) / Math.max(delta, 0.001) : 0.1); rayPress.on = part.on; touched = true; }
+      }
+      return touched;
+    }
+
+    // ---------------------------------------------------------------- the feather
+
+    /** Where the feather is led: under the finger, else where the phone or a controller points. */
+    function leadFeather(delta) {
+      if (!playing) { life.toy = null; return null; }
+      let to = null;
+      const sight = dangling?.sight;
+      const along = (from, way) => { if (way[1] > -0.05) return null; const far = -from[1] / way[1]; return far > 0 && far < 5 ? from.map((v, i) => v + way[i] * far) : null; };
+      if (sight) to = along(sight.from, sight.way);
+      else {
+        const ray = session.can.worldSpace ? session.pointer() : session.lineOfSight(0.5, 0.42);
+        if (ray) { const { from, way } = rayHere(ray); to = along(from, way); }
+      }
+      const toy = life.toy ??= { at: [eye[0] * 0.5, 0.3, eye[2] * 0.5], held: false, v: [0, 0, 0] };
+      if (to && !toy.held) {
+        const reach = life.room.reach * 1.1;
+        const far = Math.hypot(to[0], to[2]);
+        if (far > reach) { to[0] *= reach / far; to[2] *= reach / far; }
+        to[1] = 0.05 + 0.035 * Math.max(0, Math.sin(performance.now() / 420));
+        for (let i = 0; i < 3; i += 1) { toy.v[i] += ((to[i] - toy.at[i]) * 60 - toy.v[i] * 11) * Math.min(delta, 0.03); toy.at[i] += toy.v[i] * Math.min(delta, 0.03); }
+        toy.at[1] = Math.max(0.02, toy.at[1]);
+        if (size(toy.v) > 0.6 && Math.random() < delta * 6) sounds.hear({ kind: 'bell' });
+      }
+      const hand = new THREE.Vector3(0.05, -0.09, -0.2).applyMatrix4(camera.matrixWorld);
+      return local(hand.toArray());
+    }
+
+    // ---------------------------------------------------------------- what is said
+
+    function say(words) { setText('said', words); }
+    function tell(words) { news = { words, until: performance.now() + NEWS_MS }; say(words); }
+
+    function hear(events) {
+      for (const event of events) {
+        sounds.hear(event);
+        switch (event.kind) {
+          case 'empty': tell('His bowl is empty. Fill it for him.'); break;
+          case 'refuses': tell('He will not use his tray: it is too full.'); break;
+          case 'went': if (event.where === 'floor') tell(event.what === 'poo' ? 'He went on the floor. Oh dear.' : 'There is a puddle on the floor. Oh dear.'); else say('He has used his tray.'); break;
+          case 'hiss': life.hissing = 0.9; tell('Too rough, or the wrong place. Stroke his head or his back, gently.'); break;
+          case 'knocked': life.room.cup.again = life.age + 60; tell('He has knocked your cup off. He meant to.'); break;
+          case 'paws': say('His paws are up on your furniture.'); break;
+          case 'up': say('He has jumped up.'); break;
+          case 'sleeps': tell('He is going to sleep. Softly now.'); break;
+          case 'pounced': tell('He has got it!'); break;
+          case 'ignores': tell('He heard you. He is a cat.'); break;
+          case 'coming': say('He is coming.'); break;
+          case 'filled': say(`His bowl has ${life.bowl} ${life.bowl === 1 ? 'helping' : 'helpings'} in it.`); break;
+          case 'cleaned': say(event.what === 'tray' ? 'His tray is clean.' : 'The floor is clean.'); break;
+          default: break;
+        }
+      }
+    }
+
+    const handSeen = () => Boolean(hands && hands.ready && !hands.error && (session.backend === 'engine' || (session.backend === 'webxr' && session.can.cameraPicture)));
+
+    function playHint() {
+      const now = performance.now();
+      if (news && now < news.until) return news.words;
+      if (playing) return session.can.worldSpace ? 'Point a controller at the floor and draw the feather about.' : session.backend === 'preview' ? 'Drag on the floor to draw the feather about.' : 'Draw a finger over the floor, or move the phone, to lead the feather.';
+      if (life.mess.length) return 'Clean the floor for him.';
+      if (life.wants.food > 0.7 && life.bowl < 1) return 'He is hungry, and his bowl is empty.';
+      if (life.tray >= TRAY.standsFor) return 'His tray needs cleaning.';
+      if (!life.room.tops.length && !life.room.walls.length && life.age > 14) return 'Look slowly round the room, so that he can find your furniture and your walls.';
+      if (life.wants.love > 0.45 && life.act !== 'sleep' && !(life.stroked > 0.1)) {
+        return session.can.worldSpace ? 'Stroke him: point at his head or his back and hold the trigger.' : session.backend === 'preview' ? 'Stroke him: press on his head or his back and draw the mouse along it.'
+          : handSeen() ? 'Reach in front of the camera and stroke his head or his back.' : 'Stroke his head or his back with a finger on the screen.';
+      }
+      return '';
+    }
+
+    function placingHint() {
+      if (!hit) return 'Point the camera at the floor.';
+      if (session.scaleFrom === 'scene') return 'Finding the floor, to know his size: move the phone a step to the side.';
+      return '';
+    }
+
+    function showTheHint() {
+      const words = session.can.worldSpace ? {} : COACHING_WORDS;
+      coaching.options = placed ? { depth: false, words } : { surfaces: 'level', metres: true, words };
+      const placing = session.can.worldSpace ? 'Pull a trigger to let him in where the ring is.' : 'Choose his coat, then let him in where the ring is.';
+      showHint(coaching.update(), placed ? { aim: playHint() } : { aim: placingHint(), otherwise: placing });
+    }
+
+    // ---------------------------------------------------------------- the rest of the page
+
+    function showControls() {
+      $('coat-row').hidden = placed;
+      $('place-row').hidden = placed;
+      $('play-row').hidden = !placed;
+      for (const input of $('coats').querySelectorAll('input')) { input.disabled = changing; input.checked = input.value === coat; }
+      setText('place-btn', changing ? 'Growing his fur' : 'Let him in here');
+      if (placed) {
+        $('feed-btn').disabled = life.bowl >= BOWL.most;
+        const floorFirst = life.mess.length > 0;
+        setText('clean-btn', floorFirst ? 'Clean the floor' : 'Clean his tray');
+        $('clean-btn').disabled = !floorFirst && !life.tray;
+        setText('play-btn', playing ? 'Put it away' : 'Feather');
+      }
+      $('detail-btn').setAttribute('aria-checked', String(!lite));
+      setText('detail-btn', lite ? 'Lighter' : 'Full');
+    }
+
+    const upper = (words) => words.replace(/^./, (c) => c.toUpperCase());
+    function showWords() {
+      setText('size', !placed ? 'Not placed' : sizedBy === 'metres' ? 'Real size, 25 cm at the shoulder' : sizedBy === 'height' ? `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor` : 'Guessed');
+      setText('stroked-with', strokedWith || 'Nothing yet');
+      if (!placed) { setText('bowl', 'None'); setText('tray', 'None'); setText('mood', 'Not in yet'); setText('doing', 'Not in yet'); return; }
+      setText('bowl', life.bowl ? `${life.bowl} of ${BOWL.most}` : 'Empty');
+      setText('tray', life.tray === 0 ? 'Clean' : life.tray >= TRAY.standsFor ? 'Too full' : 'Used');
+      setText('mood', upper(life.mood()));
+      setText('doing', DOING[life.name] || 'Being a cat');
+      setText('trust', life.trust > 0.8 ? 'Very well' : life.trust > 0.55 ? 'Well' : life.trust > 0.35 ? 'A little' : 'Hardly');
+      const { tops, walls } = life.room;
+      const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+      setText('furniture', tops.length || walls.length ? `${many(tops.length, 'top', 'tops')}${tops.length ? ` (${tops.map((one) => `${Math.round(one.y * 100)} cm`).join(', ')})` : ''}, ${many(walls.length, 'wall', 'walls')}` : 'None yet');
+      setText('fur', `${set.cat.shells} layers`);
+    }
+
+    function setLite(on, chosen = false) {
+      lite = on;
+      set.cat.most = on ? SHELLS.lite : SHELLS.full;
+      set.cat.shells = 0;
+      if (chosen || on) store.set(DETAIL_KEY, on ? 'lite' : 'full');
+      showControls();
+    }
+
+    /** The middle frame of the first few seconds says whether this phone keeps up with all his fur. */
+    function judge(delta) {
+      if (!judging || lite || params.get('detail')) return;
+      judging.push(delta * 1000);
+      if (judging.reduce((a, b) => a + b, 0) < 3600) return;
+      const middle = judging.slice(4).sort((a, b) => a - b)[Math.floor((judging.length - 4) / 2)];
+      judging = null;
+      if (middle > SLOW_FRAME_MS && store.get(DETAIL_KEY) !== 'full') setLite(true);
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    /** What he looks at, in his own axes. */
+    function gazeOf() {
+      const at = life.look === 'person' ? eye : life.look === 'toy' && life.toy ? life.toy.at : life.look === 'cup' && life.room.cup ? life.room.cup.at : life.look === 'up' ? [life.at[0] + Math.sin(life.heading) * 0.35, life.at[1] + 0.7, life.at[2] + Math.cos(life.heading) * 0.35] : null;
+      if (!at) return null;
+      const d = less(at, life.at);
+      const [c, s] = [Math.cos(life.heading), Math.sin(life.heading)];
+      return [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+      }
+      const found = hands && hands.ready && !hands.error ? hands.hands : [];
+      occluders.forEach((occluder, i) => occluder.update(found[i] || null));
+
+      if (placed) {
+        paused = waitsFor(session, set.root, life.at);
+        eyeInTheSet();
+        life.person = eye;
+        if (now - surroundingsAt > 700) { surroundingsAt = now; surroundings(); }
+        const wand = leadFeather(delta);
+        if (!paused) {
+          strokes(delta);
+          life.hissing = Math.max(0, (life.hissing ?? 0) - delta);
+          life.step(delta);
+        }
+        hear(life.take());
+        const pose = moves.step(paused ? 0 : delta, life, gazeOf());
+        set.update(paused ? 0 : delta, { life, pose, eye, wand });
+        if (set.heard) { sounds.hear(set.heard); set.heard = null; }
+        const seen = session.seenAt(set.root.localToWorld(new THREE.Vector3(life.at[0], life.at[1] + 0.2, life.at[2])).toArray());
+        sounds.place(seen ? seen[0] * 2 - 1 : 0, set.far);
+        sounds.purrs(paused ? 0 : life.purring);
+        judge(delta);
+        if (now - keptAt > 8000) { keptAt = now; keepHim(); }
+      }
+
+      if (tracked) showTheHint();
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      if (hands) {
+        const { details } = hands;
+        setText('delegate', details.delegate === 'gpu' ? 'The graphics chip' : details.delegate === 'cpu' ? 'The processor' : hands.error ? 'Not running' : 'Loading');
+        setText('model-time', `${details.modelMs.toFixed(1)} ms`);
+        setText('hands-found', found.length ? upper(found.map((hand) => `${hand.side}, ${Math.round(hand.distance * 100)} cm away`).join('; ')) : 'None');
+      }
+      showWords();
+      showControls();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = Promise.all([
+      making.all({ coat }).then((made) => { body = 1; showLoading(); return made; }),
+      prepareSession({ capture: true, far: 60, phoneHeight: PHONE_HEIGHT, cameraPicture: 'wanted', pictureSize: 640 }),
+    ]).then(async ([made, prepared]) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      try {
+        handsModule = await import('./assets/quar-hands.js?v=0');
+      } catch (err) {
+        throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
+      }
+      hands = await handsModule.Hands.create({ session, ...handsOptions() });
+      hands.onLoading((loading) => { model = loading; showLoading(); });
+      hands.onError((err) => console.error(err));
+      wireCapture(session, { dock: $('dock') });
+      up = new THREE.Vector3(0, 1, 0);
+      sounds.give(made.sounds);
+      light = prepareRenderer(THREE, renderer, scene);
+      life = new Life({ seed });
+      moves = new Moves(seed);
+
+      set = new CatSet(THREE, made);
+      set.root.visible = false;
+      scene.add(set.root);
+      growth = new Growth(session);
+      // A real hand hides him behind it.
+      for (let i = 0; i < 2; i += 1) {
+        const occluder = new handsModule.HandOccluder(THREE, { grow: 0.002 });
+        scene.add(occluder.object);
+        occluders.push(occluder);
+      }
+      reticle = catMark(THREE);
+      reticle.visible = false;
+      scene.add(reticle);
+      if (lite) setLite(true);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || session.scaleFrom === 'scene') return;
+        growth.to(set.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.onSelect(() => { if (!placed) letIn(); });
+      session.takePresses(taker);
+      wirePresses();
+      Object.assign(prepared, { hands, module: handsModule });
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get life() { return life; },
+        get set() { return set; },
+        get moves() { return moves; },
+        sounds,
+        letIn,
+        takeOut,
+        surroundings,
+        partAlong,
+        /** Have him do something now, for tests and the console. */
+        begin: (name) => life.begin(name),
+        toWorld: (at) => set.root.localToWorld(new THREE.Vector3(...at)).toArray(),
+        catNow: () => ({
+          placed, ready: canPlace(), sizedBy, paused, playing, coat: set.cat.coat, layers: set.cat.shells, lite,
+          holds: placed && session.holds(set.root), located: placed && session.located(set.root), root: set.root.position.toArray(), scale: set.root.scale.x, ring: reticle.visible ? reticle.position.toArray() : null,
+          at: [...life.at], heading: life.heading, act: life.act, name: life.name, on: life.on?.id ?? null, mood: life.mood(), wants: { ...life.wants }, bowl: life.bowl, tray: life.tray, mess: life.mess.map((one) => ({ ...one })), trust: life.trust, stroked: life.stroked, purring: life.purring, age: life.age, strokedWith,
+          room: { floor: Boolean(life.room.floor), tops: life.room.tops.map(({ id, y, soft }) => ({ id, y, soft })), walls: life.room.walls.length, bowl: life.room.bowl?.at ?? null, tray: life.room.tray?.at ?? null, cup: life.room.cup ? { ...life.room.cup } : null }, toy: life.toy ? [...life.toy.at] : null,
+        }),
+      }));
+
+      // Everything made ready behind the start screen, so that letting him in does not stand the page still.
+      const warmUp = () => {
+        try {
+          light();
+          set.update(0, { life, pose: moves.step(0, life), eye: [0, 1, 1] });
+          reticle.visible = true;
+          set.warmUp(renderer, scene, camera);
+          reticle.visible = false;
+        } catch (err) {
+          console.warn('Made ready as he is first drawn, then.', err);
+        }
+      };
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        set.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      showControls();
+      showWords();
+      return prepared;
+    });
+
+    /** The ring he comes in by: a circle his own length across, and a paw print. */
+    function catMark(THREE) {
+      const root = new THREE.Group();
+      const material = new THREE.MeshBasicMaterial({ color: 0xf2b048, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
+      const lay = (geometry) => { const mesh = new THREE.Mesh(geometry.rotateX(-Math.PI / 2), material); mesh.renderOrder = 2; root.add(mesh); };
+      lay(new THREE.RingGeometry(0.226, 0.236, 64));
+      const pad = new THREE.Shape();
+      pad.absellipse(0, -0.018, 0.034, 0.027, 0, Math.PI * 2);
+      lay(new THREE.ShapeGeometry(pad, 28));
+      for (const [x, y] of [[-0.041, 0.016], [-0.015, 0.038], [0.015, 0.038], [0.041, 0.016]]) { const toe = new THREE.Shape(); toe.absellipse(x, y, 0.0115, 0.0155, 0, Math.PI * 2); lay(new THREE.ShapeGeometry(toe, 20)); }
+      return root;
+    }
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+    $('place-btn').addEventListener('click', letIn);
+    $('feed-btn').addEventListener('click', () => { sounds.wake(); life.fill(); showControls(); showWords(); });
+    $('clean-btn').addEventListener('click', () => { sounds.wake(); if (life.mess.length) life.cleanUp(0); else life.cleanTray(); showControls(); showWords(); });
+    $('call-btn').addEventListener('click', () => { sounds.wake(); life.callHim(); });
+    $('play-btn').addEventListener('click', () => {
+      playing = !playing;
+      dangling = null;
+      if (!playing) life.toy = null; else { life.toyBores = 0; life.wants.play = Math.max(life.wants.play, 0.35); }
+      $('play-btn').setAttribute('aria-pressed', String(playing));
+      news = null;
+      showControls();
+    });
+    $('move-btn').addEventListener('click', () => { takeOut(); say('He has gone out. Let him in again where the ring is.'); });
+    $('detail-btn').addEventListener('click', () => setLite(!lite, true));
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      sounds.wake();
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+    // The photo buttons stand above the page's own.
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+    window.addEventListener('pagehide', () => { if (placed) keepHim(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && placed) keepHim(); });
+</script>

@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -13162,6 +13162,632 @@ test.describe('Hoverlea, a flying school', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await flyNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Mogsworth, a cat in your room (2026-12-22): a cat whose skin, fur and voice
+ * are made as the page opens and whose life goes by what he wants. He goes
+ * round what the tracking has found, puts his paws up on it, jumps on to it,
+ * scratches walls and pushes a cup off a table; he is fed, cleaned up after,
+ * played with and stroked: with a hand the hands module sees, a finger, the
+ * mouse or a headset's trigger.
+ */
+test.describe('Mogsworth, a cat in your room', () => {
+  // One pixel per pixel: the processor draws the room and his fur.
+  test.use({ deviceScaleFactor: 1 });
+
+  const catNow = (page) => page.evaluate(() => window.quarDemo.catNow());
+  /** `seconds` of his life gone by at once, `wanted` (a text run with `life`) stopping it early; whether it came. */
+  const passTime = (page, seconds, wanted = 'false') => page.evaluate(({ seconds, wanted }) => {
+    const { life } = window.quarDemo;
+    const come = new Function('life', `return ${wanted}`);
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      life.step(1 / 30);
+      if (come(life)) return true;
+    }
+    return false;
+  }, { seconds, wanted });
+  /** The view a little in front of him, to one side and above, looking at his middle; where parts of him are seen, in CSS pixels. */
+  const lookAtHim = (page, [across, up, on] = [0.45, 0.5, 0.5]) => page.evaluate(async ({ across, up, on }) => {
+    const demo = window.quarDemo;
+    const { life, session, set } = demo;
+    const [s, c] = [Math.sin(life.heading), Math.cos(life.heading)];
+    const { at } = life;
+    const from = demo.toWorld([at[0] + across * c + on * s, at[1] + up, at[2] - across * s + on * c]);
+    const to = demo.toWorld([at[0], at[1] + 0.13, at[2]]);
+    const { controls } = session.backendInUse;
+    for (let i = 0; i < 3; i += 1) controls.position[i] = from[i];
+    const d = to.map((v, i) => v - from[i]);
+    controls.yaw = Math.atan2(-d[0], -d[2]);
+    controls.pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    const rect = session.stage.getBoundingClientRect();
+    return set.parts(life).slice(0, 6).map((part) => {
+      const seen = session.seenAt(demo.toWorld(part.at));
+      return { where: part.where, at: seen && [rect.left + seen[0] * rect.width, rect.top + seen[1] * rect.height], world: demo.toWorld(part.at) };
+    });
+  }, { across, up, on });
+  /** The made-up room looked round, so that its table and its walls are found, then its open floor. */
+  async function lookRound(page) {
+    for (const [from, to] of [[[0, 0, 0], [0, -1, -1.6]], [[0, 0, 0.6], [0, 0, -4]], [[1, 0, 0], [3, -0.4, 0]], [[0, 0, 0], [1.6, -1.5, -0.6]]]) {
+      await setPreviewView(page, from, to);
+      await page.waitForTimeout(900);
+    }
+    await expect.poll(() => catNow(page).then((now) => now.ready), { timeout: 15_000 }).toBe(true);
+  }
+
+  test('his life, worked out in the page: hours of it on the floor he knows and out of walls and couches; his bowl, his tray, a full tray and the floor; the cup pushed by his paw; stroked, played with and called; kept', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/index.html');
+    const found = await page.evaluate(async () => {
+      const { Life, insideOf, TRAY, TAP } = await import('/assets/quar-mogsworth-life.js');
+      const floor = [[-1.8, -1.6], [1.8, -1.6], [1.8, 1.6], [-1.8, 1.6]];
+      const box = (x, z, w, d) => [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]];
+      const furnish = (life) => Object.assign(life.room, {
+        home: [0, 0, 0], reach: 1.8, floor,
+        tops: [{ id: 'couch', y: 0.44, soft: true, outline: box(-1.2, 1.1, 0.8, 0.6) }, { id: 'table', y: 0.75, soft: false, outline: box(1.1, 1, 0.9, 0.7) }],
+        walls: [{ id: 'wall', a: [-1.8, -1.6], b: [1.8, -1.6], out: [0, 1] }],
+        bowl: { at: [0.6, 0, 0] }, tray: { at: [-0.9, 0, -0.6], turn: 0.4 },
+        cup: { top: 'table', at: [0.85, 0.75, 0.8], out: [-0.28, -0.96], toEdge: 0.135 },
+      });
+      const lived = [3, 7, 11].map((seed) => {
+        const life = new Life({ seed });
+        furnish(life);
+        const heard = {};
+        const acts = new Set();
+        let off = 0; let inside = 0; let through = 0; let wrong = 0; let furthest = 0;
+        let was = [...life.at];
+        for (let i = 0; i < 30 * 60 * 60; i += 1) {
+          life.person = [0.8, 1.4, 1.4];
+          life.step(1 / 30);
+          const { at } = life;
+          if (!at.every(Number.isFinite) || !Number.isFinite(life.heading)) wrong += 1;
+          if (at[1] < 0.01 && !insideOf(floor, at[0], at[2])) off += 1;
+          if (at[1] < 0.01 && insideOf(life.room.tops[0].outline, at[0], at[2])) inside += 1;
+          if (at[2] < -1.6) through += 1;
+          furthest = Math.max(furthest, Math.hypot(...at.map((v, k) => v - was[k])));
+          was = [...at];
+          acts.add(life.act);
+          for (const one of life.take()) heard[one.kind] = (heard[one.kind] ?? 0) + 1;
+          // Looked after: his bowl filled when it is empty, his tray cleaned when it is used.
+          if (life.bowl < 1) life.fill();
+          if (life.tray >= 2) life.cleanTray();
+        }
+        return { off, inside, through, wrong, furthest, acts: [...acts], heard, mess: life.mess.length, cup: life.room.cup.fallen };
+      });
+      // Left alone: his bowl runs out, his tray fills, and then it is the floor.
+      const alone = new Life({ seed: 5 });
+      furnish(alone);
+      const cries = {};
+      for (let i = 0; i < 30 * 60 * 40; i += 1) { alone.person = [0, 1.4, 1.4]; alone.step(1 / 30); for (const one of alone.take()) cries[one.kind] = (cries[one.kind] ?? 0) + 1; if (alone.bowl < 1 && i % 9000 === 0) alone.fill(); }
+      const left = { tray: alone.tray, mess: alone.mess.length, refuses: cries.refuses ?? 0, empty: cries.empty ?? 0 };
+      while (alone.mess.length) alone.cleanUp(0);
+      alone.cleanTray();
+      // Kept, and nine hours later: hungrier, everything else as it was.
+      const kept = JSON.parse(JSON.stringify(alone.keep()));
+      const back = new Life({ seed: 5, kept, hours: 9 });
+      const spoilt = new Life({ seed: 5, kept: { version: 1, wants: { food: 'x' }, bowl: 'many', mess: [{ kind: 'poo', at: [NaN, 0, 0] }, 4], trust: 9 } });
+      // The cup goes only where his paw takes it.
+      const pusher = new Life({ seed: 2 });
+      furnish(pusher);
+      Object.assign(pusher, { at: [0.95, 0.75, 1.05], on: pusher.room.tops[1] });
+      const { cup } = pusher.room;
+      pusher.script = pusher.push(cup);
+      pusher.name = 'climb';
+      let gap = 1; let moved = 0; let untouched = false; let slid = [...cup.at];
+      for (let i = 0; i < 30 * 60 && !cup.fallen; i += 1) {
+        pusher.step(1 / 30);
+        const far = Math.hypot(cup.at[0] - pusher.at[0], cup.at[2] - pusher.at[2]);
+        const step = Math.hypot(cup.at[0] - slid[0], cup.at[2] - slid[2]);
+        if (step > 1e-6) { moved += step; if (pusher.act !== 'tap') untouched = true; gap = Math.min(gap, far - TAP.cup); }
+        slid = [...cup.at];
+      }
+      // Stroked: gently on the head he likes it; his belly he does not.
+      const liked = new Life({ seed: 1 });
+      furnish(liked);
+      for (let i = 0; i < 90; i += 1) { liked.stroke('head', 1 / 30, 0.2); liked.step(1 / 30); }
+      const pleased = { purring: liked.purring, stroked: liked.stroked, name: liked.name, trust: liked.trust };
+      const before = liked.trust;
+      let hissed = 0;
+      for (let i = 0; i < 90 && !hissed; i += 1) { if (liked.stroke('belly', 1 / 30, 0.2) === 'hiss') hissed = i; liked.step(1 / 30); }
+      const cross = { hissed, name: liked.name, trust: liked.trust < before };
+      const rough = new Life({ seed: 1 });
+      furnish(rough);
+      let tooFast = 0;
+      for (let i = 0; i < 120 && !tooFast; i += 1) { if (rough.stroke('back', 1 / 30, 1.4) === 'hiss') tooFast = i; rough.step(1 / 30); }
+      // The feather drawn past him: hunted and caught.
+      const hunter = new Life({ seed: 4 });
+      furnish(hunter);
+      hunter.wants.play = 0.9;
+      const caught = {};
+      for (let i = 0; i < 30 * 60; i += 1) { hunter.toy = { ...(hunter.toy ?? {}), at: hunter.toy?.held ? hunter.toy.at : [0.7 * Math.sin(i / 40), 0.03, 0.4 + 0.5 * Math.cos(i / 55)] }; hunter.step(1 / 30); for (const one of hunter.take()) caught[one.kind] = (caught[one.kind] ?? 0) + 1; }
+      // The same seed, the same life.
+      const again = [0, 0].map(() => { const one = new Life({ seed: 21 }); furnish(one); for (let i = 0; i < 9000; i += 1) { one.person = [0, 1.4, 1.4]; one.step(1 / 30); } return JSON.stringify([one.at, one.heading, one.act]); });
+      return { lived, left, stands: TRAY.standsFor, back: { food: back.wants.food - kept.wants.food, bowl: back.bowl === kept.bowl, trust: back.trust === kept.trust }, spoilt: { ok: Object.values(spoilt.wants).every(Number.isFinite), bowl: spoilt.bowl, mess: spoilt.mess.length, trust: spoilt.trust }, push: { fallen: cup.fallen, moved, gap, far: TAP.far, untouched }, pleased, cross, tooFast, caught, same: again[0] === again[1] };
+    });
+    for (const one of found.lived) {
+      expect([one.off, one.inside, one.through, one.wrong]).toEqual([0, 0, 0, 0]);
+      expect(one.furthest).toBeLessThan(0.2);
+      for (const act of ['walk', 'sit', 'eat', 'squat', 'dig', 'sleep', 'wash', 'scratch', 'paws', 'jump', 'tap']) expect(one.acts, act).toContain(act);
+      for (const kind of ['ate', 'went', 'cleaned', 'filled', 'jump', 'land', 'call', 'sleeps', 'wakes', 'knocked', 'paws']) expect(one.heard[kind] ?? 0, kind).toBeGreaterThan(0);
+      expect(one.mess).toBe(0);
+      expect(one.cup).toBe(true);
+    }
+    expect(found.left.tray).toBe(found.stands);
+    expect(found.left.mess).toBeGreaterThan(0);
+    expect(found.left.refuses).toBeGreaterThan(0);
+    expect(found.left.empty).toBeGreaterThan(0);
+    expect(found.back.food).toBeGreaterThan(0.05);
+    expect([found.back.bowl, found.back.trust]).toEqual([true, true]);
+    expect(found.spoilt).toEqual({ ok: true, bowl: 0, mess: 0, trust: 1 });
+    expect(found.push.fallen).toBe(true);
+    expect(found.push.untouched).toBe(false);
+    expect(found.push.moved).toBeGreaterThan(0.134);
+    expect(found.push.gap).toBeLessThan(found.push.far);
+    expect(found.pleased.purring).toBeGreaterThan(0.6);
+    expect(found.pleased.name).toBe('stroked');
+    expect(found.cross.hissed).toBeGreaterThan(5);
+    expect([found.cross.name, found.cross.trust]).toEqual(['leave', true]);
+    expect(found.tooFast).toBeGreaterThan(5);
+    expect(found.caught.pounced ?? 0).toBeGreaterThan(0);
+    expect(found.same).toBe(true);
+  });
+
+  test('his skin, worked out in the page: never in the wall he scratches nor in the furniture his paws are on, on the floor in every pose, and in pieces small enough for every graphics chip', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/index.html');
+    const found = await page.evaluate(async () => {
+      const { buildBody, BONES, restOf } = await import('/assets/quar-mogsworth-body.js');
+      const { solve, turn, Moves } = await import('/assets/quar-mogsworth-pose.js');
+      const { Life } = await import('/assets/quar-mogsworth-life.js');
+      const { inPieces, PIECE_MOST } = await import('/assets/quar-mogsworth-coats.js');
+      const body = buildBody({ fine: 1.7 });
+      const n = body.position.length / 3;
+      const rest = BONES.map((name) => restOf(name));
+      // The least and the most of `deep` over his skin, as it stands for the bones given.
+      const most = (bones, deep) => {
+        let worst = -9;
+        for (let i = 0; i < n; i += 1) {
+          const q = [0, 0, 0];
+          for (let k = 0; k < 4; k += 1) {
+            const w = body.weights[i * 4 + k];
+            if (!w) continue;
+            const b = body.bones[i * 4 + k];
+            const v = turn(bones[b].turn, [0, 1, 2].map((a) => body.position[i * 3 + a] - rest[b][a]));
+            for (let a = 0; a < 3; a += 1) q[a] += w * (v[a] + bones[b].at[a]);
+          }
+          worst = Math.max(worst, deep(q));
+        }
+        return worst;
+      };
+      const floor = (p) => -p[1];
+      const cases = [['scratch', {}, (p) => p[2] - 0.19], ...[0.3, 0.42, 0.54].map((y) => ['paws', { y }, (p) => Math.min(p[2] - 0.2, y - p[1])]), ...['stand', 'sit', 'loaf', 'sleep', 'eat', 'squat', 'dig', 'wash', 'stretch', 'stalk', 'tap', 'stroked', 'walk'].map((act) => [act, {}, floor])];
+      return {
+        poses: cases.map(([act, detail, deep]) => {
+          const moves = new Moves(1);
+          const life = Object.assign(new Life(), { act, detail, speed: 0.4 });
+          Object.assign(moves, { act, into: 1 });
+          let deepest = -9; let least = 9;
+          for (let i = 0; i < 12; i += 1) {
+            life.since = i * 0.22;
+            life.gait = i / 12;
+            const now = most(solve(moves.step(1 / 30, life, null)), deep);
+            deepest = Math.max(deepest, now);
+            least = Math.min(least, now);
+          }
+          return { act: detail.y ? `${act} ${detail.y}` : act, deepest: deepest * 1000, least: least * 1000 };
+        }),
+        pieces: inPieces(buildBody({ fine: 1 })).map((piece) => piece.position.length / 3), most: PIECE_MOST,
+      };
+    });
+    for (const { act, deepest, least } of found.poses) {
+      const touches = act === 'scratch' || act.startsWith('paws');
+      // In millimetres: out of walls and furniture; on the floor, neither in it nor above it.
+      expect(deepest, `${act}: in what he touches`).toBeLessThan(touches ? 1.5 : 6);
+      expect(least, `${act}: off what he touches`).toBeGreaterThan(-8);
+    }
+    expect(found.pieces.length).toBeGreaterThan(1);
+    for (const points of found.pieces) expect(points).toBeLessThanOrEqual(found.most);
+  });
+
+  test('in the made-up room: let in on the floor at his real size with nothing compiled, the table and the walls found, his bowl and his tray; the cup knocked off the table; fed and cleaned up after; the feather; another coat; kept after a reload', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/mogsworth.html?tracking=preview&seed=3&detail=lite');
+    await expect(page.locator('#loading-words')).toHaveText(/^(Growing his fur|Getting the hand model ready: \d+%|He is ready)$/);
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Nowhere to let him in with the wall ahead.
+    await setPreviewView(page, [0, 0, 0], [0, 0.3, -4]);
+    await expect(page.locator('#hint')).toHaveText('Point the camera at the floor.', { timeout: 15_000 });
+    expect((await catNow(page)).ready).toBe(false);
+    await lookRound(page);
+    await expect(page.locator('#hint')).toHaveText('Choose his coat, then let him in where the ring is.');
+    await page.waitForTimeout(500);
+    const { ring } = await catNow(page);
+    expect(Math.abs(ring[1] + 1.498)).toBeLessThan(0.001);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await page.click('#place-btn');
+    let now = await catNow(page);
+    expect([now.placed, now.holds, now.located, now.scale, now.sizedBy, now.name]).toEqual([true, true, true, 1, 'metres', 'arrive']);
+    expect(Math.hypot(now.root[0] - ring[0], now.root[2] - ring[2])).toBeLessThan(1e-6);
+    await expect(page.locator('#hint')).toHaveText('Mogsworth is in. He is having a look round.');
+    // His room: the table top at its height, walls, a bowl and a tray on the floor, a cup near the table's edge.
+    expect(now.room.floor).toBe(true);
+    expect(now.room.tops.map((top) => top.y.toFixed(2))).toEqual(['0.75']);
+    expect(now.room.walls).toBeGreaterThan(1);
+    expect(now.room.cup.at[1]).toBeCloseTo(0.75, 3);
+    expect(Math.hypot(now.room.bowl[0] - now.room.tray[0], now.room.bowl[2] - now.room.tray[2])).toBeGreaterThan(0.5);
+    await expect(page.locator('#bowl')).toHaveText('3 of 5');
+    await expect(page.locator('#tray')).toHaveText('Clean');
+    await lookAtHim(page);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('mogsworth-in.png') });
+    await page.click('.readout-more');
+    await expect(page.locator('#furniture')).toHaveText(/^1 top \(75 cm\), \d walls$/, { timeout: 5_000 });
+    await expect(page.locator('#size')).toHaveText('Real size, 25 cm at the shoulder');
+    await expect(page.locator('#fur')).toHaveText(/^\d+ layers$/);
+    await page.click('.readout-more');
+
+    // Up on the table, his shadow on it and not on the floor under it, and the cup pushed off.
+    await page.evaluate(() => window.quarDemo.begin('climb'));
+    expect(await passTime(page, 60, 'life.act === "tap"')).toBe(true);
+    now = await catNow(page);
+    expect([now.on !== null, now.at[1].toFixed(2)]).toEqual([true, '0.75']);
+    await lookAtHim(page, [0.6, 0.3, 0.45]);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('mogsworth-cup.png') });
+    expect(await page.evaluate(() => [window.quarDemo.set.floor.visible, window.quarDemo.set.shelf.visible])).toEqual([false, true]);
+    expect(await passTime(page, 90, 'life.room.cup.fallen')).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('He has knocked your cup off. He meant to.', { timeout: 5_000 });
+    // It falls to the floor and lies there.
+    await expect.poll(() => page.evaluate(() => window.quarDemo.set.cup.position.y), { timeout: 30_000 }).toBeLessThan(0.05);
+
+    // His bowl emptied: he asks for more, and it is filled.
+    await page.evaluate(() => { const { life } = window.quarDemo; life.bowl = 0; life.wants.food = 0.9; life.after.eat = 0; life.begin('eat'); });
+    expect(await passTime(page, 60, 'life.news.some((one) => one.kind === "empty")')).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('His bowl is empty. Fill it for him.', { timeout: 5_000 });
+    await expect(page.locator('#bowl')).toHaveText('Empty');
+    await page.click('#feed-btn');
+    await expect(page.locator('#bowl')).toHaveText('3 of 5');
+    // His tray too full for him: on the floor, then both cleaned.
+    await page.evaluate(() => { const { life } = window.quarDemo; life.tray = 3; life.inside = [{ kind: 'poo', after: 0 }]; life.begin('tray'); });
+    await expect(page.locator('#tray')).toHaveText('Too full', { timeout: 5_000 });
+    expect(await passTime(page, 90, 'life.mess.length === 1')).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('He went on the floor. Oh dear.', { timeout: 5_000 });
+    expect(await page.evaluate(() => window.quarDemo.set.mess.length)).toBe(1);
+    await expect(page.locator('#clean-btn')).toHaveText('Clean the floor');
+    await page.click('#clean-btn');
+    await expect(page.locator('#clean-btn')).toHaveText('Clean his tray');
+    await page.click('#clean-btn');
+    await expect(page.locator('#tray')).toHaveText('Clean');
+    await expect(page.locator('#clean-btn')).toBeDisabled();
+    expect((await catNow(page)).mess).toEqual([]);
+
+    // The feather: led with the mouse over the floor, the view not turned.
+    await setPreviewView(page, [0.8, 0.1, 0.9], [1.6, -1.4, -0.5]);
+    await page.waitForTimeout(400);
+    await page.click('#play-btn');
+    await expect(page.locator('#play-btn')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#hint')).toHaveText('Drag on the floor to draw the feather about.');
+    const { facing } = await previewState(page);
+    await page.mouse.move(150, 420);
+    await page.mouse.down();
+    await page.mouse.move(250, 380, { steps: 8 });
+    await expect.poll(() => catNow(page).then((one) => one.toy !== null), { timeout: 10_000 }).toBe(true);
+    const led = (await catNow(page)).toy;
+    await page.mouse.move(120, 330, { steps: 8 });
+    await expect.poll(() => catNow(page).then((one) => apartBy(one.toy, led)), { timeout: 15_000 }).toBeGreaterThan(0.1);
+    await page.mouse.up();
+    expect(apartBy((await previewState(page)).facing, facing)).toBeLessThan(1e-6);
+    await page.click('#play-btn');
+    await expect(page.locator('#play-btn')).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => catNow(page).then((one) => one.toy)).toBe(null);
+    // Called: he comes, or he is a cat.
+    await page.click('#call-btn');
+    await expect(page.locator('#said')).toHaveText(/^(He is coming\.|He heard you\. He is a cat\.)$/, { timeout: 5_000 });
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    // Fuller fur and back: no shader made for it.
+    await page.click('.readout-more');
+    await expect(page.locator('#detail-btn')).toHaveText('Lighter');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail-btn')).toHaveAttribute('aria-checked', 'true');
+    await page.click('#detail-btn');
+    await page.click('#sound-btn');
+    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
+    await page.click('.readout-more');
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+
+    // Out, another coat, and in again as he was.
+    const { trust } = await catNow(page);
+    await page.click('#move-btn');
+    expect((await catNow(page)).placed).toBe(false);
+    await page.check('#coat-siamese');
+    await expect.poll(() => catNow(page).then((one) => one.coat), { timeout: 60_000 }).toBe('siamese');
+    await expect.poll(() => catNow(page).then((one) => one.ready), { timeout: 10_000 }).toBe(true);
+    await page.click('#place-btn');
+    now = await catNow(page);
+    expect([now.coat, now.placed]).toEqual(['siamese', true]);
+    expect(now.trust).toBeCloseTo(trust, 2);
+    await lookAtHim(page);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('mogsworth-siamese.png') });
+    await page.click('#move-btn');
+    // Nine hours later: his coat, and what he has eaten from his bowl meanwhile, and used of his tray.
+    const before = await page.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('quar-mogsworth'));
+      kept.when -= 9 * 3.6e6;
+      localStorage.setItem('quar-mogsworth', JSON.stringify(kept));
+      return kept.life;
+    });
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await expect(page.locator('#coat-siamese')).toBeChecked();
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 0], [1.6, -1.5, -0.6]);
+    await expect.poll(() => catNow(page).then((one) => one.ready), { timeout: 15_000 }).toBe(true);
+    await page.click('#place-btn');
+    now = await catNow(page);
+    expect(now.bowl).toBeLessThan(before.bowl);
+    expect(now.tray).toBeGreaterThan(before.tray);
+    await expect(page.locator('#hint')).toHaveText(/^You were gone 9 hours\. /);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('stroked: with the mouse along his back he purrs, and the view does not turn; with a hand the hands module sees over him, not with one far in front of him; his belly he minds', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems } = watch(page);
+    await page.goto('/mogsworth.html?tracking=preview&seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 0], [1.6, -1.5, -0.6]);
+    await expect.poll(() => catNow(page).then((now) => now.ready), { timeout: 15_000 }).toBe(true);
+    await page.click('#place-btn');
+    // Sitting where he is, the page's frames alone moving him.
+    const sitStill = () => page.evaluate(() => { const { life } = window.quarDemo; life.script = (function* () { while (true) { yield* life.hold('sit', 60); } }()); life.name = 'wander'; life.stroked = 0; life.purring = 0; life.upset = 0; life.annoyed = 0; });
+    await sitStill();
+    await page.waitForTimeout(600);
+    let parts = await lookAtHim(page);
+    const { facing } = await previewState(page);
+    const back = parts.filter((part) => part.where === 'back');
+    await page.mouse.move(...parts[0].at);
+    await page.mouse.down();
+    for (let i = 0; i < 40 && (await catNow(page)).purring < 0.5; i += 1) await page.mouse.move(...back[i % back.length].at, { steps: 5 });
+    let now = await catNow(page);
+    expect(now.purring).toBeGreaterThan(0.45);
+    expect([now.name, now.mood, now.strokedWith]).toEqual(['stroked', 'purring', 'The mouse']);
+    await page.screenshot({ path: testInfo.outputPath('mogsworth-stroked.png') });
+    await page.mouse.up();
+    expect(apartBy((await previewState(page)).facing, facing)).toBeLessThan(1e-6);
+
+    // A hand the model sees: `window.handOver` { at (world), far (times the way to him) }.
+    await page.evaluate(() => {
+      const { hands, camera } = window.quarDemo;
+      window.handOver = null;
+      const made = ({ at, far = 1 }) => {
+        const eye = camera.getWorldPosition(camera.position.clone());
+        const point = at.map((v, i) => { const e = eye.toArray()[i]; return e + (v - e) * far; });
+        const joints = new Float32Array(63);
+        for (let i = 0; i < 21; i += 1) joints.set([point[0], point[1] - 0.001 * i, point[2]], i * 3);
+        const palm = { position: point, rotation: [0, 0, 0, 1] };
+        return { id: 1, side: 'right', sideScore: 0.9, joints, wrist: palm, palm, distance: 0.6, openness: 0.8, pinch: 0.06, forearm: { radii: [0.029, 0.021], measured: false, position: point, rotation: [0, 0, 0, 1], seen: false }, landmarks: [], worldLandmarks: [] };
+      };
+      Object.defineProperty(hands, 'hands', { configurable: true, get: () => (window.handOver ? [made(window.handOver)] : []) });
+      Object.defineProperty(hands, 'ready', { configurable: true, get: () => true });
+      Object.defineProperty(hands, 'error', { configurable: true, get: () => null });
+    });
+    await sitStill();
+    parts = await lookAtHim(page);
+    // Held up well short of him: not a stroke.
+    await page.evaluate((at) => { window.handOver = { at, far: 0.4 }; }, parts[0].world);
+    await page.waitForTimeout(900);
+    expect((await catNow(page)).stroked).toBe(0);
+    // Over his head and his back, a tenth nearer than he is, as one camera may put it.
+    const along = [parts[0].world, ...parts.filter((part) => part.where === 'back').map((part) => part.world)];
+    for (let i = 0; i < 60 && (await catNow(page)).purring < 0.5; i += 1) await page.evaluate((at) => { window.handOver = { at, far: 0.9 }; }, along[i % along.length]);
+    now = await catNow(page);
+    expect(now.purring).toBeGreaterThan(0.45);
+    expect(now.strokedWith).toBe('Your own hand');
+    await page.evaluate(() => { window.handOver = null; });
+    // His belly, and he goes.
+    await page.evaluate(() => { const { life } = window.quarDemo; for (let i = 0; i < 90; i += 1) if (life.stroke('belly', 1 / 30, 0.2) === 'hiss') break; });
+    await expect(page.locator('#hint')).toHaveText('Too rough, or the wrong place. Stroke his head or his back, gently.', { timeout: 5_000 });
+    expect((await catNow(page)).name).toBe('leave');
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, before he is let in and after', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems } = watch(page);
+    await page.goto('/mogsworth.html?tracking=preview&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 0], [1.6, -1.5, -0.6]);
+    await expect.poll(() => catNow(page).then((now) => now.ready), { timeout: 15_000 }).toBe(true);
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const controls = [...document.querySelectorAll('#actions button, #actions input')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+          return [element.id, at, Boolean(pressed && (pressed === element || pressed.closest('button') === element))];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}`, timeout: 10_000 }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`mogsworth-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await checkAll('outside', ['coat-tabby', 'coat-ginger', 'coat-black', 'coat-tuxedo', 'coat-siamese', 'place-btn']);
+    await page.click('#place-btn');
+    await expect.poll(() => catNow(page).then((now) => now.placed)).toBe(true);
+    await checkAll('in', ['feed-btn', 'clean-btn', 'play-btn', 'call-btn', 'move-btn']);
+    // The longest words the buttons take.
+    await page.evaluate(() => { const { life } = window.quarDemo; life.mess = [{ kind: 'poo', at: [0.4, 0, 0.5], turn: 1 }]; });
+    await page.click('#play-btn');
+    await expect(page.locator('#clean-btn')).toHaveText('Clean the floor', { timeout: 5_000 });
+    await checkAll('the floor to clean, the feather out', ['feed-btn', 'clean-btn', 'play-btn', 'call-btn', 'move-btn']);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: let in on the floor the engine found, sized by the phone\'s height, and he lives there', async ({ page, baseURL }) => {
+    test.setTimeout(240_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/mogsworth.html?delegate=cpu&detail=lite&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => catNow(page).then((now) => now.ready), { timeout: 90_000 }).toBe(true);
+    await page.click('#place-btn');
+    const now = await catNow(page);
+    expect([now.placed, now.holds, now.sizedBy, now.scale]).toEqual([true, true, 'height', 1]);
+    await expect.poll(() => catNow(page).then((one) => one.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, set } = window.quarDemo;
+      return session.aboveFloor(set.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor');
+    await page.click('.readout-more');
+    // His time goes by with the frames drawn.
+    const { age } = await catNow(page);
+    await expect.poll(() => catNow(page).then((one) => one.age), { timeout: 30_000 }).toBeGreaterThan(age + 0.5);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor at his real size, the room\'s own furniture and walls his to use, stroked with a finger, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/mogsworth.html?seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(() => catNow(page).then((now) => now.ready), { timeout: 10_000 }).toBe(true);
+    await press(page, 'place-btn');
+    await expect.poll(() => catNow(page).then((now) => now.located), { timeout: 10_000 }).toBe(true);
+    const placed = await catNow(page);
+    expect([placed.placed, placed.holds, placed.scale, placed.sizedBy]).toEqual([true, true, 1, 'metres']);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.02);
+    // The office's own table and seats, and its walls.
+    await expect.poll(() => catNow(page).then((now) => now.room.tops.length), { timeout: 10_000 }).toBeGreaterThan(0);
+    const { room } = await catNow(page);
+    expect(room.walls).toBeGreaterThan(0);
+    for (const top of room.tops) expect(top.y).toBeGreaterThan(0.18);
+    // Up on one of them, at its height.
+    await page.evaluate(() => window.quarDemo.begin('climb'));
+    if (await passTime(page, 40, 'life.on')) {
+      const up = await catNow(page);
+      expect(room.tops.map((top) => top.y.toFixed(3))).toContain(up.at[1].toFixed(3));
+    } else {
+      // No furniture within his reach of where he was let in: he goes on living on the floor.
+      expect((await catNow(page)).at[1]).toBe(0);
+    }
+    // A finger drawn along him where he sits, the phone over him.
+    await page.evaluate(() => { const { life } = window.quarDemo; life.on = null; life.at = [0, 0, 0]; life.heading = 0; life.script = (function* () { while (true) yield* life.hold('sit', 60); }()); life.name = 'wander'; life.stroked = 0; });
+    await page.waitForTimeout(500);
+    const seen = await page.evaluate(() => {
+      const demo = window.quarDemo;
+      const rect = demo.session.stage.getBoundingClientRect();
+      return demo.set.parts(demo.life).filter((part) => part.where !== 'belly' && part.where !== 'tail').map((part) => { const at = demo.session.seenAt(demo.toWorld(part.at)); return [rect.left + at[0] * rect.width, rect.top + at[1] * rect.height]; });
+    });
+    const stroke = Array.from({ length: 24 }, (_, i) => seen[i % seen.length]);
+    // Fingers on the stage test the page's logic, not the browser's overlay.
+    await fingersOn(page, '#stage', [stroke]);
+    expect((await catNow(page)).strokedWith).toBe('A finger on the screen');
+    await holdPhone(page, { x: 0.9, z: 0.6, down: 50 });
+    await page.waitForTimeout(1000);
+    const now = await catNow(page);
+    expect(apartBy(now.root, placed.root)).toBeLessThan(0.001);
+    expect(now.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('mogsworth-webxr.png') });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await catNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: let in with the trigger, stroked with it held on him, fed from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(240_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/mogsworth.html?seed=3&detail=lite');
+    await pointController(page, 'right', { x: 0.6, z: 0.2 });
+    await expect.poll(() => catNow(page).then((now) => now.ready), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to let him in where the ring is.');
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => catNow(page).then((now) => now.placed)).toBe(true);
+    const placed = await catNow(page);
+    expect([placed.holds, placed.scale, placed.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(apartBy([placed.root[0], placed.root[2]], [0.6, 0.2])).toBeLessThan(0.02);
+    // Sitting still, the controller above him with its trigger held.
+    await page.evaluate(() => { const { life } = window.quarDemo; life.script = (function* () { while (true) yield* life.hold('sit', 60); }()); life.name = 'wander'; life.wants.love = 0.8; });
+    await page.waitForTimeout(900);
+    const back = await page.evaluate(() => { const demo = window.quarDemo; return demo.toWorld(demo.set.parts(demo.life).filter((part) => part.where === 'back')[1].at); });
+    await aimController(page, 'right', back, [back[0], back[1] + 0.6, back[2] + 0.02]);
+    await holdTrigger(page, 'right', true);
+    await expect.poll(() => catNow(page).then((now) => now.purring), { timeout: 20_000 }).toBeGreaterThan(0.4);
+    await holdTrigger(page, 'right', false);
+    expect((await catNow(page)).strokedWith).toBe('A controller');
+    await speaksOfNoPhone(page);
+    await page.evaluate(() => { window.quarDemo.life.bowl = 1; });
+    await pressOnPanel(page, 'Fill his bowl');
+    await expect.poll(() => catNow(page).then((now) => now.bowl)).toBeGreaterThan(1);
+    await walkTheHeadset(page, { x: -0.3, z: -0.1, degrees: 20 });
+    const now = await catNow(page);
+    expect(apartBy(now.root, placed.root)).toBeLessThan(0.001);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await catNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
 });

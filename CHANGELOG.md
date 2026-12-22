@@ -37,6 +37,10 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **The site tests run to their end on GitHub again** (2026-12-22). They had
+  outgrown the hour allowed them, and every run from the evening of
+  2026-12-18 to the 22nd was cut off before its end. They now run in eight
+  parts, each on a machine of its own.
 - **Icewell's headset test struck with a trigger too short to be seen**
   (2026-12-20): the test held the emulated trigger for 60 ms, and IWER
   reads its buttons once a frame; on a busy machine the press fell between
@@ -325,6 +329,30 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Mogsworth, a cat in your room** (2026-12-22; asked for by a friend: a
+  high end cat that stays in the room, eats, uses his tray and puts his paws
+  on the furniture). Nothing of him is downloaded: his skin, fur, movements
+  and voice are made in a worker as the page opens.
+  - A cat of the demo's own, 25 cm at the shoulder, on 43 bones: one skin
+    melted together from simple shapes, up to twenty layers of short fur
+    combed along it (fewer from further off and on a slow phone), eyes with
+    lids and pupils that widen at play, whiskers, and five coats (grey tabby,
+    ginger, black, black and white, Siamese).
+  - He lives by what he wants: food, sleep, play, company, washing,
+    scratching and mischief. He goes round the floors, furniture and walls the
+    tracking has found, puts his paws up on what is 26 to 56 cm high, jumps on
+    to what is up to 1.15 m high, naps on a couch, and pushes a cup off a
+    table, a tap at a time.
+  - A bowl to fill and a tray to clean: too full, he will not use it, and
+    goes on the floor. A feather to lead him with. He comes when called, if he
+    feels like it.
+  - Stroked on his head and back he shuts his eyes and purrs; his belly, or a
+    rough hand, he minds. A real hand held in front of the camera strokes him
+    (the hands module), or a finger, the mouse, or a headset's trigger.
+  - What he wants, what is in his bowl and how well he knows you are kept on
+    the phone; while you are away he gets hungry.
+  - Not tried on a phone or a headset (`documentation/PHONE-CHECKS.md`,
+    check 54).
 - **Hoverlea, a flying school for RC helicopters and quadcopters**
   (2026-12-22; the user's idea: "the rc ar simulator for training with rc
   helicopter and quadrocopter in AR with realistic physics and controls").
