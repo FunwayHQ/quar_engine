@@ -12324,6 +12324,47 @@ test.describe('Brookboard, a water puzzle', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the water runs while the tracker is unsure of the board\'s place, as over a dim plain cloth, so long as the board is in view; looked away from, it waits', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/brookboard.html?tracking=preview&detail=lite&level=2');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    const { root } = await brookNow(page);
+    const close = [[root[0], root[1] + 0.5, root[2] + 0.4], [root[0], root[1] + 0.25, root[2]]];
+    await setPreviewView(page, ...close);
+    // As the engine has it once it has lost its map: the board drawn where it is taken to be.
+    await page.evaluate((solution) => {
+      const { session, game } = window.quarDemo;
+      session.located = () => false;
+      Object.defineProperty(session, 'tracking', { get: () => 'limited', configurable: true });
+      for (const piece of solution) game.set(...piece);
+    }, BROOK_SOLUTIONS[1]);
+    await page.click('#tap-btn');
+    await expect.poll(async () => (await brookNow(page)).game.caught[0][0], { timeout: 20_000 }).toBeGreaterThan(3);
+    // The motion sensor alone: the same.
+    await page.evaluate(() => Object.defineProperty(window.quarDemo.session, 'tracking', { get: () => 'lost', configurable: true }));
+    const had = (await brookNow(page)).game.caught[0][0];
+    await expect.poll(async () => (await brookNow(page)).game.caught[0][0], { timeout: 20_000 }).toBeGreaterThan(had + 3);
+    // Turned right away: the water waits, and goes on once the board is back in view.
+    await setPreviewView(page, close[0], [root[0], root[1] + 0.5, root[2] + 3]);
+    await expect.poll(async () => (await brookNow(page)).paused).toBe(true);
+    const waiting = (await brookNow(page)).game.caught[0][0];
+    await page.waitForTimeout(800);
+    expect((await brookNow(page)).game.caught[0][0]).toBe(waiting);
+    await setPreviewView(page, ...close);
+    await expect(page.locator('#card')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('#card-title')).toHaveText('Round the knot: done');
+    // The readout's words in full on an iPhone's width.
+    await page.setViewportSize({ width: 393, height: 700 });
+    expect(await page.evaluate(() => ['level-now', 'caught'].map((id) => { const dd = document.getElementById(id); const dt = dd.previousElementSibling; return [dd, dt].every((one) => one.scrollWidth <= one.clientWidth); }))).toEqual([true, true]);
+    expect(problems).toEqual([]);
+  });
+
   test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing and placed', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const { problems } = watch(page);

@@ -185,6 +185,15 @@ All notable changes to QUAR Engine are documented in this file.
   sound's peak and level. It was a scratch script until the user asked
   for every music script to be kept in the repository; QUAR's and
   Glasswell's themes were there already.
+- **A game in full view no longer stands still where the tracking is unsure**
+  (2026-12-22, from the user's iPhone: "Brookboard level 2 bug: I tap open
+  but it doesn't flow"). Over a dim, plain cloth the engine had lost its map
+  and was not sure where the board stood; the game waited for it, in full
+  view and without a word. The game now waits only where its thing is not
+  ahead of the phone (`waitsFor` in `quar-demo.js`), and so do Slowpour,
+  Waxglow, Quickgleam, Stillmere, Icewell, Feltway, Tumbleline, Duskjar and
+  the bees, which had the same rule. Brookboard's readout also fits an
+  iPhone's width ("2/10", "Glass").
 - **Brookboard's video** (2026-12-22; not on the site, and no video file in
   the repository): upright, 30 seconds, with a theme of its own, the game
   first and QUAR's door to the sea and rocket last, then a card with the

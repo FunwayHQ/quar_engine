@@ -189,7 +189,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth,
+      landingOn, Growth, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -596,7 +596,7 @@ three: yes
       }
       if (placed) {
         // Nothing falls while the run is out of its place or out of sight.
-        paused = !session.located(set.root) || session.tracking === 'lost';
+        paused = waitsFor(session, set.root);
         readHeadset();
         const slow = run.replaying ? REPLAY_SPEED : 1;
         const moving = run.moving;

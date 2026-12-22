@@ -390,7 +390,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth,
+      landingOn, GuessedFloor, Growth, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -1015,7 +1015,7 @@ three: yes
       if (placed) {
         // The game waits while the course is out of its place or out of
         // sight, and while the scorecard is open.
-        paused = !session.located(course.root) || session.tracking === 'lost' || !$('scorecard').hidden;
+        paused = waitsFor(session, course.root, [0, 0, -1]) || !$('scorecard').hidden;
         if (now - surroundingsAt > 500) {
           surroundingsAt = now;
           surroundings();

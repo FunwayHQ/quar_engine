@@ -163,7 +163,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -546,7 +546,7 @@ three: yes
       if (placed) {
         judge(now);
         // Nothing moves while the pond is out of its place or the tracking is lost.
-        paused = !session.located(koi.root) || session.tracking === 'lost';
+        paused = waitsFor(session, koi.root);
         if (!paused) pond.step(delta);
         hear(pond.take());
         camera.updateMatrixWorld();

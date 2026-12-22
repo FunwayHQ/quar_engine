@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Brookboard, a water puzzle on your table", "description": "Brookboard is a water puzzle in AR in the phone's browser: set chutes, splitters and buckets on a board on your table, open the tap and fill the glasses. Ten levels.", "url": "https://engine.quar.pro/brookboard.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=707058b7e0">
+  <link rel="stylesheet" href="assets/quar.css?v=a0b2b2cf1a">
   <style>
     .start-board {
       display: block;
@@ -273,7 +273,7 @@
       <dl class="readout-values">
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
         <div><dt>Level</dt><dd id="level-now">1</dd></div>
-        <div><dt>In the glass</dt><dd id="caught">0 ml</dd></div>
+        <div><dt>Glass</dt><dd id="caught">0 ml</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
     </header>
@@ -359,19 +359,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=707058b7e0" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a0b2b2cf1a" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking,
-    } from './assets/quar-demo.js?v=707058b7e0';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=707058b7e0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=707058b7e0';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+    } from './assets/quar-demo.js?v=a0b2b2cf1a';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a0b2b2cf1a';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=a0b2b2cf1a';
     import {
       BoardDrawing, BrookSounds, Game, LEVELS, PIECES, SIZE, boardMark, drawBoard, drawPiece, goalWords, missWords, VIEW_DISTANCE,
-    } from './assets/quar-brookboard.js?v=707058b7e0';
+    } from './assets/quar-brookboard.js?v=a0b2b2cf1a';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;
@@ -813,7 +813,7 @@
       setText('size', sizeWords());
       setText('detail', detail === 'lite' ? 'Lighter: drawn in fewer pixels' : 'Full');
       $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
-      setText('level-now', `${number + 1} of ${LEVELS.length}`);
+      setText('level-now', `${number + 1}/${LEVELS.length}`);
       setText('caught', `${game.caught.reduce((sum, [b, y]) => sum + b + y, 0)} ml`);
       setText('spilt', `${game.lost} ml`);
       setText('stars-all', `${stars.reduce((sum, one) => sum + one, 0)} of ${LEVELS.length * 3}`);
@@ -856,7 +856,7 @@
       }
       if (placed) {
         judge(now);
-        paused = !session.located(view.root) || session.tracking === 'lost';
+        paused = waitsFor(session, view.root, [0, 0.26, 0]);
         if (holding) {
           const ray = session.pointers().find((one) => one.id === holding.id);
           if (ray) dragTo(holding, ray);

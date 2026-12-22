@@ -247,7 +247,7 @@ three: yes
       <dl class="readout-values">
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
         <div><dt>Level</dt><dd id="level-now">1</dd></div>
-        <div><dt>In the glass</dt><dd id="caught">0 ml</dd></div>
+        <div><dt>Glass</dt><dd id="caught">0 ml</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
     </header>
@@ -324,7 +324,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -772,7 +772,7 @@ three: yes
       setText('size', sizeWords());
       setText('detail', detail === 'lite' ? 'Lighter: drawn in fewer pixels' : 'Full');
       $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
-      setText('level-now', `${number + 1} of ${LEVELS.length}`);
+      setText('level-now', `${number + 1}/${LEVELS.length}`);
       setText('caught', `${game.caught.reduce((sum, [b, y]) => sum + b + y, 0)} ml`);
       setText('spilt', `${game.lost} ml`);
       setText('stars-all', `${stars.reduce((sum, one) => sum + one, 0)} of ${LEVELS.length * 3}`);
@@ -815,7 +815,7 @@ three: yes
       }
       if (placed) {
         judge(now);
-        paused = !session.located(view.root) || session.tracking === 'lost';
+        paused = waitsFor(session, view.root, [0, 0.26, 0]);
         if (holding) {
           const ray = session.pointers().find((one) => one.id === holding.id);
           if (ray) dragTo(holding, ray);

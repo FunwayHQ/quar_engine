@@ -27,7 +27,7 @@ import {
   threadFromAddress,
   vrInsteadOfAR,
   vrSupported,
-} from './quar-sdk.js?v=707058b7e0';
+} from './quar-sdk.js?v=a0b2b2cf1a';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -67,14 +67,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=707058b7e0';
+} from './quar-sdk.js?v=a0b2b2cf1a';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=707058b7e0', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=707058b7e0', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=a0b2b2cf1a', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a0b2b2cf1a', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=707058b7e0', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=a0b2b2cf1a', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -205,7 +205,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=707058b7e0';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=a0b2b2cf1a';
 
 // ------------------------------------------------------ a target's size
 
@@ -498,7 +498,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=707058b7e0');
+    face = await import('./quar-face.js?v=a0b2b2cf1a');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -550,7 +550,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=707058b7e0'), import('./quar-face.js?v=707058b7e0')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=a0b2b2cf1a'), import('./quar-face.js?v=a0b2b2cf1a')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -607,7 +607,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=707058b7e0');
+    module = await import('./quar-sky.js?v=a0b2b2cf1a');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -670,7 +670,7 @@ export function standInFromAddress() {
 export async function prepareGeo(prepared, options = {}) {
   let module;
   try {
-    module = await import('./quar-geo.js?v=707058b7e0');
+    module = await import('./quar-geo.js?v=a0b2b2cf1a');
   } catch (err) {
     throw new DemoError('The location module did not load. Check the connection and reload the page.', err);
   }
@@ -830,6 +830,28 @@ function cameraFromAddress() {
     default: return {};
   }
 }
+
+/**
+ * Whether a game should wait for `thing`, held by the session: the tracking
+ * is unsure where it stands (`located`), or has lost the picture, and it is
+ * not ahead of the phone. Ahead, it is drawn where it is taken to be, and the
+ * person sees it and plays with it: over a dim, plain cloth the engine may
+ * never be sure of it again, and a game that waited for that stood still in
+ * full view (Brookboard on an iPhone, 2026-12-22: the tap opened, and no
+ * water came). `middle` is the thing's middle in its own axes.
+ */
+export function waitsFor(session, thing, middle = [0, 0, 0]) {
+  if (session.located(thing) && session.tracking !== 'lost') return false;
+  const sight = session.lineOfSight(0.5, 0.5);
+  if (!sight) return true;
+  const m = thing.matrixWorld.elements;
+  const way = [0, 1, 2].map((i) => m[i] * middle[0] + m[4 + i] * middle[1] + m[8 + i] * middle[2] + m[12 + i] - sight.origin[i]);
+  const ahead = way.reduce((sum, v, i) => sum + v * sight.direction[i], 0);
+  return ahead < AHEAD_COS * Math.hypot(...way);
+}
+
+/** Within 60 degrees of the middle of the view: some of a thing on a table or the floor is then in it. */
+const AHEAD_COS = 0.5;
 
 /**
  * Whether the session shows the made-up room in place of the real one: at a

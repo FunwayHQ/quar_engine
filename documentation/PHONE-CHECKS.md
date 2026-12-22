@@ -1575,6 +1575,12 @@ pulled apart with the trigger?
 
 ### 52. Brookboard, a water puzzle on your table (either phone, then a Quest)
 
+Tried on the iPhone on 2026-12-22: at level 2 the tap was opened and no
+water came. The game was waiting because the engine, over a dim cloth, was
+not sure where the board stood ("Few features"). Put right the same day:
+**open the tap at level 2 over the same cloth, in the same light; does the
+water run?**
+
 New on 2026-12-22 and not yet tried on a phone: a game of leading water
 down a board. Checked in the made-up room, on the engine there, and on an
 emulated phone and headset.

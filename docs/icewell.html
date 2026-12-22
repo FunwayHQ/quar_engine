@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Icewell", "description": "Icewell, ice fishing in AR in the phone's browser: a hole in the ice on your floor, a lake under it, and twelve kinds of fish to catch with a swipe, a strike and a reel you wind with a finger.", "url": "https://engine.quar.pro/icewell.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=707058b7e0">
+  <link rel="stylesheet" href="assets/quar.css?v=a0b2b2cf1a">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -524,20 +524,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=707058b7e0" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a0b2b2cf1a" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking,
-    } from './assets/quar-demo.js?v=707058b7e0';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=707058b7e0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=707058b7e0';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+    } from './assets/quar-demo.js?v=a0b2b2cf1a';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a0b2b2cf1a';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=a0b2b2cf1a';
     import {
       Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
       REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
-    } from './assets/quar-icewell.js?v=707058b7e0';
+    } from './assets/quar-icewell.js?v=a0b2b2cf1a';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;
@@ -1144,7 +1144,7 @@
       if (placed) {
         // The game waits while the hole is out of its place or out of
         // sight, and while the log is open.
-        paused = !session.located(icewell.root) || session.tracking === 'lost' || !$('log').hidden;
+        paused = waitsFor(session, icewell.root) || !$('log').hidden;
         readHeadset(now);
         const state0 = game.state();
         game.setReel(state0.phase === 'fighting' && !paused ? reelSpeed(now) : 0);

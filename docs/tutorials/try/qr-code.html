@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A tower on a QR code</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=707058b7e0" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=a0b2b2cf1a" } }
   </script>
   <style>
     html, body {
@@ -69,7 +69,7 @@
     import {
       ARSession, Coaching, PictureWay, TargetAnchor,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=707058b7e0';
+    } from '../../assets/quar-sdk.js?v=a0b2b2cf1a';
 
     const $ = (id) => document.getElementById(id);
 
@@ -83,9 +83,9 @@
     let loading = null;
     function loadEngine() {
       loading ??= (async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=707058b7e0');
+        const engine = await import('../../pkg/quar_engine.js?v=a0b2b2cf1a');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=707058b7e0',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=a0b2b2cf1a',
         });
         return engine;
       })();
@@ -135,7 +135,7 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: loadEngine,
-      engineWorker: '../../assets/quar-engine-worker.js?v=707058b7e0',
+      engineWorker: '../../assets/quar-engine-worker.js?v=a0b2b2cf1a',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // The page looks at the camera's picture. On Android's own AR

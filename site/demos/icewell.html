@@ -486,7 +486,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -1100,7 +1100,7 @@ three: yes
       if (placed) {
         // The game waits while the hole is out of its place or out of
         // sight, and while the log is open.
-        paused = !session.located(icewell.root) || session.tracking === 'lost' || !$('log').hidden;
+        paused = waitsFor(session, icewell.root) || !$('log').hidden;
         readHeadset(now);
         const state0 = game.state();
         game.setReel(state0.phase === 'fighting' && !paused ? reelSpeed(now) : 0);

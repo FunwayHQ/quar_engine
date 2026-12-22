@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Room planner", "description": "A room planner in the phone's browser: furniture at its real size on your floor, moved and turned with a finger, on a plan from above. Made with React and React Three Fiber on QUAR.", "url": "https://engine.quar.pro/room-planner.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=707058b7e0">
+  <link rel="stylesheet" href="assets/quar.css?v=a0b2b2cf1a">
   <style>
     .actions {
       flex-direction: column;
@@ -399,10 +399,10 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=707058b7e0",
-      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=707058b7e0",
-      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=707058b7e0",
-      "quar-engine": "./assets/quar-sdk.js?v=707058b7e0"
+      "three": "./assets/vendor/three.module.min.js?v=a0b2b2cf1a",
+      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=a0b2b2cf1a",
+      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=a0b2b2cf1a",
+      "quar-engine": "./assets/quar-sdk.js?v=a0b2b2cf1a"
     }
   }
   </script>
@@ -411,8 +411,8 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=707058b7e0';
-    import { startRoomPlanner, KINDS } from './assets/quar-room-planner.js?v=707058b7e0';
+    } from './assets/quar-demo.js?v=a0b2b2cf1a';
+    import { startRoomPlanner, KINDS } from './assets/quar-room-planner.js?v=a0b2b2cf1a';
 
     // The React app: its canvas in the stage, its panel in the footer. The
     // session is made by QUAR's React layer from the canvas's renderer,

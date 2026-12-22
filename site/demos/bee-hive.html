@@ -291,7 +291,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      wallAxes, Growth,
+      wallAxes, Growth, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import {
@@ -741,7 +741,7 @@ three: yes
       if (placed) {
         judge(now);
         // Nothing moves while the hole is out of its place or the tracking is lost.
-        paused = !session.located(hive.root) || session.tracking === 'lost';
+        paused = waitsFor(session, hive.root);
         const eye = hive.eyeIn(camera);
         const unit = sizedBy === 'scene' ? 1 : hive.root.scale.x;
         if (!paused) colony.step(delta, { eye, unit });

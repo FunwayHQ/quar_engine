@@ -10,8 +10,8 @@ let loading = null;
 /** The engine, loaded once (the same promise every time). */
 export function loadEngine() {
   if (!loading) {
-    loading = import('../pkg/quar_engine.js?v=707058b7e0').then(async (engine) => {
-      await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=707058b7e0', import.meta.url) });
+    loading = import('../pkg/quar_engine.js?v=a0b2b2cf1a').then(async (engine) => {
+      await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=a0b2b2cf1a', import.meta.url) });
       return engine;
     });
   }
@@ -20,5 +20,5 @@ export function loadEngine() {
 
 /** A new worker for the engine's tracker: the AR session's own. */
 export function engineWorker() {
-  return new Worker(new URL('./quar-engine-worker.js?v=707058b7e0', import.meta.url), { type: 'module' });
+  return new Worker(new URL('./quar-engine-worker.js?v=a0b2b2cf1a', import.meta.url), { type: 'module' });
 }

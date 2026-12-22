@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Tumbleline", "description": "Tumbleline, a domino run in AR in the phone's browser: draw a line across your floor and dominoes stand along it. Add forks, steps, a bell, a ball and a flag, tip it over, and watch it again slowly.", "url": "https://engine.quar.pro/domino-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=707058b7e0">
+  <link rel="stylesheet" href="assets/quar.css?v=a0b2b2cf1a">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -227,17 +227,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=707058b7e0" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a0b2b2cf1a" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth,
-    } from './assets/quar-demo.js?v=707058b7e0';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=707058b7e0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=707058b7e0';
-    import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=707058b7e0';
+      landingOn, Growth, waitsFor,
+    } from './assets/quar-demo.js?v=a0b2b2cf1a';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a0b2b2cf1a';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=a0b2b2cf1a';
+    import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=a0b2b2cf1a';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
@@ -640,7 +640,7 @@
       }
       if (placed) {
         // Nothing falls while the run is out of its place or out of sight.
-        paused = !session.located(set.root) || session.tracking === 'lost';
+        paused = waitsFor(session, set.root);
         readHeadset();
         const slow = run.replaying ? REPLAY_SPEED : 1;
         const moving = run.moving;

@@ -387,7 +387,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth, handsOptions, DemoError,
+      landingOn, Growth, handsOptions, DemoError, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import {
@@ -962,7 +962,7 @@ three: yes
 
       if (placed) {
         // Nothing moves while the jar is out of its place, out of sight, or the log is open.
-        paused = !session.located(set.root) || session.tracking === 'lost' || !$('log').hidden;
+        paused = waitsFor(session, set.root, [0, 0.08, 0]) || !$('log').hidden;
         meadow.jar.base = set.root.position.toArray();
         meadow.jar.scale = set.root.scale.x;
         const view = viewNow();

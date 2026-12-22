@@ -279,7 +279,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
@@ -670,7 +670,7 @@ three: yes
       }
       if (placed) {
         judge(now);
-        paused = !session.located(gleam.root) || session.tracking === 'lost';
+        paused = waitsFor(session, gleam.root, [0, 0.15, 0]);
         if (holding) {
           const ray = session.pointers().find((one) => one.id === holding.id);
           if (ray) metal.drag(alongRay(ray, holding.far));
