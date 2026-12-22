@@ -11,7 +11,10 @@
       background: #000; color: #fff;
       font: 16px/1.4 system-ui, sans-serif;
     }
-    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #stage {
+      position: fixed; inset: 0; overflow: hidden;
+      touch-action: none; /* a drag is the page's, not a scroll */
+    }
     #hint, #score {
       position: absolute; left: 16px; right: 16px; margin: 0 auto;
       max-width: 420px; padding: 10px 14px; border-radius: 12px;

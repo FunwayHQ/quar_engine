@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A hole of mini golf", "description": "One hole of mini golf on the floor: felt with a cup cut in it, wooden rails and a block to bank round. A ball the page rolls itself, putted by pulling back from it, with buttons that do the same.", "url": "https://engine.quar.pro/tutorials/golf.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 11, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=930534e339">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=930534e339">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=930534e339">
+  <link rel="stylesheet" href="../assets/quar.css?v=039989872e">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=039989872e">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=039989872e">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -357,6 +357,7 @@ stage.addEventListener('pointerup', (event) =&gt; letGo(event, true),
 stage.addEventListener('pointercancel',
   (event) =&gt; letGo(event, false), { capture: true });</code></pre></figure>
 <p><code>takeEvent(event)</code> marks the press as the page's own. In the made-up room at a desk, a drag with the mouse turns the view; a press taken by the page does not, so a pull from the ball putts, and a drag anywhere else still looks round the room.</p>
+<p>The stage has <code>touch-action: none</code> in the page's styles. Without it, a phone's browser takes a finger's drag for a scroll after a few pixels and cancels it, and the pull is lost. With a mouse it never shows, so try drags with a finger, or with your browser's device mode.</p>
 <h2 id="buttons-that-do-the-same">Buttons that do the same</h2>
 <p>A pull is a gesture along a path, and not everyone can make one: a person with a tremor, or one who uses a switch or a keyboard. WCAG 2.1 asks that anything done by such a gesture can be done with single presses too (its success criterion 2.5.1). So the page has buttons: aim left and right, softer and harder, and Putt.</p>
 <figure class="cut"><figcaption>golf.html</figcaption><pre class="code" tabindex="0"><code>&lt;div id="aim" role="group" aria-label="Aim and putt" hidden&gt;
@@ -520,7 +521,10 @@ session.onRescale(() =&gt; {
       background: #000; color: #fff;
       font: 16px/1.4 system-ui, sans-serif;
     }
-    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #stage {
+      position: fixed; inset: 0; overflow: hidden;
+      touch-action: none; <span class="note">/* a drag is the page's, not a scroll */</span>
+    }
     #scene {
       position: absolute; inset: 0;
       width: 100%; height: 100%; display: block;

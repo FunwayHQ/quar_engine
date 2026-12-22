@@ -377,7 +377,7 @@ def frame():
     for above, below in zip(steps, steps[1:]):
         f.arrow([(above.middle, above.bottom), (above.middle, below.top)])
 
-    camera = f.box(inputs_x, steps[0].y, inputs_w, "Camera frame", ["RGBA, and when it was taken"], "browser")
+    camera = f.box(inputs_x, steps[0].y, inputs_w, "Camera frame", ["RGBA, with its time"], "browser")
     gyro = f.box(inputs_x, steps[3].y + 9, inputs_w, "Gyroscope", ["its rates, as the browser", "gives them"], "browser")
     orientation = f.box(inputs_x, steps[7].y - 40, inputs_w, "Orientation", ["alpha, beta, gamma"], "browser")
     accel = f.box(inputs_x, steps[7].y + 36, inputs_w, "Accelerometer", ["with and without gravity"], "browser")

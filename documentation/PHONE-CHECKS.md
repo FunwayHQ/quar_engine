@@ -1637,7 +1637,9 @@ thumbsticks fly. Is it easier than on the phone?
 
 ### 54. Mogsworth, a cat in your room (either phone, then a Quest)
 
-Not yet tried on a phone or a headset.
+Seen washing on a phone (2026-12-22, a short video; which phone was not
+said). His elbow came through his back as he washed, and a dotted line ran
+round his shoulders: put right the same day. Not tried on a headset.
 
 <https://engine.quar.pro/mogsworth.html>
 
@@ -1645,6 +1647,8 @@ Best in a room with a couch or a low table. Look slowly round at the
 furniture and a wall first, then at the floor, and let him in.
 
 - How long does the start screen take before **Meet him** can be pressed?
+- While he washes, and as he puts his paw down again: does anything still
+  come through his skin? Is the dotted line behind his shoulder gone?
 - Does he look like a cat, near and far? His fur, his eyes, his ears, how he
   walks, how he sits down?
 - Is he the right size, and do his paws stay on the floor as he walks and as
@@ -1666,6 +1670,20 @@ furniture and a wall first, then at the floor, and let him in.
 
 On a Quest, whose room setup knows the couch and the table: does he use
 them? Stroke him with the trigger held on him.
+
+### 55. A finger's drag over the demos (Android)
+
+Until 2026-12-22 Chrome took a finger's drag for a scroll and cancelled it,
+seen in Chromium here, not on a phone. On the A51, one drag on each is
+enough:
+
+- <https://engine.quar.pro/golf-demo.html>: press by the ball, pull back,
+  let go. Does it putt?
+- <https://engine.quar.pro/domino-demo.html>: draw a line on the floor.
+- <https://engine.quar.pro/hoop-demo.html>: swipe up to throw.
+- <https://engine.quar.pro/slowpour.html>: drag a bottle over the glass.
+- <https://engine.quar.pro/solar-system.html>, the passport: does the list
+  still scroll?
 
 ## When something goes wrong
 

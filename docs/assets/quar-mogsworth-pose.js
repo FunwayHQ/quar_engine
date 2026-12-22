@@ -1,7 +1,7 @@
 /* How Mogsworth stands: from where his body, his feet and his head are to a place and a turn for each bone. No Three.js here. */
-import { mouthAt } from './quar-mogsworth-voice.js?v=930534e339';
-import { seeded } from './quar-mogsworth-life.js?v=930534e339';
-import { BONES, BONE, REST, STANDS, TAIL, eyeAxes, restOf } from './quar-mogsworth-body.js?v=930534e339';
+import { mouthAt } from './quar-mogsworth-voice.js?v=039989872e';
+import { seeded } from './quar-mogsworth-life.js?v=039989872e';
+import { BONES, BONE, FLESH, REST, STANDS, TAIL, eyeAxes, restOf } from './quar-mogsworth-body.js?v=039989872e';
 
 // Vectors and turns ([x, y, z, w]).
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -85,6 +85,20 @@ export const stand = () => ({
 /** A foot: where its ball is, from where it is at rest; its heel up; turned out; its toes' lean; and how far its elbow or knee is swung outward about the leg. */
 export function foot(at = [0, 0, 0], heel = 0, out = 0, toes = 0, splay = 0) { return { at, heel, out, toes, splay }; }
 
+/** The flesh of his trunk, to tell an elbow beside it from one in it. */
+const TRUNK = FLESH.filter((o) => ['chest', 'thorax', 'lumbar'].some((n) => o.bones[0] === BONE[n]) && o.a[0] === 0);
+/** How far a place in his chest's axes (as at rest) is out of his trunk: under 0 inside. */
+function clearOf([x, y, z]) {
+  let least = 1;
+  for (const o of TRUNK) {
+    const dy = o.b[1] - o.a[1]; const dz = o.b[2] - o.a[2]; const l = Math.hypot(dy, dz);
+    const t = Math.max(0, Math.min(1, ((y - o.a[1]) * dy + (z - o.a[2]) * dz) / (l * l)));
+    least = Math.min(least, (Math.hypot(x / o.sx, y - o.a[1] - dy * t, z - o.a[2] - dz * t) - (o.ra + (o.rb - o.ra) * t)) * o.sx);
+  }
+  return least;
+}
+/** An elbow is 13 mm thick: well out of him it is left there, else it is drawn right in. */
+const tucked = (clear) => (clear >= 0.012 ? clear : clear <= -0.02 ? clear : lerp(-0.02, 0.012, wave((clear - 0.002) / 0.01)));
 /** A place and a turn for each bone (in `BONES`' order), in his own axes. */
 export function solve(pose) {
   const out = new Array(BONES.length);
@@ -159,7 +173,27 @@ export function solve(pose) {
     // (The hinge lies across him: the same way for both sides, but for the splay of his knees.)
     const across = [leg.hinge[0], leg.hinge[1], leg.hinge[2] * side];
     const DOWN = [0, -1, 0];
-    const bent = joint(top, ankle, a, b, turn(qmul(hung.turn, qf), across), DOWN, (f.splay ?? 0) * side);
+    const hinge = turn(qmul(hung.turn, qf), across);
+    let bent = joint(top, ankle, a, b, hinge, DOWN, (f.splay ?? 0) * side);
+    if (name === 'fore') {
+      // Folded up beside his ribs, an elbow is drawn in under his skin: half
+      // in and half out of it, it showed as a crescent sliding along his side.
+      const seen = (one) => { const e = add(turn(back(hung.turn), sub(one.at, hung.at)), REST.chest); return [clearOf(e), e[1] - REST.rad[1], e[2]]; };
+      const [clear, lift, at] = seen(bent);
+      const wanted = lerp(clear, tucked(clear), wave((lift - 0.012) / 0.02) * wave((0.115 - at) / 0.02));
+      if (wanted < clear - 1e-4) {
+        // Swung in no further than it takes, and never past the middle of him.
+        let least = clear; let turned = 0;
+        for (let swung = 0.1; swung < 1.15; swung += 0.1) {
+          const [now] = seen(joint(top, ankle, a, b, hinge, DOWN, ((f.splay ?? 0) - swung) * side));
+          if (now >= least) break;
+          turned = now > wanted ? swung : swung - 0.1 * (wanted - now) / (least - now);
+          least = now;
+          if (now <= wanted) break;
+        }
+        bent = joint(top, ankle, a, b, hinge, DOWN, ((f.splay ?? 0) - turned) * side);
+      }
+    }
     const restHinge = joint(R(leg.upper), R(leg.foot), a, b, across, DOWN).hinge;
     const qUpper = swing(sub(R(leg.lower), R(leg.upper)), restHinge, sub(bent.at, top), bent.hinge);
     put(`${leg.upper}${s}`, top, qUpper);
@@ -326,7 +360,7 @@ const POSES = {
   wash(t) {
     const p = sit(); const round = (t % 4.2) / 4.2; const lick = round < 0.62; const over = lick ? 0 : Math.sin(Math.PI * (round - 0.62) / 0.38); const l = lick ? Math.sin(t * TWO * 1.9) : 0;
     p.neck.pitch = 1.02 + 0.05 * l; p.head = { pitch: 0.55 + 0.1 * l - 0.12 * over, yaw: 0.22, roll: -0.12 - 0.22 * over }; p.jaw = lick ? 0.12 + 0.09 * l : 0; p.lids = [0.55 + 0.45 * over, 0.45 + 0.2 * over];
-    p.feet.foreL = foot([-0.012 + 0.014 * over, 0.182 + 0.012 * l + 0.075 * over, 0.012 + 0.012 * over], 0.95 - 0.5 * over, -0.35); return p;
+    p.feet.foreL = foot([-0.02 + 0.012 * over, 0.212 + 0.009 * l + 0.05 * over, 0.092 - 0.012 * over], -1.75 - 0.25 * over, -0.3); return p;
   },
   /** Elbows down, rump up, and a yawn. */
   stretch(t) {
@@ -391,7 +425,21 @@ export class Moves {
       const s = this.act === 'jump' || this.act === 'landed' ? this.into : ease(this.into);
       const mixed = mix(this.from, p, s);
       // A foot that has far to go is lifted there, one after another.
-      if (!['walk', 'jump', 'landed', 'tap'].includes(this.act)) FEET.forEach((f, i) => { const a = this.from.feet[f].at; const b = p.feet[f].at; const far = Math.hypot(a[0] - b[0], a[2] - b[2]); if (far > 0.012) { const k = clamp((this.into - 0.12 * i) / 0.64); const e = ease(k); mixed.feet[f].at = [lerp(a[0], b[0], e), lerp(a[1], b[1], e) + Math.min(0.03, far * 0.4) * Math.sin(Math.PI * k), lerp(a[2], b[2], e)]; } });
+      const steps = !['walk', 'jump', 'landed', 'tap'].includes(this.act);
+      const swings = !['jump', 'landed', 'tap', 'gather'].includes(this.act);
+      FEET.forEach((f, i) => {
+        const a = this.from.feet[f].at; const b = p.feet[f].at;
+        const far = Math.hypot(a[0] - b[0], a[2] - b[2]);
+        const lifted = steps && far > 0.012;
+        const k = lifted ? clamp((this.into - 0.12 * i) / 0.64) : this.into;
+        const e = ease(k);
+        if (lifted) mixed.feet[f].at = [lerp(a[0], b[0], e), lerp(a[1], b[1], e) + Math.min(0.03, far * 0.4) * Math.sin(Math.PI * k), lerp(a[2], b[2], e)];
+        // A forepaw that goes up or comes down far is swung forward on its way:
+        // straight up or down, it passed so close under his shoulder that his
+        // elbow had nowhere to go but up through his back.
+        const up = Math.abs(a[1] - b[1]);
+        if (swings && i < 2 && up > 0.06) mixed.feet[f].at[2] += Math.min(0.09, (up - 0.06) * 0.8) * Math.sin(Math.PI * e);
+      });
       p = mixed;
     }
     this.now = p; // (What lies over it below is worked out afresh each frame.)

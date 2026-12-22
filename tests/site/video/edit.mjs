@@ -148,6 +148,25 @@ function hoverleaIns() {
 }
 const HOVERLEA = hoverleaIns();
 
+/**
+ * Where Mogsworth's shots begin, by when things happened in them (their
+ * notes): the cup over the edge on 10 s and the feather caught on 14 s,
+ * both two seconds into their shots.
+ */
+function mogsworthIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const at = (name, mark) => {
+    try {
+      const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+      return Math.max(0, Math.round((marks[mark] - 2) * 30) / 30) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return { cup: at('cat-cup', 'knocked'), feather: at('cat-feather', 'pounced') };
+}
+const MOGSWORTH = mogsworthIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -636,6 +655,55 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Mogsworth's own video (2026-12-22; made as Hoverlea's was: upright, 30 s,
+   * a theme of its own, the cat first and QUAR last, and the card ending on
+   * the demo's own address). Its music is Mogsworth's theme
+   * (music/mogsworth.js, `music/render.mjs --theme mogsworth`), 120 beats a
+   * minute, swung, with his own voice in it: a bar is 2 s. He is let in at
+   * 1 s and says so at 3.2; stroked from 4 s, his purr under the band; the
+   * cup goes over the edge on the downbeat of bar 6 (10 s) and he lands on
+   * the feather on bar 8 (14 s) (`mogsworthIns`); it lands on the floor at
+   * 19 s, the band drops out at 20 and he strolls off; the end card on bar 13 (24 s), and he meows at 25.5. The coats
+   * change from shot to shot.
+   */
+  mogsworth: {
+    name: 'mogsworth',
+    file: 'mogsworth',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'mogsworth-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'cat-in', in: 0 }], tag: ROOM, what: 'The ring on the floor, Mogsworth let in on the third beat, looking round, and looking at you as he trills' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'cat-stroke', in: 0 }], tag: ROOM, what: 'The ginger one stroked with a fingertip, his eyes shut, purring' },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'cat-cup', in: MOGSWORTH.cup }], tag: ROOM, what: 'On the table: the cup pushed over the edge on the downbeat at 10 s, and a look at you' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'cat-feather', in: MOGSWORTH.feather }], tag: ROOM, what: 'The black and white one stalks the feather and lands on it on the downbeat at 14 s' },
+      { start: 16, end: 18, layout: 'full', clips: [{ clip: 'cat-bowl', in: 0.2 }], tag: ROOM, what: 'The Siamese at his bowl' },
+      { start: 18, end: 22, layout: 'full', clips: [{ clip: 'cat-floor', in: 0 }], tag: ROOM, what: 'On the floor beside a tray that is too full, looking at you; it lands at 19 s, the band drops out at 20, and he strolls off' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Mogsworth: a cat in your room.' },
+      { start: 4, end: 8, text: 'Stroke him, and he purrs.' },
+      { start: 8, end: 12, text: 'He will knock your cup off.' },
+      { start: 12, end: 16, text: 'Wave the feather. He pounces.' },
+      { start: 16, end: 18, text: 'Feed him.' },
+      { start: 18, end: 20, text: 'Clean his tray.' },
+      { start: 20, end: 22, text: 'This mouse will live with us now.' },
+      { start: 22, end: 24, text: 'AR in the browser. No app.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Let him in, in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/mogsworth.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -661,6 +729,7 @@ GEOMETRY.kite = GEOMETRY.vertical;
 GEOMETRY.bees = GEOMETRY.vertical;
 GEOMETRY.brookboard = GEOMETRY.vertical;
 GEOMETRY.hoverlea = GEOMETRY.vertical;
+GEOMETRY.mogsworth = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

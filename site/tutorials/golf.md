@@ -80,6 +80,8 @@ A pull begins with a press within 60 px of the ball. Its length on the screen is
 
 `takeEvent(event)` marks the press as the page's own. In the made-up room at a desk, a drag with the mouse turns the view; a press taken by the page does not, so a pull from the ball putts, and a drag anywhere else still looks round the room.
 
+The stage has `touch-action: none` in the page's styles. Without it, a phone's browser takes a finger's drag for a scroll after a few pixels and cancels it, and the pull is lost. With a mouse it never shows, so try drags with a finger, or with your browser's device mode.
+
 ## Buttons that do the same
 
 A pull is a gesture along a path, and not everyone can make one: a person with a tremor, or one who uses a switch or a keyboard. WCAG 2.1 asks that anything done by such a gesture can be done with single presses too (its success criterion 2.5.1). So the page has buttons: aim left and right, softer and harder, and Putt.

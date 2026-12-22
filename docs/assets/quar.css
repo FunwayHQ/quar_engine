@@ -237,6 +237,14 @@ body.demo {
   overflow: hidden;
 }
 
+/* Once the start screen has gone, a finger on the view is the page's. Without
+   this the browser takes a drag for a scroll after a few pixels and cancels
+   it, and nothing can be pulled, poured or stroked. A card that scrolls
+   inside the view still does. */
+.stage:has(> .start[hidden]) {
+  touch-action: none;
+}
+
 /* Camera image and anything drawn over it fill the screen. Canvases size
    their drawing buffers in script; CSS only stretches them to the stage. */
 .stage-layer {

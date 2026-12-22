@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A hole of mini golf</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=930534e339" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=039989872e" } }
   </script>
   <style>
     html, body {
@@ -15,7 +15,10 @@
       background: #000; color: #fff;
       font: 16px/1.4 system-ui, sans-serif;
     }
-    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #stage {
+      position: fixed; inset: 0; overflow: hidden;
+      touch-action: none; /* a drag is the page's, not a scroll */
+    }
     #scene {
       position: absolute; inset: 0;
       width: 100%; height: 100%; display: block;
@@ -87,7 +90,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress, takeEvent,
-    } from '../../assets/quar-sdk.js?v=930534e339';
+    } from '../../assets/quar-sdk.js?v=039989872e';
 
     const $ = (id) => document.getElementById(id);
 
@@ -338,13 +341,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=930534e339');
+        const engine = await import('../../pkg/quar_engine.js?v=039989872e');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=930534e339',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=039989872e',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=930534e339',
+      engineWorker: '../../assets/quar-engine-worker.js?v=039989872e',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the engine, sizes by the phone held 1.4 m above the floor.

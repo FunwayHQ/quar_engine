@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "The solar system on your street", "description": "The solar system at true scale down your street, in AR in the phone's browser: the Sun where you stand, each planet on a post, light you can outwalk, and a passport of visits.", "url": "https://engine.quar.pro/solar-system.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=930534e339">
+  <link rel="stylesheet" href="assets/quar.css?v=039989872e">
   <style>
     /* The page's buttons in rows; the facts card above them. */
     .actions {
@@ -423,20 +423,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=930534e339" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=039989872e" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel, Growth,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords,
-    } from './assets/quar-demo.js?v=930534e339';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=930534e339';
-    import { WayArrow, fontsReady } from './assets/quar-places.js?v=930534e339';
-    import { SolarLine, SolarSounds, sunMark, drawBody, drawStamp, POST } from './assets/quar-solar.js?v=930534e339';
+    } from './assets/quar-demo.js?v=039989872e';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=039989872e';
+    import { WayArrow, fontsReady } from './assets/quar-places.js?v=039989872e';
+    import { SolarLine, SolarSounds, sunMark, drawBody, drawStamp, POST } from './assets/quar-solar.js?v=039989872e';
     import {
       BODIES, BODY_BY_ID, PLANETS, WALKS, WALK_BY_ID, Walk, Passport, factsOf, lengthWords, timeWords,
-    } from './assets/quar-solar-walk.js?v=930534e339';
+    } from './assets/quar-solar-walk.js?v=039989872e';
 
     /** How high above the ground the phone is taken to be held, in metres. */
     const PHONE_HEIGHT = 1.4;

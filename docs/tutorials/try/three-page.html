@@ -9,7 +9,7 @@
        folders get-quar.mjs writes beside it (quar/ and vendor/), and has to be
        served over HTTPS to reach a phone's camera and motion sensors. -->
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=930534e339" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=039989872e" } }
   </script>
   <style>
     html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px/1.4 system-ui, sans-serif; }
@@ -56,7 +56,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, Coaching, PointerRay, RoomOccluder, XRPanel, preferenceFromAddress, threadFromAddress } from '../../assets/quar-sdk.js?v=930534e339';
+    import { ARSession, Coaching, PointerRay, RoomOccluder, XRPanel, preferenceFromAddress, threadFromAddress } from '../../assets/quar-sdk.js?v=039989872e';
 
     const $ = (id) => document.getElementById(id);
     const UP = new THREE.Vector3(0, 1, 0);
@@ -88,13 +88,13 @@
       // The QUAR engine, loaded only where it is the one that runs (an
       // iPhone, or a browser without AR of its own).
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=930534e339');
+        const engine = await import('../../pkg/quar_engine.js?v=039989872e');
         await engine.default();
         return engine;
       },
       // On Chrome the engine runs in this worker, which leaves the page free
       // to be handed the motion sensors' readings.
-      engineWorker: '../../assets/quar-engine-worker.js?v=930534e339',
+      engineWorker: '../../assets/quar-engine-worker.js?v=039989872e',
       // ?tracking=engine, ?tracking=webxr or ?tracking=preview (a made-up
       // room, at a desk) in the address chooses the back end; otherwise the
       // browser's own AR where it has one.

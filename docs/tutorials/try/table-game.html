@@ -12,7 +12,10 @@
       background: #000; color: #fff;
       font: 16px/1.4 system-ui, sans-serif;
     }
-    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #stage {
+      position: fixed; inset: 0; overflow: hidden;
+      touch-action: none; /* a drag is the page's, not a scroll */
+    }
     #hint, #score {
       position: absolute; left: 16px; right: 16px; margin: 0 auto;
       max-width: 420px; padding: 10px 14px; border-radius: 12px;
@@ -54,12 +57,12 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "../../assets/vendor/three.module.min.js?v=930534e339",
-        "quar-engine": "../../assets/quar-sdk.js?v=930534e339",
-        "quar-engine/load": "../../assets/quar-engine-load.js?v=930534e339"
+        "three": "../../assets/vendor/three.module.min.js?v=039989872e",
+        "quar-engine": "../../assets/quar-sdk.js?v=039989872e",
+        "quar-engine/load": "../../assets/quar-engine-load.js?v=039989872e"
       }
     }
   </script>
-  <script type="module" src="../../assets/quar-tutorial-table-game.js?v=930534e339"></script>
+  <script type="module" src="../../assets/quar-tutorial-table-game.js?v=039989872e"></script>
 </body>
 </html>

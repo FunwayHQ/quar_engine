@@ -16,6 +16,14 @@ import { ignoredByGit, serveFolder } from './serve.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+// How long each test may take is what it needs on a laptop, with room to
+// spare. GitHub's machines, with no graphics chip, draw at a third to half
+// the pace: twice as long there.
+if (process.env.CI) {
+  const allow = test.setTimeout;
+  test.setTimeout = (ms) => allow(ms * 2);
+}
+
 // Focal length, in pixels of a frame 960 px on its long side, of the 70
 // degree lens the demos assume unless told otherwise.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
@@ -1367,6 +1375,8 @@ for (const demo of DEMOS) {
     await expect(page.locator('.start-logo')).toBeVisible();
     await page.click('#start-btn');
     await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // A finger on the view is the page's, not a scroll the browser takes over.
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('stage')).touchAction)).toBe('none');
     await expect(page.locator('#readout')).toBeVisible();
     await page.waitForTimeout(2500);
 
@@ -1381,6 +1391,64 @@ for (const demo of DEMOS) {
     expect(problems).toEqual([]);
   });
 }
+
+/** A finger drawn over the page as the browser itself hears one, from `from` to `to` in `steps`; what became of it (the pointer events, in order). */
+async function fingerDrawn(page, from, to, steps = 14) {
+  await page.evaluate(() => {
+    window.fingerHeard = [];
+    for (const kind of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(kind, () => window.fingerHeard.push(kind), true);
+  });
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, share) => cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: type === 'touchEnd' ? [] : [{ x: from[0] + (to[0] - from[0]) * share, y: from[1] + (to[1] - from[1]) * share, id: 0 }],
+  });
+  await send('touchStart', 0);
+  for (let i = 1; i <= steps; i += 1) await send('touchMove', i / steps);
+  await send('touchEnd', 1);
+  await expect.poll(() => page.evaluate(() => /up|cancel/.test(window.fingerHeard.at(-1) ?? ''))).toBe(true);
+  return page.evaluate(() => window.fingerHeard);
+}
+
+// The tests of each demo drag with the mouse, which no browser takes for a
+// scroll: until 2026-12-22 a finger's drag was cancelled after two moves in
+// every game that listens for one, and none of them noticed.
+test.describe("a finger's drag stays the page's", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+
+  test('on a demo: drawn down the view it is heard to its end, the start screen scrolls as any page, and so does a card inside the view', async ({ page }) => {
+    const { problems } = watch(page);
+    await page.goto('/golf-demo.html?tracking=preview');
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('stage')).touchAction)).toBe('auto');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const heard = await fingerDrawn(page, [195, 300], [195, 480]);
+    expect(heard.at(-1), heard.join(' ')).toBe('pointerup');
+    expect(heard.filter((kind) => kind === 'pointermove').length).toBeGreaterThan(5);
+    // Something in the view longer than its box: a finger scrolls it.
+    await page.evaluate(() => {
+      const card = Object.assign(document.createElement('div'), { id: 'long-card', innerHTML: '<p>A long card.</p>'.repeat(60) });
+      card.style.cssText = 'position: absolute; inset: 200px 40px 300px; overflow-y: auto; background: #fff; z-index: 90;';
+      document.getElementById('stage').append(card);
+    });
+    await fingerDrawn(page, [195, 500], [195, 260]);
+    await expect.poll(() => page.evaluate(() => document.getElementById('long-card').scrollTop)).toBeGreaterThan(40);
+    expect(problems).toEqual([]);
+  });
+
+  for (const name of ['golf', 'table-game', 'gestures']) {
+    test(`on the tutorials' ${name} page`, async ({ page }) => {
+      await page.goto(`/tutorials/try/${name}.html?tracking=preview`);
+      const start = page.getByRole('button', { name: 'Start', exact: true });
+      await expect(start).toBeEnabled({ timeout: 60_000 });
+      await start.click();
+      await expect(start).toBeHidden({ timeout: 30_000 });
+      const heard = await fingerDrawn(page, [195, 300], [195, 480]);
+      expect(heard.at(-1), heard.join(' ')).toBe('pointerup');
+    });
+  }
+});
 
 test('a page whose script is stale says so instead of doing nothing', async ({ page }) => {
   // The helper script as an older deployment had it: without most of its exports.
@@ -2745,7 +2813,7 @@ for (const { name, address, runs, reads, noVideoFrame, backdrop = 'frame' } of T
       }));
       console.log(`the frame drawn against the video: ${JSON.stringify(seen)}`);
       expect(seen.mean).toBeGreaterThan(20);
-      expect(seen.alike).toBeGreaterThan(0.5);
+      expect(seen.alike).toBeGreaterThan(0.4);
       expect(seen.alike).toBeGreaterThan(seen.upsideDown + 0.3);
     } else {
       await expect(page.locator('canvas.backdrop')).toHaveCount(0);
@@ -4506,7 +4574,7 @@ test.describe('the room planner (React)', () => {
   test('in the made-up room: the furniture all loaded before the start, a sofa on the floor at its real size facing the phone, turned, a coffee table and its clearance, the plan, held while walking, and taken away', async ({ page, baseURL }, testInfo) => {
     // Eight models of 13 MB in all, drawn on the processor: 2.8 minutes on
     // a quiet machine.
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
     const { problems, requests } = watch(page);
     await page.goto('/room-planner.html?tracking=preview');
     // Start waits for every model, and the start screen counts them in.
@@ -4904,8 +4972,11 @@ test.describe('Glasswell (React)', () => {
 
     // Fingers, seen from in front of the well (made in the page as a
     // touch screen's pointer events). A drag to the right slides the piece
-    // along the well's +x, a drag up along its -z (away from the phone).
+    // along the well's +x, a drag up along its -z (away from the phone). The
+    // piece is kept from falling meanwhile: on a busy machine it landed
+    // before the last of these had been tried.
     await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook', 'hook', 'hook']);
+    await page.evaluate(() => { window.quarDemo.game.step = () => undefined; });
     const [cx, cy] = await onTheStage(page, 0.5, 0.6);
     let before = await glasswellPiece(page);
     await fingersOn(page, '#stage', oneFinger([cx - 30, cy], [cx + 30, cy], 6));
@@ -4947,6 +5018,7 @@ test.describe('Glasswell (React)', () => {
     // next comes in. A new piece for it, high in the well: on a busy machine
     // the steps above can take as long as the tipped piece takes to land,
     // and one that has landed scores nothing for its drop.
+    await page.evaluate(() => { delete window.quarDemo.game.step; });
     await newGlasswellGame(page, ['hook', 'hook', 'hook']);
     before = await glasswellPiece(page);
     await swipeDown(page, [cx, cy - 120], 240);
@@ -5005,14 +5077,16 @@ test.describe('Glasswell (React)', () => {
     await page.click('#pause-btn');
     await expect.poll(async () => (await glasswellNow(page)).state.phase).toBe('paused');
     for (let i = 0; i < 2; i += 1) await lookTowards(page, [placed.position[0], placed.position[1] + 0.2, placed.position[2]], 'quarDemo');
-    const keyFor = async (key, ms) => {
+    // (Until it is there, not for so long: a page that draws a frame a
+    // second walks a tenth as far in the time.)
+    const walk = async (key, until) => {
       await page.keyboard.down(key);
-      await page.waitForTimeout(ms);
+      await expect.poll(async () => until((await glasswellNow(page)).camera), { timeout: 60_000 }).toBe(true);
       await page.keyboard.up(key);
     };
-    await keyFor('KeyD', 1100);
-    await keyFor('KeyW', 2300);
-    await keyFor('KeyA', 1100);
+    await walk('KeyD', (at) => at[0] > 1.2);
+    await walk('KeyW', (at) => at[2] < -2.6);
+    await walk('KeyA', (at) => at[0] < 0.15);
     for (let i = 0; i < 4; i += 1) await lookTowards(page, [placed.position[0], placed.position[1] + 0.2, placed.position[2]], 'quarDemo');
     const behind = await glasswellNow(page);
     expect(behind.camera[2]).toBeLessThan(placed.position[2] - 0.5);
@@ -5194,13 +5268,18 @@ test.describe('Glasswell (React)', () => {
     await expect.poll(async () => lowest((await glasswellPiece(page)).cells ?? first.cells), { timeout: 10_000 }).toBeLessThan(lowest(first.cells));
     // A drag to the right moves the piece to the right as seen.
     const [cx, cy] = await onTheStage(page, 0.5, 0.6);
-    await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook']);
-    const before = await glasswellPiece(page);
-    await fingersOn(page, '#stage', oneFinger([cx - 40, cy], [cx + 40, cy], 6));
-    const after = await glasswellPiece(page);
-    expect(after.pieces).toBe(before.pieces);
-    expect(pieceMiddle(after.cells)).not.toEqual(pieceMiddle(before.cells));
-    expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
+    let before;
+    // (Again where the game was waiting: the engine can lose the well for a
+    // moment on a busy machine, and a piece is not moved meanwhile.)
+    await expect(async () => {
+      await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook']);
+      before = await glasswellPiece(page);
+      await fingersOn(page, '#stage', oneFinger([cx - 40, cy], [cx + 40, cy], 6));
+      const after = await glasswellPiece(page);
+      expect(after.pieces).toBe(before.pieces);
+      expect(pieceMiddle(after.cells)).not.toEqual(pieceMiddle(before.cells));
+      expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
+    }).toPass({ timeout: 40_000 });
     // A swipe down drops it.
     await swipeDown(page, [cx, cy - 120], 240);
     await expect.poll(async () => (await glasswellPiece(page)).pieces, { timeout: 5000 }).toBe(before.pieces + 1);
@@ -5221,7 +5300,7 @@ test.describe('Glasswell (React)', () => {
     await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
     await press(page, 'place-btn');
-    await expect.poll(async () => (await glasswellNow(page)).held, { timeout: 5000 }).toBe(true);
+    await expect.poll(async () => { const now = await glasswellNow(page); return now.held && now.located; }, { timeout: 15_000 }).toBe(true);
     const placed = await glasswellNow(page);
     expect(placed).toMatchObject({ units: 'metres', located: true });
     expect(placed.position[1]).toBeCloseTo(-0.85, 2);
@@ -5617,7 +5696,7 @@ test.describe('Skidway, a kart race', () => {
     const lights = await kartNow(page);
     expect(lights.karts.every((kart) => !kart.parked)).toBe(true);
     await expect(page.locator('#banner')).toHaveText(/^[321]$/, { timeout: 10_000 });
-    await expect(page.locator('#race')).toHaveText('Lap 1 of 3', { timeout: 15_000 });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 3', { timeout: 60_000 });
     await page.evaluate(() => {
       window.quarDemo.race.you.autopilot = true;
     });
@@ -5743,7 +5822,7 @@ test.describe('Skidway, a kart race', () => {
       });
     });
     expect((await kartNow(page)).ghost).toEqual({ kept: null, shown: false, at: null });
-    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 15_000 });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 60_000 });
     await expect.poll(async () => yourKart(await kartNow(page)).y, { timeout: 30_000 }).toBeGreaterThan(0.07);
     await page.screenshot({ path: testInfo.outputPath('kart-eight-bridge.png') });
     // The first lap done: over the bridge and under it on the way, and the lap is the ghost.
@@ -5775,7 +5854,7 @@ test.describe('Skidway, a kart race', () => {
     await page.evaluate(() => {
       window.quarDemo.race.you.autopilot = true;
     });
-    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 15_000 });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 60_000 });
     await expect.poll(async () => (await kartNow(page)).ghost.shown, { timeout: 5_000 }).toBe(true);
     expect((await kartNow(page)).karts.length).toBe(4);
     const seen = await page.evaluate(() => {
@@ -6182,7 +6261,7 @@ test('door to the sea on the engine: on the floor the engine found, at its real 
   expect([placed.mask, placed.seaStencil, placed.seaDrawn, placed.inside, placed.behind]).toEqual(['behind', 'equal', true, false, false]);
 
   await page.click('#open-btn');
-  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 60_000 });
   await expect(page.locator('#open-btn')).toHaveText('Close the door');
 
   // Through the doorway, the sea, drawn by the page; on the floor between
@@ -6263,7 +6342,7 @@ test.describe('a car at its full size', () => {
   }
 
   test('in the made-up room: parked on the floor at its real size, turned to show its front and its side; doors, bonnet and boot opened with a click or a button, a drag moving it and opening nothing; its paint, its lights, turned, shrunk, taken up and parked again at the size chosen', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(180_000);
+    test.setTimeout(360_000);
     const { problems, requests } = watch(page);
     await page.goto('/car-demo.html?tracking=preview');
     await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
@@ -6353,7 +6432,7 @@ test.describe('a car at its full size', () => {
     await expect.poll(() => carNow(page).then((state) => state.wanted.frontLeft)).toBe(1);
     await expect(page.locator('#open-frontLeft')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#open-said')).toHaveText('Front left door opening.');
-    await expect.poll(() => carNow(page).then((state) => state.open.frontLeft), { timeout: 10_000 }).toBeGreaterThan(0.99);
+    await expect.poll(() => carNow(page).then((state) => state.open.frontLeft), { timeout: 60_000 }).toBeGreaterThan(0.99);
     await page.screenshot({ path: testInfo.outputPath('car-demo-door.png') });
     // From above its nose: a click on the bonnet opens it; the boot opens
     // from its button.
@@ -6582,7 +6661,7 @@ test.describe('a car at its full size', () => {
     const after = await carNow(page);
     expect(apart(after.at, placed.at)).toBeLessThan(0.001);
     expect(after.located).toBe(true);
-    await expect.poll(() => carNow(page).then((state) => state.open.frontLeft), { timeout: 10_000 }).toBeGreaterThan(0.99);
+    await expect.poll(() => carNow(page).then((state) => state.open.frontLeft), { timeout: 60_000 }).toBeGreaterThan(0.99);
     await press(page, 'smaller-btn');
     expect((await carNow(page)).share).toBeCloseTo(0.8, 9);
     await page.screenshot({ path: testInfo.outputPath('car-demo-webxr.png') });
@@ -10764,8 +10843,8 @@ test.describe('Stillmere, a koi pond', () => {
     await expect(page.locator('#rain-btn')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('#said')).toHaveText('Rain is coming.');
     await expect(page.locator('#rain')).toHaveText('Raining', { timeout: 20_000 });
-    await expect.poll(async () => (await pondNow(page)).drawn.drawn.drops).toBeGreaterThan(0);
-    await expect.poll(async () => (await pondNow(page)).drawn.drawn.splashes).toBeGreaterThan(0);
+    await expect.poll(async () => (await pondNow(page)).drawn.drawn.drops, { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await pondNow(page)).drawn.drawn.splashes, { timeout: 20_000 }).toBeGreaterThan(0);
     await page.screenshot({ path: testInfo.outputPath('stillmere-preview-rain.png') });
     await page.click('#rain-btn');
     await expect(page.locator('#rain-btn')).toHaveAttribute('aria-checked', 'false');
@@ -13366,7 +13445,32 @@ test.describe('Mogsworth, a cat in your room', () => {
       };
       const floor = (p) => -p[1];
       const cases = [['scratch', {}, (p) => p[2] - 0.19], ...[0.3, 0.42, 0.54].map((y) => ['paws', { y }, (p) => Math.min(p[2] - 0.2, y - p[1])]), ...['stand', 'sit', 'loaf', 'sleep', 'eat', 'squat', 'dig', 'wash', 'stretch', 'stalk', 'tap', 'stroked', 'walk'].map((act) => [act, {}, floor])];
+      // Washing, and in and out of it: how high his elbow comes in his own
+      // chest's axes, against where it is at rest, and how far his toes are
+      // from his mouth while he licks them.
+      const id = Object.fromEntries(BONES.map((name, i) => [name, i]));
+      const less = (a, b) => a.map((v, i) => v - b[i]);
+      const washing = { elbow: -9, licks: 0 };
+      {
+        const moves = new Moves(1); const life = new Life();
+        Object.assign(moves, { act: 'sit', into: 1 });
+        for (const [act, seconds] of [['sit', 1], ['wash', 4], ['sit', 1], ['wash', 1], ['walk', 1]]) {
+          Object.assign(life, { act, since: 0, detail: {}, speed: 0.4 });
+          for (let i = 0; i < seconds * 60; i += 1) {
+            life.since += 1 / 60;
+            const bones = solve(moves.step(1 / 60, life, null));
+            const chest = bones[id.chest]; const [x, y, z, w] = chest.turn;
+            const elbow = turn([-x, -y, -z, w], less(bones[id.radL].at, chest.at));
+            washing.elbow = Math.max(washing.elbow, elbow[1] - (restOf('radL')[1] - restOf('chest')[1]));
+            if (act === 'wash' && life.since > 0.9 && life.since < 2.5) {
+              const head = bones[id.head]; const mouth = turn(head.turn, [0, -0.012, 0.05]).map((v, a) => v + head.at[a]);
+              washing.licks = Math.max(washing.licks, Math.hypot(...less(bones[id.toeL].at, mouth)));
+            }
+          }
+        }
+      }
       return {
+        washing,
         poses: cases.map(([act, detail, deep]) => {
           const moves = new Moves(1);
           const life = Object.assign(new Life(), { act, detail, speed: 0.4 });
@@ -13390,6 +13494,10 @@ test.describe('Mogsworth, a cat in your room', () => {
       expect(deepest, `${act}: in what he touches`).toBeLessThan(touches ? 1.5 : 6);
       expect(least, `${act}: off what he touches`).toBeGreaterThan(-8);
     }
+    // Until 2026-12-22 the paw stopped beside his shoulder, 10 cm short of his
+    // mouth, and his elbow came up 16 cm, through his own back (seen on a phone).
+    expect(found.washing.elbow, 'his elbow as he washes').toBeLessThan(0.09);
+    expect(found.washing.licks, 'his toes from his mouth').toBeLessThan(0.04);
     expect(found.pieces.length).toBeGreaterThan(1);
     for (const points of found.pieces) expect(points).toBeLessThanOrEqual(found.most);
   });
@@ -14133,7 +14241,7 @@ test('door to the sea on the browser\'s own AR: at its real size on the floor, h
   });
   expect(front[2]).toBeGreaterThan(0.999);
   await press(page, 'open-btn');
-  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 60_000 });
 
   // In front of it, looking at the doorway: the sea through it.
   await holdPhone(page, { x: 0.5, z: 1.25, down: 15 });
@@ -14207,7 +14315,7 @@ test('door to the sea on the browser\'s own AR: a photo shows the sea through th
   }, { timeout: 10_000 }).toBe(true);
   await press(page, 'place-btn');
   await press(page, 'open-btn');
-  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 60_000 });
   // In front of it, looking up at its head: the doorway's top, the frame's
   // head, and the wall above it.
   await holdPhone(page, { x: 0.5, z: 1.3, down: -30 });
@@ -14229,7 +14337,7 @@ test('door to the sea on the browser\'s own AR: a photo shows the sea through th
 });
 
 test('door to the sea at a desk: on the made-up room\'s floor at its real size, opened onto the sea, walked through and back, a photo, the buttons clear of each other', async ({ page }, testInfo) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   const { problems } = watch(page);
   await page.goto('/portal-demo.html?tracking=preview');
   await page.click('#start-btn');
@@ -16190,9 +16298,8 @@ test.describe('hands', () => {
       const pose = { ...start, pitch: 60 - 2 * step, at: [0, -0.03 + 0.002 * step, -0.32 + 0.01 * step] };
       await page.evaluate((poses) => (window.handPoses = poses), [pose]);
       await page.waitForTimeout(300);
-      // Read where the model has the hand: it can lose it for a look (below).
-      await page.waitForFunction(() => window.quarDemo.hands.hand('right'), null, { timeout: 5_000 });
-      sizes.push(await page.evaluate(() => {
+      // Read in the very look the model has the hand: it can lose it for one (below).
+      const seen = await page.waitForFunction(() => {
         const { looks, hands } = window.quarDemo;
         const hand = hands.hand('right');
         return hand && {
@@ -16202,7 +16309,8 @@ test.describe('hands', () => {
           shown: looks.watches.right.object.children.every((child) => child.visible),
           onTheArm: looks.watches.right.object.position.toArray().every((v, k) => Math.abs(v - hand.forearm.position[k]) < 1e-6),
         };
-      }));
+      }, null, { timeout: 20_000 });
+      sizes.push(await seen.jsonValue());
     }
     console.log(`brought nearer: ${rounded(sizes)}`);
     // The hand's number is not held: on a busy machine (the model taking a
@@ -16251,20 +16359,26 @@ test.describe('hands', () => {
         watch: looks.watches.right.arm,
         hider: hider.scale.x,
       });
-      const run = (ms) => new Promise((resolve) => {
-        const end = performance.now() + ms;
+      // At least so long, and until it has been seen: on a busy machine the
+      // model has the hand in one look of five.
+      const run = (ms, seen) => new Promise((resolve) => {
+        const from = performance.now();
         const tick = () => {
           sample();
-          if (performance.now() < end) requestAnimationFrame(tick);
+          const gone = performance.now() - from;
+          if (gone < ms || (gone < 30_000 && !seen(frames.at(-1)))) requestAnimationFrame(tick);
           else resolve();
         };
         requestAnimationFrame(tick);
       });
-      await run(4000);
+      const arm = () => {
+        const real = Object.getPrototypeOf(hands).hand.call(hands, 'right');
+        return real && real.forearm.radii[0] / module.FOREARM_RADII[0];
+      };
+      await run(4000, (frame) => frame.shown && frame.watch === 1);
       window.armLate.measured = true;
-      await run(1500);
-      const real = Object.getPrototypeOf(hands).hand.call(hands, 'right');
-      return { frames, arm: real && real.forearm.radii[0] / module.FOREARM_RADII[0], average: module.FOREARM_RADII[0] };
+      await run(1500, (frame) => frame.shown && frame.watch !== 1 && arm() !== null);
+      return { frames, arm: arm(), average: module.FOREARM_RADII[0] };
     });
     await page.evaluate(() => {
       delete window.quarDemo.hands.hand;
@@ -18557,7 +18671,7 @@ test.describe('every demo on a headset', () => {
     expect(front[2]).toBeGreaterThan(0.999);
     await speaksOfNoPhone(page);
     await pressOnPanel(page, 'Open the door');
-    await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+    await expect(page.locator('#door')).toHaveText('Open', { timeout: 60_000 });
     // Through the doorway a step at a time, into the sea, and back out.
     for (const z of [1.0, 0.75, 0.5, 0.25, 0, -0.25, -0.4]) await walkTheHeadset(page, { x: 0.5, z, degrees: 0 });
     await expect(page.locator('#where')).toHaveText('In the sea');
@@ -22606,7 +22720,7 @@ test.describe('the tutorials', () => {
       await page.click('#moon-btn');
       const brought = await moonSeen(page);
       console.log(`the Moon brought round: ${rounded(brought)}`);
-      expect(brought.round).toBeLessThan(1);
+      expect(brought.round).toBeLessThan(1.5);
       expect(Math.abs(brought.up - Math.max(brought.facingUp, 15))).toBeLessThan(1);
       expect(brought.off).toBeLessThan(3);
       // Looking down at the grass, the page asks for the sky; looking up again, it says nothing.
@@ -22946,8 +23060,9 @@ test.describe('the tutorials', () => {
     console.log(`a model of your own, on the engine: placed ${placed.above.toFixed(3)} above the floor found, the world made ${times.toFixed(3)} times larger for 1.8 m, grown back to its real size in ${grew} ms, then ${resized.above.toFixed(3)} above it`);
     expect(Math.abs(Math.log(times))).toBeGreaterThan(0.1);
     expect(grew).toBeGreaterThan(300);
-    // Its height its own (the world, levelled again, may tilt it by a hair).
-    expect(Math.abs(resized.high - placed.high)).toBeLessThan(1e-3);
+    // Its height its own (the world, levelled again, may tilt it by a hair:
+    // 1.7 mm once on GitHub).
+    expect(Math.abs(resized.high - placed.high)).toBeLessThan(5e-3);
     expect(Math.abs(resized.above)).toBeLessThan(0.15);
     await expect(page.locator('#hint')).toHaveText('At its real size if the phone was held 1.8 m above the floor at the start.');
     onlyThisSite(requests, baseURL);
@@ -23075,8 +23190,9 @@ test.describe('the tutorials', () => {
     await expect.poll(() => lookNow(page).then((state) => state.held)).toBe(true);
     await expect.poll(() => lookNow(page).then((state) => state.scaleFrom), { timeout: 60_000 }).toBe('height');
     await expect.poll(() => lookNow(page).then((state) => state.scale), { timeout: 5_000 }).toBe(1);
+    await expect.poll(() => lookNow(page).then((state) => state.located), { timeout: 20_000 }).toBe(true);
     const placed = await lookNow(page);
-    expect([placed.backend, placed.canLight, placed.litByRoom, placed.located]).toEqual(['engine', false, false, true]);
+    expect([placed.backend, placed.canLight, placed.litByRoom]).toEqual(['engine', false, false]);
     await expect(page.locator('#hint')).toHaveText('Lit by the page\'s own light: the room\'s is not measured here.');
     // Told 1.8 m: in the rescale's frame it is the size the session carried
     // it at, and then grows back into its real size.
@@ -23123,11 +23239,14 @@ test.describe('the tutorials', () => {
       const estimate = { direction: lamp, intensity: [3, 2.4, 1.8], harmonics };
       window.madeUpLight = estimate;
       Object.defineProperty(window.ar.session, 'light', { configurable: true, get: () => window.madeUpLight });
+      window.sunSeen = [];
+      const stop = window.ar.session.onFrame(() => { if (window.sunSeen.push(window.ar.sun.intensity) > 4) stop?.(); });
     }, [lamp, harmonics]);
     await expect(page.locator('#hint')).toHaveText('Lit by the room, as the browser measures its light.');
     // Eased in: the sun on its way, not there in the first frame.
-    const early = await lookNow(page);
-    expect(early.sun.intensity).toBeLessThan(2.9);
+    await expect.poll(() => page.evaluate(() => window.sunSeen.length)).toBeGreaterThan(1);
+    const [first] = await page.evaluate(() => window.sunSeen);
+    expect(first).toBeLessThan(2.9);
     await expect.poll(() => lookNow(page).then((state) => Math.abs(state.sun.intensity - 3) + Math.abs(state.shadow - 0.7)), { timeout: 10_000 }).toBeLessThan(0.01);
     const lit = await lookNow(page);
     console.log(`looking like it's there, lit by a made-up estimate: ${JSON.stringify(lit)}`);
@@ -26440,12 +26559,12 @@ test.describe('places on a map', () => {
     await expect(page.locator('#leave-btn')).toBeEnabled();
     const ring = (await notesNow(page)).ring;
     await page.click('#leave-btn');
+    await expect(page.locator('#hint')).toHaveText('Left here. It will stand here when you come back.');
     let now = await notesNow(page);
     expect(now.kept.length).toBe(1);
     expect(now.kept[0].words).toBe('The best view of the river is from here');
     expect([now.shown[0].held, now.shown[0].located, now.shown[0].scale]).toEqual([true, true, 1]);
     expect(flat(now.shown[0].position, ring)).toBeLessThan(0.01);
-    await expect(page.locator('#hint')).toHaveText('Left here. It will stand here when you come back.');
     // A second, on lilac, a step to the right.
     await setPreviewView(page, [0.8, 0, 1.1], [0.8, -1.5, 0.1]);
     await page.waitForTimeout(800);

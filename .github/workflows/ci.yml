@@ -171,9 +171,11 @@ jobs:
   # the libraries it needs whatever the runner's operating system is. Keep
   # the tag in step with @playwright/test in tests/site/package.json.
   integration:
-    name: Site Tests (${{ matrix.part }} of 8)
+    name: Site Tests (${{ matrix.part }} of 12)
     runs-on: ubuntu-latest
-    # In eight parts, each on a machine of its own: in one, the tests had
+    # In twelve parts, each on a machine of its own and one test at a time
+    # there (two at once kept each other from their motion readings, and the
+    # tests that measure by them failed): in one part, the tests had
     # outgrown the hour allowed, and every run from the evening of 2026-12-18
     # to the 22nd was cut off before it ended. The limit stays: on 2026-12-14
     # one run's container never started, and without it the job would have
@@ -182,7 +184,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     container:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
 
@@ -195,7 +197,7 @@ jobs:
 
       - name: Run the site tests
         working-directory: tests/site
-        run: npx playwright test --fully-parallel --shard=${{ matrix.part }}/8
+        run: npx playwright test --fully-parallel --workers=1 --shard=${{ matrix.part }}/12
         env:
           HOME: /root
 

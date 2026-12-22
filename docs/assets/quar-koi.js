@@ -22,7 +22,7 @@ import {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, seeded, noise2,
   Ripples, Pond, VARIETIES, VARIETY_BY_ID, KOI, PADS, FLOWERS, MOST_BUBBLES, MOST_DROPS, POLLEN, STRIDERS,
   RAIN_FROM, spanWords, koiWords,
-} from './quar-koi-pond.js?v=930534e339';
+} from './quar-koi-pond.js?v=039989872e';
 
 export {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, Ripples, Pond,
@@ -2473,7 +2473,7 @@ export class KoiPond {
   hear(events) {
     for (const event of events) {
       if (event.type === 'drop' && !event.onPad && this.splashList.length < this.mostSplashes) {
-        this.splashList.push({ x: event.x, z: event.z, born: this.time, size: event.size });
+        this.splashList.push({ x: event.x, z: event.z, born: null, size: event.size });
       }
     }
   }
@@ -2604,6 +2604,8 @@ export class KoiPond {
     this.rainGeometry.instanceCount = drops.length;
     this.dropData.needsUpdate = true;
     this.drawn.drops = drops.length;
+    // (Counted from the frame that first draws it: a slow phone's frame can last longer than a splash.)
+    for (const splash of this.splashList) splash.born ??= this.time;
     this.splashList = this.splashList.filter((splash) => this.time - splash.born < 0.2);
     this.splashList.forEach((splash, i) => {
       const age = (this.time - splash.born) / 0.2;

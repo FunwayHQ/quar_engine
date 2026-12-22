@@ -15,9 +15,10 @@
  * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed),
  * Feltway's (golf-place, golf-putt, golf-next, golf-round), the bees'
  * (bees-open, bees-life, bees-queen, bees-drone, bees-out),
- * Brookboard's (brook-place, brook-play, brook-gate, brook-green), and
- * Hoverlea's (fly-place, fly-sticks, fly-flip, fly-wall, fly-cut) (all of
- * them if none is named). With --stills, a
+ * Brookboard's (brook-place, brook-play, brook-gate, brook-green),
+ * Hoverlea's (fly-place, fly-sticks, fly-flip, fly-wall, fly-cut), and
+ * Mogsworth's (cat-in, cat-stroke, cat-cup, cat-feather, cat-bowl,
+ * cat-floor) (all of them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import fs from 'node:fs';
@@ -2197,7 +2198,7 @@ function flyChase(page, { eye, beside = () => [0, 0, 0], lag = 0.2 }) {
   };
 }
 
-/** What a shot found out about when things happened in it, for the cut (`hoverleaIns` in edit.mjs). */
+/** What a shot found out about when things happened in it, for the cut (`hoverleaIns` and `mogsworthIns` in edit.mjs). */
 function noteMarks(name, marks) {
   console.log(`  ${name}: ${JSON.stringify(marks)}`);
   const notes = path.join(SHOTS_FOLDER, `${name}.json`);
@@ -2349,6 +2350,271 @@ const FLY_SHOTS = {
   },
 };
 Object.assign(SHOTS, FLY_SHOTS);
+
+// ---------------------------------------------------------------- Mogsworth
+
+/** Where Mogsworth is let in: the open floor to the right of the table. */
+const CAT_IN = [1.5, -1.5, -1.0];
+
+/**
+ * Mogsworth opened in the made-up room, its table and walls found, and
+ * (unless `place` is false) let in. `have(script)` gives him something to do,
+ * a generator's body run with `life` (his own: `hold`, `go`, `push` ...);
+ * `window.__marks` notes when his news came, from `begin` on.
+ */
+async function openMogsworth(browser, { coat = 'tabby', place = true } = {}) {
+  const { context, page } = await openRoom(browser, 'mogsworth.html', `&seed=3&detail=full&coat=${coat}`);
+  for (const [from, to] of [[[0, 0, 0], [0, -1, -1.6]], [[0, 0, 0.6], [0, 0, -4]], [[1, 0, 0], [3, -0.4, 0]], [[1.1, 0, 0.7], CAT_IN]]) await runFrames(page, 26, () => setView(page, aim(from, to)));
+  await until(page, () => !document.getElementById('place-btn').disabled, { what: 'the floor to let him in on' });
+  const letIn = async () => {
+    await press(page, 'place-btn');
+    await page.evaluate(() => {
+      const { life } = window.quarDemo;
+      window.__marks = [];
+      const say = life.say.bind(life);
+      window.__began = life.age;
+      life.say = (kind, more) => { window.__marks.push([+(life.age - window.__began).toFixed(3), kind]); say(kind, more); };
+      window.__have = (body) => {
+        // eslint-disable-next-line no-new-func
+        const make = new Function('life', `return (function* () { ${body} }());`);
+        life.name = 'wander';
+        life.script = make(life);
+      };
+    });
+  };
+  if (place) {
+    await letIn();
+    await runFrames(page, 4);
+  }
+  const have = (body) => page.evaluate((body) => window.__have(body), body);
+  const begin = () => page.evaluate(() => { window.__marks.length = 0; window.__began = window.quarDemo.life.age; });
+  const marks = () => page.evaluate(() => Object.fromEntries(window.__marks.map(([t, kind]) => [kind, t]).reverse()));
+  /** Places in his own axes (across, up, ahead of where he stands), in the room. */
+  const his = (points) => page.evaluate((points) => {
+    const { life, toWorld } = window.quarDemo;
+    const [s, c] = [Math.sin(life.heading), Math.cos(life.heading)];
+    return points.map(([x, y, z]) => toWorld([life.at[0] + x * c + z * s, life.at[1] + y, life.at[2] - x * s + z * c]));
+  }, points);
+  /** Where parts of him (or places in the room) are seen, in CSS pixels. */
+  const seen = (points = null) => page.evaluate((points) => {
+    const { life, set, session, toWorld } = window.quarDemo;
+    const all = points ?? set.parts(life).slice(0, 5).map((part) => toWorld([part.at[0], part.at[1] + part.r * 0.55, part.at[2]]));
+    return all.map((at) => { const p = session.seenAt(at); return p && [p[0] * innerWidth, p[1] * innerHeight]; });
+  }, points);
+  return { context, page, letIn, have, begin, marks, his, seen };
+}
+
+/** A point `share` of the way along a line of points. */
+function alongLine(points, share) {
+  const at = Math.max(0, Math.min(0.9999, share)) * (points.length - 1);
+  const i = Math.floor(at);
+  return points[i].map((v, k) => lerp(v, points[i + 1][k], at - i));
+}
+
+const CAT_SHOTS = {
+  /** The ring on the floor, Mogsworth let in on the third beat, looking round, and saying so at 3.2 s. */
+  async 'cat-in'(browser, stills) {
+    const { context, page, letIn, begin, marks, his } = await openMogsworth(browser, { place: false });
+    const from = [1.05, -0.32, 0.62];
+    let near = null;
+    const view = async (t) => {
+      if (!near && t > 1.05) near = await his([[0.38, 0.34, 0.68], [0, 0.13, 0.06]]);
+      if (!near) return aim(from, CAT_IN);
+      const s = easeInOut((t - 1.1) / 2.7);
+      return aim(lerp3(from, near[0], s), lerp3(CAT_IN, near[1], s));
+    };
+    await runFrames(page, 10, async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'cat-in',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 1.0, run: async () => { await letIn(); await begin(); } }],
+      stills: stills && [0.4, 1.2, 2, 3, 3.4, 4.2],
+      note: { page: 'mogsworth.html?tracking=preview&seed=3', letInAt: 1.0 },
+    });
+    noteMarks('cat-in', await marks());
+    await context.close();
+  },
+
+  /** The ginger one, stroked along his back with a fingertip on the phone's screen: his eyes shut, and he purrs. */
+  async 'cat-stroke'(browser, stills) {
+    const { context, page, have, begin, marks, his, seen } = await openMogsworth(browser, { coat: 'ginger' });
+    const cdp = await context.newCDPSession(page);
+    await have("life.look = 'person'; while (true) yield* life.hold('sit', 60);");
+    const [a, b, look] = await his([[0.42, 0.33, 0.6], [0.36, 0.3, 0.63], [0, 0.14, 0.05]]);
+    const view = (t) => aim(lerp3(a, b, easeInOut(t / 4.5)), look);
+    await runFrames(page, 70, () => setView(page, view(0)));
+    // Three strokes from his head to his hips, the finger lifted between them.
+    const STROKES = [[0.25, 1.55], [1.95, 3.2], [3.55, 4.9]];
+    let down = false;
+    const finger = async (t) => {
+      const now = STROKES.find(([from, to]) => t >= from && t <= to);
+      if (!now) {
+        if (down) await touchScreen(page, cdp, 'touchEnd', []);
+        down = false;
+        return;
+      }
+      const at = alongLine(await seen(), easeInOut((t - now[0]) / (now[1] - now[0])));
+      await touchScreen(page, cdp, down ? 'touchMove' : 'touchStart', [at]);
+      down = true;
+    };
+    await film(page, {
+      name: 'cat-stroke',
+      seconds: 4.5,
+      view: async (t) => {
+        await finger(t);
+        if (process.env.QUAR_CAT_LOG && Math.round(t * 30) % 6 === 0) console.log(`    ${t.toFixed(2)} s: ${JSON.stringify(await page.evaluate(() => { const { life } = window.quarDemo; return { name: life.name, act: life.act, where: life.touched?.where, ago: +(life.age - (life.touched?.at ?? 0)).toFixed(2), stroked: +life.stroked.toFixed(2), purring: +life.purring.toFixed(2), annoyed: +(life.annoyed ?? 0).toFixed(2) }; }))}`);
+        return view(t);
+      },
+      actions: [{ at: 0, run: begin }],
+      stills: stills && [0.3, 0.9, 1.4, 2.4, 3.1, 3.9],
+      note: { page: 'mogsworth.html?tracking=preview&seed=3&coat=ginger' },
+    });
+    noteMarks('cat-stroke', { ...await marks(), purring: await page.evaluate(() => window.quarDemo.life.purring) });
+    await context.close();
+  },
+
+  /** On the table: a push at the cup, a look at you, and another: over the edge (noted, for 10 s of the cut). */
+  async 'cat-cup'(browser, stills) {
+    const { context, page, have, begin, marks, his } = await openMogsworth(browser);
+    // Behind the cup, which already stands near the edge, two pushes from the end.
+    await page.evaluate(() => {
+      const { life } = window.quarDemo;
+      const { cup, tops } = life.room;
+      const slid = cup.toEdge - 0.052;
+      cup.at = [cup.at[0] + cup.out[0] * slid, cup.at[1], cup.at[2] + cup.out[1] * slid];
+      cup.slid = slid;
+      cup.again = 1e9;
+      life.on = tops.find((top) => top.id === cup.top);
+      life.heading = Math.atan2(cup.out[0], cup.out[1]);
+      life.at = [cup.at[0] - cup.out[0] * 0.3, cup.at[1], cup.at[2] - cup.out[1] * 0.3];
+    });
+    await have("life.look = 'cup'; while (true) yield* life.hold('sit', 60);");
+    const [eye, eye2, look, back, lower] = await his([[0.44, 0.17, 0.72], [0.5, 0.14, 0.76], [0.02, 0.09, 0.21], [0.74, 0.34, 1.16], [0.02, -0.17, 0.26]]);
+    await runFrames(page, 60, () => setView(page, aim(eye, look)));
+    let fell = null;
+    const view = async (t) => {
+      fell ??= (await marks()).knocked ?? null;
+      const s = easeInOut(t / 6);
+      const down = fell === null ? 0 : Math.sin(Math.PI * Math.max(0, Math.min(1, (t - fell) / 1.5))) ** 0.6;
+      return aim(lerp3(lerp3(eye, eye2, s), back, down), lerp3(look, lower, down));
+    };
+    await film(page, {
+      name: 'cat-cup',
+      seconds: 7.7,
+      view,
+      actions: [{ at: 0, run: async () => {
+        await begin();
+        await have(`const { cup } = life.room; const way = Math.atan2(cup.out[0], cup.out[1]); const back = (far) => [cup.at[0] - Math.sin(way) * far, 0, cup.at[2] - Math.cos(way) * far];
+          for (const step of [0.024, 0.034, 0.03, 0.03]) {
+            if (cup.fallen) break;
+            yield* life.across(back(0.275 - step)); life.look = 'cup'; yield* life.hold('sit', 0.45);
+            life.act = 'tap'; life.since = 0; life.detail = {}; let met = false;
+            while (life.since < 0.62) { const paw = 0.12 + 0.114 * Math.sin(Math.PI * Math.min(1, life.since / 0.56)) + 0.041; const more = paw - Math.hypot(life.at[0] - cup.at[0], life.at[2] - cup.at[2]);
+              if (more > 0 && !cup.fallen) { if (!met) { met = true; life.say('tap'); } cup.at = [cup.at[0] + cup.out[0] * more, cup.at[1], cup.at[2] + cup.out[1] * more]; cup.slid += more; if (cup.slid >= cup.toEdge) { cup.fallen = true; life.say('knocked', { at: [...cup.at] }); } }
+              yield; }
+            if (!cup.fallen) { life.look = 'person'; yield* life.hold('sit', 0.75); }
+          }
+          life.look = 'cup'; yield* life.hold('sit', 1.35); life.look = 'person'; yield* life.hold('sit', 60);`);
+      } }],
+      stills: stills && [3.6, 4.4, 5.0, 5.4, 5.6, 5.8, 6.2, 7.0, 7.4],
+      note: { page: 'mogsworth.html?tracking=preview&seed=3' },
+    });
+    noteMarks('cat-cup', await marks());
+    await context.close();
+  },
+
+  /** The black and white one after the feather, led with a fingertip on the floor: he springs, and has it (noted, for 14 s). */
+  async 'cat-feather'(browser, stills) {
+    const { context, page, have, begin, marks } = await openMogsworth(browser, { coat: 'tuxedo' });
+    const cdp = await context.newCDPSession(page);
+    await page.evaluate(() => { const { life } = window.quarDemo; life.room.bowl.at = [0.9, 0, -0.6]; window.quarDemo.set.bowl.root.position.set(0.9, 0, -0.6); life.at = [-0.3, 0, -0.1]; life.heading = 1.2; });
+    await have("while (true) yield* life.hold('sit', 60);");
+    const [eye, eye2, look, path] = await page.evaluate(() => {
+      const { toWorld } = window.quarDemo;
+      return [toWorld([0.2, 0.42, 1.08]), toWorld([0.26, 0.34, 0.98]), toWorld([0.05, 0.08, 0.14]), [[0.55, 0.02, 0.3], [0.32, 0.02, 0.36], [0.12, 0.02, 0.26], [0.2, 0.02, 0.1], [0.42, 0.02, 0.12], [0.46, 0.02, 0.24], [0.34, 0.02, 0.3], [0.2, 0.02, 0.26], [0.16, 0.02, 0.16]].map(toWorld)];
+    });
+    const view = (t) => aim(lerp3(eye, eye2, easeInOut(t / 7)), look);
+    await runFrames(page, 40, () => setView(page, view(0)));
+    await press(page, 'play-btn');
+    let down = false;
+    const lead = async (t) => {
+      const [at] = await page.evaluate(([p]) => { const { session } = window.quarDemo; const q = session.seenAt(p); return [[q[0] * innerWidth, q[1] * innerHeight]]; }, [alongLine(path, t / 9)]);
+      await touchScreen(page, cdp, down ? 'touchMove' : 'touchStart', [at]);
+      down = true;
+    };
+    await film(page, {
+      name: 'cat-feather',
+      seconds: 9,
+      view: async (t) => { await lead(t); return view(t); },
+      actions: [
+        { at: 0, run: begin },
+        // So that he lands a little over two seconds in, on the downbeat at 14 s.
+        { at: 0.4, run: () => page.evaluate(() => { const { life } = window.quarDemo; life.wants.play = 0.95; life.toyBores = 0; life.begin('hunt'); }) },
+      ],
+      stills: stills && [0.4, 1.2, 1.7, 2.0, 2.2, 2.5, 3, 3.6, 4.2],
+      note: { page: 'mogsworth.html?tracking=preview&seed=3&coat=tuxedo' },
+    });
+    const all = await page.evaluate(() => window.__marks.filter(([, kind]) => ['pounced', 'missed', 'jump', 'land'].includes(kind)));
+    console.log(`  cat-feather: ${JSON.stringify(all)}`);
+    // The first catch with two seconds of stalking before it and two of play after.
+    const caught = all.find(([t, kind]) => kind === 'pounced' && t >= 2 && t <= 6.6) ?? all.find(([, kind]) => kind === 'pounced');
+    noteMarks('cat-feather', { pounced: caught ? caught[0] - 0.32 : null });
+    await context.close();
+  },
+
+  /** The Siamese at his bowl, close. */
+  async 'cat-bowl'(browser, stills) {
+    const { context, page, have, his } = await openMogsworth(browser, { coat: 'siamese' });
+    await page.evaluate(() => { const { life } = window.quarDemo; const at = life.room.bowl.at; life.at = [at[0] - 0.19, 0, at[2]]; life.heading = Math.PI / 2; life.bowl = 4; });
+    await have("life.act = 'eat'; life.since = 0; life.detail = {}; let bite = 0; while (true) { bite -= life.dt; if (bite < 0) { bite = 0.42; life.say('crunch'); } yield; }");
+    const [a, b, look] = await his([[0.42, 0.24, 0.52], [0.36, 0.22, 0.55], [0, 0.075, 0.1]]);
+    await runFrames(page, 60, () => setView(page, aim(a, look)));
+    await film(page, {
+      name: 'cat-bowl',
+      seconds: 2.5,
+      view: (t) => aim(lerp3(a, b, easeInOut(t / 2.5)), look),
+      stills: stills && [0.2, 1.2, 2.2],
+      note: { page: 'mogsworth.html?tracking=preview&seed=3&coat=siamese' },
+    });
+    await context.close();
+  },
+
+  /** On the floor beside a tray that is too full for him, looking at you; it lands a second in, and at 2.4 s he strolls off as if it were someone else's. */
+  async 'cat-floor'(browser, stills) {
+    const { context, page, have, his } = await openMogsworth(browser);
+    await page.evaluate(() => {
+      const { life, set } = window.quarDemo;
+      life.tray = 3;
+      life.at = [-0.1, 0, 0.1];
+      life.heading = 0.35;
+      life.room.tray = { at: [-0.66, 0, -0.28], turn: 0.5 };
+      set.tray.root.position.set(-0.66, 0, -0.28);
+    });
+    await have("life.look = 'person'; while (true) yield* life.hold('squat', 60, { kind: 'poo' });");
+    const [a, b, look, left, near, off] = await his([[0.7, 0.32, 0.3], [0.64, 0.29, 0.32], [0, 0.125, 0.05], [0, 0.03, -0.135], [0.3, 0.17, 0.06], [0.1, 0, 1.3]]);
+    const wayOff = await page.evaluate((p) => window.quarDemo.set.root.worldToLocal(new window.quarDemo.THREE.Vector3(...p)).toArray(), off);
+    // Once he has gone, in on what he has left.
+    const view = (t) => { const s = easeInOut((t - 2.5) / 1.4); return aim(lerp3(lerp3(a, b, easeInOut(t / 4)), near, s), lerp3(look, left, s)); };
+    await runFrames(page, 60, () => setView(page, view(0)));
+    await film(page, {
+      name: 'cat-floor',
+      seconds: 4.5,
+      view,
+      actions: [
+        { at: 1.0, run: () => page.evaluate(() => {
+          const { life } = window.quarDemo;
+          life.mess = [{ kind: 'poo', at: [life.at[0] - 0.135 * Math.sin(life.heading), 0, life.at[2] - 0.135 * Math.cos(life.heading)], turn: 1.1 }];
+        }) },
+        { at: 2.4, run: () => have(`life.look = null; yield* life.hold('stand', 0.35); yield* life.go([${wayOff.map((v) => v.toFixed(3)).join(', ')}], { pace: 0.5 }); yield* life.hold('sit', 60);`) },
+      ],
+      stills: stills && [0.3, 0.9, 1.2, 2.2, 2.8, 3.3, 3.9],
+      note: { page: 'mogsworth.html?tracking=preview&seed=3' },
+    });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, CAT_SHOTS);
 
 // -------------------------------------------------------------------- main
 

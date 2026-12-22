@@ -1,9 +1,9 @@
 /* Mogsworth, drawn, with his bowl, his tray, a cup and a feather, and his sounds. Three.js is handed over by the page.
  * His skin, his fur's pattern and his voice are made by `maker()` in quar-mogsworth-coats.js, in a worker. */
-import { BONES, BONE, restOf, HEAD_AT, HEAD_SIZE, EYE, eyeAxes, earAt, earAxes } from './quar-mogsworth-body.js?v=930534e339';
-import { COATS, BOXES } from './quar-mogsworth-coats.js?v=930534e339';
-import { solve, turn, add } from './quar-mogsworth-pose.js?v=930534e339';
-export { COATS } from './quar-mogsworth-coats.js?v=930534e339';
+import { BONES, BONE, restOf, HEAD_AT, HEAD_SIZE, EYE, eyeAxes, earAt, earAxes } from './quar-mogsworth-body.js?v=039989872e';
+import { COATS, BOXES } from './quar-mogsworth-coats.js?v=039989872e';
+import { solve, turn, add } from './quar-mogsworth-pose.js?v=039989872e';
+export { COATS } from './quar-mogsworth-coats.js?v=039989872e';
 
 const LIGHT = /* glsl */`
   uniform vec3 uSunAt, uSun, uSky, uGround;
@@ -70,9 +70,13 @@ export class CatDrawing {
     if (!shells) return g;
     g.setAttribute('aComb', new THREE.BufferAttribute(data.comb, 3));
     g.setAttribute('aAbout', new THREE.BufferAttribute(data.about, 4));
-    g.setAttribute('aShell', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: shells }, (_, i) => i)), 1));
-    g.instanceCount = shells;
+    this.drawLayers(g, 1, shells - 1);
     return g;
+  }
+  /** Which layers of a fur's geometry are drawn: the skin is layer 0. */
+  drawLayers(g, from, count) {
+    g.setAttribute('aShell', new this.THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: count }, (_, i) => from + i)), 1));
+    g.instanceCount = count;
   }
 
   /** A plain skin that only casts his shadow: his fur would cast it once for each layer. */
@@ -100,7 +104,7 @@ export class CatDrawing {
     this.coarse = coarse;
     this.shells = wanted;
     this.uniforms.uShells.value = wanted;
-    for (const [which, meshes] of Object.entries(this.furs)) for (const mesh of meshes) { mesh.visible = (which === 'coarse') === coarse; mesh.geometry.instanceCount = wanted; }
+    for (const [which, meshes] of Object.entries(this.furs)) for (const mesh of meshes) { mesh.visible = (which === 'coarse') === coarse; if (!mesh.userData.skin) mesh.geometry.instanceCount = wanted - 1; }
   }
 
   makeBody(near, coarse, shells) {
@@ -209,13 +213,26 @@ export class CatDrawing {
     this.bones = BONES.map((name) => ({ name, rest: restOf(name), matrixWorld: new THREE.Matrix4(), isBone: true }));
     const inverses = this.bones.map(({ rest }) => new THREE.Matrix4().makeTranslation(-rest[0], -rest[1], -rest[2]));
     this.skeleton = new THREE.Skeleton(this.bones, inverses);
-    const furs = (pieces) => pieces.map((piece) => {
-      const mesh = new THREE.SkinnedMesh(this.geometry(piece, shells), material);
-      mesh.bindMode = 'detached';
-      mesh.frustumCulled = false;
-      mesh.bind(this.skeleton, new THREE.Matrix4());
-      this.body.add(mesh);
-      return mesh;
+    // All of his skin first, then the fur: drawn a piece at a time, skin and
+    // fur together, the soft tips of one piece's hairs blended with whatever
+    // was behind him where they lay over the next piece's skin, which could
+    // then no longer be drawn under them (a dotted line round his shoulders).
+    const furs = (pieces) => pieces.flatMap((piece) => {
+      const fur = this.geometry(piece, shells);
+      const skin = new THREE.InstancedBufferGeometry();
+      for (const [name, attribute] of Object.entries(fur.attributes)) if (name !== 'aShell') skin.setAttribute(name, attribute);
+      skin.setIndex(fur.index);
+      this.drawLayers(skin, 0, 1);
+      return [skin, fur].map((geometry) => {
+        const mesh = new THREE.SkinnedMesh(geometry, material);
+        mesh.bindMode = 'detached';
+        mesh.frustumCulled = false;
+        mesh.userData.skin = geometry === skin;
+        if (geometry === skin) mesh.renderOrder = -0.1;
+        mesh.bind(this.skeleton, new THREE.Matrix4());
+        this.body.add(mesh);
+        return mesh;
+      });
     });
     // The same fur on a coarser skin, a third as many triangles, for further off.
     this.furs = { near: furs(near), coarse: furs(coarse) };

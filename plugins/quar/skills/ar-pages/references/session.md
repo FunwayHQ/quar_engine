@@ -270,6 +270,10 @@ realSizeButton.addEventListener('click', () => gestures.setShare(1));
   puts it back. The share chosen is kept when the engine sizes its world
   again (`onRescale`): leave the thing's scale to the session and the
   helper.
+- **A page that listens for drags itself** (`pointermove` on the stage) sets
+  `touch-action: none` on the stage in its styles, as the helper does for
+  its own: without it a phone's browser takes the drag for a scroll after a
+  few pixels and cancels it (`pointercancel`). A mouse never shows this.
 - **Give buttons for what two fingers do** (WCAG 2.1's 2.5.1, level A:
   what takes two fingers must also be possible with one pointer and no
   path). `gestures.sizeBy(1.25)` and `sizeBy(1 / 1.25)` make it a step

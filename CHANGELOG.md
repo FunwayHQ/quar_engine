@@ -37,10 +37,36 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **A finger's drag over a demo is the page's again** (2026-12-22). In
+  Chromium the browser took a drag on the view for a scroll after two moves
+  and cancelled it, so on such a phone nothing could be pulled back, drawn,
+  poured, swiped or stroked on any demo that listens for it itself (mini
+  golf, the dominoes, the hoop, Glasswell, Icewell, Duskjar, Stillmere,
+  Slowpour, Waxglow, Quickgleam, Brookboard, Mogsworth), nor on the
+  tutorials' mini golf and table game. The view now has `touch-action: none`
+  once the start screen has gone; cards inside it still scroll. The demos'
+  tests drag with the mouse, which is never cancelled: a finger is drawn now
+  too, as the browser hears one. Not tried on an Android phone
+  (`documentation/PHONE-CHECKS.md`, check 55).
+- **Mogsworth's elbow came through his back, and a dotted line ran round
+  his shoulders** (2026-12-22, seen by the user on a phone: "We have
+  z-fighting?"). Washing, his paw stopped 10 cm short of his mouth, beside
+  his shoulder, and the leg folded so flat that its elbow rose 16 cm; now
+  his toes reach his mouth, the elbow hangs below, and a forepaw going up or
+  coming down far swings forward on its way. The line was the background:
+  his fur was drawn a piece at a time, and the soft tips of one piece's
+  hairs kept the next piece's skin from being drawn under them. All of his
+  skin is drawn first now.
+- **Stillmere's raindrops splash on a slow phone too** (2026-12-22): a splash
+  lasts a fifth of a second from when its drop landed, so a page drawing
+  fewer than five frames a second never showed one. It is counted from the
+  first frame that draws it now.
 - **The site tests run to their end on GitHub again** (2026-12-22). They had
   outgrown the hour allowed them, and every run from the evening of
-  2026-12-18 to the 22nd was cut off before its end. They now run in eight
-  parts, each on a machine of its own.
+  2026-12-18 to the 22nd was cut off before its end. They now run in twelve
+  parts, each on a machine of its own, one test at a time. In eight parts,
+  two tests at a time, 23 of 444 failed there on time alone; checks now wait
+  longer on GitHub's machines, which have no graphics chip.
 - **Icewell's headset test struck with a trigger too short to be seen**
   (2026-12-20): the test held the emulated trigger for 60 ms, and IWER
   reads its buttons once a frame; on a busy machine the press fell between
@@ -351,8 +377,9 @@ All notable changes to QUAR Engine are documented in this file.
     (the hands module), or a finger, the mouse, or a headset's trigger.
   - What he wants, what is in his bowl and how well he knows you are kept on
     the phone; while you are away he gets hungry.
-  - Not tried on a phone or a headset (`documentation/PHONE-CHECKS.md`,
-    check 54).
+  - Seen washing on a phone in a short video (2026-12-22; which phone was
+    not said), which showed two faults, both put right (under Fixed). Not
+    tried on a headset (`documentation/PHONE-CHECKS.md`, check 54).
 - **Hoverlea, a flying school for RC helicopters and quadcopters**
   (2026-12-22; the user's idea: "the rc ar simulator for training with rc
   helicopter and quadrocopter in AR with realistic physics and controls").

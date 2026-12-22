@@ -4,9 +4,9 @@
  * and rotors as they sound. Everything is made here from simple shapes; the
  * flying is in quar-hoverlea-flight.js. The page hands over its Three.js.
  */
-import { CRAFT, CRAFT_ORDER, standsAt } from './quar-hoverlea-flight.js?v=930534e339';
+import { CRAFT, CRAFT_ORDER, standsAt } from './quar-hoverlea-flight.js?v=039989872e';
 
-export * from './quar-hoverlea-flight.js?v=930534e339';
+export * from './quar-hoverlea-flight.js?v=039989872e';
 
 const DEG = Math.PI / 180;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);

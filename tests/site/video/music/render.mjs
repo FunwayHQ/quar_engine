@@ -27,7 +27,7 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s) or Hoverlea's (hoverlea.js, 30 s).
+// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s) or Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it).
 const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
 const THEMES = {
   quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
@@ -39,6 +39,7 @@ const THEMES = {
   bees: { file: 'bees.js', label: 'bees-theme', title: 'Bees theme', versions: [30], cues: 'bees-cues.json', report: 'bees-report' },
   brookboard: { file: 'brookboard.js', label: 'brookboard-theme', title: 'Brookboard theme', versions: [30], cues: 'brookboard-cues.json', report: 'brookboard-report' },
   hoverlea: { file: 'hoverlea.js', label: 'hoverlea-theme', title: 'Hoverlea theme', versions: [30], cues: 'hoverlea-cues.json', report: 'hoverlea-report' },
+  mogsworth: { file: 'mogsworth.js', label: 'mogsworth-theme', title: 'Mogsworth theme', versions: [30], cues: 'mogsworth-cues.json', report: 'mogsworth-report', voice: true },
 };
 if (!THEMES[THEME]) throw new Error(`no theme called ${THEME}`);
 const theme = THEMES[THEME];
@@ -55,6 +56,11 @@ async function openPage() {
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.error('[page]', m.text()); });
   await page.setContent(`<!doctype html><meta charset="utf-8"><title>${theme.title}</title>`);
+  // His voice, as the demo's own module makes it, handed over as window.CAT.
+  if (theme.voice) {
+    const voice = fs.readFileSync(path.join(here, '..', '..', '..', '..', 'docs', 'assets', 'quar-mogsworth-voice.js'), 'utf8').replace(/^export /gm, '');
+    await page.addScriptTag({ content: `(() => {\n${voice}\nwindow.CAT = { makeCall, makePurr, makeHiss };\n})();` });
+  }
   await page.addScriptTag({ content: fs.readFileSync(path.join(here, theme.file), 'utf8') });
   return { browser, page };
 }

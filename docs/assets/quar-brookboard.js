@@ -4,9 +4,9 @@
  * as it plays. The rules are in quar-brookboard-game.js. The page hands over
  * Three.js.
  */
-import { WIDE, HIGH, GLASS, BUCKET, PIECES, Game, chuteFloor } from './quar-brookboard-game.js?v=930534e339';
+import { WIDE, HIGH, GLASS, BUCKET, PIECES, Game, chuteFloor } from './quar-brookboard-game.js?v=039989872e';
 
-export * from './quar-brookboard-game.js?v=930534e339';
+export * from './quar-brookboard-game.js?v=039989872e';
 
 export const CELL = 0.05;
 export const VIEW_DISTANCE = 1.1;

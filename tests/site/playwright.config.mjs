@@ -10,8 +10,12 @@ const PORT = Number(process.env.QUAR_SITE_PORT) || 8799;
 // fake (a moving test pattern) unless a test supplies its own picture.
 export default defineConfig({
   testDir: '.',
-  timeout: 90_000,
+  timeout: process.env.CI ? 180_000 : 90_000,
   workers: 2,
+  // How long a check may take to come true. GitHub's machines have no
+  // graphics chip and draw these pages at a frame or two a second: an
+  // animation of a second can take ten there.
+  expect: { timeout: process.env.CI ? 25_000 : 5_000 },
   // On CI, failures are also written as annotations of the run, which can
   // be read without signing in (the run's logs cannot).
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
