@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Glasswell", "description": "Glasswell, a game of falling blocks in a glass well on your table, in AR in the phone's browser: drag, turn and drop pieces, clear layers. Made with React and React Three Fiber on QUAR.", "url": "https://engine.quar.pro/glasswell.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=e9a6d2b07f">
+  <link rel="stylesheet" href="assets/quar.css?v=c3479fbee6">
   <style>
     /* The next piece, drawn small in the readout. */
     .next-piece {
@@ -234,10 +234,10 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=e9a6d2b07f",
-      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=e9a6d2b07f",
-      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=e9a6d2b07f",
-      "quar-engine": "./assets/quar-sdk.js?v=e9a6d2b07f"
+      "three": "./assets/vendor/three.module.min.js?v=c3479fbee6",
+      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=c3479fbee6",
+      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=c3479fbee6",
+      "quar-engine": "./assets/quar-sdk.js?v=c3479fbee6"
     }
   }
   </script>
@@ -246,8 +246,8 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, landingOn, Coaching,
-    } from './assets/quar-demo.js?v=e9a6d2b07f';
-    import { startGlasswell, CELL, WIDE, DEEP, TALL } from './assets/quar-glasswell.js?v=e9a6d2b07f';
+    } from './assets/quar-demo.js?v=c3479fbee6';
+    import { startGlasswell, CELL, WIDE, DEEP, TALL } from './assets/quar-glasswell.js?v=c3479fbee6';
 
     // The React app: its canvas in the stage, its buttons in the footer,
     // the next piece in the readout. The session is made by QUAR's React

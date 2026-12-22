@@ -1,0 +1,746 @@
+title: Waxglow, a glowing wax lamp
+lede: Stand a glass lamp on your table: a column with a dome on a brass foot, warm wax drifting up through it, parting and melting together. Turn the heat up or down, hold a finger on the glass to warm the wax there, choose its colours, and let dusk fall.
+description: Waxglow stands a wax lamp on your table in AR in the phone's browser: warm the wax with a finger, turn the heat, choose colours, let dusk fall, with music that follows it.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. The lamp and its music are made on this device: nothing is downloaded for them.
+three: yes
+
+<style>
+    .start-lamp {
+      display: block;
+      width: auto;
+      height: min(32vh, 250px);
+      margin: 0 auto;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      padding-inline: 14px;
+      touch-action: manipulation;
+    }
+
+    .actions .btn[aria-checked="true"] {
+      background: var(--violet, #7c5cff);
+      color: #fff;
+    }
+
+    .heat {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 1 240px;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.85);
+      color: var(--frame);
+      font-weight: 700;
+    }
+
+    .heat input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      accent-color: var(--amber);
+    }
+
+    .colours {
+      display: flex;
+      justify-content: center;
+      gap: 2px;
+      margin: 0;
+      padding: 0 6px;
+      border: 0;
+      border-radius: 24px;
+      background: rgba(19, 12, 34, 0.85);
+    }
+
+    .colours label {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      cursor: pointer;
+    }
+
+    .colours input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .colours span {
+      width: 30px;
+      height: 30px;
+      border: 2px solid rgba(238, 240, 255, 0.35);
+      border-radius: 50%;
+      background: radial-gradient(circle at 50% 60%, var(--wax) 42%, var(--liquid) 52%);
+    }
+
+    .colours input:checked + span {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px var(--amber);
+    }
+
+    .colours input:focus-visible + span {
+      outline: 3px solid #fff;
+      outline-offset: 3px;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+
+      .actions .row {
+        justify-content: flex-start;
+      }
+    }
+</style>
+
+<start>
+      <canvas class="start-lamp" id="start-lamp" width="380" height="560" role="img" aria-label="A glass lamp with a rounded top on a brass foot, orange wax drifting up through dark red liquid."></canvas>
+</start>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Heat</dt><dd id="heat-now">Off</dd></div>
+        <div><dt>Blobs</dt><dd id="blobs">None</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not put down</dd></div>
+        <div><dt>The wax</dt><dd id="wax">Not put down</dd></div>
+        <div><dt>Colours</dt><dd id="colour">Ember</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Music</dt><dd id="sound">Not started</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Wax in a lamp like this is nearly as heavy as the liquid round it. Warmed at the bottom it swells, grows a little lighter than the liquid and rises; near the top it cools, shrinks and sinks again. This one runs much faster than a real lamp, which takes an hour or more to warm.</p>
+      <p>Turn the heat low and the wax stays at the bottom. High, it rises in larger blobs that part and melt together. Hold a finger on the glass and the wax near it warms, glows and comes towards it.</p>
+      <p data-backend="engine">The engine finds the table once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances, the lamp is sized by how far away the table looks, then grows into its real size.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The dusk darkens the camera's picture on the screen, not your room. The music follows the wax: each blob's note rises as it does.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the lamp here</button>
+      </div>
+      <div class="row" id="colour-row" hidden>
+        <fieldset class="colours" id="colours" aria-label="Colours"></fieldset>
+      </div>
+      <div class="row" id="heat-row" hidden>
+        <label class="heat" for="heat">Heat <input type="range" id="heat" min="0" max="100" step="5" value="60" aria-valuetext="60%"></label>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn" type="button" id="on-btn" role="switch" aria-checked="true">Lamp</button>
+        <button class="btn" type="button" id="dusk-btn" role="switch" aria-checked="false">Dusk</button>
+        <button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">Music</button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking,
+    } from './assets/quar-demo.js?v=0';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import {
+      WaxLamp, WaxMusic, Wax, COLOURS, LAMP, lampMark, drawLamp, waxWords, VIEW_DISTANCE,
+    } from './assets/quar-waxglow.js?v=0';
+
+    /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
+    const ASSUMED_FLOOR = 1.2;
+    const PHONE_HEIGHT = 1.4;
+    const JUDGE_FROM_S = 0.6;
+    const JUDGE_TO_S = 3.6;
+    const SLOW_FRAME_MS = 45;
+    const DETAIL_KEY = 'quar-waxglow-detail';
+    const COLOUR_KEY = 'quar-waxglow-colour';
+
+    const params = new URLSearchParams(location.search);
+    const seed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : Date.now() % 2147483647;
+    const asked = params.get('detail');
+    const read = (key) => {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    const keep = (key, value) => {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Kept for this visit only.
+      }
+    };
+    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+    let colour = COLOURS.some((one) => one.id === read(COLOUR_KEY)) ? read(COLOUR_KEY) : COLOURS[0].id;
+
+    let THREE, session, camera, renderer, scene, lamp, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let fullPixels = 1;
+    let wax = new Wax({ seed });
+    const music = new WaxMusic();
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let dusk = false;
+    let drawn = 0;
+    let since = performance.now();
+    let paused = false;
+    let judging = null;
+    let holding = null;          // the trigger holding the glass: its pointer's number
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else setText('aim', 'Nothing level yet');
+      } else setText('aim', landing ? 'A wall' : 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function putDown() {
+      if (placed || !canPlace()) return false;
+      const { root } = lamp;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      light();
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      music.wake();
+      say('The lamp stands on the table, lit.');
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(lamp.root);
+      lamp.root.position.copy(ground.position);
+      lamp.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      holding = null;
+      wax.hold(null);
+      if (guesses) guesses.clear();
+      if (lamp) {
+        growth.stop(lamp.root);
+        session.release(lamp.root);
+        lamp.root.visible = false;
+        lamp.veil.visible = false;
+        lamp.dusk = 0;
+      }
+      music.update(0, { playing: false });
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    // ---------------------------------------------------------------- the lamp
+
+    function setHeat(percent) {
+      const value = Math.max(0, Math.min(100, Math.round(percent)));
+      wax.setHeat(value / 100);
+      $('heat').value = String(value);
+      $('heat').setAttribute('aria-valuetext', `${value}%`);
+      showWords();
+    }
+
+    function setOn(on) {
+      wax.setOn(on);
+      $('on-btn').setAttribute('aria-checked', String(on));
+      say(on ? 'The lamp is on. The wax warms.' : 'The lamp is off. The wax cools and sinks.');
+      showWords();
+    }
+
+    function setDusk(on) {
+      dusk = on;
+      $('dusk-btn').setAttribute('aria-checked', String(on));
+    }
+
+    function setColour(id) {
+      colour = id;
+      lamp.setColour(id);
+      keep(COLOUR_KEY, id);
+      showWords();
+    }
+
+    /** A finger (or a ray) held on the glass, or null as it is let go. */
+    function holdAlong(sight) {
+      const at = placed && sight ? lamp.glassAlong(sight.origin, sight.direction) : null;
+      wax.hold(at);
+      return at;
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    const headset = () => session.can.worldSpace;
+
+    function playHint() {
+      if (wax.touch) return 'The wax near it warms and comes towards it.';
+      if (!wax.on) return 'Switched off, the wax cools and sinks.';
+      if (wax.heat < 0.48) return 'Too cool for the wax to rise. Turn the heat up.';
+      if (!wax.blobs.length) return 'Warming. The wax will rise soon.';
+      if (aimedByLooking(session)) return 'Look at the glass and hold a pinch to warm the wax there.';
+      if (headset()) return 'Point a controller at the glass and hold the trigger to warm the wax there.';
+      return 'Hold a finger on the glass to warm the wax there.';
+    }
+
+    function showTheHint() {
+      coaching.options = placed ? { depth: false } : { surfaces: 'level', metres: true };
+      const place = aimedByLooking(session) ? 'Pinch to put the lamp where the ring is.'
+        : headset() ? 'Pull a trigger to put the lamp where the ring is.' : 'Put the lamp where the ring is.';
+      showHint(coaching.update(), placed ? { aim: guesses.hint('lamp') || playHint() } : {
+        aim: !hit ? (headset() ? 'Point a controller at a table.' : 'Point the camera at a table.')
+          : assumed ? 'Move the phone a step to the side to find what is under the ring.' : '',
+        otherwise: place,
+      });
+    }
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      for (const id of ['colour-row', 'heat-row', 'play-row']) $(id).hidden = !placed;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not put down';
+      if (guesses.waits(lamp.root)) return 'Guessed, until the table under it is found';
+      const real = `${Math.round(LAMP.height * 100)} cm tall`;
+      if (sizedBy === 'metres') return `Real size: ${real}`;
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: ${real}`;
+      return 'Guessed, by how far the table looks';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('detail', detail === 'lite' ? 'Lighter: drawn in fewer pixels' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      setText('heat-now', placed && wax.on ? `${Math.round(wax.heat * 100)}%` : 'Off');
+      const up = wax.blobs.filter((blob) => !blob.growing).length;
+      setText('blobs', placed && up ? String(up) : 'None');
+      setText('wax', placed ? waxWords(wax.state()) : 'Not put down');
+      setText('colour', COLOURS.find((one) => one.id === colour).name);
+      if (music.context) setText('sound', music.on ? (music.context.state === 'running' ? 'Made as it plays' : 'Waiting') : 'Off');
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    /** The wax is worked out for each pixel, so fewer pixels are what makes it lighter. (A headset's own view is its browser's.) */
+    function showPixels() {
+      if (renderer.xr.isPresenting) return;
+      renderer.setPixelRatio(detail === 'lite' ? 1 : fullPixels);
+    }
+
+    function setDetail(next, kept) {
+      if (next === detail) return;
+      detail = next;
+      lamp.setDetail(detail);
+      showPixels();
+      if (kept) keep(DETAIL_KEY, detail);
+      showWords();
+    }
+
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+      if (placed) {
+        judge(now);
+        paused = !session.located(lamp.root) || session.tracking === 'lost';
+        if (holding !== null) {
+          const ray = session.pointers().find((one) => one.id === holding);
+          if (ray) holdAlong(ray);
+        }
+        if (!paused) wax.step(delta);
+        music.hear(wax.take(), wax);
+        camera.updateMatrixWorld();
+        lamp.update(paused ? 0 : delta, { camera, wax, stage: session.stage, dusk });
+        music.update(delta, { wax, playing: !document.hidden });
+      }
+      if (tracked) showTheHint();
+      if (now - since < 400) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- presses
+
+    function wirePresses() {
+      const { stage } = session;
+      let press = null;
+      const sightOf = (event) => {
+        const rect = stage.getBoundingClientRect();
+        return session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+      };
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running) return;
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY, held: false };
+        if (!placed || !holdAlong(sightOf(event))) return;
+        takeEvent(event);
+        press.held = true;
+        music.wake();
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!press?.held || event.pointerId !== press.id) return;
+        holdAlong(sightOf(event));
+      }, true);
+      const lift = (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (done.held) {
+          wax.hold(null);
+          return;
+        }
+        if (event.type !== 'pointerup' || placed || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
+        if (session.backend === 'engine' || session.backend === 'preview') putDown();
+      };
+      stage.addEventListener('pointerup', lift, true);
+      stage.addEventListener('pointercancel', lift, true);
+    }
+
+    /** On a headset: a trigger held on the glass warms the wax there. */
+    const taker = {
+      at: (ray) => (placed && ray ? lamp.glassAlong(ray.origin, ray.direction, 0.02) : null),
+      meets(ray) {
+        const at = this.at(ray);
+        return at ? new THREE.Vector3(...ray.origin).distanceTo(lamp.toWorld(at)) : null;
+      },
+      pressStart(ray) {
+        if (!holdAlong(ray) && !this.at(ray)) return false;
+        wax.hold(this.at(ray));
+        holding = ray.id;
+        return true;
+      },
+      pressEnd(id) {
+        if (holding !== id) return;
+        holding = null;
+        wax.hold(null);
+      },
+    };
+
+    const ready = prepareSession({ capture: true, far: 60, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      fullPixels = renderer.getPixelRatio();
+      showPixels();
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      lamp = new WaxLamp(THREE, { detail, colour });
+      scene.add(lamp.root, lamp.world);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      reticle = new THREE.Group();
+      solid = lampMark(THREE);
+      dashed = lampMark(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(lamp.root) || session.scaleFrom === 'scene') return;
+        growth.to(lamp.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) putDown();
+      });
+      session.takePresses(taker);
+      wirePresses();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get wax() { return wax; },
+        get lamp() { return lamp; },
+        music,
+        guesses,
+        putDown,
+        takeUp,
+        setHeat,
+        setOn,
+        holdAlong,
+        lampPoint: (local) => {
+          lamp.root.updateMatrixWorld(true);
+          return lamp.toWorld(local).toArray();
+        },
+        waxglowNow: () => ({
+          placed,
+          ready: canPlace(),
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          sizedBy,
+          detail,
+          colour,
+          duskOn: dusk,
+          holds: placed && session.holds(lamp.root),
+          located: placed && session.located(lamp.root),
+          root: lamp.root.position.toArray(),
+          scale: lamp.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(lamp.root) ? 'waiting' : 'set',
+          paused,
+          drawn: lamp.state(),
+          wax: wax.state(),
+          music: { on: music.on, ready: music.ready },
+        }),
+      }));
+
+      const warmUp = () => {
+        const shown = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          lamp.warmUp(renderer, scene, camera, wax);
+          reticle.visible = true;
+          solid.visible = true;
+          dashed.visible = true;
+          lamp.root.visible = false;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The lamp could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = shown;
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      showWords();
+      return prepared;
+    });
+
+    drawLamp($('start-lamp'), colour);
+    const css = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(' ')})`;
+    for (const one of COLOURS) {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'colour', value: one.id, checked: one.id === colour });
+      input.setAttribute('aria-label', one.name);
+      const dot = document.createElement('span');
+      dot.style.setProperty('--wax', css(one.wax));
+      dot.style.setProperty('--liquid', css(one.liquid));
+      label.append(input, dot);
+      $('colours').append(label);
+      input.addEventListener('change', () => setColour(one.id));
+    }
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => music.wake());
+    $('place-btn').addEventListener('click', putDown);
+    $('heat').addEventListener('input', () => setHeat(Number($('heat').value)));
+    $('on-btn').addEventListener('click', () => setOn(!wax.on));
+    $('dusk-btn').addEventListener('click', () => setDusk(!dusk));
+    $('sound-btn').addEventListener('click', () => {
+      music.setOn(!music.on);
+      if (music.on) music.wake();
+      $('sound-btn').setAttribute('aria-checked', String(music.on));
+      showWords();
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The lamp is taken up. Put it where the ring is.');
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+</script>

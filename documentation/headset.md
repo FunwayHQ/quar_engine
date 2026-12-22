@@ -131,6 +131,7 @@ down. For each one:
 | [Skidway](https://engine.quar.pro/kart-demo.html) | On the panel, choose the circuit or the figure of eight. First pull: the track on the floor. Then: use the pick-up. The left thumbstick goes and brakes, the right one steers, a grip drifts; on the panel, start the race | About 2.2 by 1.4 m; your kart going the way the sticks say (right is right); the lights, the laps and the card on the panel |
 | [Stillmere, a koi pond](https://engine.quar.pro/stillmere.html) | First pull: the pond sunk into the floor where the ray meets it. Then: a pull on the water rings it where the ray meets it, and the koi come to look. On the panel: Rain, Move | About 1.4 by 1 m; the water and the koi only inside the stones as you walk round and lean over it; the rings from where the ray met the water |
 | [Slowpour, liquids on your table](https://engine.quar.pro/slowpour.html) | First pull: the glasses and bottles on the table. Then: a pull on a bottle chooses it; held on a glass, it pours into it. On the panel: Pour, Ice, Empty, Wipe, Cards, Move | A glass 13 cm tall; the layers read from the side; the stream landing in the glass pointed at |
+| [Waxglow, a glowing wax lamp](https://engine.quar.pro/waxglow.html) | First pull: the lamp on the table. Then: held on the glass, it warms the wax there. On the panel: the colours, Heat, Lamp, Dusk, Music, Move | 40 cm tall; the wax inside the glass with depth to it from both eyes; smooth close up? |
 
 ## 4. What should not work yet: confirm what happens
 

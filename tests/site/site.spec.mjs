@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -11381,6 +11381,341 @@ test.describe('Slowpour, liquids on a table', () => {
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
+});
+
+test.describe('Waxglow, a wax lamp', () => {
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const lampNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.waxglowNow === 'function');
+    return page.evaluate(() => window.quarDemo.waxglowNow());
+  };
+  const AT_THE_TABLE = [[0, -0.15, -0.75], [0, -0.75, -1.5]];
+
+  test('the rules in the page: wax rises, cools at the top, sinks and goes home at a middling heat; goes round at every heat above it; too cool, it stays; off, it all sinks and on again it rises; warmed by a touch; none lost, all inside the glass; the same from the same seed', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const { Wax, LAMP, WAX_ML, MOST_BLOBS, insideAt, waxWords } = await import('./assets/quar-waxglow-wax.js');
+      const run = (wax, seconds) => {
+        const told = {};
+        let most = 0, off = 0, out = 0, still = 0;
+        for (let i = 0; i < seconds * 60; i += 1) {
+          wax.step(1 / 60);
+          for (const event of wax.take()) told[event.type] = (told[event.type] || 0) + 1;
+          most = Math.max(most, wax.blobs.length);
+          off = Math.max(off, Math.abs(wax.ml - WAX_ML));
+          for (const blob of wax.blobs) out = Math.max(out, Math.hypot(blob.x, blob.z) - insideAt(blob.y), blob.y - LAMP.top);
+          if (wax.blobs.length && wax.blobs.every((blob) => Math.abs(blob.vy) < 0.0008)) still += 1;
+        }
+        return { told, most, off, out, still: still / (seconds * 60) };
+      };
+      const at = Object.fromEntries([0.3, 0.55, 0.7, 1].map((heat) => [heat, [1, 2, 3].map((seed) => run(new Wax({ seed, heat }), 120))]));
+      const off = new Wax({ seed: 1 });
+      const before = off.blobs.length;
+      off.setOn(false);
+      run(off, 60);
+      const cold = [off.blobs.length, waxWords(off.state()), off.ml];
+      off.setOn(true);
+      let warming = 0;
+      while (!off.blobs.length && warming < 60) {
+        off.step(1 / 60);
+        warming += 1 / 60;
+      }
+      const touched = new Wax({ seed: 2, heat: 0.7 });
+      const blob = touched.blobs.find((one) => !one.growing);
+      const was = blob.warmth;
+      touched.hold([LAMP.radius, blob.y, 0]);
+      const from = blob.x;
+      for (let i = 0; i < 90; i += 1) touched.step(1 / 60);
+      const long = new Wax({ seed: 1 });
+      long.step(5);
+      const same = [7, 7, 8].map((seed) => {
+        const wax = new Wax({ seed });
+        run(wax, 20);
+        return JSON.stringify(wax.state().blobs);
+      });
+      return { at, MOST_BLOBS, before, cold, warming, touch: [was, blob.warmth, from, blob.x], long: long.time, same: [same[0] === same[1], same[0] === same[2]], cool: waxWords(new Wax({ heat: 0.3 }).state()) };
+    });
+    for (const [heat, runs] of Object.entries(result.at)) {
+      for (const one of runs) {
+        expect(one.off, heat).toBeLessThan(0.001);
+        expect(one.out, heat).toBeLessThan(0.0005);
+        expect(one.most, heat).toBeLessThanOrEqual(result.MOST_BLOBS);
+        // Never all hanging still half way up.
+        expect(one.still, heat).toBeLessThan(0.05);
+        if (heat === '0.3') expect(one.told).toEqual({});
+        else expect(one.told.top, heat).toBeGreaterThanOrEqual(2);
+      }
+    }
+    for (const one of result.at['0.55']) expect(one.told.home).toBeGreaterThanOrEqual(2);
+    expect(result.cool).toBe('Too cool to rise');
+    expect(result.before).toBeGreaterThan(0);
+    expect(result.cold.slice(0, 2)).toEqual([0, 'Cold, all at the bottom']);
+    expect(result.cold[2]).toBeCloseTo(330, 3);
+    expect(result.warming).toBeLessThan(40);
+    expect(result.touch[1]).toBeGreaterThan(result.touch[0] + 0.05);
+    expect(result.touch[3]).toBeGreaterThan(result.touch[2]);
+    expect(result.long).toBeCloseTo(0.25, 6);
+    expect(result.same).toEqual([true, false]);
+  });
+
+  test('in the made-up room: stood on the table at its real size, its wax drawn in the colour chosen; a finger held on the glass; the heat; dusk; off; held while walking; nothing compiled after the start; moved, the colour kept', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/waxglow.html?tracking=preview&seed=3&detail=full');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    expect((await lampNow(page)).ring).toBeNull();
+    await expect(page.locator('#hint')).toHaveText('Point the camera at a table.');
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the lamp where the ring is.');
+    await page.click('#place-btn');
+    const down = await lampNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy, down.guess]).toEqual([true, true, true, 1, 'metres', null]);
+    expect(Math.abs(down.root[1] + 0.75)).toBeLessThan(0.01);
+    const { root } = down;
+    await setPreviewView(page, [root[0], root[1] + 0.3, root[2] + 0.7], [root[0], root[1] + 0.2, root[2]]);
+    await page.waitForTimeout(800);
+    const onPage = (local) => page.evaluate((at) => {
+      const { lamp, camera, session } = window.quarDemo;
+      const seen = lamp.toWorld(at).project(camera);
+      const rect = session.stage.getBoundingClientRect();
+      return [rect.left + ((seen.x + 1) / 2) * rect.width, rect.top + ((1 - seen.y) / 2) * rect.height];
+    }, local);
+    /** The colour of the pool of wax, and of the wall beside the lamp, on the page. */
+    const colours = async () => {
+      const at = [await onPage([0, 0.102, 0.05]), await onPage([0.13, 0.3, 0])];
+      const shot = (await page.screenshot()).toString('base64');
+      return page.evaluate(async ({ shot, at }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${shot}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+        const g = canvas.getContext('2d');
+        g.drawImage(image, 0, 0);
+        return at.map(([x, y]) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data).slice(0, 3));
+      }, { shot, at });
+    };
+    const ember = await colours();
+    expect(ember[0][0]).toBeGreaterThan(ember[0][2] + 80);
+    await page.screenshot({ path: testInfo.outputPath('waxglow-preview.png') });
+    await page.locator('#colours input[value="lagoon"]').check({ force: true });
+    await expect.poll(async () => {
+      const [pool] = await colours();
+      return pool[1] > pool[0] + 40;
+    }, { timeout: 20_000 }).toBe(true);
+
+    // A finger held on the glass, beside a blob; let go, the wax is left to itself.
+    const at = await onPage([0, 0.24, 0.05]);
+    await page.mouse.move(...at);
+    await page.mouse.down();
+    await expect.poll(async () => (await lampNow(page)).wax.touch).not.toBeNull();
+    const { touch } = (await lampNow(page)).wax;
+    expect(Math.abs(touch[1] - 0.24)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('The wax near it warms and comes towards it.');
+    await page.mouse.up();
+    await expect.poll(async () => (await lampNow(page)).wax.touch).toBeNull();
+
+    // The heat, by the keyboard; dusk; off.
+    await page.focus('#heat');
+    await page.keyboard.press('Home');
+    expect((await lampNow(page)).wax.heat).toBe(0);
+    await expect(page.locator('#hint')).toHaveText('Too cool for the wax to rise. Turn the heat up.');
+    for (let i = 0; i < 14; i += 1) await page.keyboard.press('ArrowRight');
+    expect((await lampNow(page)).wax.heat).toBeCloseTo(0.7, 6);
+    await expect(page.locator('#heat-now')).toHaveText('70%');
+    const day = await colours();
+    await page.click('#dusk-btn');
+    await expect.poll(async () => (await lampNow(page)).drawn.dusk, { timeout: 30_000 }).toBe(1);
+    const night = await colours();
+    const sum = (c) => c[0] + c[1] + c[2];
+    expect(sum(night[1])).toBeLessThan(sum(day[1]) * 0.75);
+    expect(sum(night[0])).toBeGreaterThan(sum(day[0]) * 0.6);
+    await page.screenshot({ path: testInfo.outputPath('waxglow-preview-dusk.png') });
+    await page.click('#on-btn');
+    await expect(page.locator('#said')).toHaveText('The lamp is off. The wax cools and sinks.');
+    await expect(page.locator('#heat-now')).toHaveText('Off');
+    await expect.poll(async () => (await lampNow(page)).wax.coil, { timeout: 30_000 }).toBeLessThan(0.3);
+    await page.click('#on-btn');
+
+    await setPreviewView(page, [root[0] - 0.8, -0.1, root[2] + 0.7], root);
+    await page.waitForTimeout(600);
+    expect(apart((await lampNow(page)).root, root)).toBeLessThan(1e-6);
+    await page.click('#sound-btn');
+    expect((await lampNow(page)).music.on).toBe(false);
+    await page.click('.readout-more');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Lighter: drawn in fewer pixels');
+    await page.click('.readout-more');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('#move-btn');
+    expect((await lampNow(page)).placed).toBe(false);
+    await page.reload();
+    expect((await lampNow(page)).colour).toBe('lagoon');
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing and placed', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/waxglow.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, input') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions input')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`waxglow-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_TABLE);
+    };
+    await checkAll('placing', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('placed', ['heat', 'on-btn', 'dusk-btn', 'sound-btn', 'move-btn']);
+    // Over 3.6 s after putting it down the page has judged its frames: on the
+    // processor here it may have chosen the lighter drawing, and kept that.
+    await page.waitForTimeout(4000);
+    const chosen = (await lampNow(page)).detail;
+    console.log(`waxglow: the page chose to draw in ${chosen} detail`);
+    if (chosen === 'lite') expect(await page.evaluate(() => window.localStorage.getItem('quar-waxglow-detail'))).toBe('lite');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: stood on level ground the engine has found, at its real size by the phone\'s height', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/waxglow.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => lampNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect.poll(() => lampNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1 && state.located), { timeout: 60_000 }).toBe(true);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.lamp.root.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#move-btn');
+    expect((await lampNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: stood at its real size, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/waxglow.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const down = await lampNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(down.root[1] + 1.55)).toBeLessThan(0.02);
+    await press(page, 'dusk-btn');
+    await expect.poll(async () => (await lampNow(page)).drawn.dusk, { timeout: 20_000 }).toBeGreaterThan(0.9);
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('waxglow-webxr.png') });
+    const walked = await lampNow(page);
+    expect(apart(walked.root, down.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await lampNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: stood with the trigger, the wax warmed while the trigger is held on the glass, dusk from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/waxglow.html?seed=3');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => lampNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const down = await lampNow(page);
+    expect([down.holds, down.scale, down.sizedBy]).toEqual([true, 1, 'metres']);
+    await expect(page.locator('#hint')).toHaveText('Point a controller at the glass and hold the trigger to warm the wax there.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // From in front of it, level, at the middle of the glass.
+    await page.evaluate(([x, y, z]) => {
+      const { controllers } = window.xrDevice;
+      controllers.right.position.set(x, window.headsetStartHeight + y + 0.24, z + 0.5);
+      controllers.right.quaternion.set(0, 0, 0, 1);
+    }, down.root);
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 1); });
+    await expect.poll(() => lampNow(page).then((state) => state.wax.touch), { timeout: 10_000 }).not.toBeNull();
+    expect(Math.abs((await lampNow(page)).wax.touch[1] - 0.24)).toBeLessThan(0.06);
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 0); });
+    await expect.poll(() => lampNow(page).then((state) => state.wax.touch), { timeout: 10_000 }).toBeNull();
+    await pressOnPanel(page, 'Dusk');
+    await expect.poll(() => lampNow(page).then((state) => state.duskOn), { timeout: 10_000 }).toBe(true);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await lampNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await lampNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
 });
 
 test.describe('a thing put down on a floor taken to be there', () => {

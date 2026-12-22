@@ -300,6 +300,28 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Waxglow, a glowing wax lamp** (2026-12-22; the user's words: "Let's
+  also make lava lamp"; their choices: on the table, about 40 cm tall, a
+  glass column with a dome on a brass foot, touching the wax, colours, a
+  heat control, dusk and music; the name Waxglow, for which a quick search
+  found no app, game or lamp; a shape and a name of its own because the
+  well-known lamp's shape is a registered trademark in the US;
+  `waxglow.html`, `quar-waxglow.js` (the drawing and the music),
+  `quar-waxglow-wax.js` (the rules, no Three.js)). The wax is a pool and
+  up to twelve blobs, 330 ml in all: warmed near the floor, cooled near
+  the top and hardly changed between (warmed and cooled alike all the
+  way, blobs came to rest half way up), drawn out of the pool, pushed
+  apart, melted together, parted and taken back. It is drawn for each
+  pixel of the glass: the line of sight bends as it enters and steps
+  through until it meets wax. The lighter drawing is fewer pixels (fewer
+  steps saved nothing: most lines of sight are done in under 24). A
+  finger or a headset's trigger held on the glass warms the wax there; a
+  dimmer and a switch; six pairs of colours (`quar-waxglow-colour`); a
+  dusk that darkens the camera's picture but for the lamp's surroundings;
+  its light added to the table; and music made as it plays, a voice for
+  each of the highest blobs by its height. Everything is compiled on the
+  start screen. Not tried on a phone or a headset, and the page says so.
+  Site tests: the describe block "Waxglow, a wax lamp".
 - **Slowpour, liquids on your table** (2026-12-22; the user's words:
   "Can we make some demo with liquids in AR?"; their choices: a pouring
   bar, dragged then tipped by one finger, real liquids as in a science

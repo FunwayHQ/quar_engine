@@ -1517,6 +1517,29 @@ about 60 by 40 cm free.
 On a Quest: does a trigger on a bottle choose it, and does holding the
 trigger on a glass pour until it is let go?
 
+### 50. Waxglow, a glowing wax lamp (either phone, then a Quest)
+
+New on 2026-12-22 and not yet tried on a phone: a glass lamp on a table,
+its wax worked out for each pixel of the glass. Checked in the made-up
+room, on the engine there, and on an emulated phone and headset.
+
+<https://engine.quar.pro/waxglow.html>
+
+- Does **Put the lamp here** stand it on the table without a pause, about
+  40 cm tall?
+- Is it smooth, from a step away and with the lamp filling the view
+  (under **More**, the frames a second)? Did the page choose the lighter
+  drawing by itself, and does the wax still look round in it?
+- Hold a finger on the glass: does the wax near it glow and come towards
+  it?
+- **Heat** down and up, **Lamp** off and on: does the wax settle, and
+  rise again within half a minute or so?
+- **Dusk**: does the room darken on the screen and the lamp light the
+  table round it? Do the six pairs of colours look good there?
+- Is the music pleasant, and does it follow the wax?
+
+On a Quest: does holding the trigger on the glass warm the wax there?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did
