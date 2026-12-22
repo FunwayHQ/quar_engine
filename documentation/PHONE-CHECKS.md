@@ -1489,6 +1489,9 @@ the koi? Is **Rain** on the panel?
 
 ### 49. Slowpour, liquids on your table (either phone, then a Quest)
 
+Seen working on a phone (2026-12-22: "work fine on a phone"; which phone,
+and the questions below one by one, not said). Not yet on a Quest.
+
 New on 2026-12-22 and not yet tried on a phone: three glasses and six
 bottles of real liquids on a table, poured with one finger. Checked in
 the made-up room, on the engine there, and on an emulated phone and
@@ -1519,6 +1522,9 @@ trigger on a glass pour until it is let go?
 
 ### 50. Waxglow, a glowing wax lamp (either phone, then a Quest)
 
+Seen working on a phone (2026-12-22: "work fine on a phone"; which phone,
+and the questions below one by one, not said). Not yet on a Quest.
+
 New on 2026-12-22 and not yet tried on a phone: a glass lamp on a table,
 its wax worked out for each pixel of the glass. Checked in the made-up
 room, on the engine there, and on an emulated phone and headset.
@@ -1539,6 +1545,29 @@ room, on the engine there, and on an emulated phone and headset.
 - Is the music pleasant, and does it follow the wax?
 
 On a Quest: does holding the trigger on the glass warm the wax there?
+
+### 51. Quickgleam, liquid metal over your table (either phone, then a Quest)
+
+New on 2026-12-22 and not yet tried on a phone: liquid metal floating over
+a dish, worked out for each pixel, reflecting the room. Checked in the
+made-up room, on the engine there, and on an emulated phone and headset.
+
+<https://engine.quar.pro/quickgleam.html>
+
+- Is it smooth, from a step away and filling the view (**More**, the
+  frames a second)? Did the page choose the lighter drawing by itself?
+- Turn about once after starting: does the metal pick up the colours and
+  the lights of your room, on the right side of it? (**More** says how
+  much of the room it has seen.)
+- Tap it, pull a strand out until it snaps, swipe across it, hold a
+  finger still on it: does each do what the hint says at the first try?
+- The shapes and the metals: which look best against your room?
+- **Music**, then **Microphone** (it asks first): does it move with the
+  beat, and with your voice? On an iPhone, **does the camera's picture go
+  on while the microphone is on**, and after it is switched off?
+
+On a Quest: does the metal look round, with both eyes, and can it be
+pulled apart with the trigger?
 
 ## When something goes wrong
 

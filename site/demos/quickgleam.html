@@ -1,0 +1,911 @@
+title: Quickgleam, liquid metal over your table
+lede: Liquid metal floats over a dark dish on your table and reflects your room. Tap it, drag a strand out until it snaps, slice it in two, or hold a finger still and it rises in spikes. It flows into shapes, and dances to music.
+description: Quickgleam floats liquid metal over your table in AR in the phone's browser: it reflects your room, can be poked, pulled and sliced, changes shape, and dances to music.
+note: Not yet tried on a phone. Uses the camera and the motion sensor, and the microphone only if you turn it on. The metal and its sounds are made on this device: nothing is downloaded for them.
+three: yes
+
+<style>
+    .start-metal {
+      display: block;
+      width: auto;
+      height: min(30vh, 230px);
+      margin: 0 auto;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .actions .row[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn {
+      min-height: 44px;
+      padding-inline: 14px;
+      touch-action: manipulation;
+    }
+
+    .actions .btn[aria-checked="true"] {
+      background: var(--violet, #7c5cff);
+      color: #fff;
+    }
+
+    .shapes {
+      display: flex;
+      justify-content: center;
+      gap: 0;
+      margin: 0;
+      padding: 0 4px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.85);
+    }
+
+    .shapes label {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-width: 54px;
+      height: 44px;
+      padding: 0 8px;
+      color: var(--frame);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .shapes input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .shapes span {
+      padding: 4px 6px;
+      border-bottom: 3px solid transparent;
+    }
+
+    .shapes input:checked + span {
+      border-color: var(--amber);
+    }
+
+    .shapes input:focus-visible + span {
+      outline: 3px solid #fff;
+      outline-offset: 1px;
+      border-radius: 6px;
+    }
+
+    .colours {
+      display: flex;
+      justify-content: center;
+      gap: 2px;
+      margin: 0;
+      padding: 0 6px;
+      border: 0;
+      border-radius: 24px;
+      background: rgba(19, 12, 34, 0.85);
+    }
+
+    .colours label {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      cursor: pointer;
+    }
+
+    .colours input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .colours span {
+      width: 30px;
+      height: 30px;
+      border: 2px solid rgba(238, 240, 255, 0.35);
+      border-radius: 50%;
+      background: var(--metal);
+    }
+
+    .colours input:checked + span {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px var(--amber);
+    }
+
+    .colours input:focus-visible + span {
+      outline: 3px solid #fff;
+      outline-offset: 3px;
+    }
+
+    @media (max-width: 420px) {
+      .wide {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+
+      .actions .row {
+        justify-content: flex-start;
+      }
+    }
+</style>
+
+<start>
+      <canvas class="start-metal" id="start-metal" width="460" height="560" role="img" aria-label="A shining ball of liquid metal floating over a dark dish, two drops beside it."></canvas>
+</start>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Metal</dt><dd id="whole">Not put down</dd></div>
+        <div><dt>Dancing to</dt><dd id="dance">Nothing</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not put down</dd></div>
+        <div><dt>Made of</dt><dd id="colour">Mercury</dd></div>
+        <div><dt>It reflects</dt><dd id="reflects">A made-up room so far</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Its sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">Sounds</button></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Tap the metal and rings run over it. Drag a strand out of it until it snaps: the piece falls, lies there a moment and climbs back. Swipe across it to slice it in two. Hold a finger still on it and it rises in spikes towards the finger, as a liquid full of iron does near a magnet.</p>
+      <p>It reflects what the camera has seen of your room, so turn the phone about once to show it more. What the camera has not seen, mostly the part behind you, is guessed. The pictures stay on this device.</p>
+      <p>With Microphone on, it dances to what the phone hears. The sound is measured here, and is not recorded or sent anywhere.</p>
+      <p data-backend="engine">The engine finds the table once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances, it is sized by how far away the table looks, then grows into its real size.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the dish here</button>
+      </div>
+      <div class="row" id="colour-row" hidden>
+        <fieldset class="colours" id="colours" aria-label="Metal"></fieldset>
+      </div>
+      <div class="row" id="shape-row" hidden>
+        <fieldset class="shapes" id="shapes" aria-label="Shape"></fieldset>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn" type="button" id="slice-btn">Slice</button>
+        <button class="btn" type="button" id="music-btn" role="switch" aria-checked="false">Music</button>
+        <button class="btn" type="button" id="mic-btn" role="switch" aria-checked="false">Mic<span class="wide">rophone</span></button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking,
+    } from './assets/quar-demo.js?v=0';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import {
+      MetalDrawing, MetalSounds, Metal, RoomMap, METALS, SHAPES, BALL, dishMark, drawMetal, metalWords, VIEW_DISTANCE,
+    } from './assets/quar-quickgleam.js?v=0';
+
+    /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
+    const ASSUMED_FLOOR = 1.2;
+    const PHONE_HEIGHT = 1.4;
+    const JUDGE_FROM_S = 0.6;
+    const JUDGE_TO_S = 3.6;
+    const SLOW_FRAME_MS = 45;
+    const DETAIL_KEY = 'quar-quickgleam-detail';
+    const COLOUR_KEY = 'quar-quickgleam-metal';
+    /** A look at the room for the reflections: this often while turning, and this often at rest. */
+    const LOOK_MS = 700;
+    const LOOK_STILL_MS = 5000;
+    const LOOK_TURN = 0.17;
+    const LOOK_WIDE = 128;
+
+    const params = new URLSearchParams(location.search);
+    const seed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : Date.now() % 2147483647;
+    const asked = params.get('detail');
+    const read = (key) => {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    const keep = (key, value) => {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Kept for this visit only.
+      }
+    };
+    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+    let colour = METALS.some((one) => one.id === read(COLOUR_KEY)) ? read(COLOUR_KEY) : METALS[0].id;
+
+    let THREE, session, camera, renderer, scene, gleam, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let fullPixels = 1;
+    const metal = new Metal({ seed });
+    const map = new RoomMap();
+    const sounds = new MetalSounds();
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let drawn = 0;
+    let since = performance.now();
+    let paused = false;
+    let judging = null;
+    let holding = null;          // the trigger holding the metal: { id, far }
+    let micWords = null;
+    const look = { at: -1e9, turn: null, canvas: null, failed: false };
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else setText('aim', 'Nothing level yet');
+      } else setText('aim', landing ? 'A wall' : 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function putDown() {
+      if (placed || !canPlace()) return false;
+      const { root } = gleam;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      light();
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      sounds.wake();
+      say('The metal floats over its dish.');
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(gleam.root);
+      gleam.root.position.copy(ground.position);
+      gleam.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      holding = null;
+      metal.letGo();
+      if (guesses) guesses.clear();
+      if (gleam) {
+        growth.stop(gleam.root);
+        session.release(gleam.root);
+        gleam.root.visible = false;
+      }
+      stopSound();
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    // ---------------------------------------------------------------- the metal
+
+    function setShape(id) {
+      metal.setShape(id);
+      const input = $('shapes').querySelector(`input[value="${id}"]`);
+      if (input) input.checked = true;
+      say(`It flows into a ${id}.`);
+    }
+
+    function setMetal(id) {
+      colour = id;
+      gleam.setMetal(id);
+      keep(COLOUR_KEY, id);
+      showWords();
+    }
+
+    /** Where a line of sight meets the metal, in the dish's axes, or null. */
+    function metalAlong(sight, margin) {
+      if (!placed || !sight) return null;
+      const { origin, direction } = gleam.local(sight);
+      return metal.along(origin, direction, margin);
+    }
+
+    /** Where a line of sight crosses the plane through a point, facing the eye. */
+    function acrossAt(sight, point) {
+      const { origin, direction } = gleam.local(sight);
+      camera.updateMatrixWorld();
+      const n = new THREE.Vector3(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(gleam.root.matrixWorld.clone().invert());
+      const o = new THREE.Vector3(...origin), d = new THREE.Vector3(...direction);
+      const under = d.dot(n);
+      if (Math.abs(under) < 1e-4) return point;
+      return o.addScaledVector(d, new THREE.Vector3(...point).sub(o).dot(n) / under).toArray();
+    }
+
+    /** Cut along a stroke: from one point to another on the plane through its middle. */
+    function sliceAlong(from, to) {
+      const at = new THREE.Vector3(...metal.core.at);
+      const eye = gleam.root.worldToLocal(new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld));
+      const a = new THREE.Vector3(...from), stroke = new THREE.Vector3(...to).sub(a);
+      const side = stroke.cross(at.clone().sub(eye));
+      if (side.lengthSq() < 1e-12) return false;
+      side.normalize();
+      let off = a.sub(at).dot(side);
+      if (off < 0) {
+        side.negate();
+        off = -off;
+      }
+      // The smaller part, as a ball cut that far from its middle would give.
+      const h = Math.min(1, off / (BALL * metal.size));
+      return metal.slice(side.toArray(), ((1 - h) ** 2 * (2 + h)) / 4);
+    }
+
+    function sliceIt() {
+      const right = new THREE.Vector3(1, 0, 0).transformDirection(camera.matrixWorld).transformDirection(gleam.root.matrixWorld.clone().invert());
+      say(metal.slice(right.toArray(), 0.5) ? 'Sliced in two. It flows back together.' : 'Too little is left in one piece to slice.');
+    }
+
+    function stopSound() {
+      sounds.stop();
+      micWords = null;
+      showSwitches();
+    }
+
+    function setMusic(on) {
+      micWords = null;
+      sounds.setMusic(on);
+      showSwitches();
+    }
+
+    async function setMicrophone(on) {
+      micWords = null;
+      if (!on) sounds.stopMicrophone();
+      else {
+        try {
+          await sounds.startMicrophone();
+          if (!placed) sounds.stopMicrophone();
+        } catch {
+          micWords = 'The microphone could not be used. Try Music instead.';
+          say(micWords);
+        }
+      }
+      showSwitches();
+    }
+
+    function showSwitches() {
+      $('music-btn').setAttribute('aria-checked', String(sounds.source === 'music'));
+      $('mic-btn').setAttribute('aria-checked', String(sounds.source === 'microphone'));
+    }
+
+    /**
+     * A look at what the camera sees, small, for the metal to reflect: the
+     * camera's own frame, or at a desk the made-up room as just drawn.
+     */
+    function lookAtTheRoom(now) {
+      if (look.failed) return;
+      camera.updateMatrixWorld();
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const turned = look.turn ? turn.angleTo(look.turn) > LOOK_TURN : true;
+      if (now - look.at < (turned ? LOOK_MS : LOOK_STILL_MS)) return;
+      let from;
+      if (session.backend === 'preview') {
+        const image = session.stage.querySelector('canvas.backdrop');
+        if (!image?.width) return;
+        const fy = (camera.projectionMatrix.elements[5] * image.height) / 2;
+        from = { image, width: image.width, height: image.height, fx: fy, fy, cx: image.width / 2, cy: image.height / 2, rotation: turn.toArray() };
+      } else from = session.cameraFrame();
+      if (!from) return;
+      const k = LOOK_WIDE / Math.max(from.width, from.height);
+      const width = Math.max(1, Math.round(from.width * k)), height = Math.max(1, Math.round(from.height * k));
+      look.canvas ||= document.createElement('canvas');
+      Object.assign(look.canvas, { width, height });
+      const g = look.canvas.getContext('2d', { willReadFrequently: true });
+      try {
+        if (from.image instanceof ImageData) {
+          look.whole ||= document.createElement('canvas');
+          Object.assign(look.whole, { width: from.image.width, height: from.image.height });
+          look.whole.getContext('2d').putImageData(from.image, 0, 0);
+          g.drawImage(look.whole, 0, 0, width, height);
+        } else g.drawImage(from.image, 0, 0, width, height);
+        map.add({ data: g.getImageData(0, 0, width, height).data, width, height, fx: from.fx * k, fy: from.fy * k, cx: from.cx * k, cy: from.cy * k, rotation: from.rotation });
+      } catch (err) {
+        look.failed = true;
+        console.warn('The room could not be read for the reflections:', err);
+        return;
+      }
+      look.at = now;
+      look.turn = turn;
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    const headset = () => session.can.worldSpace;
+
+    function playHint() {
+      if (micWords) return micWords;
+      if (metal.magnet) return 'It rises towards your finger. Move it about, or let go.';
+      if (metal.held?.share) return 'Pull further until it snaps, or let go.';
+      if (aimedByLooking(session)) return 'Look at the metal and pinch: quickly to poke it, held to pull it.';
+      if (headset()) return 'Point a controller at the metal: pull the trigger to poke it, hold it and move away to pull it.';
+      return 'Tap it, drag a strand out, swipe across to slice, or hold still.';
+    }
+
+    function showTheHint() {
+      coaching.options = placed ? { depth: false } : { surfaces: 'level', metres: true };
+      const place = aimedByLooking(session) ? 'Pinch to put the dish where the ring is.'
+        : headset() ? 'Pull a trigger to put the dish where the ring is.' : 'Put the dish where the ring is.';
+      showHint(coaching.update(), placed ? { aim: guesses.hint('dish') || playHint() } : {
+        aim: !hit ? (headset() ? 'Point a controller at a table.' : 'Point the camera at a table.')
+          : assumed ? 'Move the phone a step to the side to find what is under the ring.' : '',
+        otherwise: place,
+      });
+    }
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      for (const id of ['colour-row', 'shape-row', 'play-row']) $(id).hidden = !placed;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not put down';
+      if (guesses.waits(gleam.root)) return 'Guessed, until the table under it is found';
+      const real = `${Math.round(BALL * 200)} cm across`;
+      if (sizedBy === 'metres') return `Real size: ${real}`;
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: ${real}`;
+      return 'Guessed, by how far the table looks';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('detail', detail === 'lite' ? 'Lighter: drawn in fewer pixels' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      setText('whole', placed ? metalWords(metal.state()) : 'Not put down');
+      setText('dance', { music: 'Music', microphone: 'The room' }[sounds.source] || 'Nothing');
+      setText('colour', METALS.find((one) => one.id === colour).name);
+      setText('reflects', map.pictures ? `${Math.round(map.share * 100)}% of the room round it, the rest guessed` : 'A made-up room so far');
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    /** The metal is worked out for each pixel, so fewer pixels are what makes it lighter. (A headset's own view is its browser's.) */
+    function showPixels() {
+      if (renderer.xr.isPresenting) return;
+      renderer.setPixelRatio(detail === 'lite' ? 1 : fullPixels);
+    }
+
+    function setDetail(next, kept) {
+      if (next === detail) return;
+      detail = next;
+      showPixels();
+      if (kept) keep(DETAIL_KEY, detail);
+      showWords();
+    }
+
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+        if (session.tracking === 'tracking') lookAtTheRoom(now);
+      }
+      if (placed) {
+        judge(now);
+        paused = !session.located(gleam.root) || session.tracking === 'lost';
+        if (holding) {
+          const ray = session.pointers().find((one) => one.id === holding.id);
+          if (ray) metal.drag(alongRay(ray, holding.far));
+        }
+        metal.setSound(...sounds.update(delta));
+        if (!paused) metal.step(delta);
+        sounds.hear(metal.take());
+        gleam.update(paused ? 0 : delta, { camera, metal, height: renderer.domElement.height });
+      }
+      if (tracked) showTheHint();
+      if (now - since < 400) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- presses
+
+    function alongRay(ray, far) {
+      const { origin, direction } = gleam.local(ray);
+      return origin.map((v, i) => v + direction[i] * far);
+    }
+
+    function wirePresses() {
+      const { stage } = session;
+      let press = null;
+      const sightOf = (event) => {
+        const rect = stage.getBoundingClientRect();
+        return session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+      };
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running) return;
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY, held: null, cut: null };
+        if (!placed) return;
+        const sight = sightOf(event);
+        const at = metalAlong(sight);
+        if (at) {
+          press.held = at;
+          metal.grab(at);
+        } else if (event.pointerType !== 'mouse' || metalAlong(sight, 0.07)) press.cut = { from: null, last: null };
+        else return;
+        takeEvent(event);
+        sounds.wake();
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!press || event.pointerId !== press.id || !(press.held || press.cut)) return;
+        // Every place the browser merged: a quick finger can cross the metal between two frames.
+        const moves = event.getCoalescedEvents?.() || [];
+        for (const move of moves.length ? moves : [event]) {
+          const sight = sightOf(move);
+          if (press.held) metal.drag(acrossAt(sight, press.held));
+          else if (press.cut) {
+            const at = acrossAt(sight, metal.core.at);
+            const over = Boolean(metalAlong(sight, 0));
+            if (over && !press.cut.from) press.cut.from = press.cut.last || at;
+            if (!over && press.cut.from) {
+              if (sliceAlong(press.cut.from, at)) say('Sliced. It flows back together.');
+              press.cut = { from: null, last: null };
+            }
+            press.cut.last = at;
+          }
+        }
+      }, true);
+      const lift = (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (done.held) {
+          metal.letGo();
+          return;
+        }
+        if (event.type !== 'pointerup' || placed || !session.running) return;
+        if (!isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
+        if (session.backend === 'engine' || session.backend === 'preview') putDown();
+      };
+      stage.addEventListener('pointerup', lift, true);
+      stage.addEventListener('pointercancel', lift, true);
+    }
+
+    /** On a headset: a trigger pulled on the metal pokes it; held, it pulls it, as far off as it was met. */
+    const taker = {
+      meets(ray) {
+        const at = metalAlong(ray, 0.012);
+        return at ? new THREE.Vector3(...ray.origin).distanceTo(gleam.toWorld(at)) : null;
+      },
+      pressStart(ray) {
+        const at = metalAlong(ray, 0.012);
+        if (!at || holding) return false;
+        const { origin } = gleam.local(ray);
+        holding = { id: ray.id, far: Math.hypot(...at.map((v, i) => v - origin[i])) };
+        metal.grab(at);
+        return true;
+      },
+      pressEnd(id) {
+        if (holding?.id !== id) return;
+        holding = null;
+        metal.letGo();
+      },
+    };
+
+    const ready = prepareSession({ capture: true, cameraPicture: 'wanted', pictureSize: 256, far: 60, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      fullPixels = renderer.getPixelRatio();
+      showPixels();
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      gleam = new MetalDrawing(THREE, { colour, map });
+      scene.add(gleam.root);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      reticle = new THREE.Group();
+      solid = dishMark(THREE);
+      dashed = dishMark(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(() => {
+        map.forget();
+        look.at = -1e9;
+        forget();
+      });
+      session.onRescale(() => {
+        if (!placed || guesses.waits(gleam.root) || session.scaleFrom === 'scene') return;
+        growth.to(gleam.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) putDown();
+      });
+      session.takePresses(taker);
+      wirePresses();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        metal,
+        map,
+        sounds,
+        guesses,
+        get gleam() { return gleam; },
+        putDown,
+        takeUp,
+        setShape,
+        metalAlong,
+        sliceIt,
+        quickgleamNow: () => ({
+          placed,
+          ready: canPlace(),
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          sizedBy,
+          detail,
+          colour,
+          holds: placed && session.holds(gleam.root),
+          located: placed && session.located(gleam.root),
+          root: gleam.root.position.toArray(),
+          scale: gleam.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(gleam.root) ? 'waiting' : 'set',
+          paused,
+          drawn: gleam.state(),
+          metal: metal.state(),
+          source: sounds.source,
+        }),
+      }));
+
+      const warmUp = () => {
+        const shown = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          gleam.warmUp(renderer, scene, camera, metal);
+          reticle.visible = true;
+          solid.visible = true;
+          dashed.visible = true;
+          gleam.root.visible = false;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The metal could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = shown;
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      showWords();
+      return prepared;
+    });
+
+    drawMetal($('start-metal'));
+    const css = (c, k = 1) => `rgb(${c.map((v) => Math.round(Math.min(1, v * k) * 255)).join(' ')})`;
+    for (const one of METALS) {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'metal', value: one.id, checked: one.id === colour });
+      input.setAttribute('aria-label', one.name);
+      const dot = document.createElement('span');
+      dot.style.setProperty('--metal', one.film ? 'conic-gradient(from 30deg, #ff7ad0, #ffd86b, #6bffb8, #6bb8ff, #b06bff, #ff7ad0)'
+        : `linear-gradient(160deg, #fff 8%, ${css(one.tint)} 38%, ${css(one.tint, 0.35)} 62%, ${css(one.tint, 0.85)})`);
+      label.append(input, dot);
+      $('colours').append(label);
+      input.addEventListener('change', () => setMetal(one.id));
+    }
+    for (const one of SHAPES) {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'shape', value: one.id, checked: one.id === metal.shape });
+      const words = Object.assign(document.createElement('span'), { textContent: one.name });
+      label.append(input, words);
+      $('shapes').append(label);
+      input.addEventListener('change', () => setShape(one.id));
+    }
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+    $('place-btn').addEventListener('click', putDown);
+    $('slice-btn').addEventListener('click', sliceIt);
+    $('music-btn').addEventListener('click', () => setMusic(sounds.source !== 'music'));
+    $('mic-btn').addEventListener('click', () => setMicrophone(sounds.source !== 'microphone'));
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The metal is taken up. Put the dish where the ring is.');
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+</script>

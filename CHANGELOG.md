@@ -300,6 +300,22 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Quickgleam, liquid metal over your table** (2026-12-22; the user's
+  choices: floating over a dish on the table, touched with a finger on the
+  screen, shapes, a magnet, dancing to sound, five metals, and reflecting
+  their own room where possible; `quickgleam.html`, `quar-quickgleam.js`,
+  `quar-quickgleam-metal.js` (the rules, no Three.js)). The metal is drawn
+  for each pixel: a smooth union of its shape, its pieces and the strand
+  being pulled. What the camera sees is painted, small, into a map of the
+  directions round it, which the metal reflects; what has not been seen is
+  guessed. Tapped it rings, pulled it stretches and snaps, sliced it parts
+  and flows together, and a finger held still raises spikes. It dances to
+  music made as it plays, or to the microphone, which is measured and
+  never kept or sent. Everything is compiled on the start screen. Not
+  tried on a phone or a headset, and the page says so.
+- **Waxglow in a headset**: each eye now sees the wax from its own place;
+  both had seen it from one, which flattened it. Slowpour and Waxglow have
+  been seen working on a phone, and their pages no longer say otherwise.
 - **Waxglow, a glowing wax lamp** (2026-12-22; the user's words: "Let's
   also make lava lamp"; their choices: on the table, about 40 cm tall, a
   glass column with a dome on a brass foot, touching the wax, colours, a

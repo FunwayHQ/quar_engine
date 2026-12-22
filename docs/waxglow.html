@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Waxglow, a glowing wax lamp", "description": "Waxglow stands a wax lamp on your table in AR in the phone's browser: warm the wax with a finger, turn the heat, choose colours, let dusk fall, with music that follows it.", "url": "https://engine.quar.pro/waxglow.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=c3479fbee6">
+  <link rel="stylesheet" href="assets/quar.css?v=baaceffddf">
   <style>
     .start-lamp {
       display: block;
@@ -270,25 +270,25 @@
       <canvas class="start-lamp" id="start-lamp" width="380" height="560" role="img" aria-label="A glass lamp with a rounded top on a brass foot, orange wax drifting up through dark red liquid."></canvas>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The lamp and its music are made on this device: nothing is downloaded for them.</p>
+      <p class="start-note">Uses the camera and the motion sensor. The lamp and its music are made on this device: nothing is downloaded for them.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c3479fbee6" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=baaceffddf" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking,
-    } from './assets/quar-demo.js?v=c3479fbee6';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=c3479fbee6';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=c3479fbee6';
+    } from './assets/quar-demo.js?v=baaceffddf';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=baaceffddf';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=baaceffddf';
     import {
       WaxLamp, WaxMusic, Wax, COLOURS, LAMP, lampMark, drawLamp, waxWords, VIEW_DISTANCE,
-    } from './assets/quar-waxglow.js?v=c3479fbee6';
+    } from './assets/quar-waxglow.js?v=baaceffddf';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;

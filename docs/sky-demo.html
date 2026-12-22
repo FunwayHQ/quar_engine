@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Sky effects", "description": "Turn the real sky into a starry night with the Moon, snow, a storm or a rainbow, or fill it with balloons and lanterns, in the browser: QUAR's sky module on 8th Wall's sky model.", "url": "https://engine.quar.pro/sky-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=c3479fbee6">
+  <link rel="stylesheet" href="assets/quar.css?v=baaceffddf">
   <style>
     /* Which group: three choices in a row, one chosen, as the face and
        hands demos choose a look. Each is a radio button laid over its own
@@ -294,14 +294,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c3479fbee6" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=baaceffddf" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=c3479fbee6';
-    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=c3479fbee6';
+    } from './assets/quar-demo.js?v=baaceffddf';
+    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=baaceffddf';
 
     let prepared = null;
 

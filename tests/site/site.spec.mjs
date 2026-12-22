@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -11712,6 +11712,413 @@ test.describe('Waxglow, a wax lamp', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await lampNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+});
+
+test.describe('Quickgleam, liquid metal', () => {
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const gleamNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.quickgleamNow === 'function');
+    return page.evaluate(() => window.quarDemo.quickgleamNow());
+  };
+  const AT_THE_TABLE = [[0, -0.15, -0.75], [0, -0.75, -1.5]];
+
+  test('the rules in the page: a poke, the magnet, a strand let go, one pulled each way until it snaps, sliced twice; none lost, whole again, inside its box; every shape; the reflections painted the right way round', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const { Metal, RoomMap, SHAPES, HOME, ROOM, radiusOf, metalWords } = await import('./assets/quar-quickgleam-metal.js');
+      const run = (metal, seconds) => {
+        const told = [];
+        let off = 0, out = 0;
+        for (let i = 0; i < seconds * 60; i += 1) {
+          metal.step(1 / 60);
+          told.push(...metal.take().map((event) => event.type));
+          off = Math.max(off, Math.abs(metal.share - 1));
+          for (const { at, share } of metal.pieces) out = Math.max(out, Math.abs(at[0]) + radiusOf(share) - ROOM.half, Math.abs(at[2]) + radiusOf(share) - ROOM.half, at[1] + radiusOf(share) - ROOM.top, -at[1]);
+        }
+        return { told, off, out, pieces: metal.pieces.length, words: metalWords(metal.state()) };
+      };
+      const from = [0.05, 0.235, 0.06];
+      const poked = new Metal();
+      const met = poked.along([0, HOME[1], 0.8], [0, 0, -1]);
+      poked.grab(met);
+      const poke = [poked.letGo(), run(poked, 3)];
+      const drawnTo = new Metal();
+      drawnTo.grab(from);
+      const still = run(drawnTo, 1);
+      const pull = drawnTo.pull;
+      drawnTo.letGo();
+      const magnet = [still, pull, run(drawnTo, 2), drawnTo.pull];
+      const drag = (metal, to, frames = 30) => {
+        metal.grab(from);
+        for (let i = 1; i <= frames; i += 1) {
+          metal.drag(from.map((v, k) => v + (to[k] - v) * Math.min(1, i / 20)));
+          metal.step(1 / 60);
+        }
+      };
+      // One that waited first, then moved away: a pull after all.
+      const waited = new Metal();
+      waited.grab(from);
+      run(waited, 1);
+      const late = [];
+      for (let i = 1; i <= 40; i += 1) {
+        waited.drag(from.map((v, k) => v + ([0.19, 0.3, 0.02][k] - v) * Math.min(1, i / 20)));
+        waited.step(1 / 60);
+        late.push(...waited.take().map((event) => event.type));
+      }
+      const short = new Metal();
+      drag(short, [0.12, 0.26, 0.07]);
+      const strand = short.held.share;
+      short.letGo();
+      const back = run(short, 5);
+      const snaps = [[0.19, 0.3, 0.02], [0.02, 0.42, 0.1], [-0.15, 0.1, 0.15]].map((to) => {
+        const metal = new Metal();
+        drag(metal, to);
+        return [metal.held === null, run(metal, 9)];
+      });
+      const cut = new Metal();
+      cut.slice([1, 0, 0]);
+      cut.step(0.2);
+      cut.slice([0, 1, 0]);
+      const least = cut.core.share;
+      const sliced = [least, cut.slice([0, 0, 1]), run(cut, 9), cut.core.share];
+      const shapes = SHAPES.map(({ id }) => {
+        const metal = new Metal();
+        metal.setShape(id);
+        run(metal, 2);
+        return [id, metal.morph, metal.distance([HOME[0] + 0.19, HOME[1], 0]) > 0.02, Boolean(metal.along([0.075, HOME[1], 0.8], [0, 0, -1], 0.02)) || id === 'cube' || id === 'star'];
+      });
+      // A picture red to the left, green to the right, blue above: painted where the camera looked.
+      const map = new RoomMap();
+      const data = new Uint8Array(64 * 48 * 4);
+      for (let y = 0; y < 48; y += 1) for (let x = 0; x < 64; x += 1) data.set([x < 32 ? 255 : 0, x < 32 ? 0 : 255, y < 24 ? 255 : 0, 255], (y * 64 + x) * 4);
+      const picture = { data, width: 64, height: 48, fx: 45, fy: 45, cx: 32, cy: 24 };
+      const before = map.changed;
+      map.add({ ...picture, rotation: [0, 0, 0, 1] });
+      const at = (...way) => Array.from(map.data.slice(map.cellOf(...way) * 4, map.cellOf(...way) * 4 + 3));
+      const ahead = [at(-0.2, 0.2, -0.96), at(0.2, -0.2, -0.96)];
+      // Turned a quarter to the left, it looks along -X, and its left is +Z.
+      map.add({ ...picture, rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] });
+      const left = [at(-0.96, 0.2, 0.2), at(-0.96, -0.2, -0.2)];
+      const share = map.share;
+      map.forget();
+      return { poke, magnet, late, strand, back, snaps, sliced, shapes, ahead, left, share, forgot: map.share, changed: map.changed > before };
+    });
+    const whole = (one) => {
+      expect(one.off).toBeLessThan(1e-9);
+      expect(one.out).toBeLessThan(0.002);
+      expect([one.pieces, one.words]).toEqual([0, 'Whole']);
+    };
+    expect(result.poke[0]).toBe('poke');
+    expect(result.poke[1].told).toEqual(['poke']);
+    whole(result.poke[1]);
+    expect(result.magnet[0].told).toEqual(['magnet']);
+    expect(result.magnet[0].words).toBe('Reaching for your finger');
+    expect(result.magnet[1]).toBeGreaterThan(0.8);
+    expect(result.magnet[3]).toBeLessThan(0.05);
+    whole(result.magnet[2]);
+    expect(result.late).toContain('snap');
+    expect(result.strand).toBeGreaterThan(0.01);
+    expect(result.back.told).toEqual(['join']);
+    whole(result.back);
+    for (const [let1, after] of result.snaps) {
+      expect(let1).toBe(true);
+      expect(after.told).toEqual(['snap', 'land', 'climb', 'join']);
+      whole(after);
+    }
+    expect(result.sliced[0]).toBeCloseTo(0.25, 6);
+    expect(result.sliced[1]).toBe(false);
+    whole(result.sliced[2]);
+    expect(result.sliced[3]).toBeCloseTo(1, 9);
+    for (const [id, morph, clear, there] of result.shapes) expect([id, morph, clear, there]).toEqual([id, 1, true, true]);
+    expect(result.ahead).toEqual([[255, 0, 255], [0, 255, 0]]);
+    expect(result.left).toEqual([[255, 0, 255], [0, 255, 0]]);
+    expect(result.share).toBeGreaterThan(0.08);
+    expect([result.forgot, result.changed]).toEqual([0, true]);
+  });
+
+  test('in the made-up room: over the table at its real size; tapped, pulled until it snaps, swiped across, held; shapes and metals; music and the microphone; the room read for its reflections; held while walking; nothing compiled after the start; moved, the metal kept', async ({ page, context, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/quickgleam.html?tracking=preview&seed=3&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    expect((await gleamNow(page)).ring).toBeNull();
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the dish where the ring is.');
+    await page.click('#place-btn');
+    const down = await gleamNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy, down.guess]).toEqual([true, true, true, 1, 'metres', null]);
+    expect(Math.abs(down.root[1] + 0.75)).toBeLessThan(0.01);
+    const { root } = down;
+    await setPreviewView(page, [root[0], root[1] + 0.33, root[2] + 0.7], [root[0], root[1] + 0.2, root[2]]);
+    await expect.poll(async () => (await gleamNow(page)).drawn.pictures, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+    // What it reflects ahead is the colour of the made-up room's wall, not black.
+    const wall = await page.evaluate(() => {
+      const { map } = window.quarDemo;
+      return [map.seen[map.cellOf(0, 0.02, -1)], ...map.data.slice(map.cellOf(0, 0.02, -1) * 4, map.cellOf(0, 0.02, -1) * 4 + 3)];
+    });
+    expect(wall[0]).toBe(1);
+    for (const v of wall.slice(1)) expect(v).toBeGreaterThan(60);
+    const onPage = (local) => page.evaluate((at) => {
+      const { gleam, camera, session } = window.quarDemo;
+      const seen = gleam.toWorld(at).project(camera);
+      const rect = session.stage.getBoundingClientRect();
+      return [rect.left + ((seen.x + 1) / 2) * rect.width, rect.top + ((1 - seen.y) / 2) * rect.height];
+    }, local);
+    const whole = () => expect.poll(async () => {
+      const { metal } = await gleamNow(page);
+      return metal.pieces.length === 0 && !metal.held && metal.ripples === 0;
+    }, { timeout: 40_000 }).toBe(true);
+    const [x, y] = await onPage([0, 0.235, 0]);
+    await page.mouse.click(x, y);
+    await expect.poll(async () => (await gleamNow(page)).metal.ripples).toBeGreaterThan(0);
+    await page.screenshot({ path: testInfo.outputPath('quickgleam-poked.png') });
+    await whole();
+
+    // Pulled out to the side until it snaps.
+    await page.evaluate(() => {
+      const { metal } = window.quarDemo;
+      const tell = metal.tell.bind(metal);
+      window.toldByTheMetal = [];
+      metal.tell = (type, more) => {
+        window.toldByTheMetal.push(type);
+        tell(type, more);
+      };
+    });
+    const [farX, farY] = await onPage([0.19, 0.31, 0]);
+    await page.mouse.move(x + 20, y);
+    await page.mouse.down();
+    await page.mouse.move(farX, farY, { steps: 12 });
+    // Noted as it happens: drawn slowly, the piece may be home again before the mouse has done moving.
+    await expect.poll(() => page.evaluate(() => window.toldByTheMetal.includes('snap')), { timeout: 20_000 }).toBe(true);
+    await page.mouse.up();
+    await whole();
+    expect((await gleamNow(page)).metal.share).toBeCloseTo(1, 9);
+
+    // Swiped across, from beside it to its other side.
+    const [leftX] = await onPage([-0.115, 0.235, 0]);
+    const [rightX] = await onPage([0.115, 0.235, 0]);
+    await page.mouse.move(leftX, y);
+    await page.mouse.down();
+    await page.mouse.move(rightX, y, { steps: 16 });
+    await page.mouse.up();
+    await expect(page.locator('#said')).toHaveText('Sliced. It flows back together.');
+    await whole();
+
+    // Held still.
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect.poll(async () => (await gleamNow(page)).metal.pull, { timeout: 20_000 }).toBeGreaterThan(0.6);
+    await expect(page.locator('#hint')).toHaveText('It rises towards your finger. Move it about, or let go.');
+    await page.screenshot({ path: testInfo.outputPath('quickgleam-spikes.png') });
+    await page.mouse.up();
+    await expect.poll(async () => (await gleamNow(page)).metal.magnet).toBeNull();
+
+    await page.locator('#shapes input[value="knot"]').check({ force: true });
+    await expect.poll(async () => (await gleamNow(page)).metal.morph, { timeout: 30_000 }).toBe(1);
+    expect((await gleamNow(page)).metal.shape).toBe('knot');
+    await page.locator('#colours input[value="gold"]').check({ force: true });
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: testInfo.outputPath('quickgleam-knot.png') });
+    await page.click('#slice-btn');
+    expect((await gleamNow(page)).metal.pieces.length).toBe(1);
+
+    // Music moves it; the microphone (Chromium's own made-up one) takes its place; refused, it says so.
+    await page.click('#music-btn');
+    await expect(page.locator('#music-btn')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => Math.max(...(await gleamNow(page)).metal.sound), { timeout: 30_000 }).toBeGreaterThan(0.2);
+    await context.grantPermissions(['camera', 'microphone'], { origin: baseURL });
+    await page.click('#mic-btn');
+    await expect.poll(async () => (await gleamNow(page)).source, { timeout: 10_000 }).toBe('microphone');
+    await expect(page.locator('#music-btn')).toHaveAttribute('aria-checked', 'false');
+    await page.click('#mic-btn');
+    await expect.poll(async () => (await gleamNow(page)).source).toBeNull();
+    await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('No', 'NotAllowedError'); }; });
+    await page.click('#mic-btn');
+    await expect(page.locator('#hint')).toHaveText('The microphone could not be used. Try Music instead.');
+
+    await setPreviewView(page, [root[0] - 0.8, -0.1, root[2] + 0.7], root);
+    await page.waitForTimeout(600);
+    expect(apart((await gleamNow(page)).root, root)).toBeLessThan(1e-6);
+    await page.click('.readout-more');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Full');
+    await page.click('.readout-more');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('#move-btn');
+    expect((await gleamNow(page)).placed).toBe(false);
+    await page.reload();
+    expect((await gleamNow(page)).colour).toBe('gold');
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing and placed', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/quickgleam.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, input') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions input')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`quickgleam-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_TABLE);
+    };
+    await checkAll('placing', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('placed', ['slice-btn', 'music-btn', 'mic-btn', 'move-btn']);
+    // Over 3.6 s after putting it down the page has judged its frames: on the
+    // processor here it may have chosen the lighter drawing, and kept that.
+    await page.waitForTimeout(4000);
+    const chosen = (await gleamNow(page)).detail;
+    console.log(`quickgleam: the page chose to draw in ${chosen} detail`);
+    if (chosen === 'lite') expect(await page.evaluate(() => window.localStorage.getItem('quar-quickgleam-detail'))).toBe('lite');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: stood on level ground the engine has found, at its real size by the phone\'s height', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/quickgleam.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => gleamNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect.poll(() => gleamNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1 && state.located), { timeout: 60_000 }).toBe(true);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.gleam.root.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#move-btn');
+    expect((await gleamNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: stood at its real size, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/quickgleam.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const down = await gleamNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(down.root[1] + 1.55)).toBeLessThan(0.02);
+    await press(page, 'slice-btn');
+    expect((await gleamNow(page)).metal.pieces.length).toBe(1);
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('quickgleam-webxr.png') });
+    const walked = await gleamNow(page);
+    expect(apart(walked.root, down.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await gleamNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the dish put down with the trigger, the metal poked and pulled with it, a shape from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/quickgleam.html?seed=3');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => gleamNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const down = await gleamNow(page);
+    expect([down.holds, down.scale, down.sizedBy]).toEqual([true, 1, 'metres']);
+    await expect(page.locator('#hint')).toHaveText('Point a controller at the metal: pull the trigger to poke it, hold it and move away to pull it.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // From in front of it, level, at its middle.
+    await page.evaluate(([x, y, z]) => {
+      const { controllers } = window.xrDevice;
+      controllers.right.position.set(x, window.headsetStartHeight + y + 0.235, z + 0.5);
+      controllers.right.quaternion.set(0, 0, 0, 1);
+    }, down.root);
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 1); });
+    await expect.poll(() => gleamNow(page).then((state) => state.metal.magnet), { timeout: 10_000 }).not.toBeNull();
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 0); });
+    await expect.poll(() => gleamNow(page).then((state) => state.metal.magnet), { timeout: 10_000 }).toBeNull();
+    // Held, and the controller moved straight up: a strand, then a piece.
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 1); });
+    await expect.poll(() => gleamNow(page).then((state) => Boolean(state.metal.held)), { timeout: 10_000 }).toBe(true);
+    await page.evaluate(() => { window.xrDevice.controllers.right.position.y += 0.2; });
+    await expect.poll(() => gleamNow(page).then((state) => state.metal.pieces.length), { timeout: 10_000 }).toBe(1);
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 0); });
+    await pressOnPanel(page, 'Ring');
+    await expect.poll(() => gleamNow(page).then((state) => state.metal.shape), { timeout: 10_000 }).toBe('ring');
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await gleamNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await gleamNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

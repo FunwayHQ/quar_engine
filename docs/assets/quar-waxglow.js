@@ -4,16 +4,17 @@
  * made as it plays. The rules are in quar-waxglow-wax.js. The page hands
  * over Three.js.
  */
-import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=c3479fbee6';
+import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=baaceffddf';
 
-export * from './quar-waxglow-wax.js?v=c3479fbee6';
+export * from './quar-waxglow-wax.js?v=baaceffddf';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const linear = (c) => c.map((v) => v ** 2.2);
 
-const PLAIN = /* glsl */ `varying vec3 vLocal; varying vec3 vN; varying vec3 vV;
-  void main() { vLocal = position; vec4 at = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-at.xyz); gl_Position = projectionMatrix * at; }`;
+// The eye comes from Three.js's own cameraPosition, so that a headset's two eyes each see it from their own place.
+const PLAIN = /* glsl */ `varying vec3 vLocal; varying vec3 vN; varying vec3 vV; varying vec3 vEye;
+  void main() { vLocal = position; vEye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz; vec4 at = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-at.xyz); gl_Position = projectionMatrix * at; }`;
 
 /**
  * The liquid and the wax in it, worked out for each pixel of the glass: the
@@ -22,8 +23,8 @@ const PLAIN = /* glsl */ `varying vec3 vLocal; varying vec3 vN; varying vec3 vV;
  */
 const WAX_FRAGMENT = /* glsl */ `
   precision highp float;
-  varying vec3 vLocal; varying vec3 vN;
-  uniform vec3 uEye; uniform vec4 uBlobs[${MOST_BLOBS}]; uniform vec2 uMore[${MOST_BLOBS}]; uniform int uCount;
+  varying vec3 vLocal; varying vec3 vN; varying vec3 vEye;
+  uniform vec4 uBlobs[${MOST_BLOBS}]; uniform vec2 uMore[${MOST_BLOBS}]; uniform int uCount;
   uniform float uPool; uniform float uCoil; uniform float uTime; uniform vec3 uWax; uniform vec3 uLiquid; uniform vec4 uTouch; uniform mat3 uTurn;
   const float R = ${LAMP.radius.toFixed(4)}; const float FLOOR = ${LAMP.floor.toFixed(4)}; const float DOME = ${LAMP.dome.toFixed(4)}; const float TOP = ${LAMP.top.toFixed(4)};
   float join(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
@@ -58,7 +59,7 @@ const WAX_FRAGMENT = /* glsl */ `
   }
   void main() {
     vec3 n = normalize(vLocal.y > DOME ? vLocal - vec3(0.0, DOME, 0.0) : vec3(vLocal.x, 0.0, vLocal.z));
-    vec3 e = normalize(vLocal - uEye);
+    vec3 e = normalize(vLocal - vEye);
     float facing = clamp(-dot(n, e), 0.0, 1.0);
     // A little less than the liquid really bends it, so that the wax is not all swept to the edges.
     vec3 way = refract(e, n, 0.80);
@@ -187,7 +188,7 @@ export class WaxLamp {
       points.push(new THREE.Vector2(Math.max(0, Math.cos(a) * LAMP.radius), LAMP.dome + Math.sin(a) * LAMP.radius));
     }
     this.uniforms = {
-      uEye: { value: this.eye }, uBlobs: { value: Array.from({ length: MOST_BLOBS }, () => new THREE.Vector4()) }, uMore: { value: Array.from({ length: MOST_BLOBS }, () => new THREE.Vector2(1, 0)) },
+      uBlobs: { value: Array.from({ length: MOST_BLOBS }, () => new THREE.Vector4()) }, uMore: { value: Array.from({ length: MOST_BLOBS }, () => new THREE.Vector2(1, 0)) },
       uCount: { value: 0 }, uPool: { value: LAMP.floor }, uCoil: { value: 0 }, uTime: { value: 0 }, uWax: { value: new THREE.Vector3() }, uLiquid: { value: new THREE.Vector3() },
       uTouch: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix3() },
     };
