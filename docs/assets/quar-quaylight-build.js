@@ -6,7 +6,7 @@
  *
  * The plan's axes and metres. The base plate's bottom is at y = 0.
  */
-import { BASILICA, BRIDGES, CITY, SQUARES, TOWER, corners, deckAt, groundAt, reachOf, seeded } from './quar-quaylight-plan.js?v=3c93c4252b';
+import { BASILICA, BRIDGES, CITY, SQUARES, TOWER, corners, deckAt, groundAt, reachOf, seeded } from './quar-quaylight-plan.js?v=338eaa1a1f';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));

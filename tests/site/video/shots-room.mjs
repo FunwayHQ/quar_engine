@@ -19,7 +19,9 @@
  * Hoverlea's (fly-place, fly-sticks, fly-flip, fly-wall, fly-cut), and
  * Mogsworth's (cat-in, cat-stroke, cat-cup, cat-feather, cat-bowl,
  * cat-floor) and Quaylight's (quay-place, quay-life, quay-flood,
- * quay-bridge, quay-ship, quay-helm, quay-night) (all of them if none is named). With --stills, a
+ * quay-bridge, quay-ship, quay-helm, quay-night) and the Red Mill's
+ * (mill-place, mill-slide, mill-open, mill-floors, mill-tap, mill-evening,
+ * mill-real) (all of them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import fs from 'node:fs';
@@ -2804,6 +2806,180 @@ const QUAY_SHOTS = {
   },
 };
 Object.assign(SHOTS, QUAY_SHOTS);
+
+// --------------------------------------------- Moara Roșie, the Red Mill
+
+/** A place of the mill's own metres in the made-up room: it stands on the table at one to forty, its front to the phone. */
+const MILL_FOOT = [0, -0.75, -1.55];
+const millAt = (x, y, z) => [MILL_FOOT[0] + x / 40, MILL_FOOT[1] + y / 40, MILL_FOOT[2] + z / 40];
+/** A view from one place of the mill's to another, eased: `eyes` and `looks` are pairs. */
+const roundMill = (eyes, looks, seconds, shape = easeInOut) => (t) => {
+  const s = shape(Math.max(0, Math.min(1, t / seconds)));
+  return aim(millAt(...lerp3(eyes[0], eyes[1], s)), millAt(...lerp3(looks[0], looks[1], s)));
+};
+
+/**
+ * The Red Mill in the made-up room at full detail, in English, put down on
+ * the table unless `place` is false: `years` (0 today, 1 is 1902), `open`
+ * its front already opened. `shows` are the page's own controls left on the
+ * view.
+ */
+async function openMill(browser, { place = true, years = 1, hours = 0, open = false, shows = [], query = '' } = {}) {
+  const { context, page } = await openRoom(browser, 'moara-rosie.html', `&lang=en&detail=full${query}`);
+  if (shows.length) await page.addStyleTag({ content: shows.map((id) => `#${id}, #${id} * { visibility: visible !important; }`).join(' ') });
+  const table = aim([0, -0.05, -0.62], MILL_FOOT);
+  await runFrames(page, 24, () => setView(page, table));
+  if (place) {
+    await until(page, () => !document.getElementById('place-btn').disabled, { what: 'the table under the outline' });
+    await press(page, 'place-btn');
+    await page.evaluate(([years, hours, open]) => { const q = window.quarDemo; q.setYears(years); q.setHours(hours); if (open) q.look(true); }, [years, hours, open]);
+    await runFrames(page, open ? 90 : 6);
+  }
+  return { context, page };
+}
+
+/** A fingertip drawn on one of the page's sliders, which goes where it goes. */
+async function slider(page, id, share, down) {
+  await page.evaluate(([id, share, down]) => {
+    let mark = document.getElementById('slide-touch');
+    if (!mark) {
+      mark = document.createElement('i');
+      mark.id = 'slide-touch';
+      mark.style.cssText = 'position: fixed; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, 0.34); border: 2px solid rgba(255, 255, 255, 0.8); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; z-index: 1000;';
+      document.body.append(mark);
+    }
+    const input = document.getElementById(id);
+    if (down) { input.value = String(share); input.dispatchEvent(new Event('input', { bubbles: true })); }
+    const box = input.getBoundingClientRect();
+    const thumb = 16;
+    mark.hidden = !down;
+    mark.style.left = `${box.left + thumb / 2 + share * (box.width - thumb)}px`;
+    mark.style.top = `${box.top + box.height / 2}px`;
+  }, [id, share, down]);
+}
+
+/** A slider drawn from `a` to `b` between two times, frame by frame. */
+function sliding(page, id, from, to, a, b) {
+  const actions = [];
+  const first = Math.round(from * FPS);
+  const last = Math.round(to * FPS);
+  for (let i = first; i <= last; i += 1) actions.push({ at: i / FPS, run: () => slider(page, id, lerp(a, b, easeInOut((i - first) / (last - first))), true) });
+  actions.push({ at: (last + 6) / FPS, run: () => slider(page, id, b, false) });
+  return actions;
+}
+
+const MILL_NOTE = { page: 'moara-rosie.html?tracking=preview&lang=en&detail=full' };
+
+const MILL_SHOTS = {
+  /** The outline on the table; the mill as it stands today put down on the third beat, and the view coming down to its walls. */
+  async 'mill-place'(browser, stills) {
+    const { context, page } = await openMill(browser, { place: false });
+    const view = (t) => {
+      const s = easeInOut((t - 0.9) / 3.4);
+      return aim(lerp3([0.02, 0.0, -0.6], millAt(9, 9, 27), s), lerp3(MILL_FOOT, millAt(0.5, 8.6, 0), s));
+    };
+    await runFrames(page, 8, () => setView(page, view(0)));
+    await until(page, () => !document.getElementById('place-btn').disabled, { what: 'the table under the outline' });
+    await film(page, {
+      name: 'mill-place', seconds: 4.5, view,
+      actions: [{ at: 1.0, run: async () => { await press(page, 'place-btn'); await page.evaluate(() => window.quarDemo.setYears(0)); } }],
+      stills: stills && [0.5, 1.4, 2.6, 4.2],
+      note: MILL_NOTE,
+    });
+    await context.close();
+  },
+
+  /** A thumb on the page's own slider, from today back to 1902 (the foot of the phone's picture). */
+  async 'mill-slide'(browser, stills) {
+    const { context, page } = await openMill(browser, { years: 0, shows: ['year-row'] });
+    const view = roundMill([[-6, 11, 40], [2, 10.4, 37]], [[-2.2, 9.6, 0], [-2, 9.4, 0]], 4.5, (t) => t);
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'mill-slide', seconds: 4.5, view,
+      actions: sliding(page, 'year', 0.4, 3.3, 0, 1),
+      stills: stills && [0.2, 1.3, 1.9, 2.6, 4.2],
+      note: MILL_NOTE,
+    });
+    await context.close();
+  },
+
+  /** The front asked to open at 1.6 s: it goes from left to right two seconds in, and the engine behind it is running. */
+  async 'mill-open'(browser, stills) {
+    const { context, page } = await openMill(browser);
+    const view = (t) => (t < 2 ? roundMill([[1.5, 8.6, 32], [1.2, 8.6, 30.5]], [[0.6, 8.2, 0], [0.6, 8.2, 0]], 2, (x) => x)(t)
+      : roundMill([[1.2, 8.6, 30.5], [0.8, 8.2, 24]], [[0.6, 8.2, 0], [0.6, 7.6, 0]], 2.5)(t - 2));
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'mill-open', seconds: 4.5, view,
+      actions: [{ at: 1.6, run: () => page.evaluate(() => window.quarDemo.look(true)) }],
+      stills: stills && [0.2, 1.9, 2.1, 2.3, 2.6, 4.2],
+      note: MILL_NOTE,
+    });
+    await context.close();
+  },
+
+  /** From the steam engine and its flywheel up past the stones, the bins and the reels, all turning. */
+  async 'mill-floors'(browser, stills) {
+    const { context, page } = await openMill(browser, { open: true });
+    const view = (t) => (t < 1.5 ? roundMill([[4.6, 3.0, 11.6], [3.6, 3.0, 11.4]], [[1.6, 1.6, 2], [1.0, 1.7, 2]], 1.5, (x) => x)(t)
+      : roundMill([[3.6, 3.0, 11.4], [0.6, 14.2, 13.5]], [[1.0, 1.7, 2], [0.2, 12.2, 1]], 2.9)(t - 1.5));
+    await runFrames(page, 20, () => setView(page, view(0)));
+    await film(page, {
+      name: 'mill-floors', seconds: 4.5, view,
+      stills: stills && [0.1, 1.3, 2.4, 3.2, 4.3],
+      note: MILL_NOTE,
+    });
+    await context.close();
+  },
+
+  /** The tower tapped with a finger, and its card. */
+  async 'mill-tap'(browser, stills) {
+    const { context, page } = await openMill(browser, { shows: ['card'] });
+    const view = roundMill([[4, 11.4, 32], [3, 11.4, 31]], [[-0.6, 9.6, 0], [-0.6, 9.5, 0]], 2.5, (t) => t);
+    await runFrames(page, 20, () => setView(page, view(0)));
+    await setView(page, view(0.4));
+    const at = await page.evaluate((point) => { const { session } = window.quarDemo; const seen = session.seenAt(point); const stage = document.getElementById('stage').getBoundingClientRect(); return [stage.left + seen[0] * stage.width, stage.top + seen[1] * stage.height]; }, millAt(0.9, 12.4, 6.1));
+    await film(page, {
+      name: 'mill-tap', seconds: 2.5, view,
+      actions: gesture(page, 0.4, 0.55, () => [at]),
+      stills: stills && [0.1, 0.45, 0.9, 2.2],
+      note: MILL_NOTE,
+    });
+    console.log(`  mill-tap: its card says ${await page.evaluate(() => document.getElementById('card-title').textContent)}`);
+    await context.close();
+  },
+
+  /** A thumb on the hour's slider: the sun goes down over it, and the lamps are lit behind its windows. */
+  async 'mill-evening'(browser, stills) {
+    const { context, page } = await openMill(browser, { shows: ['hour-row'] });
+    const view = roundMill([[13, 9.5, 33], [3, 8.6, 31]], [[-1.0, 9.6, 0], [-1.4, 9.3, 0]], 4.5);
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'mill-evening', seconds: 4.5, view,
+      actions: sliding(page, 'hour', 0.3, 2.9, 0, 1),
+      stills: stills && [0.1, 1.2, 1.9, 2.6, 4.2],
+      note: MILL_NOTE,
+    });
+    await context.close();
+  },
+
+  /** At its own place and its real size, from 32 m before its front: its lines first, as they are laid over the real walls, then the mill of 1902 in them. */
+  async 'mill-real'(browser, stills) {
+    const { context, page } = await openMill(browser, { place: false, query: '&where=site&at=47.034668,28.838471,232.7' });
+    await until(page, () => window.quarDemo.millNow().mode === 'lining' && window.quarDemo.millNow().place, { what: 'the mill by the map' });
+    const root = await page.evaluate(() => window.quarDemo.millNow().root);
+    const view = (t) => { const s = t / 2.5; return aim([0.5 - 0.7 * s, 0, 0.6 - 0.2 * s], [root[0] - 2.4, root[1] + 13.4, root[2]]); };
+    await runFrames(page, 20, () => setView(page, view(0)));
+    await film(page, {
+      name: 'mill-real', seconds: 2.5, view,
+      actions: [{ at: 0.75, run: () => page.evaluate(() => { const q = window.quarDemo; q.standThere(); q.setYears(1); }) }],
+      stills: stills && [0.1, 0.9, 2.4],
+      note: { page: 'moara-rosie.html?tracking=preview&lang=en&detail=full&where=site&at=47.034668,28.838471,232.7' },
+    });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, MILL_SHOTS);
 
 // -------------------------------------------------------------------- main
 

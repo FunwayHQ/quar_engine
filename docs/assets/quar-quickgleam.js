@@ -4,9 +4,9 @@
  * and the music (or the microphone) it dances to. The rules are in
  * quar-quickgleam-metal.js. The page hands over Three.js.
  */
-import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=3c93c4252b';
+import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=338eaa1a1f';
 
-export * from './quar-quickgleam-metal.js?v=3c93c4252b';
+export * from './quar-quickgleam-metal.js?v=338eaa1a1f';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));

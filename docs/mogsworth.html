@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Mogsworth, a cat in your room", "description": "Mogsworth is a lifelike cat in AR in the phone's browser: he lives in your room, eats, naps, climbs your real furniture, uses his tray, and lets you stroke him with your own hand.", "url": "https://engine.quar.pro/mogsworth.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3c93c4252b">
+  <link rel="stylesheet" href="assets/quar.css?v=338eaa1a1f">
   <style>
     /* While he is made and the hand model comes: his paw prints, one after
        another, beside how far it has got. */
@@ -332,20 +332,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3c93c4252b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=338eaa1a1f" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, Growth, handsOptions, DemoError, waitsFor,
-    } from './assets/quar-demo.js?v=3c93c4252b';
-    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=3c93c4252b';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=3c93c4252b';
-    import { maker } from './assets/quar-mogsworth-coats.js?v=3c93c4252b';
-    import { Moves } from './assets/quar-mogsworth-pose.js?v=3c93c4252b';
-    import { Life, BOWL, TRAY, TOPS, insideOf } from './assets/quar-mogsworth-life.js?v=3c93c4252b';
-    import { CatSet, CatSounds, COATS, SHELLS } from './assets/quar-mogsworth.js?v=3c93c4252b';
+    } from './assets/quar-demo.js?v=338eaa1a1f';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=338eaa1a1f';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=338eaa1a1f';
+    import { maker } from './assets/quar-mogsworth-coats.js?v=338eaa1a1f';
+    import { Moves } from './assets/quar-mogsworth-pose.js?v=338eaa1a1f';
+    import { Life, BOWL, TRAY, TOPS, insideOf } from './assets/quar-mogsworth-life.js?v=338eaa1a1f';
+    import { CatSet, CatSounds, COATS, SHELLS } from './assets/quar-mogsworth.js?v=338eaa1a1f';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
@@ -965,7 +965,7 @@
     ]).then(async ([made, prepared]) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       try {
-        handsModule = await import('./assets/quar-hands.js?v=3c93c4252b');
+        handsModule = await import('./assets/quar-hands.js?v=338eaa1a1f');
       } catch (err) {
         throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
       }

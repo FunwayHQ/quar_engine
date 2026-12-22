@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Bees in your wall", "description": "A wild honeybee colony inside your own wall, in AR in the phone's browser: open a hole, see the queen, workers and drones on their comb, tap one for a close-up, and find the queen.", "url": "https://engine.quar.pro/bee-hive.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3c93c4252b">
+  <link rel="stylesheet" href="assets/quar.css?v=338eaa1a1f">
   <style>
     /* The three kinds of bee on the start screen, at their true sizes against each other. */
     .start-bees {
@@ -326,18 +326,18 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3c93c4252b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=338eaa1a1f" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       wallAxes, Growth, waitsFor,
-    } from './assets/quar-demo.js?v=3c93c4252b';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=3c93c4252b';
+    } from './assets/quar-demo.js?v=338eaa1a1f';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=338eaa1a1f';
     import {
       BeeHive, BeeSounds, Colony, QueenRecords, CASTES, holeMark, drawThree, doingWords, cellWords, secondsWords,
-    } from './assets/quar-bees.js?v=3c93c4252b';
+    } from './assets/quar-bees.js?v=338eaa1a1f';
 
     /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
     const PHONE_HEIGHT = 1.4;

@@ -1,8 +1,8 @@
 /** The Red Mill drawn: its materials, weather on its walls, old glass with dim rooms behind it. Handed the page's Three.js. */
-import { buildMill, makeSoups, shaper, MILL } from './quar-mill-build.js?v=3c93c4252b';
-import { buildInside, CUT, FLOORS } from './quar-mill-inside.js?v=3c93c4252b';
-import { paintSkins, skinBrushes } from './quar-mill-skins.js?v=3c93c4252b';
-import { MARKS } from './quar-mill-place.js?v=3c93c4252b';
+import { buildMill, makeSoups, shaper, MILL } from './quar-mill-build.js?v=338eaa1a1f';
+import { buildInside, CUT, FLOORS } from './quar-mill-inside.js?v=338eaa1a1f';
+import { paintSkins, skinBrushes } from './quar-mill-skins.js?v=338eaa1a1f';
+import { MARKS } from './quar-mill-place.js?v=338eaa1a1f';
 
 /** No more corners than this in one mesh: some AMD chips draw larger buffers wrongly (the heart, 2026-12-14). */
 const PIECE_MOST = 16384;
@@ -195,7 +195,7 @@ export class MillShow {
     const { THREE, root, world } = this; this.sun = new THREE.DirectionalLight(0xffffff, 3.4); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.target.position.set(-2.5, 7, 0); this.sky = new THREE.HemisphereLight(0xcfe0ff, 0x6b6052, 0.5); root.add(this.sun, this.sun.target, this.sky);
     const flat = (w, d) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2); this.floor = new THREE.Mesh(flat(74, 66), new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false })); this.floor.position.set(-2.5, 0.012, 0); this.floor.receiveShadow = true; this.floor.renderOrder = -3;
     this.under = new THREE.Mesh(flat(30, 20), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 vAt; void main() { vec2 p = vAt - vec2(2.6, 0.0); vec2 a = abs(p) - vec2(8.0, 5.7); vec2 b = abs(p - vec2(-10.7, 0.32)) - vec2(2.6, 5.0); float d = min(length(max(a, 0.0)), length(max(b, 0.0))); gl_FragColor = vec4(0.0, 0.0, 0.0, (0.34 * exp(-d * 0.9) + 0.34 * exp(-d * 4.0)) * smoothstep(3.6, 1.6, d)); }' })); this.under.position.set(-2.6, 0.006, 0); this.under.renderOrder = -4; root.add(this.floor, this.under);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.veil = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { uDark: { value: 0 } }, vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { gl_FragColor = vec4(0.004, 0.006, 0.02, uDark * (0.50 + 0.24 * smoothstep(0.35, 1.5, length(vAt)))); }' })); this.veil.frustumCulled = false; this.veil.renderOrder = -1000; this.veil.visible = false; world.add(this.veil); this.makeSky();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); /* Drawn among what is solid, and first of all: over the camera's picture, never over the mill. */ this.veil = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false, uniforms: { uDark: { value: 0 } }, vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { gl_FragColor = vec4(0.012, 0.024, 0.075, uDark * (0.50 + 0.24 * smoothstep(0.35, 1.5, length(vAt)))); }' })); this.veil.frustumCulled = false; this.veil.renderOrder = -1000; this.veil.visible = false; world.add(this.veil); this.makeSky();
   }
 
   /** What the panes and the iron reflect: blue above, haze and roofs at the horizon, a street below. */
@@ -250,12 +250,12 @@ export class MillShow {
   /** The sun: its bearing from north and its height, in degrees; the evening comes on as it sinks. */
   setSun(azimuth, height) {
     const a = ((azimuth - MILL.front) * Math.PI) / 180; const h = (Math.max(height, 2.5) * Math.PI) / 180; const d = 50; const to = this.sun.target.position; this.sun.position.set(to.x + Math.sin(a) * -1 * Math.cos(h) * d, to.y + Math.sin(h) * d, to.z + Math.cos(a) * Math.cos(h) * d); this.sunAt = { azimuth, height };
-    const low = smooth(14, 1, height); const gone = smooth(1.5, -6, height); this.dusk = smooth(5, -5, height); this.sun.color.setRGB(1, 1 - 0.36 * low, 1 - 0.7 * low); this.sun.intensity = 3.4 * (1 - 0.45 * low) * (1 - gone); this.daylight = 1 - smooth(6, -8, height); this.sky.intensity = 0.3 + 0.36 * this.daylight; this.sky.color.setRGB(0.55 + 0.26 * this.daylight, 0.66 + 0.22 * this.daylight, 1);
+    const low = smooth(14, 1, height); const gone = smooth(1.5, -6, height); this.dusk = smooth(5, -5, height); this.sun.color.setRGB(1, 1 - 0.36 * low, 1 - 0.7 * low); this.sun.intensity = 3.4 * (1 - 0.45 * low) * (1 - gone); this.daylight = 1 - smooth(6, -8, height); /* (A sky just after sunset still lights the walls, blue.) */ this.sky.intensity = 0.62 + 0.04 * this.daylight; this.sky.color.setRGB(0.4 + 0.41 * this.daylight, 0.55 + 0.33 * this.daylight, 1);
     const lamps = this.dusk; this.then.lamps.value = lamps; this.then.day.value = this.daylight; this.inside.glow.value = lamps; this.inside.day.value = this.daylight; this.inside.materials.lamp.emissiveIntensity = 0.35 + 3.4 * lamps; this.veil.material.uniforms.uDark.value = this.dusk; this.floor.material.opacity = 0.42 * (1 - gone); this.dirty = true;
   }
 
   /** How strongly the sky lights things: for the scene's `environmentIntensity`. */
-  get skylight() { return 0.10 + 0.72 * this.daylight; }
+  get skylight() { return 0.14 + 0.68 * this.daylight; }
 
   /** The card a line of sight opens, in the page's world: `{ id, point, at }` (`at` in the mill's own metres) or null. */
   spotAlong(origin, direction) {
@@ -279,8 +279,8 @@ export class MillShow {
 
   /** Everything as it is now. `outlined`: only the lines, for laying it over the real one. */
   update(delta, camera, { outlined = false } = {}) {
-    if (this.running) this.clock += Math.min(delta, 0.1); const { edges, root: m } = this; m.updateWorldMatrix(true, false); const x = this.edgeX(); const V = this.THREE.Vector3; const [n, at] = [this.n ??= new V(), this.a ??= new V()]; const plane = (p, normal, point) => p.setFromNormalAndCoplanarPoint(n.set(...normal), at.set(...point)).applyMatrix4(m.matrixWorld);
-    plane(edges.then, [-1, 0, 0], [x, 0, 0]); plane(edges.now, [1, 0, 0], [x, 0, 0]); plane(edges.front, [0, 0, -1], [0, 0, 7.7 + (CUT - 7.7) * smooth(0, 1, this.open)]);
+    if (this.running) this.clock += Math.min(delta, 0.1); const { edges, root: m } = this; m.updateWorldMatrix(true, false); const x = this.edgeX(); const V = this.THREE.Vector3; const [n, at] = [this.n ??= new V(), this.a ??= new V()]; const plane = (p, normal, point) => p.setFromNormalAndCoplanarPoint(n.set(...normal).normalize(), at.set(...point)).applyMatrix4(m.matrixWorld);
+    plane(edges.then, [-1, 0, 0], [x, 0, 0]); plane(edges.now, [1, 0, 0], [x, 0, 0]); /* The front goes from left to right: a cut at a slant that moves along it, and lies flat at its end. */ const o = this.open; const slant = 0.12 * (1 - smooth(0.55, 1, o)); if (o > 0) plane(edges.front, [slant, 0, -1], [-26.5 + 35 * (1 - (1 - Math.min(1, o / 0.85)) ** 1.5), 0, CUT]); else plane(edges.front, [0, 0, -1], [0, 0, 99]);
     this.then.root.visible = !outlined && this.share > 0.001; this.now.root.visible = !outlined && !this.real && this.share < 0.999; this.inside.root.visible = !outlined && this.open > 0.001 && this.share > 0.001; this.edgeLine.visible = !outlined && this.share > 0.001 && this.share < 0.999; this.edgeLine.position.x = x; this.outline.visible = outlined; this.floor.visible = this.under.visible = !outlined && !this.real; this.veil.visible = m.visible && !outlined && this.dusk > 0.004;
     this.then.update(camera); const turning = this.inside.root.visible && this.running; if (this.inside.root.visible) { this.inside.turn(this.clock); this.inside.update(); this.inside.edge.value = x; this.inside.halo.material.uniforms.uWide.value = this.renderer.getDrawingBufferSize(this.pixels ??= new this.THREE.Vector2()).y / 2; }
     if (this.pin.visible) { const eye = this.e ??= new V(); m.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld)); const far = eye.distanceTo(this.pin.position); this.pin.scale.setScalar(0.024 * far * (1 + 0.1 * Math.sin(this.clock * 3.2))); this.pin.lookAt(this.at2 ??= new V().setFromMatrixPosition(camera.matrixWorld)); this.at2.setFromMatrixPosition(camera.matrixWorld); this.pin.lookAt(this.at2); }

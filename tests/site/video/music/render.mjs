@@ -27,7 +27,7 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s), Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it) or Quaylight's (quaylight.js, 30 s).
+// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s), Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it), Quaylight's (quaylight.js, 30 s) or the Red Mill's (moara.js, 30 s).
 const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
 const THEMES = {
   quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
@@ -41,6 +41,7 @@ const THEMES = {
   hoverlea: { file: 'hoverlea.js', label: 'hoverlea-theme', title: 'Hoverlea theme', versions: [30], cues: 'hoverlea-cues.json', report: 'hoverlea-report' },
   mogsworth: { file: 'mogsworth.js', label: 'mogsworth-theme', title: 'Mogsworth theme', versions: [30], cues: 'mogsworth-cues.json', report: 'mogsworth-report', voice: true },
   quaylight: { file: 'quaylight.js', label: 'quaylight-theme', title: 'Quaylight theme', versions: [30], cues: 'quaylight-cues.json', report: 'quaylight-report' },
+  moara: { file: 'moara.js', label: 'moara-theme', title: 'Red Mill theme', versions: [30], cues: 'moara-cues.json', report: 'moara-report' },
 };
 if (!THEMES[THEME]) throw new Error(`no theme called ${THEME}`);
 const theme = THEMES[THEME];

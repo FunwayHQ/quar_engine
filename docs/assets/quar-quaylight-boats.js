@@ -4,7 +4,7 @@
  * `extra` is `[kind, a, b, c]` for the paint: 1 a window that is lit at night,
  * 2 cloth that moves in the wind, 3 varnished wood, 0 paint as it is.
  */
-import { Soup, light } from './quar-quaylight-build.js?v=3c93c4252b';
+import { Soup, light } from './quar-quaylight-build.js?v=338eaa1a1f';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));

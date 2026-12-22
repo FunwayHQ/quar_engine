@@ -717,6 +717,52 @@ export const CUTS = {
   },
 
   /**
+   * The Red Mill's own video (2026-12-22; made as Quaylight's was: upright,
+   * 30 s, a theme of its own, and the card ending on the demo's own address).
+   * Its music is a hora with the mill's engine in it (music/moara.js,
+   * `music/render.mjs --theme moara`), 120 beats a minute: a bar is 2 s. The
+   * mill is put down at 1 s, slid back to 1902 from 4.4 to 7.3 s, its front
+   * opens on 10 s, where the band comes in, its tower is tapped at 16.4 s, and
+   * it stands at its real size at 22.75 s; the end card is on 24 s. Every one
+   * of those is at a time of its own in its shot, so nothing is read back.
+   */
+  moara: {
+    name: 'moara',
+    file: 'moara-rosie',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'moara-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'mill-place', in: 0 }], tag: ROOM, what: 'The outline on the table, the ruin of today put down at 1 s, and down to its walls' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'mill-slide', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: "A thumb on the page's slider, from today back to 1902 (the foot of the phone's picture)" },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'mill-open', in: 0 }], tag: ROOM, what: 'The front opens on the downbeat at 10 s' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'mill-floors', in: 0 }], tag: ROOM, what: 'From the steam engine up past the stones, the bins and the reels, all turning' },
+      { start: 16, end: 18, layout: 'full', clips: [{ clip: 'mill-tap', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: "The tower tapped, and its card (the foot of the phone's picture)" },
+      { start: 18, end: 22, layout: 'full', clips: [{ clip: 'mill-evening', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: 'A thumb on the hour: the sun goes, the lamps are lit' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'mill-real', in: 0 }], wordsAt: 'top', tag: ROOM, what: 'Its lines at its real size, 32 m off, and the mill standing in them at 22.75 s' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Moara Roșie, Chișinău: a ruin today.' },
+      { start: 4, end: 8, text: 'Slide back to 1902.' },
+      { start: 8, end: 12, text: 'Open its front.' },
+      { start: 12, end: 16, text: 'Steam turns every floor.' },
+      { start: 16, end: 18, text: 'Tap it for its story.' },
+      { start: 18, end: 22, text: 'Let evening come.' },
+      { start: 22, end: 24, text: 'In Chișinău, lay it over the real one.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'The Red Mill, in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/moara-rosie.html' },
+        { kind: 'plugin', text: 'In Romanian, Russian and English. No app.' },
+      ],
+    },
+  },
+
+  /**
    * Mogsworth's own video (2026-12-22; made as Hoverlea's was: upright, 30 s,
    * a theme of its own, the cat first and QUAR last, and the card ending on
    * the demo's own address). Its music is Mogsworth's theme
@@ -791,6 +837,7 @@ GEOMETRY.brookboard = GEOMETRY.vertical;
 GEOMETRY.hoverlea = GEOMETRY.vertical;
 GEOMETRY.mogsworth = GEOMETRY.vertical;
 GEOMETRY.quaylight = GEOMETRY.vertical;
+GEOMETRY.moara = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

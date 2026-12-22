@@ -384,7 +384,12 @@ All notable changes to QUAR Engine are documented in this file.
   (the user: "We better put a language switch here"). Its stone, brick and lime wash are painted by the graphics chip
   while the start screen shows, and every program is compiled there at once.
   Not tried on a phone, nor at the mill (`documentation/PHONE-CHECKS.md`,
-  check 57).
+  check 57). Since it was first published the same day, the evening dims the
+  room and not the mill, whose lit windows it had halved, and the front opens
+  from left to right as soon as it is asked, where nothing was seen for almost
+  a second. Its marketing video (30 s, upright) is made by
+  `tests/site/video/make-moara.sh`, with a hora of its own in which the mill's
+  engine keeps the time.
 - **Quaylight, a canal city** (2026-12-22; in the user's words "a small Venice
   like city, built on water channels with this high end water like in koi
   pond", with "fancy high end moving bridges like in Saint Petersburg" and

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Quaylight", "description": "Quaylight, a miniature canal city on your table in AR in the phone's browser: raise its bridges, take the helm of its boats, turn day into night and let the high water in.", "url": "https://engine.quar.pro/quaylight.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3c93c4252b">
+  <link rel="stylesheet" href="assets/quar.css?v=338eaa1a1f">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -374,19 +374,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3c93c4252b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=338eaa1a1f" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords,
-    } from './assets/quar-demo.js?v=3c93c4252b';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=3c93c4252b';
-    import { QuayCity, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-quaylight.js?v=3c93c4252b';
-    import { City, Ledger, clockWords } from './assets/quar-quaylight-life.js?v=3c93c4252b';
-    import { CITY, SQUARES, makePlan } from './assets/quar-quaylight-plan.js?v=3c93c4252b';
-    import { CitySounds } from './assets/quar-quaylight-sounds.js?v=3c93c4252b';
+    } from './assets/quar-demo.js?v=338eaa1a1f';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=338eaa1a1f';
+    import { QuayCity, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-quaylight.js?v=338eaa1a1f';
+    import { City, Ledger, clockWords } from './assets/quar-quaylight-life.js?v=338eaa1a1f';
+    import { CITY, SQUARES, makePlan } from './assets/quar-quaylight-plan.js?v=338eaa1a1f';
+    import { CitySounds } from './assets/quar-quaylight-sounds.js?v=338eaa1a1f';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;

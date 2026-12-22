@@ -13277,11 +13277,16 @@ test.describe('Moara Roșie, the Red Mill', () => {
   /** A point of the mill (its own metres) on the page. */
   const onPage = (page, at) => page.evaluate((at) => { const { show, camera, session } = window.quarDemo; const seen = show.toWorld(at).project(camera); const box = session.stage.getBoundingClientRect(); return { x: box.left + ((seen.x + 1) / 2) * box.width, y: box.top + ((1 - seen.y) / 2) * box.height }; }, at);
 
-  /** The colour a few pixels wide where a point of the mill is seen: [red, green, blue]. */
-  const colourAt = async (page, at) => {
-    const { x, y } = await onPage(page, at);
-    const picture = (await page.screenshot({ clip: { x: Math.round(x) - 5, y: Math.round(y) - 5, width: 10, height: 10 } })).toString('base64');
-    return page.evaluate(async (data) => { const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()); const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d'); ctx.drawImage(bitmap, 0, 0); const { data: d } = ctx.getImageData(0, 0, bitmap.width, bitmap.height); const sum = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k += 1) sum[k] += d[i + k] / (d.length / 4); return sum; }, picture);
+  /** The colours ten pixels wide where points of the mill are seen, [red, green, blue] each, out of one picture of the page (kept as `name`). */
+  const coloursAt = async (page, testInfo, name, points) => {
+    const seen = await page.evaluate((points) => { const { show, camera, session } = window.quarDemo; const box = session.stage.getBoundingClientRect(); return points.map((at) => { const p = show.toWorld(at).project(camera); return [box.left + ((p.x + 1) / 2) * box.width, box.top + ((1 - p.y) / 2) * box.height]; }); }, points);
+    const picture = (await page.screenshot({ path: testInfo.outputPath(name) })).toString('base64');
+    return page.evaluate(async ([data, seen]) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      return seen.map(([x, y]) => { const { data: d } = ctx.getImageData(Math.round(x) - 5, Math.round(y) - 5, 10, 10); const sum = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k += 1) sum[k] += d[i + k] / (d.length / 4); return sum; });
+    }, [picture, seen]);
   };
 
   test('the rules in the page: the shapes whole and in pieces small enough for every graphics chip, laid over the real one by three points, moved as it is seen, the sun of its day, and every word in three languages', async ({ page }) => {
@@ -13355,8 +13360,8 @@ test.describe('Moara Roșie, the Red Mill', () => {
     expect(found.shared).toEqual(['Фото', 'Oprește 0:07', null, null]);
   });
 
-  test('in the made-up room: on the table at one to forty with nothing compiled, today slid back to 1902 by itself, the edge moved; a wall and a machine clicked for their cards; the front opened and closed; into the evening; held while walking; three languages; moved and sized', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(300_000);
+  test('in the made-up room: on the table at one to forty with nothing compiled, today slid back to 1902 by itself, the edge moved; a wall and a machine clicked for their cards; the front opened and closed; into the evening; held while walking', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(420_000);
     const { problems, requests } = watch(page);
     await ready(page, '/moara-rosie.html?tracking=preview&lang=en&detail=lite');
     const painted = await page.evaluate(() => { const canvas = document.getElementById('start-mill'); const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let n = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 200) n += 1; return n / (canvas.width * canvas.height); });
@@ -13395,12 +13400,10 @@ test.describe('Moara Roșie, the Red Mill', () => {
     await slide(page, 'year', 0.5);
     await expect.poll(async () => { const { drawn } = await millNow(page); return [drawn.then, drawn.now]; }).toEqual([true, true]);
     await expect(page.locator('#year')).toHaveAttribute('aria-valuetext', '50% of it as in 1902');
-    await page.screenshot({ path: testInfo.outputPath('mill-half.png') });
     // Painted: its brick red, its stone light, also where the graphics were lost and came back while it was made.
-    const brick = await colourAt(page, [-5.55, 9.75, 5.86]);
+    const [brick, stone] = await coloursAt(page, testInfo, 'mill-half.png', [[-5.55, 9.75, 5.86], [-6.9, 2.7, 5.86]]);
     expect(brick[0]).toBeGreaterThan(70);
     expect(brick[0]).toBeGreaterThan(1.3 * brick[2]);
-    const stone = await colourAt(page, [-6.9, 2.7, 5.86]);
     expect(Math.min(...stone)).toBeGreaterThan(80);
     // A click on the ruin's side of the edge, then on the older one's.
     const press = async (at) => { const { x, y } = await onPage(page, at); await page.mouse.click(x, y); };
@@ -13433,15 +13436,36 @@ test.describe('Moara Roșie, the Red Mill', () => {
     await slide(page, 'hour', 1);
     await expect.poll(async () => { const { drawn } = await millNow(page); return [drawn.dusk, drawn.veil]; }).toEqual([1, true]);
     await page.screenshot({ path: testInfo.outputPath('mill-evening.png') });
-    await slide(page, 'hour', 0);
     await page.click('#look-btn');
     await expect.poll(async () => (await millNow(page)).drawn.inside, { timeout: 60_000 }).toBe(false);
+    // The dusk lies over the room and not over the mill: the brightest of six lamps behind its windows.
+    const lit = Math.max(...(await coloursAt(page, testInfo, 'mill-lamps.png', [[3.3, 12.2, 5.7], [5.8, 12.2, 5.7], [3.3, 8.6, 5.7], [5.8, 8.6, 5.7], [-3.4, 12.2, 5.7], [-3.4, 8.6, 5.7]])).map(([red]) => red));
+    // (159 with the dusk behind the mill, 82 with it drawn over it, as it was at first.)
+    expect(lit).toBeGreaterThan(120);
+    await slide(page, 'hour', 0);
     // Held where it stands while one walks round it; nothing compiled since the start screen.
     await setPreviewView(page, [stood.root[0] + 0.7, -0.3, stood.root[2] + 0.6], stood.root);
     await page.waitForTimeout(400);
     now = await millNow(page);
     expect(apart(now.root, stood.root)).toBeLessThan(1e-6);
     expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: made larger with the wheel, and as large when it is moved; its three languages from the bar, with the mouse and the keyboard, kept for the next visit; under More', async ({ page, baseURL }) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await ready(page, '/moara-rosie.html?tracking=preview&lang=en&detail=lite');
+    await start(page);
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    let now = await millNow(page);
+    expect([now.placed, now.scale]).toEqual([true, 0.025]);
+    const { root } = now;
+    await setPreviewView(page, [root[0] + 0.7, -0.3, root[2] + 0.6], root);
+    await page.waitForTimeout(400);
     // Larger with the wheel, as fingers would pinch it; kept when it is moved.
     const over = await onPage(page, [0, 8, 5.9]);
     await page.mouse.move(over.x, over.y);
