@@ -1607,10 +1607,10 @@ moved by holding it?
 
 ### 53. Hoverlea, a flying school (either phone, then a Quest)
 
-New on 2026-12-22 and not yet tried on a phone: model helicopters and
-quadcopters flown with two sticks. Checked in the made-up room, on the
-engine there, and on an emulated phone and headset; flown there by a pilot
-of its own, never by a person.
+Seen working on the iPhone (2026-12-22: "works fine on iPhone although the
+sensitivity is too much"). Its sticks are gentler since: a thumb goes twice
+as far, and everyone begins with a new setting, Gentle. Not yet tried: the
+gentler sticks, Android, a real transmitter and a headset.
 
 <https://engine.quar.pro/hoverlea.html>
 
@@ -1618,8 +1618,9 @@ of its own, never by a person.
   what the sticks do? Then your turn: can you take off, hold it and land?
 - Do both thumbs work at once, and can you still see the aircraft over them
   while you hold the phone?
-- Is it too twitchy or too slow? (**Set up**, how sharply it answers.) Try
-  some help, then none.
+- **The gentler sticks**: is it still too twitchy, or now too slow? Which of
+  the climb, the lean and the turn? (**Set up**, **Stick sensitivity**:
+  Gentle, Soft, Normal, Quick.) Try some help, then none.
 - If you fly real ones: does it feel right? What is wrong first: the
   climb, the turn, the drift, or how it stops?
 - Does the pad stay where you put it while you look up at the aircraft?

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Skidway", "description": "Skidway, a toy kart race on your floor in AR in the phone's browser: drive a closed toy kart with two sticks like a remote-control car, race three rivals, drift, boost and use pick-ups.", "url": "https://engine.quar.pro/kart-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ede5907494">
+  <link rel="stylesheet" href="assets/quar.css?v=34cb26f575">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -395,16 +395,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ede5907494" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=34cb26f575" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=ede5907494';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ede5907494';
-    import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=ede5907494';
+    } from './assets/quar-demo.js?v=34cb26f575';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=34cb26f575';
+    import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=34cb26f575';
 
     /** On the engine, where no level ground has been found under the outline: the floor is taken to be this far below the start. */
     const ASSUMED_FLOOR = 1.2;

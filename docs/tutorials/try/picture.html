@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A frame on a picture</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=ede5907494" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=34cb26f575" } }
   </script>
   <style>
     html, body {
@@ -62,7 +62,7 @@
     import {
       ARSession, Coaching, PictureWay, TargetAnchor,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=ede5907494';
+    } from '../../assets/quar-sdk.js?v=34cb26f575';
 
     const $ = (id) => document.getElementById(id);
 
@@ -76,9 +76,9 @@
     let loading = null;
     function loadEngine() {
       loading ??= (async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=ede5907494');
+        const engine = await import('../../pkg/quar_engine.js?v=34cb26f575');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=ede5907494',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=34cb26f575',
         });
         return engine;
       })();
@@ -189,7 +189,7 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: loadEngine,
-      engineWorker: '../../assets/quar-engine-worker.js?v=ede5907494',
+      engineWorker: '../../assets/quar-engine-worker.js?v=34cb26f575',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       cameraPicture: 'needed',

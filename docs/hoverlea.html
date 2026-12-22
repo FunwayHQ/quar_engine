@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hoverlea, a flying school for RC helicopters and quadcopters", "description": "Hoverlea is an RC flight trainer in AR in the phone's browser: fly model helicopters and quadcopters at real size in your own space, with real stick modes, eight lessons and wind.", "url": "https://engine.quar.pro/hoverlea.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ede5907494">
+  <link rel="stylesheet" href="assets/quar.css?v=34cb26f575">
   <style>
     .start-hangar {
       display: flex;
@@ -509,7 +509,7 @@
         <h2 id="setup-title">Set up</h2>
         <fieldset><legend>Aircraft</legend><div class="choices" data-choice="craft"></div><p class="words" id="craft-words"></p></fieldset>
         <fieldset><legend>Help</legend><div class="choices" data-choice="help"></div><p class="words" id="help-words"></p></fieldset>
-        <fieldset><legend>How sharply it answers</legend><div class="choices" data-choice="feel"></div></fieldset>
+        <fieldset><legend>Stick sensitivity</legend><div class="choices" data-choice="feel"></div><p class="words" id="feel-words"></p></fieldset>
         <fieldset><legend>Wind</legend><div class="choices" data-choice="wind"></div><p class="words" id="wind-words"></p></fieldset>
         <fieldset><legend>Stick mode</legend><div class="choices" data-choice="mode"></div><p class="words" id="mode-words"></p></fieldset>
         <div class="switches">
@@ -537,26 +537,26 @@
       </div>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The aircraft, how they fly and how they sound are worked out on this device: nothing is downloaded for them.</p>
+      <p class="start-note">Seen working on an iPhone. Uses the camera and the motion sensor. The aircraft, how they fly and how they sound are worked out on this device: nothing is downloaded for them.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ede5907494" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=34cb26f575" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=ede5907494';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=ede5907494';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ede5907494';
+    } from './assets/quar-demo.js?v=34cb26f575';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=34cb26f575';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=34cb26f575';
     import {
       CRAFT, CRAFT_ORDER, Craft, FEELS, HELPS, HELP_ORDER, HoverleaSounds, HoverleaView, LESSONS, Lesson, MODES, Pilot, Progress, WHY, WINDS,
       drawCraft, lessonWords, padMark, sticksIn,
-    } from './assets/quar-hoverlea.js?v=ede5907494';
+    } from './assets/quar-hoverlea.js?v=34cb26f575';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;
@@ -586,7 +586,7 @@
         // Kept for this visit only.
       }
     };
-    const setup = { craft: 'whoop', help: 'full', feel: 'soft', wind: 'calm', mode: '2', damage: true, battery: true, failures: false };
+    const setup = { craft: 'whoop', help: 'full', feel: 'gentle', wind: 'calm', mode: '2', damage: true, battery: true, failures: false };
     const CHOICES = {
       craft: CRAFT_ORDER.map((id) => [id, CRAFT[id].short]),
       help: HELP_ORDER.map((id) => [id, HELPS[id].short]),
@@ -598,6 +598,8 @@
       const kept = JSON.parse(read(SETUP_KEY) || '{}');
       for (const [name, options] of Object.entries(CHOICES)) if (options.some(([id]) => id === kept?.[name])) setup[name] = kept[name];
       for (const name of ['damage', 'battery', 'failures']) if (typeof kept?.[name] === 'boolean') setup[name] = kept[name];
+      // Soft was where everyone began, before there was gentle: kept from then, it was not chosen.
+      if (kept?.feel === 'soft' && kept.version !== 2) setup.feel = 'gentle';
     } catch {
       // As made.
     }
@@ -940,12 +942,16 @@
     /** With the most help the throttle springs back to its middle; else it stays where it is left. */
     const springs = () => setup.help === 'full';
 
+    /** How far a thumb goes for the whole of a stick, in the page's pixels (about 12 mm on a phone). */
+    const THUMB_REACH_PX = 78;
     const gimbals = {};
     function wireGimbal(side) {
       const el = $(`${side}-stick`);
       const knob = el.querySelector('.knob');
       let finger = null;
       const travel = () => el.clientWidth / 2 - 27;
+      // A thumb goes further than the knob it moves: over the knob's own 6 mm, any tremble was a command.
+      const reach = () => Math.max(travel(), THUMB_REACH_PX);
       const show = ([x, y]) => {
         knob.style.setProperty('--x', `${(x * travel()).toFixed(1)}px`);
         knob.style.setProperty('--y', `${(-y * travel()).toFixed(1)}px`);
@@ -967,7 +973,7 @@
       });
       el.addEventListener('pointermove', (event) => {
         if (event.pointerId !== finger?.id) return;
-        set(finger.from[0] + (event.clientX - finger.x) / travel(), finger.from[1] - (event.clientY - finger.y) / travel());
+        set(finger.from[0] + (event.clientX - finger.x) / reach(), finger.from[1] - (event.clientY - finger.y) / reach());
       });
       const letGo = (event) => {
         if (event && event.pointerId !== finger?.id) return;
@@ -1291,7 +1297,7 @@
 
     function change(name, value) {
       setup[name] = value;
-      keep(SETUP_KEY, JSON.stringify(setup));
+      keep(SETUP_KEY, JSON.stringify({ version: 2, ...setup }));
       if (name === 'craft') {
         craft.choose(value);
         view?.choose(value);
@@ -1325,9 +1331,11 @@
       const { place, words } = CRAFT[setup.craft];
       setText('craft-words', `${words}. ${place}.`);
       setText('help-words', HELPS[setup.help].words);
-      const strong = WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].mass < 0.1;
-      setText('wind-words', strong ? 'More than an aircraft this small can hold its place in.' : '');
-      $('wind-words').hidden = !strong;
+      setText('feel-words', FEELS[setup.feel].words);
+      const strong = WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].mass < 0.1 && CRAFT[setup.craft].kind === 'quad';
+      const lean = setup.feel === 'gentle' && WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].kind === 'quad';
+      setText('wind-words', strong ? 'More than an aircraft this small can hold its place in.' : lean ? 'Gentle sticks may lean it too little to hold its place in this wind.' : '');
+      $('wind-words').hidden = !strong && !lean;
       const { left, right } = MODES[setup.mode];
       const pair = ([a, b]) => `${WORDS[a].toLowerCase()} and ${WORDS[b].toLowerCase()}`;
       setText('mode-words', `Left stick: ${pair(left)}. Right stick: ${pair(right)}.`);

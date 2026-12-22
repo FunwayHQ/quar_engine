@@ -22,7 +22,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lighting estimation", "description": "A grey ball lit the way the phone's camera sees the room, in the browser: the QUAR engine estimates the light's brightness, colour and direction.", "url": "https://engine.quar.pro/lighting-estimation.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../docs/assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=ede5907494">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=34cb26f575">
 </head>
 <body class="demo">
   <script>
@@ -70,14 +70,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=ede5907494" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=34cb26f575" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageSize, setState, setText, showRunning, wireStart,
-    } from '../docs/assets/quar-demo.js?v=ede5907494';
+    } from '../docs/assets/quar-demo.js?v=34cb26f575';
 
     let THREE, video, grabber, estimator, renderer, scene, camera, ambient, sun;
     let lastEstimate = 0;

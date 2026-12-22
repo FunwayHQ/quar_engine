@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Stillmere, a koi pond", "description": "Stillmere, a koi pond sunk into your floor in AR in the phone's browser: tap the water and ripples spread, the koi come to look and dart away, with lilies, striders, rain and sounds.", "url": "https://engine.quar.pro/stillmere.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ede5907494">
+  <link rel="stylesheet" href="assets/quar.css?v=34cb26f575">
   <style>
     /* The pond from above on the start screen. */
     .start-pond {
@@ -198,19 +198,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ede5907494" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=34cb26f575" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=ede5907494';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=ede5907494';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ede5907494';
+    } from './assets/quar-demo.js?v=34cb26f575';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=34cb26f575';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=34cb26f575';
     import {
       KoiPond, PondSounds, Pond, pondOutline, drawPondPicture, spanWords, koiWords, WATER_Y, VIEW_DISTANCE,
-    } from './assets/quar-koi.js?v=ede5907494';
+    } from './assets/quar-koi.js?v=34cb26f575';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;

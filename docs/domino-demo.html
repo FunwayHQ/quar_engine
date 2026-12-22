@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Tumbleline", "description": "Tumbleline, a domino run in AR in the phone's browser: draw a line across your floor and dominoes stand along it. Add forks, steps, a bell, a ball and a flag, tip it over, and watch it again slowly.", "url": "https://engine.quar.pro/domino-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ede5907494">
+  <link rel="stylesheet" href="assets/quar.css?v=34cb26f575">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -227,17 +227,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ede5907494" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=34cb26f575" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, Growth, waitsFor,
-    } from './assets/quar-demo.js?v=ede5907494';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=ede5907494';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ede5907494';
-    import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=ede5907494';
+    } from './assets/quar-demo.js?v=34cb26f575';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=34cb26f575';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=34cb26f575';
+    import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=34cb26f575';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;

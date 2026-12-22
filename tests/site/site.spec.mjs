@@ -12811,11 +12811,15 @@ test.describe('Hoverlea, a flying school', () => {
     const middle = [stick.x + stick.width / 2, stick.y + stick.height / 2];
     await page.mouse.move(...middle);
     await page.mouse.down();
-    await page.mouse.move(middle[0], middle[1] - 26, { steps: 3 });
+    // It begins gentle, and a thumb goes 78 px for the whole of a stick, twice as far as its knob.
+    expect(await page.evaluate(() => window.quarDemo.setup.feel)).toBe('gentle');
+    await page.mouse.move(middle[0], middle[1] - 39, { steps: 3 });
+    await expect.poll(async () => (await flyNow(page)).sticks.throttle).toBeCloseTo(0.5, 2);
+    await page.mouse.move(middle[0], middle[1] - 62, { steps: 3 });
     await expect.poll(async () => (await flyNow(page)).craft.height, { timeout: 20_000 }).toBeGreaterThan(0.35);
     await page.mouse.up();
     const let1 = await flyNow(page);
-    expect(let1.sticks.throttle).toBeLessThan(0.7);
+    expect(let1.sticks.throttle).toBeLessThan(0.85);
     await page.waitForTimeout(500);
     const held = await flyNow(page);
     await page.waitForTimeout(700);
@@ -12824,7 +12828,7 @@ test.describe('Hoverlea, a flying school', () => {
     await page.screenshot({ path: testInfo.outputPath('hoverlea-hover.png') });
     await page.mouse.move(...middle);
     await page.mouse.down();
-    await page.mouse.move(middle[0], middle[1] + 30, { steps: 3 });
+    await page.mouse.move(middle[0], middle[1] + 66, { steps: 3 });
     await expect.poll(async () => (await flyNow(page)).craft.grounded, { timeout: 20_000 }).toBe(true);
     await page.mouse.up();
     expect((await flyNow(page)).craft.phase).toBe('on');
@@ -12898,6 +12902,8 @@ test.describe('Hoverlea, a flying school', () => {
     await expect(page.locator('#craft-words')).toContainText('71 cm rotor');
     await page.check('#mode-1', { force: true });
     await expect(page.locator('#mode-words')).toHaveText('Left stick: forward and turn. Right stick: climb and sideways.');
+    await expect(page.locator('#feel-gentle')).toBeChecked();
+    await expect(page.locator('#feel-words')).toHaveText('Slow and easy, for a room and for a first flight.');
     await page.screenshot({ path: testInfo.outputPath('hoverlea-setup.png') });
     const found = await new AxeBuilder({ page }).include('#setup').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
     expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
@@ -12929,6 +12935,13 @@ test.describe('Hoverlea, a flying school', () => {
     now = await flyNow(page);
     expect([now.stars, now.craft.id, now.craft.help]).toEqual([{ up: 1 }, 'whoop', 'full']);
     expect(await page.evaluate(() => window.quarDemo.setup.mode)).toBe('1');
+    // Soft, kept from when everyone began with it, gives way to gentle; chosen since, it stays.
+    for (const [kept, feel] of [[{ feel: 'soft', mode: '3' }, 'gentle'], [{ version: 2, feel: 'soft', mode: '3' }, 'soft'], [{ feel: 'quick', mode: '3' }, 'quick']]) {
+      await page.evaluate((kept) => localStorage.setItem('quar-hoverlea-setup', JSON.stringify(kept)), kept);
+      await page.reload();
+      await flyNow(page);
+      expect(await page.evaluate(() => [window.quarDemo.setup.feel, window.quarDemo.setup.mode])).toEqual([feel, '3']);
+    }
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

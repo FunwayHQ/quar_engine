@@ -19,6 +19,10 @@ All notable changes to QUAR Engine are documented in this file.
 - **Brookboard works on an iPhone** (2026-12-22, the user's word: "3 levels
   on iPhone work fine"), after the fix below for its water standing still.
   Not yet tried on Android.
+- **Hoverlea works on an iPhone** (2026-12-22, the user's word: "works fine
+  on iPhone although the sensitivity is too much"). Its sticks are gentler
+  since (below). Not yet tried on Android, with a real transmitter or on a
+  headset.
 
 ### Tried on a headset
 
@@ -343,9 +347,17 @@ All notable changes to QUAR Engine are documented in this file.
     and moves the sticks on the screen as it goes.
   - Wind, crashes that break blades, batteries, a motor that may fail, and
     the floors, walls, ceilings and furniture found by the tracking to hit.
+  - **Gentler sticks** (the same day, after its first flight on an iPhone: "the
+    sensitivity is too much"). A thumb had 39 pixels, about 6 mm, for the
+    whole of a stick; it now has 78, twice as far as the knob drawn. A new
+    setting, Gentle, is where everyone begins: it leans 8 degrees at most and
+    turns 55 a second (Soft 16 and 100), and with its height held it climbs
+    half as fast; until then the climb did not go by the setting. Set up
+    calls it "Stick sensitivity". Soft kept from before gives way to Gentle.
+    Its pilot passes every lesson on every aircraft at all four settings.
   - Tested by a pilot of its own that flies every lesson on every aircraft
-    with the same sticks. Not tried on a phone, with a real transmitter or on
-    a headset (`documentation/PHONE-CHECKS.md`, check 53).
+    with the same sticks. Not tried with a real transmitter or on a headset
+    (`documentation/PHONE-CHECKS.md`, check 53).
 - **Brookboard, a water puzzle on your table** (2026-12-22; the user's
   choices: levels to solve, pieces that snap to a grid, water wheels and
   gates, splits and buckets, coloured water, sounds, and the name;

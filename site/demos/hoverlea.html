@@ -1,7 +1,7 @@
 title: Hoverlea, a flying school for RC helicopters and quadcopters
 lede: Learn to fly a radio-controlled helicopter or quadcopter where you stand, with two sticks as on a real transmitter. Palm-size ones for a room, larger ones for a field, each at its real size, with eight lessons, wind, batteries and crashes that cost nothing.
 description: Hoverlea is an RC flight trainer in AR in the phone's browser: fly model helicopters and quadcopters at real size in your own space, with real stick modes, eight lessons and wind.
-note: Not yet tried on a phone. Uses the camera and the motion sensor. The aircraft, how they fly and how they sound are worked out on this device: nothing is downloaded for them.
+note: Seen working on an iPhone. Uses the camera and the motion sensor. The aircraft, how they fly and how they sound are worked out on this device: nothing is downloaded for them.
 three: yes
 
 <style>
@@ -488,7 +488,7 @@ three: yes
         <h2 id="setup-title">Set up</h2>
         <fieldset><legend>Aircraft</legend><div class="choices" data-choice="craft"></div><p class="words" id="craft-words"></p></fieldset>
         <fieldset><legend>Help</legend><div class="choices" data-choice="help"></div><p class="words" id="help-words"></p></fieldset>
-        <fieldset><legend>How sharply it answers</legend><div class="choices" data-choice="feel"></div></fieldset>
+        <fieldset><legend>Stick sensitivity</legend><div class="choices" data-choice="feel"></div><p class="words" id="feel-words"></p></fieldset>
         <fieldset><legend>Wind</legend><div class="choices" data-choice="wind"></div><p class="words" id="wind-words"></p></fieldset>
         <fieldset><legend>Stick mode</legend><div class="choices" data-choice="mode"></div><p class="words" id="mode-words"></p></fieldset>
         <div class="switches">
@@ -545,7 +545,7 @@ three: yes
         // Kept for this visit only.
       }
     };
-    const setup = { craft: 'whoop', help: 'full', feel: 'soft', wind: 'calm', mode: '2', damage: true, battery: true, failures: false };
+    const setup = { craft: 'whoop', help: 'full', feel: 'gentle', wind: 'calm', mode: '2', damage: true, battery: true, failures: false };
     const CHOICES = {
       craft: CRAFT_ORDER.map((id) => [id, CRAFT[id].short]),
       help: HELP_ORDER.map((id) => [id, HELPS[id].short]),
@@ -557,6 +557,8 @@ three: yes
       const kept = JSON.parse(read(SETUP_KEY) || '{}');
       for (const [name, options] of Object.entries(CHOICES)) if (options.some(([id]) => id === kept?.[name])) setup[name] = kept[name];
       for (const name of ['damage', 'battery', 'failures']) if (typeof kept?.[name] === 'boolean') setup[name] = kept[name];
+      // Soft was where everyone began, before there was gentle: kept from then, it was not chosen.
+      if (kept?.feel === 'soft' && kept.version !== 2) setup.feel = 'gentle';
     } catch {
       // As made.
     }
@@ -899,12 +901,16 @@ three: yes
     /** With the most help the throttle springs back to its middle; else it stays where it is left. */
     const springs = () => setup.help === 'full';
 
+    /** How far a thumb goes for the whole of a stick, in the page's pixels (about 12 mm on a phone). */
+    const THUMB_REACH_PX = 78;
     const gimbals = {};
     function wireGimbal(side) {
       const el = $(`${side}-stick`);
       const knob = el.querySelector('.knob');
       let finger = null;
       const travel = () => el.clientWidth / 2 - 27;
+      // A thumb goes further than the knob it moves: over the knob's own 6 mm, any tremble was a command.
+      const reach = () => Math.max(travel(), THUMB_REACH_PX);
       const show = ([x, y]) => {
         knob.style.setProperty('--x', `${(x * travel()).toFixed(1)}px`);
         knob.style.setProperty('--y', `${(-y * travel()).toFixed(1)}px`);
@@ -926,7 +932,7 @@ three: yes
       });
       el.addEventListener('pointermove', (event) => {
         if (event.pointerId !== finger?.id) return;
-        set(finger.from[0] + (event.clientX - finger.x) / travel(), finger.from[1] - (event.clientY - finger.y) / travel());
+        set(finger.from[0] + (event.clientX - finger.x) / reach(), finger.from[1] - (event.clientY - finger.y) / reach());
       });
       const letGo = (event) => {
         if (event && event.pointerId !== finger?.id) return;
@@ -1250,7 +1256,7 @@ three: yes
 
     function change(name, value) {
       setup[name] = value;
-      keep(SETUP_KEY, JSON.stringify(setup));
+      keep(SETUP_KEY, JSON.stringify({ version: 2, ...setup }));
       if (name === 'craft') {
         craft.choose(value);
         view?.choose(value);
@@ -1284,9 +1290,11 @@ three: yes
       const { place, words } = CRAFT[setup.craft];
       setText('craft-words', `${words}. ${place}.`);
       setText('help-words', HELPS[setup.help].words);
-      const strong = WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].mass < 0.1;
-      setText('wind-words', strong ? 'More than an aircraft this small can hold its place in.' : '');
-      $('wind-words').hidden = !strong;
+      setText('feel-words', FEELS[setup.feel].words);
+      const strong = WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].mass < 0.1 && CRAFT[setup.craft].kind === 'quad';
+      const lean = setup.feel === 'gentle' && WINDS[setup.wind].speed > 2 && CRAFT[setup.craft].kind === 'quad';
+      setText('wind-words', strong ? 'More than an aircraft this small can hold its place in.' : lean ? 'Gentle sticks may lean it too little to hold its place in this wind.' : '');
+      $('wind-words').hidden = !strong && !lean;
       const { left, right } = MODES[setup.mode];
       const pair = ([a, b]) => `${WORDS[a].toLowerCase()} and ${WORDS[b].toLowerCase()}`;
       setText('mode-words', `Left stick: ${pair(left)}. Right stick: ${pair(right)}.`);

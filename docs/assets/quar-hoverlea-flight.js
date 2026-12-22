@@ -144,12 +144,20 @@ export const HELPS = {
 };
 export const HELP_ORDER = ['full', 'level', 'rate'];
 
-/** How sharply it answers: the most tilt (degrees), turn rates (degrees a second), and how soft the sticks' middles are. */
+/**
+ * How sharply it answers: the most tilt (degrees), turn rates (degrees a
+ * second), how fast it climbs with its height held (a share of what it does
+ * at most), and how soft the sticks' middles are. A thumb on glass has nothing
+ * to rest against and little way to go: it begins gentle.
+ */
 export const FEELS = {
-  soft: { name: 'Soft', tilt: 16, rate: 160, yaw: 100, expo: 0.55 },
-  normal: { name: 'Normal', tilt: 26, rate: 280, yaw: 170, expo: 0.4 },
-  quick: { name: 'Quick', tilt: 40, rate: 520, yaw: 300, expo: 0.3 },
+  gentle: { name: 'Gentle', tilt: 8, rate: 90, yaw: 55, climb: 0.5, expo: 0.55, words: 'Slow and easy, for a room and for a first flight.' },
+  soft: { name: 'Soft', tilt: 16, rate: 160, yaw: 100, climb: 0.75, expo: 0.55, words: 'Twice as quick as gentle.' },
+  normal: { name: 'Normal', tilt: 26, rate: 280, yaw: 170, climb: 1, expo: 0.4, words: 'As most models are set up. It wants space.' },
+  quick: { name: 'Quick', tilt: 40, rate: 520, yaw: 300, climb: 1, expo: 0.3, words: 'For a field, and for flips with no help.' },
 };
+/** How soft the climbing stick's middle is while its height is held. */
+const CLIMB_EXPO = 0.4;
 
 /** The transmitter's modes: what each stick does, up-down then left-right. */
 export const MODES = {
@@ -564,7 +572,7 @@ export class Craft {
     const middle = 0.08;
     const stick = Math.abs(asked.throttle) < middle ? 0 : (asked.throttle - Math.sign(asked.throttle) * middle) / (1 - middle);
     const height = this.position[1];
-    const rate = stick * climb * (stick < 0 ? 0.7 : 1);
+    const rate = curve(stick, CLIMB_EXPO) * climb * (FEELS[this.feel] || FEELS.normal).climb * (stick < 0 ? 0.7 : 1);
     if (this.holdAt === null || !climbing) {
       this.holdAt = height;
       this.climbIntegral = 0;
@@ -1310,7 +1318,7 @@ export class Pilot {
     if (!land || (craft.grounded && far > near * 0.9)) this.landing = false;
     const wanted = this.landing ? -clamp(over * 0.9, 0.16, field.climb * 0.55) : clamp((at[1] - p[1]) * 1.8, -field.climb * 0.6, field.climb * 0.9);
     if (craft.help === 'full') {
-      throttle = wanted / (field.climb * (wanted < 0 ? 0.7 : 1));
+      throttle = uncurve(clamp(wanted / (field.climb * feel.climb * (wanted < 0 ? 0.7 : 1)), -1, 1), CLIMB_EXPO);
       throttle = throttle * 0.92 + Math.sign(throttle) * 0.08;
       if (craft.grounded && this.landing) throttle = -1;
       else if (craft.grounded) throttle = 0.6;
