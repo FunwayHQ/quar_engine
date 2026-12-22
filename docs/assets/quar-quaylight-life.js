@@ -8,7 +8,7 @@
  * quarter turn +x; what is on the right of someone going that way is
  * (-cos, sin).
  */
-import { CITY, SQUARES, TOWER, Course, seeded } from './quar-quaylight-plan.js?v=338eaa1a1f';
+import { CITY, SQUARES, TOWER, Course, seeded } from './quar-quaylight-plan.js?v=33fed0e1f9';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;

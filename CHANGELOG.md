@@ -40,6 +40,11 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- The arrow on the ground that points the way (the solar system on your
+  street, the treasure hunt, the notes left at a place) no longer shows its
+  far sides through its near ones: it was drawn with the depth test off to
+  stand over everything, and now keeps a depth of its own, in front of
+  everything else.
 - **A finger's drag over a demo is the page's again** (2026-12-22). In
   Chromium the browser took a drag on the view for a scroll after two moves
   and cancelled it, so on such a phone nothing could be pulled back, drawn,

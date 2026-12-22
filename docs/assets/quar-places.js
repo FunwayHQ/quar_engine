@@ -493,7 +493,14 @@ export class WayArrow {
     this.object.visible = false;
     this.words = '';
     this.arrow.renderOrder = 9;
-    this.arrow.material.depthTest = false;
+    // Over everything, yet right in itself: its depth squeezed into the
+    // nearest fiftieth of the range. With the depth test off, as it was, its
+    // far sides were painted over its near ones.
+    this.arrow.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        gl_Position.z = gl_Position.z * 0.02 - gl_Position.w * 0.98;`);
+    };
+    this.arrow.material.customProgramCacheKey = () => 'quar-way-arrow';
   }
 
   setWords(words) {
