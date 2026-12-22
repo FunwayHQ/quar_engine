@@ -185,6 +185,10 @@ All notable changes to QUAR Engine are documented in this file.
   sound's peak and level. It was a scratch script until the user asked
   for every music script to be kept in the repository; QUAR's and
   Glasswell's themes were there already.
+- **Brookboard's video** (2026-12-22; not on the site, and no video file in
+  the repository): upright, 30 seconds, with a theme of its own, the game
+  first and QUAR's door to the sea and rocket last, then a card with the
+  demo's address. `sh tests/site/video/make-brookboard.sh` makes it again.
 - **Skidway's video** (2026-12-19; not on the site, and no video file in
   the repository): upright, 30 s, the race first and QUAR at the end, as
   Glasswell's, with a theme of its own (`music/skidway.js`: C major, 120 a

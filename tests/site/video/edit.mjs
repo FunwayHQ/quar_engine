@@ -520,6 +520,55 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Brookboard's own video (2026-12-22; made as the bees' was: upright, 30 s,
+   * a theme of its own, the game first and QUAR last, and the card ending on
+   * the demo's own address). Its music is Brookboard's theme
+   * (music/brookboard.js, `music/render.mjs --theme brookboard`), 120 beats a
+   * minute: a bar is 2 s. The board is put down at 1 s; two chutes are set at
+   * 4.5 and 5.2 s and the tap opened at 5.93 s, so that the glass is full to
+   * its mark on the downbeat of bar 6 (10 s), 4.07 s of water later; the
+   * bucket tips at 13.57 s and the gate opens on bar 8 (14 s); blue and
+   * yellow make green from 16 s; the end card on the arrival, bar 13 (24 s),
+   * with the game's tune for three stars. The game keeps the shots' faked
+   * clock to a frame, so nothing is read back from them.
+   */
+  brookboard: {
+    name: 'brookboard',
+    file: 'brookboard',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'brookboard-theme-30s.wav',
+    shots: [
+      // Cropped from the top of the phone's picture, so that the board and its taps stand clear below the words.
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'brook-place', in: 0, y: 0 }], wordsAt: 'top', tag: ROOM, what: 'The outline on the table, the board put down on the third beat, the view coming in' },
+      { start: 4, end: 12, layout: 'full', clips: [{ clip: 'brook-play', in: 0, y: 0 }], wordsAt: 'top', tag: ROOM, what: 'A finger sets two chutes, the tap is opened, and the glass is full to its mark on the downbeat at 10 s' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'brook-gate', in: 0, y: 0 }], wordsAt: 'top', tag: ROOM, what: 'Level 9: the bucket tips, the wheel turns, and the gate opens on the downbeat at 14 s' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'brook-green', in: 0, y: 0 }], wordsAt: 'top', tag: ROOM, what: 'Level 10, close: blue and yellow run together through the gate and make green in the glass' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Brookboard: a water puzzle on your table.' },
+      { start: 4, end: 8, text: 'Set the chutes. Open the tap.' },
+      { start: 8, end: 12, text: 'Fill the glass to its mark.' },
+      { start: 12, end: 16, text: 'Buckets tip, wheels open gates.' },
+      { start: 16, end: 20, text: 'Blue and yellow make green.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Ten levels, in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/brookboard.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -543,6 +592,7 @@ GEOMETRY.icewell = GEOMETRY.vertical;
 GEOMETRY.feltway = GEOMETRY.vertical;
 GEOMETRY.kite = GEOMETRY.vertical;
 GEOMETRY.bees = GEOMETRY.vertical;
+GEOMETRY.brookboard = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

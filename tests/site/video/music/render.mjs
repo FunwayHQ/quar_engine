@@ -27,7 +27,7 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s) or the bees' (bees.js, 30 s).
+// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s) or Brookboard's (brookboard.js, 30 s).
 const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
 const THEMES = {
   quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
@@ -37,6 +37,7 @@ const THEMES = {
   feltway: { file: 'feltway.js', label: 'feltway-theme', title: 'Feltway theme', versions: [30], cues: 'feltway-cues.json', report: 'feltway-report' },
   kite: { file: 'kite.js', label: 'kite-theme', title: 'Kite theme', versions: [30], cues: 'kite-cues.json', report: 'kite-report' },
   bees: { file: 'bees.js', label: 'bees-theme', title: 'Bees theme', versions: [30], cues: 'bees-cues.json', report: 'bees-report' },
+  brookboard: { file: 'brookboard.js', label: 'brookboard-theme', title: 'Brookboard theme', versions: [30], cues: 'brookboard-cues.json', report: 'brookboard-report' },
 };
 if (!THEMES[THEME]) throw new Error(`no theme called ${THEME}`);
 const theme = THEMES[THEME];

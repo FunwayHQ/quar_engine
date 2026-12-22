@@ -13,9 +13,10 @@
  * glass-play, glass-clear, glass-round, glass-close), Skidway's for its
  * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round), and
  * Icewell's (ice-cut, ice-drop, ice-strike, ice-reel, ice-landed),
- * Feltway's (golf-place, golf-putt, golf-next, golf-round), and the bees'
- * (bees-open, bees-life, bees-queen, bees-drone, bees-out) (all of them if
- * none is named). With --stills, a
+ * Feltway's (golf-place, golf-putt, golf-next, golf-round), the bees'
+ * (bees-open, bees-life, bees-queen, bees-drone, bees-out), and
+ * Brookboard's (brook-place, brook-play, brook-gate, brook-green) (all of
+ * them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import fs from 'node:fs';
@@ -1972,6 +1973,155 @@ async function shipTake(browser, stills, name, from, to) {
   });
   await context.close();
 }
+
+// -------------------------------------------------------------- Brookboard
+
+/** Where the eye stands as the board is put down on the table, and where it looks. */
+const BROOK_FROM = [0, -0.12, -0.55];
+const BROOK_AT = [0, -0.75, -1.55];
+
+/**
+ * Brookboard opened in the made-up room and (unless `place` is false) put
+ * down on the table. `at` is then a place on the board, in its own axes
+ * (across, up from the table, out of it), in the room.
+ */
+async function openBrook(browser, { place = true } = {}) {
+  const { context, page } = await openRoom(browser, 'brookboard.html', '&detail=full');
+  // The sheets lie over the view; the water drawn finer, for the close shots.
+  await page.addStyleTag({ content: '.sheet { display: none !important; }' });
+  await page.evaluate(() => {
+    const { view } = window.quarDemo;
+    view.field.setSize(Math.round(view.fieldSize[0] * 150), Math.round(view.fieldSize[1] * 150));
+  });
+  await runFrames(page, 20, () => setView(page, aim(BROOK_FROM, BROOK_AT)));
+  await until(page, () => !document.getElementById('place-btn').disabled, { what: 'the table under the outline', tries: 600 });
+  let root = null;
+  const at = (across, up, out) => [root[0] + across, root[1] + up, root[2] + out];
+  const put = async () => {
+    await press(page, 'place-btn');
+    root = await page.evaluate(() => window.quarDemo.brookboardNow().root);
+  };
+  if (place) await put();
+  else root = await page.evaluate(() => window.quarDemo.brookboardNow().ring);
+  return { context, page, at, put };
+}
+
+/** A level set up with its pieces, the water let run for so many seconds before the shot. */
+async function brookLevel(page, level, pieces, seconds, view) {
+  await page.evaluate(([level, pieces]) => {
+    const { game, loadLevel, openTap } = window.quarDemo;
+    loadLevel(level - 1);
+    for (const piece of pieces) if (!game.set(...piece)) throw new Error(`could not set ${piece}`);
+    openTap();
+  }, [level, pieces]);
+  await runFrames(page, Math.round(seconds * FPS), () => setView(page, view(0)));
+}
+
+const brookNow = (page) => page.evaluate(() => {
+  const { game, level } = window.quarDemo.brookboardNow();
+  return { level, running: game.running, caught: game.caught, open: game.open, lost: game.lost };
+});
+
+const BROOK_SHOTS = {
+  /** The outline on the table, the board put down a second in, the view coming in to it. */
+  async 'brook-place'(browser, stills) {
+    const { context, page, at, put } = await openBrook(browser, { place: false });
+    const far = [0.10, 0.02, -0.30];
+    const view = (t) => {
+      const s = easeInOut((t - 0.9) / 3.0);
+      return aim(lerp3(far, at(0.02, 0.34, 0.82), s), lerp3(at(0, 0.12, 0), at(0, 0.27, 0), s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'brook-place',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 1.0, run: put }],
+      stills: stills && [0.3, 0.9, 1.2, 2.2, 3.9],
+      note: { page: 'brookboard.html?tracking=preview&detail=full', placedAt: 1.0 },
+    });
+    await context.close();
+  },
+
+  /** Level 1 played: a finger sets two chutes, and the tap is opened so that the glass is full to its mark 6 s in. */
+  async 'brook-play'(browser, stills) {
+    const { context, page, at } = await openBrook(browser);
+    const view = (t) => {
+      const s = easeInOut((t - 2.6) / 4.6);
+      return aim(lerp3(at(0.02, 0.34, 0.82), at(0.10, 0.25, 0.66), s), lerp3(at(0, 0.27, 0), at(0.035, 0.19, 0), s));
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    const cell = (c, r) => page.evaluate(([c, r]) => {
+      const { view, session } = window.quarDemo;
+      const seen = session.seenAt(view.toWorld(view.middle(c, r)).toArray());
+      const stage = session.stage.getBoundingClientRect();
+      return [stage.left + seen[0] * stage.width, stage.top + seen[1] * stage.height];
+    }, [c, r]);
+    const tap = (seconds, c, r) => {
+      let where = null;
+      return [
+        { at: seconds - 0.16, run: async () => { where = await cell(c, r); await touches(page, 'pointerdown', [where]); } },
+        { at: seconds, run: () => touches(page, 'pointerup', [where]) },
+      ];
+    };
+    let rightAt = null;
+    const actions = [...tap(0.5, 2, 1), ...tap(1.2, 3, 3), { at: 1.93, run: () => press(page, 'tap-btn') }];
+    for (let i = 0; i < 8.5 * FPS; i += 1) {
+      actions.push({ at: i / FPS, run: async (page, t) => { if (rightAt === null && (await brookNow(page)).caught[0][0] >= 40) rightAt = t - 1 / FPS; } });
+    }
+    await film(page, {
+      name: 'brook-play',
+      seconds: 8.5,
+      view,
+      actions,
+      stills: stills && [0.4, 0.9, 1.6, 2.6, 4.0, 6.0, 7.9],
+      note: { page: 'brookboard.html?tracking=preview&detail=full', set: [0.5, 1.2], opened: 1.93 },
+    });
+    console.log(`  brook-play: the glass at its mark at ${rightAt?.toFixed(3)} s (wanted 6.0); ${JSON.stringify(await brookNow(page))}`);
+    if (rightAt === null) throw new Error('the glass was never filled to its mark');
+    await context.close();
+  },
+
+  /** Level 9: the bucket tips 1.57 s in, its rush turns the heavy wheel, and the gate opens 2 s in. */
+  async 'brook-gate'(browser, stills) {
+    const { context, page, at } = await openBrook(browser);
+    const view = (t) => aim(lerp3(at(-0.08, 0.36, 0.76), at(0.08, 0.27, 0.74), easeInOut(t / 4.2)), lerp3(at(-0.005, 0.27, 0), at(0.01, 0.23, 0), easeInOut(t / 4.2)));
+    await brookLevel(page, 9, [['chute', 3, 0, 1], ['split', 4, 1, 1], ['chute', 3, 2, -1], ['chute', 5, 2, 1], ['bucket', 2, 3, -1], ['chute', 1, 5, -1]], 2.13, view);
+    let openAt = null;
+    const actions = [];
+    for (let i = 0; i < 4.5 * FPS; i += 1) actions.push({ at: i / FPS, run: async (page, t) => { if (openAt === null && (await brookNow(page)).open.length) openAt = t - 1 / FPS; } });
+    await film(page, {
+      name: 'brook-gate',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.2, 1.4, 1.8, 2.3, 3.2, 3.9],
+      note: { page: 'brookboard.html?tracking=preview&detail=full&level=9' },
+    });
+    console.log(`  brook-gate: the gate open at ${openAt?.toFixed(3)} s (wanted 2.0)`);
+    await context.close();
+  },
+
+  /** Level 10, close: blue and yellow through the gate, and green in the glass, seen from one side to the other. */
+  async 'brook-green'(browser, stills) {
+    const { context, page, at } = await openBrook(browser);
+    const view = (t) => {
+      const s = easeInOut((t - 0.6) / 3.5);
+      return aim(lerp3(at(-0.04, 0.35, 0.68), at(0.20, 0.18, 0.40), s), lerp3(at(0.03, 0.28, 0), at(0.05, 0.125, 0.01), s));
+    };
+    await brookLevel(page, 10, [['chute', 1, 0, 1], ['chute', 5, 0, -1], ['split', 2, 1, 1], ['chute', 4, 1, -1], ['chute', 1, 2, -1], ['chute', 3, 2, 1]], 1.6, view);
+    await film(page, {
+      name: 'brook-green',
+      seconds: 4.5,
+      view,
+      stills: stills && [0.1, 1.0, 1.8, 2.6, 3.3, 3.9],
+      note: { page: 'brookboard.html?tracking=preview&detail=full&level=10' },
+    });
+    console.log(`  brook-green: ${JSON.stringify(await brookNow(page))}`);
+    await context.close();
+  },
+};
+Object.assign(SHOTS, BROOK_SHOTS);
 
 // -------------------------------------------------------------------- main
 
