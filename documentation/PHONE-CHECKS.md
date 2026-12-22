@@ -1548,7 +1548,11 @@ On a Quest: does holding the trigger on the glass warm the wax there?
 
 ### 51. Quickgleam, liquid metal over your table (either phone, then a Quest)
 
-New on 2026-12-22 and not yet tried on a phone: liquid metal floating over
+Seen working (2026-12-22: "Quickgleam works fine", said when asked for a
+try on a phone; which phone, and the questions below one by one, not
+said). Not yet on a Quest.
+
+New on 2026-12-22: liquid metal floating over
 a dish, worked out for each pixel, reflecting the room. Checked in the
 made-up room, on the engine there, and on an emulated phone and headset.
 

@@ -327,8 +327,8 @@ All notable changes to QUAR Engine are documented in this file.
   guessed. Tapped it rings, pulled it stretches and snaps, sliced it parts
   and flows together, and a finger held still raises spikes. It dances to
   music made as it plays, or to the microphone, which is measured and
-  never kept or sent. Everything is compiled on the start screen. Not
-  tried on a phone or a headset, and the page says so.
+  never kept or sent. Everything is compiled on the start screen. Seen
+  working on a phone (2026-12-22), and not tried on a headset.
 - **Waxglow in a headset**: each eye now sees the wax from its own place;
   both had seen it from one, which flattened it. Slowpour and Waxglow have
   been seen working on a phone, and their pages no longer say otherwise.
