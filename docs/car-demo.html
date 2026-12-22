@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A car in your street", "description": "A full-size car in augmented reality in the phone's browser: a grand saloon of QUAR's own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.", "url": "https://engine.quar.pro/car-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=33fed0e1f9">
+  <link rel="stylesheet" href="assets/quar.css?v=6c9c57fbd1">
   <style>
     /* Two readings share the bar. */
     .readout-values > div:not(:first-child) { flex: none; }
@@ -582,17 +582,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=33fed0e1f9" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6c9c57fbd1" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=33fed0e1f9';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=33fed0e1f9';
-    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=33fed0e1f9';
-    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=33fed0e1f9';
+    } from './assets/quar-demo.js?v=6c9c57fbd1';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=6c9c57fbd1';
+    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=6c9c57fbd1';
+    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=6c9c57fbd1';
 
     /** How high above the floor the phone is taken to be held, in metres. */
     const PHONE_HEIGHT = 1.4;

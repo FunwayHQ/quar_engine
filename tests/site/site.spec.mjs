@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -5095,12 +5095,13 @@ test.describe('Glasswell (React)', () => {
     // The hook comes in against the well's -x side: room to slide that way.
     await page.evaluate(() => window.quarDemo.game.move(1, 0));
     before = await glasswellPiece(page);
-    await fingersOn(page, '#stage', oneFinger([cx - 30, cy], [cx + 30, cy], 6));
+    await fingersOn(page, '#stage', oneFinger([cx - 45, cy], [cx + 45, cy], 8));
     after = await glasswellPiece(page);
     expect(pieceMiddle(after.cells)[0]).toBeLessThan(pieceMiddle(before.cells)[0]);
     expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
     before = after;
-    await fingersOn(page, '#stage', oneFinger([cx, cy + 30], [cx, cy - 30], 6));
+    // (A cell can be 70 px long as seen, where the walk ended nearer.)
+    await fingersOn(page, '#stage', oneFinger([cx, cy + 45], [cx, cy - 45], 8));
     after = await glasswellPiece(page);
     expect(pieceMiddle(after.cells)[2]).toBeGreaterThan(pieceMiddle(before.cells)[2]);
     await page.screenshot({ path: testInfo.outputPath('glasswell-far-side.png') });
@@ -6069,6 +6070,497 @@ test.describe('Skidway, a kart race', () => {
     expect(apartBy((await kartNow(page)).root, placed.root)).toBeLessThan(0.001);
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+});
+
+/** The state of Gyrolane's page. */
+const gyroNow = (page) => page.evaluate(() => window.quarDemo.gyroNow());
+
+test.describe('Gyrolane, a race on one wheel', () => {
+  // At one pixel per pixel: the processor draws here, and the robots and the crowd are many.
+  test.use({ deviceScaleFactor: 1 });
+
+  test('the rules: four tracks that close without a kink, one with a loop, one that jumps over itself, one with a corkscrew, one up a tower; a robot stands still by itself, rides each track with Go held and falls short of a jump at less; races by the robots\' own driver, somersaults landed, falls got up from, the same seed the same race; the ghost', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/gyrolane.html?tracking=preview&seed=4');
+    const found = await page.evaluate(async () => {
+      const { TRACKS, Ribbon, Race, Ghost, HALF_WIDTH } = await import('/assets/quar-gyrolane-race.js');
+      const tracks = {};
+      for (const [id, track] of Object.entries(TRACKS)) {
+        const ribbon = new Ribbon(track);
+        const one = { length: ribbon.length, astray: ribbon.astray, jumps: ribbon.jumps.length, rolls: ribbon.rolls.length, pads: ribbon.pads.length, cells: ribbon.cells.length, kink: 0, upside: 1, high: 0 };
+        const box = [[9, -9], [9, -9], [9, -9]];
+        ribbon.samples.forEach((q, i) => {
+          const next = ribbon.samples[(i + 1) % ribbon.count];
+          one.kink = Math.max(one.kink, Math.acos(Math.min(1, q.N.reduce((sum, v, k) => sum + v * next.N[k], 0))) * (180 / Math.PI));
+          one.upside = Math.min(one.upside, q.N[1]);
+          one.high = Math.max(one.high, q.P[1]);
+          for (const side of [-1, 1]) for (let k = 0; k < 3; k += 1) {
+            const v = q.P[k] + q.L[k] * side * HALF_WIDTH;
+            box[k] = [Math.min(box[k][0], v), Math.max(box[k][1], v)];
+          }
+        });
+        one.size = box.map(([from, to]) => to - from);
+        // How high the middle of its (first) gap is over whatever of the track runs under it.
+        const middle = ribbon.at((ribbon.jumps[0].gap[0] + ribbon.jumps[0].gap[1]) / 2);
+        one.over = Math.min(...ribbon.samples.filter((q) => Math.abs(ribbon.apart(q.s, middle.s)) > 0.5 && Math.hypot(q.P[0] - middle.P[0], q.P[2] - middle.P[2]) < HALF_WIDTH).map((q) => middle.P[1] - q.P[1]));
+        /** Ridden with the sticks held so for so long: what fell, how far. */
+        const ride = (throttle, seconds) => {
+          const race = new Race(ribbon, { seed: 3 });
+          race.practise();
+          race.input.throttle = throttle;
+          const from = race.you.progress;
+          const falls = [];
+          for (let t = 0; t < seconds; t += 1 / 60) {
+            race.step(1 / 60);
+            for (const event of race.takeEvents()) if (event.type === 'fall' && event.bot === 0) falls.push(event.why);
+          }
+          return { falls, progress: race.you.progress - from, mode: race.you.mode, balance: race.you.balance };
+        };
+        one.still = ride(0, 6);
+        one.full = ride(1, 14);
+        one.slow = ride(0.6, 9);
+        // Three races, everyone driven by the robots' own driver.
+        one.races = [1, 2, 3].map((seed) => {
+          const race = new Race(ribbon, { seed });
+          race.start(seed);
+          race.you.autopilot = true;
+          const counts = {};
+          let t = 0;
+          while (race.bots.some((bot) => !bot.finished) && t < 90) {
+            race.step(1 / 60);
+            t += 1 / 60;
+            for (const { type } of race.takeEvents()) counts[type] = (counts[type] ?? 0) + 1;
+          }
+          return { t, counts, times: race.bots.map((bot) => bot.finishTime), laps: race.bots.map((bot) => bot.lapTimes.length), trace: null };
+        });
+        // The same seed, the same race.
+        const again = new Race(ribbon, { seed: 1 });
+        again.start(1);
+        again.you.autopilot = true;
+        for (let t = 0; t < one.races[0].t - 1e-9; t += 1 / 60) again.step(1 / 60);
+        one.same = again.bots.map((bot) => bot.finishTime);
+        tracks[id] = one;
+      }
+      // A ghost, kept and read back; and what is not one.
+      const race = new Race(new Ribbon(TRACKS.cross), { seed: 2 });
+      race.start(2);
+      race.you.autopilot = true;
+      let lap = null;
+      for (let t = 0; t < 40 && !lap; t += 1 / 60) {
+        race.step(1 / 60);
+        lap = race.takeEvents().find((event) => event.type === 'lapTrace' && event.bot === 0) ?? null;
+      }
+      const ghost = Ghost.from(JSON.parse(JSON.stringify(new Ghost(lap.trace, lap.time))));
+      const half = ghost.at(lap.time / 2, race.ribbon.length);
+      return {
+        tracks,
+        ghost: { time: ghost.time, lap: lap.time, rows: ghost.trace.length, half, after: ghost.at(lap.time + 1, race.ribbon.length), length: race.ribbon.length },
+        refused: [null, {}, { time: 5, trace: [[0, 1]] }, { time: 5, trace: [[1, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]] }, { time: -1, trace: [] }].map((kept) => Ghost.from(kept)),
+      };
+    });
+    expect(Object.keys(found.tracks)).toEqual(['loop', 'cross', 'roll', 'tower']);
+    for (const [id, track] of Object.entries(found.tracks)) {
+      const said = `${id}: ${JSON.stringify({ ...track, races: track.races.map(({ counts, times }) => ({ counts, times })) })}`;
+      expect(track.astray, said).toBeLessThan(0.005);
+      expect(track.kink, said).toBeLessThan(4);
+      expect(track.length, said).toBeGreaterThan(5);
+      expect(track.size[0], said).toBeLessThan(2.45);
+      expect(track.size[2], said).toBeLessThan(1.5);
+      expect(track.jumps, said).toBe(1);
+      expect(track.pads, said).toBeGreaterThan(0);
+      expect(track.cells, said).toBe(2);
+      // Nobody at the sticks: it stands, swaying a couple of centimetres about where it is.
+      expect(track.still.falls, said).toEqual([]);
+      expect(track.still.mode, said).toBe('ride');
+      expect(track.still.balance, said).toBeGreaterThan(0.9);
+      expect(Math.abs(track.still.progress), said).toBeLessThan(0.05);
+      // Go held and nothing else: round and round, over the jump each time.
+      expect(track.full.falls, said).toEqual([]);
+      expect(track.full.progress / track.length, said).toBeGreaterThan(1.5);
+      for (const { t, counts, laps } of track.races) {
+        expect(t, said).toBeLessThan(75);
+        expect(laps, said).toEqual([4, 4, 4, 4]);
+        expect(counts.stunt, said).toBeGreaterThan(0);
+        // Whoever falls gets up again, or is set back on the track.
+        if (counts.fall) expect((counts.rise ?? 0) + (counts.back ?? 0), said).toBeGreaterThan(0);
+      }
+      expect(track.same, said).toEqual(track.races[0].times);
+    }
+    const { loop, cross, roll, tower } = found.tracks;
+    // Upside down: at the top of the loop and in the corkscrew, and nowhere else.
+    expect(loop.upside).toBeLessThan(-0.95);
+    expect(roll.upside).toBeLessThan(-0.95);
+    expect(cross.upside).toBeGreaterThan(0.5);
+    expect(tower.upside).toBeGreaterThan(0.5);
+    expect([loop, cross, roll, tower].map((track) => track.rolls)).toEqual([1, 0, 1, 0]);
+    // The crossover jumps over its own road, with room for a robot under it.
+    expect(cross.over).toBeGreaterThan(0.15);
+    expect(loop.over).toBe(Infinity);
+    expect(tower.high).toBeGreaterThan(0.36);
+    // Too slow, and it comes down short of the other side.
+    for (const track of [loop, cross, roll]) expect(track.slow.falls).toContain('short');
+    expect(found.ghost.time).toBeCloseTo(found.ghost.lap, 3);
+    expect(found.ghost.rows).toBeGreaterThan(found.ghost.lap * 15);
+    // (From standing still at the lights, so not half-way round.)
+    expect(found.ghost.half.s).toBeGreaterThan(found.ghost.length * 0.1);
+    expect(found.ghost.half.s).toBeLessThan(found.ghost.length * 0.8);
+    expect(found.ghost.after).toBeNull();
+    expect(found.refused).toEqual([null, null, null, null, null]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: Big Loop on the floor at its real size, its start line towards the phone; your robot driven from the keyboard and with the sticks, hopping, while the rivals watch, and the room not walked meanwhile; a race of four laps, the lights, the loop, the card, the best and the ghost kept; nothing compiled after the start screen; Move', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/gyrolane.html?tracking=preview&seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const programs = () => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    const compiled = await programs();
+    const ring = (await gyroNow(page)).ring;
+    expect(Math.abs(ring[1] + 1.5)).toBeLessThan(0.01);
+    await expect(page.locator('#track-loop')).toHaveAttribute('aria-pressed', 'true');
+    await page.click('#place-btn');
+    await expect(page.locator('#race')).toHaveText('Riding round');
+    await expect(page.locator('#size')).toHaveText(/^Real size, about 2[12]\d by 11\d cm$/);
+    await expect(page.locator('#track-choice')).toBeHidden();
+    const placed = await gyroNow(page);
+    expect(placed.holds).toBe(true);
+    expect(placed.scale).toBe(1);
+    expect(placed.sizedBy).toBe('metres');
+    expect(Math.abs(placed.root[1] + 1.5)).toBeLessThan(0.01);
+    const axes = await page.evaluate(() => {
+      const { set, THREE } = window.quarDemo;
+      return [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)].map((v) => v.applyQuaternion(set.root.quaternion).toArray());
+    });
+    expect(axes[0][2]).toBeGreaterThan(0.99);
+    expect(axes[1][1]).toBeGreaterThan(0.9999);
+    expect(placed.phase).toBe('practice');
+    expect(placed.bots.slice(1).every((bot) => bot.parked)).toBe(true);
+    await expect(page.locator('#balance')).toHaveText('Steady');
+
+    // The keyboard drives, and the made-up room does not walk with it.
+    const eye = await page.evaluate(() => [...window.quarDemo.session.backendInUse.controls.position]);
+    const rode = async () => (await gyroNow(page)).bots[0].progress;
+    const from = await rode();
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => await rode() - from, { timeout: 20_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowUp');
+    expect(await page.evaluate(() => [...window.quarDemo.session.backendInUse.controls.position])).toEqual(eye);
+    await expect.poll(async () => { const { speed, mode } = await gyroNow(page); return mode === 'ride' ? Math.abs(speed) : 9; }, { timeout: 20_000 }).toBeLessThan(0.02);
+    expect((await gyroNow(page)).bots.slice(1).every((bot) => bot.parked && bot.v === 0)).toBe(true);
+    // Right is the robot's right: minus, as a turn anticlockwise from above is positive.
+    for (const [key, steer] of [['ArrowRight', -1], ['ArrowLeft', 1]]) {
+      await page.keyboard.down(key);
+      await expect.poll(async () => (await gyroNow(page)).input.steer, { timeout: 5_000 }).toBe(steer);
+      await page.keyboard.up(key);
+    }
+    // Space hops, and so does the button, on the press.
+    const hops = () => page.evaluate(() => {
+      const { race } = window.quarDemo;
+      if (!window.hopped) {
+        window.hopped = 0;
+        const take = race.takeEvents.bind(race);
+        race.takeEvents = () => { const events = take(); window.hopped += events.filter((one) => one.type === 'hop' && one.bot === 0).length; return events; };
+      }
+      return window.hopped;
+    });
+    expect(await hops()).toBe(0);
+    // (On the line again: it may have rolled up to the ramp's lip.)
+    await page.evaluate(() => window.quarDemo.race.line(window.quarDemo.race.you));
+    await page.keyboard.press('Space');
+    await expect.poll(hops, { timeout: 5_000 }).toBe(1);
+    await expect.poll(async () => (await gyroNow(page)).mode, { timeout: 10_000 }).toBe('ride');
+    await page.click('#jump-btn');
+    await expect.poll(hops, { timeout: 5_000 }).toBe(2);
+
+    // The sticks.
+    let letGo = await pushStick(page, 'go-stick', 0, -60);
+    await expect.poll(async () => (await gyroNow(page)).input.throttle, { timeout: 5_000 }).toBeGreaterThan(0.9);
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', /^Go, \d+%$/);
+    await letGo();
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', 'Still');
+    letGo = await pushStick(page, 'steer-stick', 60, 0);
+    await expect.poll(async () => (await gyroNow(page)).input.steer, { timeout: 5_000 }).toBeLessThan(-0.9);
+    await expect(page.locator('#steer-stick')).toHaveAttribute('aria-valuetext', /^Right, \d+%$/);
+    await letGo();
+    await expect.poll(async () => (await gyroNow(page)).input, { timeout: 5_000 }).toMatchObject({ throttle: 0, steer: 0 });
+
+    // The race, your robot driven by the race's own driver, as a rival is.
+    await page.click('#race-btn');
+    await expect(page.locator('#race')).toHaveText('Lights');
+    expect((await gyroNow(page)).bots.every((bot) => !bot.parked)).toBe(true);
+    await expect(page.locator('#banner')).toHaveText(/^[321]$/, { timeout: 10_000 });
+    await page.evaluate(() => {
+      const { race, session } = window.quarDemo;
+      race.you.autopilot = true;
+      // How far over each robot goes in the loop.
+      window.upside = 1;
+      session.onFrame(() => { for (const bot of race.bots) if (bot.mode === 'ride') window.upside = Math.min(window.upside, race.ribbon.near(bot.s).N[1]); });
+    });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 60_000 });
+    await expect.poll(() => page.evaluate(() => window.upside), { timeout: 60_000 }).toBeLessThan(-0.8);
+    await page.screenshot({ path: testInfo.outputPath('gyrolane-race.png') });
+    await expect(page.locator('#race-card')).toBeVisible({ timeout: 150_000 });
+    const finished = await gyroNow(page);
+    expect(finished.finished).toBe(true);
+    expect(finished.lapTimes).toHaveLength(4);
+    await expect(page.locator('#card-title')).toHaveText(/^You came (1st|2nd|3rd|4th)$/);
+    const kept = await page.evaluate(() => ({ best: JSON.parse(localStorage.getItem('quar-gyrolane-best')), ghost: JSON.parse(localStorage.getItem('quar-gyrolane-ghost')) }));
+    const fastest = Math.min(...finished.lapTimes);
+    expect(kept.best.loop.lap).toBeCloseTo(fastest, 6);
+    expect(kept.best.loop.race).toBeCloseTo(finished.finishTime, 6);
+    expect(kept.best.cross).toEqual({ lap: null, race: null });
+    expect(Object.keys(kept.ghost)).toEqual(['loop']);
+    expect(kept.ghost.loop.time).toBeCloseTo(fastest, 3);
+    console.log(`Gyrolane in the made-up room: ${finished.finishPlace} of 4 in ${finished.finishTime.toFixed(2)} s, laps ${finished.lapTimes.map((t) => t.toFixed(2)).join(', ')}, falls ${finished.falls}, somersaults ${finished.stunts}`);
+
+    // Again: the ghost rides on the track, and is forgotten from "More".
+    await page.click('#again-btn');
+    await page.evaluate(() => { window.quarDemo.race.you.autopilot = true; });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 60_000 });
+    await expect.poll(async () => (await gyroNow(page)).ghost.shown, { timeout: 5_000 }).toBe(true);
+    await page.click('.readout-more');
+    await expect(page.locator('#ghost')).toHaveText(/^Your best lap, \d+\.\d\d s$/);
+    const forgot = await page.evaluate(() => {
+      document.getElementById('ghost-btn').click();
+      return { words: document.getElementById('ghost').textContent, ghost: window.quarDemo.gyroNow().ghost, kept: JSON.parse(localStorage.getItem('quar-gyrolane-ghost')) };
+    });
+    expect(forgot).toEqual({ words: 'None yet', ghost: { kept: null, shown: false }, kept: {} });
+    await page.click('.readout-more');
+    // Walked aside, it stays where it was put; and nothing was compiled on the way.
+    await setPreviewView(page, [0.5, 0, 1.0], [0, -1.5, 0.15]);
+    expect(apartBy((await gyroNow(page)).root, placed.root)).toBeLessThan(1e-6);
+    expect(await programs()).toBe(compiled);
+
+    await page.click('#move-btn');
+    await expect(page.locator('#race')).toHaveText('Not placed');
+    await expect(page.locator('#track-choice')).toBeVisible();
+    await expect(page.locator('#transmitter')).toBeHidden();
+    const taken = await gyroNow(page);
+    expect(taken.holds).toBe(false);
+    expect(taken.visible).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(new URL(page.url()).origin) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: Crossover, Corkscrew and Tower chosen, each with its outline, its own size and its own robots on it, the last kept for the next visit; upside down in the corkscrew, up on the tower', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    await page.goto('/gyrolane.html?tracking=preview&seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    const compiled = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    for (const [id, name, words, size] of [
+      ['cross', 'Crossover', 'A figure of eight that jumps over itself', /^Real size, about (19|20)\d by 14\d cm$/],
+      ['roll', 'Corkscrew', 'Up over the duck pond', /^Real size, about 23\d by 12\d cm$/],
+      ['tower', 'Tower', 'Up the spiral', /^Real size, about 21\d by 9\d cm$/],
+    ]) {
+      await page.click(`#track-${id}`);
+      await expect(page.locator(`#track-${id}`)).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#track-choice [aria-pressed="true"]')).toHaveCount(1);
+      await expect(page.locator('#track-name')).toHaveText(name);
+      await expect(page.locator('#hint')).toContainText(words);
+      await page.click('#place-btn');
+      await expect(page.locator('#size')).toHaveText(size);
+      const placed = await gyroNow(page);
+      expect(placed.track).toBe(id);
+      expect(placed.scale).toBe(1);
+      // One track drawn, with its own race.
+      expect(await page.evaluate(() => Object.values(window.quarDemo.set.tracks).filter((one) => one.group.visible).map((one) => [one.id, one.race === window.quarDemo.race]))).toEqual([[id, true]]);
+      await page.click('#race-btn');
+      await page.evaluate(() => {
+        const { race, session } = window.quarDemo;
+        race.you.autopilot = true;
+        window.seen = { upside: 1, high: 0, flew: false };
+        window.unwatch?.();
+        window.unwatch = session.onFrame(() => {
+          for (const bot of race.bots) {
+            if (bot.mode === 'ride') window.seen.upside = Math.min(window.seen.upside, race.ribbon.near(bot.s).N[1]);
+            window.seen.high = Math.max(window.seen.high, race.pose(bot).at[1]);
+            if (bot.mode === 'air' && race.ribbon.near(bot.s).gone) window.seen.flew = true;
+          }
+        });
+      });
+      const seen = () => page.evaluate(() => window.seen);
+      await expect.poll(async () => (await seen()).flew, { timeout: 90_000 }).toBe(true);
+      if (id === 'roll') await expect.poll(async () => (await seen()).upside, { timeout: 60_000 }).toBeLessThan(-0.7);
+      if (id === 'tower') expect((await seen()).high).toBeGreaterThan(0.35);
+      await page.screenshot({ path: testInfo.outputPath(`gyrolane-${id}.png`) });
+      await page.click('#move-btn');
+      await expect(page.locator('#track-choice')).toBeVisible();
+    }
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(compiled);
+    // Kept for the next visit; and an address chooses too.
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    expect((await gyroNow(page)).track).toBe('tower');
+    await page.goto('/gyrolane.html?tracking=preview&track=cross');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    expect((await gyroNow(page)).track).toBe('cross');
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the tracks and Place, then the sticks and buttons, clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/gyrolane.html?tracking=preview&seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    const clearAtEverySize = async (ids, when) => {
+      for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => page.evaluate(([ids, width, height]) => {
+          const $ = (id) => document.getElementById(id);
+          const box = (element) => {
+            if (!element || element.closest('[hidden]')) return null;
+            const r = element.getBoundingClientRect();
+            return r.width && r.height ? r : null;
+          };
+          const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          const clashes = [];
+          const others = ['photo-btn', 'record-btn', 'readout', 'hint'].map((id) => [id, box($(id))]);
+          for (const [id, at] of others.slice(0, 3)) if (!at) clashes.push(`${id} not shown`);
+          const controls = ids.map((id) => [id, box($(id))]);
+          controls.forEach(([id, at], i) => {
+            if (!at) return clashes.push(`${id} not shown`);
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (at.width < 44 || at.height < 44) clashes.push(`${id} smaller than a fingertip`);
+            const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+            if (!pressed || pressed.closest('[id]') !== $(id)) clashes.push(`${id} not what a press on it reaches`);
+            for (const [what, other] of [...others, ...controls.slice(i + 1)]) if (other && meet(at, other)) clashes.push(`${id} on ${what}`);
+            return null;
+          });
+          return clashes;
+        }, [ids, width, height]), { message: `${when}, at ${width} by ${height}` }).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`gyrolane-${when}-${width}x${height}.png`) });
+        if (width === 390 && height === 844) {
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+        }
+      }
+    };
+    await clearAtEverySize(['track-loop', 'track-cross', 'track-roll', 'track-tower', 'place-btn'], 'choosing');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    await clearAtEverySize(['go-stick', 'steer-stick', 'use-btn', 'jump-btn', 'race-btn', 'move-btn'], 'riding');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine in the made-up room: the track put down on the floor the engine found, at its real size by the phone\'s height; your robot driven; the race begun, the rivals off', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await cameraInRoom(page, 35);
+    const { problems } = watch(page);
+    await page.goto('/gyrolane.html?seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#aim')).toHaveText(/^(The floor|Something level)/, { timeout: 120_000 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#race')).toHaveText('Riding round');
+    expect((await gyroNow(page)).holds).toBe(true);
+    await expect.poll(async () => (await gyroNow(page)).sizedBy, { timeout: 60_000 }).not.toBe('scene');
+    await expect.poll(async () => (await gyroNow(page)).scale, { timeout: 10_000 }).toBeCloseTo(1, 3);
+    const before = (await gyroNow(page)).bots[0].progress;
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => (await gyroNow(page)).bots[0].progress - before, { timeout: 30_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowUp');
+    await page.click('#race-btn');
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 4', { timeout: 40_000 });
+    await expect.poll(async () => Math.min(...(await gyroNow(page)).bots.slice(1).map((bot) => bot.progress)), { timeout: 40_000 }).toBeGreaterThan(0.1);
+    expect((await gyroNow(page)).waiting).toBe(null);
+    await expect.poll(async () => (await gyroNow(page)).located, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('gyrolane-engine.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor 1.55 m below at its real size, driven from the keyboard, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/gyrolane.html?seed=4&track=tower');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await holdPhone(page, { x: 0, z: 0, down: 0 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.upright ?? null), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    await press(page, 'place-btn');
+    await expect(page.locator('#size')).toHaveText(/^Real size, about 21\d by 9\d cm$/);
+    const placed = await gyroNow(page);
+    expect(placed.scale).toBe(1);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.03);
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => (await gyroNow(page)).bots[0].progress - placed.bots[0].progress, { timeout: 20_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowUp');
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await gyroNow(page);
+    expect(apartBy(walked.root, placed.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#race')).toHaveText('Not placed');
+    expect((await gyroNow(page)).visible).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: Corkscrew chosen on the panel; the trigger puts the track down where a controller points; the left thumbstick goes, the right one steers and a grip hops; the race started from the panel, which says nothing of a phone', async ({ page }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/gyrolane.html?seed=4');
+    await pressOnPanel(page, 'Corkscrew');
+    await expect(page.locator('#track-roll')).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#race')).toHaveText('Riding round', { timeout: 10_000 });
+    await expect(page.locator('#driving')).toHaveText('The controllers');
+    const placed = await gyroNow(page);
+    expect(placed.scale).toBe(1);
+    expect(placed.track).toBe('roll');
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, -1);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 1, 0);
+    });
+    await expect.poll(async () => (await gyroNow(page)).input, { timeout: 5_000 }).toMatchObject({ throttle: 1, steer: -1 });
+    await page.evaluate(() => window.xrDevice.controllers.right.updateAxes('thumbstick', 0, 0));
+    await expect.poll(async () => (await gyroNow(page)).bots[0].progress - placed.bots[0].progress, { timeout: 15_000 }).toBeGreaterThan(0.05);
+    await page.evaluate(() => window.xrDevice.controllers.left.updateAxes('thumbstick', 0, 0));
+    await expect.poll(async () => { const { speed, mode } = await gyroNow(page); return mode === 'ride' ? Math.abs(speed) : 9; }, { timeout: 20_000 }).toBeLessThan(0.05);
+    // A grip hops, once for a squeeze. (Back on the line first: rolling to
+    // a stop, it may be on the ramp, and drop off its lip.)
+    await page.evaluate(() => {
+      const { race } = window.quarDemo;
+      race.line(race.you);
+      window.hopped = 0;
+      const take = race.takeEvents.bind(race);
+      race.takeEvents = () => { const events = take(); window.hopped += events.filter((one) => one.type === 'hop' && one.bot === 0).length; return events; };
+      window.xrDevice.controllers.right.updateButtonValue('squeeze', 1);
+    });
+    await expect.poll(() => page.evaluate(() => window.hopped), { timeout: 5_000 }).toBe(1);
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => window.hopped)).toBe(1);
+    await page.evaluate(() => window.xrDevice.controllers.right.updateButtonValue('squeeze', 0));
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Start the race');
+    await expect(page.locator('#race')).toHaveText(/^(Lights|Lap 1 of 4)$/, { timeout: 10_000 });
+    await walkTheHeadset(page);
+    expect(apartBy((await gyroNow(page)).root, placed.root)).toBeLessThan(0.001);
     expect(problems).toEqual([]);
   });
 });
@@ -20546,6 +21038,31 @@ test.describe('in VR, aimed by looking and pinching', () => {
     await holdPinch(page, false);
     await page.waitForTimeout(500);
     expect((await kartNow()).input.use).toBeFalsy();
+    expect(problems).toEqual([]);
+  });
+
+  test('Gyrolane: the track put down by a pinch, the robot riding towards where the head looks while a pinch is held, a quick pinch hopping', async ({ page }) => {
+    test.setTimeout(180_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/gyrolane.html?seed=4');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const now = () => page.evaluate(() => window.quarDemo.gyroNow());
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).placed, { timeout: 20_000 }).toBe(true);
+    await expect(page.locator('#hint')).toContainText('hold a pinch and your robot rides towards where you look', { timeout: 10_000 });
+    const before = (await now()).yours;
+    await lookInVR(page, { pitch: -35 });
+    await page.waitForTimeout(500);
+    await holdPinch(page, true);
+    await expect.poll(async () => (await now()).input.throttle, { timeout: 10_000 }).toBeGreaterThan(0.5);
+    await expect.poll(async () => apartBy((await now()).yours, before), { timeout: 20_000 }).toBeGreaterThan(0.1);
+    await holdPinch(page, false);
+    await expect.poll(async () => (await now()).input.throttle, { timeout: 10_000 }).toBe(0);
     expect(problems).toEqual([]);
   });
 

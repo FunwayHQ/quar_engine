@@ -45,6 +45,9 @@ All notable changes to QUAR Engine are documented in this file.
   far sides through its near ones: it was drawn with the depth test off to
   stand over everything, and now keeps a depth of its own, in front of
   everything else.
+- Glasswell's test drags further in the made-up room (2026-12-22): a cell can
+  be 70 px long as seen, the drag was 60, and on GitHub's slower machine the
+  eye once ended near enough for the piece not to move.
 - **A finger's drag over a demo is the page's again** (2026-12-22). In
   Chromium the browser took a drag on the view for a scroll after two moves
   and cancelled it, so on such a phone nothing could be pulled back, drawn,
@@ -275,6 +278,37 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Gyrolane, robots on one wheel** (2026-12-22; `gyrolane.html`,
+  `quar-gyrolane.js`, `quar-gyrolane-race.js`, `quar-gyrolane-robots.js`,
+  `quar-gyrolane-sounds.js`; the user's words: "the mono wheel robots racing
+  game like skidway but with mono wheel robots. The headliner robot should be
+  branded with Quar logo and colors", then "a commercial vid as well as 4
+  different tracks please"). A race on the floor, on one of four stunt tracks
+  about 2 m long: Big Loop (a jump over parked karts and a loop), Crossover (a
+  figure of eight that jumps over its own road), Corkscrew (a duck pond and a
+  whole turn about the track's own axis) and Tower (a spiral 40 cm up and a
+  leap over a little town).
+  - **They balance.** Each robot is a weight on a wheel: it leans to speed up,
+    to brake and to turn, a flywheel helps it, and past 54 degrees it goes
+    over, tumbles as a rigid body, and gets up where it lies or is set back.
+    Too slow over a jump or a loop and it falls out of it. Gravity is a
+    quarter of the Earth's, so that it can be followed.
+  - Yours is Quar, violet and white with the logo's two bars for eyes, against
+    Grumble (heavy), Biscuit (light, tries every somersault) and Tock (sly);
+    two sticks and a Jump button, the keyboard, or a Quest's thumbsticks; a
+    somersault landed gives a boost; a magnet, a spring and a pulse to pick
+    up; four laps, the best lap and its ghost kept for each track.
+  - Everything is made in code but QUAR's logo, and compiled on the start
+    screen: putting a track down takes 1 to 3 ms on this Mac and compiles
+    nothing. Its site tests, eight and one in VR, cover the rules on all four
+    tracks in Node's way in the page, the made-up room, the engine there, and
+    IWER as a phone and a headset. Not tried on a phone or a headset
+    (`documentation/PHONE-CHECKS.md`, check 58).
+- **Gyrolane's video** (2026-12-22; not on the site, and no video file in the
+  repository): upright, 30 s, with a theme of its own (`music/gyrolane.js`: a
+  robot funk, 120 a minute, C minor to C major, a lead that talks through a
+  mouth's formants, and the four robots' own words).
+  `sh tests/site/video/make-gyrolane.sh` makes it again.
 - **An immersive VR mode, for headsets whose browser has VR and no AR**
   (2026-12-21; the user asked whether the demos work on Apple Vision Pro,
   whose Safari offers `immersive-vr` but not `immersive-ar`, then chose a

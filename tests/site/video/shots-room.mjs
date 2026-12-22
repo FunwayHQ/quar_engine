@@ -21,7 +21,9 @@
  * cat-floor) and Quaylight's (quay-place, quay-life, quay-flood,
  * quay-bridge, quay-ship, quay-helm, quay-night) and the Red Mill's
  * (mill-place, mill-slide, mill-open, mill-floors, mill-tap, mill-evening,
- * mill-real) (all of them if none is named). With --stills, a
+ * mill-real) and Gyrolane's (gyro-place, gyro-lights, gyro-loop,
+ * gyro-cross, gyro-roll, gyro-tower, gyro-fall, gyro-sticks, gyro-round)
+ * (all of them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import fs from 'node:fs';
@@ -2980,6 +2982,320 @@ const MILL_SHOTS = {
   },
 };
 Object.assign(SHOTS, MILL_SHOTS);
+
+// ----------------------------------------------------------------- Gyrolane
+
+/**
+ * Gyrolane opened in the made-up room with a track put down on the open
+ * floor (unless `place` is false), everybody driven by the robots' own
+ * driver once a race is on. `begin` starts the clock of `window.__marks`,
+ * in which `watch` (a function of the time, the race and the marks, run in
+ * the page after every frame) writes when things happened, so that the cut
+ * can line them up with the music.
+ */
+async function openGyrolane(browser, { track = 'loop', place = true, from = TRACK_FROM, seed = 4, banner = false } = {}) {
+  const { context, page } = await openRoom(browser, 'gyrolane.html', `&seed=${seed}&track=${track}`);
+  if (!banner) await page.addStyleTag({ content: '#banner { visibility: hidden !important; }' });
+  await runFrames(page, 20, () => setView(page, aim(from, TRACK)));
+  await until(page, () => !document.getElementById('place-btn').disabled && !document.getElementById('place-btn').hidden, { what: 'the floor under the outline', tries: 600 });
+  await page.evaluate(() => {
+    window.__marks = {};
+    window.__t = 0;
+    window.quarDemo.session.onFrame(({ delta }) => {
+      window.__t += delta;
+      window.__watch?.(window.__t, window.quarDemo.race, window.__marks);
+    });
+    /** A robot put somewhere on the track, standing and on its way at `v`. */
+    window.__put = (n, s, v = 0.95, d = 0) => {
+      const { race } = window.quarDemo;
+      const bot = race.bots[n];
+      race.stand(bot);
+      Object.assign(bot, { parked: false, s: race.ribbon.wrap(s), d, h: 0, vh: 0, v, slip: 0, psi: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, flip: 0, flipping: false, flips: 0, springing: false, fresh: 0, shaken: 0, item: null, roulette: 0, bias: d, dares: false });
+    };
+  });
+  const placeIt = () => press(page, 'place-btn');
+  if (place) {
+    await placeIt();
+    await until(page, () => window.quarDemo.gyroNow().placed, { what: 'the track' });
+  }
+  /** Places on the track (as it is laid out: x along its front, y up, z towards the phone) in the room. */
+  const onIt = (points) => page.evaluate((points) => points.map((at) => window.quarDemo.set.toWorld(at).toArray()), points);
+  const watch = (body) => page.evaluate((body) => { window.__watch = new Function('t', 'race', 'marks', body); }, body);
+  const begin = () => page.evaluate(() => { window.__t = 0; window.__marks = {}; });
+  const marks = () => page.evaluate(() => window.__marks);
+  /** A race on, past its lights, then `body` run in the page to put everybody where the shot wants them. */
+  const racing = async (body = '') => {
+    await press(page, 'race-btn');
+    await page.evaluate(() => { window.quarDemo.race.you.autopilot = true; });
+    await until(page, () => window.quarDemo.race.phase === 'racing', { frames: 3, tries: 400, what: 'the race' });
+    if (body) await page.evaluate((body) => new Function('race', 'put', body)(window.quarDemo.race, window.__put), body);
+  };
+  return { context, page, placeIt, onIt, watch, begin, marks, racing };
+}
+
+/** Where a robot is now, and which way its track runs there, in the room. */
+function robotAt(page, n = 0) {
+  return page.evaluate((n) => {
+    const { race, set } = window.quarDemo;
+    const bot = race.bots[n];
+    const { at } = race.pose(bot);
+    const q = race.ribbon.at(bot.s);
+    const zero = set.toWorld([0, 0, 0]);
+    return { at: set.toWorld(at).toArray(), along: set.toWorld(q.T).sub(zero).toArray() };
+  }, n);
+}
+
+/** A view from a place that keeps looking at a robot, as a head turns after it: `share` of the way from `rest` to it, eased by `lag` seconds. */
+function lookAfter(page, { eye, rest, n = 0, share = 0.7, lag = 0.16 }) {
+  let look = null;
+  return async (t) => {
+    const { at } = await robotAt(page, n);
+    const wanted = lerp3(rest, at, typeof share === 'function' ? share(t) : share);
+    look = look ? lerp3(look, wanted, 1 - Math.exp(-1 / FPS / lag)) : wanted;
+    return aim(typeof eye === 'function' ? eye(t) : eye, look);
+  };
+}
+
+const GYRO_SHOTS = {
+  /** The outline on the floor, Big Loop put down on it on 1 s, and down to Quar at the line, looking round. */
+  async 'gyro-place'(browser, stills) {
+    const { context, page, placeIt } = await openGyrolane(browser, { place: false });
+    const from = [0.24, -0.4, 1.2];
+    let at = null;
+    let end = null;
+    const view = async (t) => {
+      if (!at && t > 1.1) {
+        [at, end] = await page.evaluate(() => {
+          const { set, race } = window.quarDemo;
+          const bot = race.pose(race.you).at;
+          // Face on, through the arch.
+          return [[bot[0], bot[1] + 0.085, bot[2]], [bot[0] + 0.52, bot[1] + 0.19, bot[2] + 0.07]].map((p) => set.toWorld(p).toArray());
+        });
+      }
+      const drift = lerp3(from, [0.16, -0.44, 1.14], Math.min(1, t / 1.1));
+      if (!at) return aim(drift, TRACK);
+      const s = easeInOut((t - 1.1) / 3.2);
+      return aim(lerp3(drift, end, s), lerp3(TRACK, at, ease((t - 1.1) / 2.2)));
+    };
+    await runFrames(page, 10, async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'gyro-place', seconds: 4.5, view,
+      actions: [{ at: 0.97, run: placeIt }],
+      stills: stills && [0.3, 1.1, 2, 3, 4.2],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4' },
+    });
+    await context.close();
+  },
+
+  /** Low in front of the four on the grid, balancing; the lights, a second apart, green 3 s in, and away past the phone. */
+  async 'gyro-lights'(browser, stills) {
+    const { context, page, onIt } = await openGyrolane(browser, { banner: true });
+    const [eye, near, rest] = await onIt([[0.04, 0.21, 0.9], [-0.04, 0.17, 0.84], [-0.47, 0.09, 0.45]]);
+    const view = lookAfter(page, { eye: (t) => lerp3(eye, near, easeInOut(t / 3)), rest, share: (t) => ease((t - 2.9) / 0.4), lag: 0.1 });
+    await press(page, 'race-btn');
+    await page.evaluate(() => { window.quarDemo.race.you.autopilot = true; });
+    await until(page, () => window.quarDemo.race.lights >= 1, { frames: 1, what: 'the first light' });
+    await film(page, {
+      name: 'gyro-lights', seconds: 4.5, view,
+      stills: stills && [0.1, 1.5, 3, 3.4, 3.8, 4.3],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4', goAt: 3 },
+    });
+    await context.close();
+  },
+
+  /** Quar over the chevrons and right round the loop, Biscuit after it; `top` is when it hangs from the top. */
+  async 'gyro-loop'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openGyrolane(browser);
+    await racing(`
+      const [from] = race.ribbon.rolls[0];
+      put(0, from - 1.55, 0.95); put(2, from - 1.86, 0.95, 0.03); put(1, from - 3.4, 0.9); put(3, from - 3.7, 0.9);`);
+    await watch(`
+      const { you, ribbon } = race;
+      if (!marks.top && you.mode === 'ride' && ribbon.near(you.s).N[1] < -0.985) marks.top = t;
+      if (you.falls) marks.fell = t;`);
+    const [eye, close, rest] = await onIt([[-0.06, 0.36, 0.42], [0.18, 0.2, 0.26], [0.2, 0.17, -0.33]]);
+    const view = lookAfter(page, { eye: (t) => lerp3(eye, close, easeInOut(t / 2.4)), rest, share: (t) => (t < 2.6 ? lerp(0.72, 0.3, easeInOut((t - 0.8) / 0.8)) : lerp(0.3, 0.75, easeInOut((t - 2.6) / 0.7))) });
+    await runFrames(page, 3, async () => setView(page, await view(0)));
+    await begin();
+    await film(page, {
+      name: 'gyro-loop', seconds: 5.5, view,
+      stills: stills && [0.3, 1, 1.4, 1.8, 2.2, 2.6, 3.2, 4],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4' },
+    });
+    noteMarks('gyro-loop', await marks());
+    await context.close();
+  },
+
+  /** Crossover: Quar flies over its own road as Tock rides through under it; `over` is the middle of the gap. */
+  async 'gyro-cross'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openGyrolane(browser, { track: 'cross' });
+    await racing(`
+      const { ribbon } = race;
+      const [from, to] = ribbon.jumps[0].gap;
+      const middle = ribbon.at((from + to) / 2);
+      // The road under it: the sample nearest the gap's middle as seen from above, lower down.
+      const under = ribbon.samples.filter((q) => q.P[1] < middle.P[1] - 0.1).sort((a, b) => Math.hypot(a.P[0] - middle.P[0], a.P[2] - middle.P[2]) - Math.hypot(b.P[0] - middle.P[0], b.P[2] - middle.P[2]))[0].s;
+      put(0, from - 1.5, 0.93); put(3, under - 1.62, 0.93); put(2, from - 2.4, 0.93); put(1, under - 2.35, 0.9);`);
+    await watch(`
+      const { you, ribbon } = race;
+      const [from, to] = ribbon.jumps[0].gap;
+      if (!marks.over && ribbon.within(you.s, [(from + to) / 2, to])) { marks.over = t; marks.mode = you.mode; marks.under = race.pose(race.bots[3]).at.map((v) => +v.toFixed(2)); }
+      if (you.falls) marks.fell = t;`);
+    const [eye, close, look] = await onIt([[-0.42, 0.34, 0.66], [-0.3, 0.27, 0.56], [0.02, 0.15, 0.02]]);
+    const view = (t) => aim(lerp3(eye, close, easeInOut(t / 3.5)), look);
+    await runFrames(page, 3, () => setView(page, view(0)));
+    await begin();
+    await film(page, {
+      name: 'gyro-cross', seconds: 4, view,
+      stills: stills && [0.8, 1.2, 1.5, 1.7, 1.9, 2.4],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4&track=cross' },
+    });
+    noteMarks('gyro-cross', await marks());
+    await context.close();
+  },
+
+  /** Three of them through the corkscrew towards the phone, one behind the other, seen from its end; `upside` is when Quar hangs from it. */
+  async 'gyro-roll'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openGyrolane(browser, { track: 'roll' });
+    await racing(`
+      const [from] = race.ribbon.rolls[0];
+      put(2, from - 0.72, 0.95, -0.02); put(0, from - 0.95, 0.95); put(3, from - 1.2, 0.95, 0.02); put(1, from - 2.6, 0.9);`);
+    await watch(`
+      const { you, ribbon } = race;
+      if (!marks.upside && you.mode === 'ride' && ribbon.near(you.s).N[1] < -0.97) marks.upside = t;
+      if (you.falls) marks.fell = t;`);
+    const [eye, close, look] = await onIt([[-0.76, 0.42, -0.17], [-0.68, 0.38, -0.15], [0.1, 0.2, -0.45]]);
+    const view = lookAfter(page, { eye: (t) => lerp3(eye, close, easeInOut(t / 3)), rest: look, share: (t) => lerp(0.35, 0.85, ease((t - 1.5) / 0.6)), lag: 0.1 });
+    await runFrames(page, 3, async () => setView(page, await view(0)));
+    await begin();
+    await film(page, {
+      name: 'gyro-roll', seconds: 4, view,
+      stills: stills && [0.5, 1, 1.3, 1.6, 1.9, 2.3],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4&track=roll' },
+    });
+    noteMarks('gyro-roll', await marks());
+    await context.close();
+  },
+
+  /** Off the top of the tower and down over the town; `lip` is when Quar leaves it, `landed` when it is down. */
+  async 'gyro-tower'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openGyrolane(browser, { track: 'tower' });
+    await racing(`
+      const { gap: [from] } = race.ribbon.jumps[0];
+      put(0, from - 1.35, 0.9); put(2, from - 1.75, 0.9, 0.02); put(1, from - 3.2, 0.85); put(3, from - 3.6, 0.85);`);
+    await watch(`
+      const { you, ribbon } = race;
+      const { gap, landing } = ribbon.jumps[0];
+      if (!marks.lip && ribbon.within(you.s, gap)) marks.lip = t;
+      if (marks.lip && !marks.landed && you.mode === 'ride' && ribbon.apart(gap[1], you.s) > -0.05 && t > marks.lip + 0.2) marks.landed = t;
+      if (you.falls) marks.fell = t;`);
+    const [eye, close, rest] = await onIt([[0.04, 0.44, 0.52], [-0.06, 0.29, 0.44], [0.02, 0.26, -0.3]]);
+    const view = lookAfter(page, { eye: (t) => lerp3(eye, close, easeInOut((t - 0.6) / 2)), rest, share: 0.7, lag: 0.1 });
+    await runFrames(page, 3, async () => setView(page, await view(0)));
+    await begin();
+    await film(page, {
+      name: 'gyro-tower', seconds: 4.5, view,
+      stills: stills && [0.6, 1.2, 1.5, 1.8, 2.1, 2.6, 3.2],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4&track=tower' },
+    });
+    noteMarks('gyro-tower', await marks());
+    await context.close();
+  },
+
+  /** Grumble loses its balance on the waves, tumbles, and gets up again; `fell` is when it goes, `up` when it stands. */
+  async 'gyro-fall'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openGyrolane(browser);
+    await racing(`
+      const [, after] = race.ribbon.rolls[0];
+      put(1, after - 0.05, 0.5); put(0, after - 2.6, 0.9); put(2, after - 3.0, 0.9); put(3, after - 3.4, 0.9);`);
+    const [eye, close, rest] = await onIt([[-0.02, 0.3, 0.3], [-0.12, 0.2, 0.17], [-0.2, 0.05, -0.2]]);
+    const view = lookAfter(page, { eye: (t) => lerp3(eye, close, easeInOut(t / 2.4)), rest, n: 1, share: 0.9, lag: 0.12 });
+    await runFrames(page, 2, async () => setView(page, await view(0)));
+    // (Its fall counted from the shot's beginning.)
+    await begin();
+    await watch(`
+      const bot = race.bots[1];
+      if (!marks.fell && t >= 0.62) { bot.rollRate = 1; bot.pitchRate = 0; race.fall(bot, 'balance'); marks.fell = t; }
+      if (marks.fell && !marks.up && bot.mode === 'ride') marks.up = t;`);
+    await film(page, {
+      name: 'gyro-fall', seconds: 4, view,
+      stills: stills && [0.3, 0.8, 1.1, 1.5, 2, 2.4, 2.8],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4' },
+    });
+    noteMarks('gyro-fall', await marks());
+    await context.close();
+  },
+
+  /**
+   * Two thumbs on the sticks (Chrome's own touches, drawn as fingertips),
+   * the left one up, the right one steering Quar over the jump and into
+   * the bend after it: the foot of the phone's picture, the transmitter in view.
+   */
+  async 'gyro-sticks'(browser, stills) {
+    const { context, page, racing } = await openGyrolane(browser);
+    await page.addStyleTag({ content: '#transmitter, #transmitter * { visibility: visible !important; } #sticks-said { visibility: hidden !important; }' });
+    await racing(`
+      const { ramp } = race.ribbon.jumps[0];
+      put(0, ramp[0] - 0.5, 0.92); put(2, ramp[0] - 0.12, 0.92, 0.03); put(3, ramp[0] - 2.2, 0.9); put(1, ramp[0] - 2.6, 0.9);
+      race.you.autopilot = false;`);
+    const cdp = await page.context().newCDPSession(page);
+    const go = await middleOf(page, 'go-stick');
+    const steer = await middleOf(page, 'steer-stick');
+    const reach = 43;
+    let cam = null;
+    const view = async () => {
+      const { at, along } = await robotAt(page);
+      const eye = [at[0] - along[0] * 0.5, at[1] + 0.46, at[2] - along[2] * 0.5];
+      const look = [at[0] + along[0] * 0.14, at[1] - 0.02, at[2] + along[2] * 0.14];
+      const a = 1 - Math.exp(-1 / FPS / 0.3);
+      cam = cam ? { eye: lerp3(cam.eye, eye, a), look: lerp3(cam.look, look, a * 1.6) } : { eye, look };
+      return aim(cam.eye, cam.look);
+    };
+    let thumb = 0;
+    const touch = () => [[go[0], go[1] - reach], [steer[0] + reach * thumb, steer[1]]];
+    await touchScreen(page, cdp, 'touchStart', touch());
+    await runFrames(page, 6, async () => setView(page, await view()));
+    const actions = [];
+    for (let i = 0; i <= 88; i += 1) {
+      actions.push({ at: i / FPS, run: async () => {
+        // Its own driver's steering, by the thumb (right is minus in the race).
+        const asked = await page.evaluate(() => { const { race } = window.quarDemo; return race.rivalControl(race.you, 1 / 30).steer; });
+        thumb += (Math.max(-0.9, Math.min(0.9, -asked * 1.6)) - thumb) * 0.5;
+        await touchScreen(page, cdp, 'touchMove', touch());
+      } });
+    }
+    await film(page, {
+      name: 'gyro-sticks', seconds: 3, view, actions,
+      stills: stills && [0.1, 0.8, 1.5, 2.2, 2.8],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4' },
+    });
+    console.log(`  gyro-sticks: ${JSON.stringify(await page.evaluate(() => ({ falls: window.quarDemo.race.you.falls, s: window.quarDemo.race.you.s, input: window.quarDemo.race.input })))}`);
+    await context.close();
+  },
+
+  /** Walking round Corkscrew as the race runs: it stays where it was put. */
+  async 'gyro-round'(browser, stills) {
+    const { context, page, onIt, racing } = await openGyrolane(browser, { track: 'roll' });
+    await racing(`
+      const { ramp } = race.ribbon.jumps[0];
+      put(2, ramp[0] - 1.05, 0.93); put(0, ramp[0] - 1.35, 0.93); put(3, ramp[0] - 1.75, 0.93, 0.03); put(1, ramp[0] - 2.1, 0.9);`);
+    const [middle] = await onIt([[0, 0.08, 0]]);
+    const view = (t) => {
+      const s = easeInOut(t / 3.4);
+      const around = (lerp(-42, 26, s) * Math.PI) / 180;
+      const r = lerp(1.5, 1.36, Math.sin(Math.PI * s));
+      return aim([middle[0] + r * Math.sin(around), middle[1] + 0.62, middle[2] + r * Math.cos(around)], middle);
+    };
+    await runFrames(page, 4, () => setView(page, view(0)));
+    await film(page, {
+      name: 'gyro-round', seconds: 3.4, view,
+      stills: stills && [0, 1, 2, 3.2],
+      note: { page: 'gyrolane.html?tracking=preview&seed=4&track=roll' },
+    });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, GYRO_SHOTS);
 
 // -------------------------------------------------------------------- main
 

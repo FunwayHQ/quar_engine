@@ -179,6 +179,26 @@ function quayIns() {
 }
 const QUAYLIGHT = quayIns();
 
+/**
+ * Where Gyrolane's shots begin, by when things happened in them (their
+ * notes): Quar at the top of the loop on 10 s, over its own road on 13 s,
+ * upside down in the corkscrew on 15 s, off the tower on 16.75 s, and
+ * Grumble going over on 18.5 s.
+ */
+function gyrolaneIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const at = (name, mark, wanted) => {
+    try {
+      const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+      return Math.max(0, Math.round((marks[mark] - wanted) * 30) / 30) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return { loop: at('gyro-loop', 'top', 2), cross: at('gyro-cross', 'over', 1), roll: at('gyro-roll', 'upside', 1), tower: at('gyro-tower', 'lip', 0.75), fall: at('gyro-fall', 'fell', 0.38) };
+}
+const GYROLANE = gyrolaneIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -810,6 +830,55 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Gyrolane's own video (2026-12-22; made as the Red Mill's was: upright,
+   * 30 s, a theme of its own, the end card on the demo's address). Its
+   * music is a robot funk with the robots' own voices in it
+   * (music/gyrolane.js, `music/render.mjs --theme gyrolane`), 120 beats a
+   * minute: a bar is 2 s. The track is put down on 1 s, the lights come on
+   * 4, 5 and 6 s and green on 7; the four tracks' stunts and a fall come
+   * where the music has them, by the shots' notes (`gyrolaneIns`).
+   */
+  gyrolane: {
+    name: 'gyrolane',
+    file: 'gyrolane',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'gyrolane-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'gyro-place', in: 0 }], tag: ROOM, what: 'The outline on the floor, Big Loop put down at 1 s, and down to Quar at the line' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'gyro-lights', in: 0 }], tag: ROOM, what: 'The four balancing on the grid; the lights at 4, 5 and 6 s, green at 7 s, and away' },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'gyro-loop', in: GYROLANE.loop }], tag: ROOM, what: 'Right round the loop, over the top on the downbeat at 10 s' },
+      { start: 12, end: 14, layout: 'full', clips: [{ clip: 'gyro-cross', in: GYROLANE.cross }], tag: ROOM, what: 'Crossover: Quar over its own road at 13 s, Tock under it' },
+      { start: 14, end: 16, layout: 'full', clips: [{ clip: 'gyro-roll', in: GYROLANE.roll }], tag: ROOM, what: 'Corkscrew, seen from its end: upside down at 15 s' },
+      { start: 16, end: 18, layout: 'full', clips: [{ clip: 'gyro-tower', in: GYROLANE.tower }], tag: ROOM, what: 'Off the top of the tower at 16.75 s and down over the town' },
+      { start: 18, end: 20, layout: 'full', clips: [{ clip: 'gyro-fall', in: GYROLANE.fall }], tag: ROOM, what: 'Grumble goes over at 18.5 s, tumbles, and gets up' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'gyro-sticks', in: 0.1, y: 480 }], wordsAt: 'top', tag: ROOM, what: "Two thumbs on the sticks (the foot of the phone's picture)" },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'gyro-round', in: 0.6 }], tag: ROOM, what: 'Walking round the track as they race: it stays where it was put' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Gyrolane: a robot race on your floor.' },
+      { start: 4, end: 8, text: 'Four robots. One wheel each.' },
+      { start: 8, end: 12, text: 'Right round the loop.' },
+      { start: 12, end: 14, text: 'Over your own road.' },
+      { start: 14, end: 16, text: 'Through the corkscrew.' },
+      { start: 16, end: 18, text: 'Off the tower.' },
+      { start: 18, end: 20, text: 'They really balance. Mostly.' },
+      { start: 20, end: 22, text: 'Two sticks and a jump.' },
+      { start: 22, end: 24, text: 'AR in the browser. No app.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Race them in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/gyrolane.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Four tracks, no app.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -838,6 +907,7 @@ GEOMETRY.hoverlea = GEOMETRY.vertical;
 GEOMETRY.mogsworth = GEOMETRY.vertical;
 GEOMETRY.quaylight = GEOMETRY.vertical;
 GEOMETRY.moara = GEOMETRY.vertical;
+GEOMETRY.gyrolane = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

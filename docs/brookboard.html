@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Brookboard, a water puzzle on your table", "description": "Brookboard is a water puzzle in AR in the phone's browser: set chutes, splitters and buckets on a board on your table, open the tap and fill the glasses. Ten levels.", "url": "https://engine.quar.pro/brookboard.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=33fed0e1f9">
+  <link rel="stylesheet" href="assets/quar.css?v=6c9c57fbd1">
   <style>
     .start-board {
       display: block;
@@ -359,19 +359,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=33fed0e1f9" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6c9c57fbd1" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=33fed0e1f9';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=33fed0e1f9';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=33fed0e1f9';
+    } from './assets/quar-demo.js?v=6c9c57fbd1';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=6c9c57fbd1';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=6c9c57fbd1';
     import {
       BoardDrawing, BrookSounds, Game, LEVELS, PIECES, SIZE, boardMark, drawBoard, drawPiece, goalWords, missWords, VIEW_DISTANCE,
-    } from './assets/quar-brookboard.js?v=33fed0e1f9';
+    } from './assets/quar-brookboard.js?v=6c9c57fbd1';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;

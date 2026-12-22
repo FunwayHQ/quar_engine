@@ -4,9 +4,9 @@
  * made as it plays. The rules are in quar-waxglow-wax.js. The page hands
  * over Three.js.
  */
-import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=33fed0e1f9';
+import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=6c9c57fbd1';
 
-export * from './quar-waxglow-wax.js?v=33fed0e1f9';
+export * from './quar-waxglow-wax.js?v=6c9c57fbd1';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));

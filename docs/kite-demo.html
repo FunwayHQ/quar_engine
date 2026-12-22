@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A kite in the real sky", "description": "A kite flown in the real sky in AR in the phone's browser: steer it by twisting the phone, ride the gusts, and keep it clear of the real trees and roofs the sky model finds.", "url": "https://engine.quar.pro/kite-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=33fed0e1f9">
+  <link rel="stylesheet" href="assets/quar.css?v=6c9c57fbd1">
   <style>
     /* The page's buttons in rows; the end of a flight above them. */
     .actions {
@@ -586,18 +586,18 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=33fed0e1f9" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6c9c57fbd1" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom, runsInVR,
-    } from './assets/quar-demo.js?v=33fed0e1f9';
-    import { isThePages } from './assets/quar-sdk.js?v=33fed0e1f9';
-    import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=33fed0e1f9';
+    } from './assets/quar-demo.js?v=6c9c57fbd1';
+    import { isThePages } from './assets/quar-sdk.js?v=6c9c57fbd1';
+    import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=6c9c57fbd1';
     import {
       Flight, KITES, KITE_ORDER, CAUSES, KiteRecords, rollOf, steeringOf, timeWords, clockWords, metresWords, windWords, vectors,
-    } from './assets/quar-kite-flight.js?v=33fed0e1f9';
+    } from './assets/quar-kite-flight.js?v=6c9c57fbd1';
 
     const { add, sub, scale, dot, length, unit } = vectors;
     const KIND_KEY = 'quar-kite-kind';

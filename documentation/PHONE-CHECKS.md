@@ -1773,3 +1773,30 @@ street, 20 to 30 m from its front, with **At the mill, in Chișinău** chosen:
 - Walk ten steps to one side: does it stay on the building?
 - Open the front, then the evening.
 - What the real building has that the model has not, or the other way round.
+
+### 58. Gyrolane, robots on one wheel (either phone, then a Quest)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/gyrolane.html>
+
+- Choose a track at the foot of the view: are the four small drawings clear?
+  **Place the track** on a floor with 2 m or so clear. Does it lie flat, its
+  start line towards you? Does placing it make the view stand still?
+- Ride round before the race. Can you hold **Go** right up over the ramp while
+  you hold the phone pointed at the track? How often do you fall short?
+- Is steering a robot that leans easy, or does it wobble and fall too often?
+  Is it clear why you fell (the words at the top)?
+- **Jump** at the lip of the ramp, and again in the air: did you land a
+  somersault, and was there a boost?
+- Race on each of the four tracks. Which is the best, which is too hard? Are
+  the rivals too quick or too slow?
+- Are the robots (14 cm) large enough to follow from where you stand? In the
+  loop, in the corkscrew and up the tower, do you still see which is yours?
+- The sounds: the motors, the robots' voices, the crowd. Too loud, too much?
+- The frames a second under **More** while all four race; does the phone get
+  warm?
+
+On a Quest: the track chosen on the panel, put down with the trigger, driven
+with the thumbsticks, a grip or A to jump. On its side of the room, can you
+walk round the track while you race?
