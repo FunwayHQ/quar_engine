@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/slowpour.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Slowpour, liquids on your table | QUAR Engine</title>
+  <meta name="description" content="Slowpour puts real liquids on your table in AR in the phone&#x27;s browser: pour honey, water and oil at their true densities, build layers, match cards, add ice, and spill.">
+  <link rel="canonical" href="https://engine.quar.pro/slowpour.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Slowpour, liquids on your table | QUAR Engine">
+  <meta property="og:description" content="Slowpour puts real liquids on your table in AR in the phone&#x27;s browser: pour honey, water and oil at their true densities, build layers, match cards, add ice, and spill.">
+  <meta property="og:url" content="https://engine.quar.pro/slowpour.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Slowpour, liquids on your table", "description": "Slowpour puts real liquids on your table in AR in the phone's browser: pour honey, water and oil at their true densities, build layers, match cards, add ice, and spill.", "url": "https://engine.quar.pro/slowpour.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=e9a6d2b07f">
+  <style>
+    .start-glass {
+      display: block;
+      width: auto;
+      height: min(26vh, 200px);
+      margin: 0 auto;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .actions .row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .actions .row[hidden],
+    .match[hidden] {
+      display: none;
+    }
+
+    .actions .row .btn,
+    .actions select {
+      min-height: 44px;
+      padding-inline: 14px;
+      touch-action: manipulation;
+    }
+
+    .actions select {
+      min-width: 0;
+      flex: 0 1 11.5rem;
+      height: 46px;
+      border: 1px solid rgba(238, 240, 255, 0.3);
+      border-radius: 10px;
+      background: #1d1331;
+      color: var(--frame);
+      font: inherit;
+      font-weight: 700;
+    }
+
+    #pour-btn[aria-pressed="true"] {
+      background: var(--amber);
+      color: #130c22;
+    }
+
+    /* A drink to match. */
+    .match {
+      align-self: center;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 2px 12px;
+      width: min(100%, 370px);
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.92);
+      color: var(--frame);
+    }
+
+    .match canvas {
+      grid-row: 1 / span 3;
+      width: 58px;
+      height: 96px;
+    }
+
+    .match h2 {
+      margin: 0;
+      font-size: 1.0625rem;
+      font-weight: 800;
+    }
+
+    .match p {
+      margin: 0;
+      color: var(--text);
+      font-size: 0.875rem;
+      line-height: 1.3;
+    }
+
+    .match .row {
+      justify-content: flex-start;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, low on the right above
+       the page's controls (their height is --foot); on its side at the
+       right edge, the controls keeping clear of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 700px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .actions {
+        margin-right: 70px;
+      }
+
+      .match {
+        align-self: flex-start;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>In the glass</dt><dd id="filled">0 ml</dd></div>
+        <div><dt>Pouring</dt><dd id="flow">No</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not put down</dd></div>
+        <div><dt>The chosen glass, from the top</dt><dd id="layers">Empty</dd></div>
+        <div><dt>On the table</dt><dd id="spilt">Nothing spilt</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Each label gives a liquid's density, in grams a millilitre: a typical figure at room temperature, since brands differ. Honey 1.42, dish soap 1.06, water and sparkling water 1.00, vegetable oil 0.92, rubbing alcohol 0.79. A heavier liquid sinks under a lighter one, whichever was poured first. Oil mixes with none of the others; the rest mix with each other when they are stirred or poured hard. Ice is 0.92: it floats on water, barely on oil, and sinks in rubbing alcohol.</p>
+      <p>It is a sketch of how liquids behave, not a laboratory's calculation: what stands in a glass is worked out in half millilitres that sink, rise and mix by their densities and how thick they are. The liquids are not for drinking.</p>
+      <p>Without dragging: tap a glass to choose it, choose a liquid, and press Pour. It pours slowly until you press Stop.</p>
+      <p data-backend="engine">The engine finds the table once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances, the glasses are sized by how far away the table looks, then grow into their real size.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="row" id="place-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the glasses here</button>
+      </div>
+      <section class="match" id="match" aria-labelledby="match-name" hidden>
+        <canvas id="match-picture" width="116" height="192" aria-hidden="true"></canvas>
+        <h2 id="match-name"></h2>
+        <p id="match-words"></p>
+        <div class="row">
+          <button class="btn btn-primary" type="button" id="check-btn">Check it</button>
+          <button class="btn" type="button" id="next-btn">Next card</button>
+        </div>
+      </section>
+      <div class="row" id="pour-row" hidden>
+        <select id="liquid" aria-label="Liquid to pour"></select>
+        <button class="btn btn-primary" type="button" id="pour-btn" aria-pressed="false">Pour</button>
+      </div>
+      <div class="row" id="play-row" hidden>
+        <button class="btn" type="button" id="ice-btn">Ice</button>
+        <button class="btn" type="button" id="empty-btn">Empty</button>
+        <button class="btn" type="button" id="wipe-btn">Wipe</button>
+        <button class="btn" type="button" id="match-btn" aria-expanded="false" aria-controls="match">Cards</button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Slowpour, liquids on your table</h1>
+      <p class="start-lede">Three glasses and six bottles on your table: honey, dish soap, water, sparkling water, oil and rubbing alcohol. Pick a bottle up, hold it over a glass and slide your finger down to pour. Gently, and they stand in layers; hard, and those that can will mix.</p>
+      <canvas class="start-glass" id="start-glass" width="240" height="400" role="img" aria-label="A tall glass of five layers: honey at the bottom, then dish soap, water, oil, and rubbing alcohol on top."></canvas>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. The liquids and their sounds are made on this device: nothing is downloaded for them.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e9a6d2b07f" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, aimedByLooking,
+    } from './assets/quar-demo.js?v=e9a6d2b07f';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=e9a6d2b07f';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=e9a6d2b07f';
+    import {
+      SlowpourBench, PourSounds, Lab, Best, LIQUIDS, INDEX, RECIPES, GLASS, benchOutline, drawGlass, layerWords, scoreOf, VIEW_DISTANCE,
+    } from './assets/quar-slowpour.js?v=e9a6d2b07f';
+
+    /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
+    const ASSUMED_FLOOR = 1.2;
+    const PHONE_HEIGHT = 1.4;
+    const NEWS_MS = 5000;
+    const JUDGE_FROM_S = 0.6;
+    const JUDGE_TO_S = 3.6;
+    const SLOW_FRAME_MS = 45;
+    const DETAIL_KEY = 'quar-slowpour-detail';
+    /** The Pour button and a headset's trigger pour this fast, in millilitres a second. */
+    const GENTLY = 8;
+    /** A finger slid down this share of the view tips a bottle all the way, after a first part that does nothing. */
+    const TIP_SHARE = 0.34;
+    const TIP_DEAD = 0.02;
+    /** The height a carried bottle is followed at, in the bench's metres. */
+    const GRIP = 0.09;
+    /** This good, and a card is matched. */
+    const MATCHED = 90;
+
+    const params = new URLSearchParams(location.search);
+    const seed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : 1;
+    const asked = params.get('detail');
+    const read = (key) => {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+    let store = null;
+    try {
+      store = window.localStorage;
+    } catch {
+      // Best scores then last for this visit.
+    }
+
+    let THREE, session, camera, renderer, scene, bench, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses, growth, light;
+    let lab = new Lab({ seed });
+    let chosen = 1;
+    const best = new Best(store);
+    const sounds = new PourSounds();
+    let hit = null;
+    let assumed = false;
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let onSurface = null;
+    let drawn = 0;
+    let since = performance.now();
+    let news = null;
+    let paused = false;
+    let judging = null;
+    let drag = null;             // a bottle in the finger: { id, vessel, offset, overAt }
+    let pouring = null;          // the button's or the trigger's pour: { tip, id }
+    let card = 0;
+    let matching = false;
+    let told = {};               // what has been explained already
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance, surface: ground.surface };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin), surface: null };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else setText('aim', 'Nothing level yet');
+      } else setText('aim', landing ? 'A wall' : 'Nothing level yet');
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function putDown() {
+      if (placed || !canPlace()) return false;
+      const { root } = bench;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      light();
+      lab = new Lab({ seed });
+      chosen = 1;
+      told = {};
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      onSurface = hit.surface;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      sounds.wake();
+      sounds.play('bench', 0.7);
+      say('Three glasses and six bottles stand on the table. The middle glass is chosen.');
+      findTheEdge();
+      showControls();
+      showWords();
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(bench.root);
+      bench.root.position.copy(ground.position);
+      bench.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    /** The table's edge, where the browser knows it: past it, what is spilt runs off. The engine's outlines end where it stopped seeing points, not at the edge. */
+    function findTheEdge() {
+      if (!placed || session.backend === 'engine') return;
+      const surface = session.surfaces.find((s) => s.id === (onSurface?.id ?? onSurface));
+      if (!surface) return;
+      const corners = [];
+      bench.root.updateMatrixWorld(true);
+      for (let i = 0; i + 2 < surface.outline.length; i += 3) {
+        const p = bench.root.worldToLocal(new THREE.Vector3().fromArray(surface.outline, i));
+        corners.push([p.x, p.z]);
+      }
+      if (corners.length < 3) return;
+      lab.spill.setTable((x, z) => {
+        let inside = false;
+        for (let i = 0, j = corners.length - 1; i < corners.length; j = i, i += 1) {
+          const [ax, az] = corners[i], [bx, bz] = corners[j];
+          if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+        }
+        return inside;
+      });
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      drag = null;
+      pouring = null;
+      if (guesses) guesses.clear();
+      if (bench) {
+        growth.stop(bench.root);
+        session.release(bench.root);
+        bench.root.visible = false;
+      }
+      sounds.quiet();
+      showControls();
+      showWords();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    // ---------------------------------------------------------------- pouring
+
+    const glassNow = () => lab.glasses[chosen];
+    const WHICH = ['left', 'middle', 'right'];
+
+    function choose(vessel) {
+      const at = lab.glasses.indexOf(vessel);
+      if (at >= 0) {
+        chosen = at;
+        say(`The ${WHICH[at]} glass is chosen: ${layerWords(vessel.column.layers())}.`);
+      } else {
+        $('liquid').value = LIQUIDS[vessel.kind].id;
+        tell(LIQUIDS[vessel.kind].fact, 9000);
+      }
+      showWords();
+    }
+
+    /** Pours the liquid chosen into a glass, gently, until told to stop. */
+    function startPouring(id = null) {
+      if (!placed || drag || pouring) return false;
+      lab.pick(lab.bottles[INDEX[$('liquid').value]]);
+      lab.holdOver(glassNow());
+      pouring = { tip: 0.3, id };
+      sounds.wake();
+      showControls();
+      return true;
+    }
+
+    function stopPouring() {
+      if (!pouring) return;
+      pouring = null;
+      lab.tip(0);
+      lab.putDown();
+      showControls();
+    }
+
+    function dragTo(sight, y, height) {
+      const at = bench.levelAlong(sight.origin, sight.direction, GRIP);
+      const { vessel } = drag;
+      if (drag.overAt === null) {
+        if (!at) return;
+        // Picked up where it was touched, it comes under the finger as it is carried.
+        drag.offset = drag.offset.map((v) => v * 0.8);
+        const over = lab.carry(at[0] + drag.offset[0], at[1] + drag.offset[1]);
+        if (over) {
+          drag.overAt = y;
+          chosen = lab.glasses.indexOf(over);
+          if (!told.tip) {
+            told.tip = true;
+            tell('Slide your finger down to pour, and back up to stop.');
+          }
+        }
+        return;
+      }
+      // Over a glass: sideways aims, down tips, and well up lifts it away.
+      const { over } = lab.inHand;
+      const slid = (y - drag.overAt) / height;
+      const side = at ? at[0] + drag.offset[0] : over.at[0];
+      if (slid < -0.07 || (Math.abs(side - over.at[0]) > 0.085 && lab.inHand.tip < 0.05)) {
+        lab.tip(0);
+        lab.carry(side, over.at[2] - 0.2);
+        drag.overAt = null;
+        drag.offset = at ? [vessel.at[0] - at[0], vessel.at[2] - at[1]] : [0, 0];
+        return;
+      }
+      lab.carry(over.at[0] + Math.max(-0.08, Math.min(0.08, side - over.at[0])), over.at[2]);
+      lab.tip(Math.max(0, slid - TIP_DEAD) / TIP_SHARE);
+    }
+
+    function letGo() {
+      drag = null;
+      lab.tip(0);
+      lab.putDown();
+    }
+
+    // ---------------------------------------------------------------- the cards
+
+    function showCard() {
+      const recipe = RECIPES[card];
+      setText('match-name', recipe.name);
+      const kept = best.scores[recipe.id];
+      $('match-words').textContent = `${[...recipe.layers].reverse().map(([id, ml]) => `${LIQUIDS[INDEX[id]].name.toLowerCase()} ${ml} ml`).join(', on ')}.${kept === undefined ? '' : ` Your best: ${kept} of 100.`}`;
+      drawGlass($('match-picture'), recipe.layers);
+    }
+
+    function check() {
+      const recipe = RECIPES[card];
+      const score = scoreOf(glassNow().column, recipe);
+      const { record, before } = best.note(recipe.id, score);
+      const matched = score >= MATCHED;
+      sounds.play(matched ? 'match' : 'close', 0.8);
+      tell(`${matched ? 'A match!' : score >= 60 ? 'Close.' : 'Not yet.'} ${score} of 100${record && before !== null ? ', your best yet' : ''}.`, 6000);
+      showCard();
+      return score;
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    function tell(words, ms = NEWS_MS) {
+      news = { words, until: performance.now() + ms };
+      say(words);
+    }
+
+    const headset = () => session.can.worldSpace;
+
+    function playHint() {
+      if (news && performance.now() < news.until) return news.words;
+      if (drag) return drag.overAt === null ? 'Hold it over a glass.' : 'Down pours, up stops. Slowly keeps the layers apart.';
+      if (pouring) return `Pouring ${LIQUIDS[INDEX[$('liquid').value]].name.toLowerCase()} into the ${WHICH[chosen]} glass.`;
+      if (aimedByLooking(session)) return 'Look at a bottle and pinch to choose it. Then look at a glass and hold the pinch to pour.';
+      if (headset()) return 'Point a controller at a bottle and pull the trigger to choose it. Then hold the trigger on a glass to pour.';
+      return 'Drag a bottle over a glass, then slide down to pour.';
+    }
+
+    function showTheHint() {
+      coaching.options = placed ? { depth: false } : { surfaces: 'level', metres: true };
+      const place = aimedByLooking(session) ? 'Pinch to put the glasses where the outline is.'
+        : headset() ? 'Pull a trigger to put the glasses where the outline is.' : 'Put the glasses where the outline is.';
+      showHint(coaching.update(), placed ? { aim: guesses.hint('glasses') || playHint() } : {
+        aim: !hit ? (headset() ? 'Point a controller at a table.' : 'Point the camera at a table.')
+          : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+        otherwise: place,
+      });
+    }
+
+    function showControls() {
+      $('place-row').hidden = placed;
+      $('pour-row').hidden = !placed;
+      $('play-row').hidden = !placed;
+      $('match').hidden = !placed || !matching;
+      $('match-btn').setAttribute('aria-expanded', String(placed && matching));
+      $('pour-btn').setAttribute('aria-pressed', String(Boolean(pouring)));
+      setText('pour-btn', pouring ? 'Stop' : 'Pour');
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not put down';
+      if (guesses.waits(bench.root)) return 'Guessed, until the table under it is found';
+      const real = `a glass ${Math.round((GLASS.height + GLASS.foot) * 100)} cm tall`;
+      if (sizedBy === 'metres') return `Real size: ${real}`;
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: ${real}`;
+      return 'Guessed, by how far the table looks';
+    }
+
+    function showWords() {
+      setText('size', sizeWords());
+      setText('detail', detail === 'lite' ? 'Lighter: no shadows' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+      const glass = glassNow();
+      setText('filled', `${placed ? Math.round(glass.ml) : 0} ml`);
+      setText('flow', placed && lab.flow > 0.3 ? `${Math.max(1, Math.round(lab.flow))} ml/s` : 'No');
+      setText('layers', placed ? layerWords(glass.column.layers()) : 'Empty');
+      setText('spilt', placed && lab.spill.total >= 0.5 ? `${Math.round(lab.spill.total)} ml` : 'Nothing spilt');
+    }
+
+    function hear(events) {
+      let drip = false;
+      for (const event of events) {
+        if (event.type === 'pick' || event.type === 'down' || event.type === 'plop' || event.type === 'wipe') sounds.play(event.type, 0.7);
+        else if (event.type === 'clink') sounds.play('clink', event.hard);
+        else if (event.type === 'spill' && !drip) {
+          drip = true;
+          if (Math.random() < 0.3) sounds.play('splat', 0.5);
+          if (!told.spill && lab.spill.total > 3) {
+            told.spill = true;
+            tell('Some went on the table. Wipe clears it up.');
+          }
+        } else if (event.type === 'brim' && !told.brim) {
+          told.brim = true;
+          tell('The glass is full: it runs over the brim.');
+        }
+      }
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function setDetail(next, keep) {
+      if (next === detail) return;
+      detail = next;
+      bench.setDetail(detail);
+      if (keep) {
+        try {
+          store?.setItem(DETAIL_KEY, detail);
+        } catch {
+          // Kept for this visit only.
+        }
+      }
+      showWords();
+    }
+
+    function judge(now) {
+      if (!judging) return;
+      const age = (now - judging.from) / 1000;
+      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
+      judging.last = now;
+      if (age < JUDGE_TO_S) return;
+      const gaps = judging.gaps.sort((a, b) => a - b);
+      judging = null;
+      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+      }
+      if (placed) {
+        judge(now);
+        paused = !session.located(bench.root) || session.tracking === 'lost';
+        if (!paused) {
+          if (pouring) {
+            // Tipped as far as makes it run gently, whatever is in the bottle.
+            const over = GENTLY - lab.flow;
+            pouring.tip = Math.max(0.3, Math.min(1, pouring.tip + (over > 0 ? 0.45 : -0.7) * Math.min(delta, 0.1) * (lab.flow > 0 ? Math.min(1, Math.abs(over) / 5) : 1)));
+            lab.tip(pouring.tip);
+          }
+          lab.step(delta);
+        }
+        hear(lab.take());
+        camera.updateMatrixWorld();
+        bench.update(paused ? 0 : delta, { camera, lab, chosen: glassNow() });
+        const hand = lab.inHand;
+        const under = hand?.over ?? glassNow();
+        sounds.update(delta, {
+          flow: paused ? 0 : lab.flow,
+          full: under.ml / under.holds,
+          thin: hand && hand.vessel.kind !== null ? 1 / (1 + Math.log(LIQUIDS[hand.vessel.kind].thick) * 0.35) : 1,
+          fizz: lab.glasses.reduce((sum, glass) => sum + (glass.fizzing || 0), 0) / 4,
+          bottle: Boolean(hand && hand.vessel.kind !== null),
+        });
+      }
+      if (tracked) showTheHint();
+      if (now - since < 250) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made as they play' : 'Waiting') : 'Off');
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- presses
+
+    function wirePresses() {
+      const { stage } = session;
+      let press = null;
+      const sightOf = (event) => {
+        const rect = stage.getBoundingClientRect();
+        return session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+      };
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running) return;
+        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY, vessel: null };
+        if (!placed || pouring) return;
+        const sight = sightOf(event);
+        const vessel = sight && bench.vesselAlong(lab, sight.origin, sight.direction);
+        if (!vessel) return;
+        // On a bottle or a glass: the finger has it; elsewhere the made-up room turns.
+        takeEvent(event);
+        sounds.wake();
+        press.vessel = vessel;
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (!press || event.pointerId !== press.id || !press.vessel || !placed) return;
+        const sight = sightOf(event);
+        if (!sight) return;
+        if (!drag) {
+          if (pouring || Math.hypot(event.clientX - press.x, event.clientY - press.y) < 8) return;
+          const { vessel } = press;
+          const at = bench.levelAlong(sight.origin, sight.direction, GRIP);
+          lab.pick(vessel);
+          drag = { id: event.pointerId, vessel, offset: at ? [vessel.at[0] - at[0], vessel.at[2] - at[1]] : [0, 0], overAt: null };
+        }
+        dragTo(sight, event.clientY, stage.clientHeight || 1);
+      }, true);
+      stage.addEventListener('pointerup', (event) => {
+        if (!press || event.pointerId !== press.id) return;
+        const done = press;
+        press = null;
+        if (drag) {
+          letGo();
+          return;
+        }
+        if (!session.running || !isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
+        if (!placed) {
+          if (session.backend === 'engine' || session.backend === 'preview') putDown();
+        } else if (done.vessel) choose(done.vessel);
+      }, true);
+      stage.addEventListener('pointercancel', () => {
+        press = null;
+        if (drag) letGo();
+      }, true);
+    }
+
+    /** On a headset: a trigger on a bottle chooses it, held on a glass pours into it. */
+    const taker = {
+      vessel: (ray) => (placed && ray ? bench.vesselAlong(lab, ray.origin, ray.direction, 0.015) : null),
+      meets(ray) {
+        const vessel = this.vessel(ray);
+        return vessel ? new THREE.Vector3(...ray.origin).distanceTo(bench.toWorld([vessel.at[0], 0.08, vessel.at[2]])) : null;
+      },
+      pressStart(ray) {
+        const vessel = this.vessel(ray);
+        if (!vessel) return false;
+        choose(vessel);
+        if (vessel.kind === null) startPouring(ray.id);
+        return true;
+      },
+      pressEnd(id) {
+        if (pouring && pouring.id === id) stopPouring();
+      },
+    };
+
+    const ready = prepareSession({ capture: true, far: 60, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+      bench = new SlowpourBench(THREE, { detail });
+      bench.setDetail(detail);
+      scene.add(bench.root);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      reticle = new THREE.Group();
+      solid = benchOutline(THREE);
+      dashed = benchOutline(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(bench.root) || session.scaleFrom === 'scene') return;
+        growth.to(bench.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) putDown();
+      });
+      session.takePresses(taker);
+      wirePresses();
+
+      Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
+        get lab() { return lab; },
+        get bench() { return bench; },
+        best,
+        sounds,
+        guesses,
+        putDown,
+        takeUp,
+        startPouring,
+        stopPouring,
+        check,
+        benchPoint: (local) => {
+          bench.root.updateMatrixWorld(true);
+          return bench.toWorld(local).toArray();
+        },
+        slowpourNow: () => ({
+          placed,
+          ready: canPlace(),
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          sizedBy,
+          detail,
+          holds: placed && session.holds(bench.root),
+          located: placed && session.located(bench.root),
+          root: bench.root.position.toArray(),
+          rotation: bench.root.quaternion.toArray(),
+          scale: bench.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(bench.root) ? 'waiting' : 'set',
+          paused,
+          chosen,
+          dragging: Boolean(drag),
+          pouring: Boolean(pouring),
+          card: matching ? RECIPES[card].id : null,
+          best: { ...best.scores },
+          drawn: bench.state(),
+          lab: lab.state(),
+          sound: { on: sounds.on, ready: sounds.ready },
+        }),
+      }));
+
+      const warmUp = () => {
+        const shown = [reticle.visible, solid.visible, dashed.visible];
+        try {
+          bench.warmUp(renderer, scene, camera, lab);
+          reticle.visible = true;
+          solid.visible = true;
+          dashed.visible = true;
+          bench.root.visible = false;
+          renderer.compile(reticle, camera, scene);
+        } catch (err) {
+          console.warn('The glasses could not be made ready ahead:', err);
+        } finally {
+          [reticle.visible, solid.visible, dashed.visible] = shown;
+        }
+      };
+      light();
+      warmUp();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        bench.repaint();
+        if (!placed) requestAnimationFrame(warmUp);
+      });
+      // The labels are painted again once their font has come.
+      if (document.fonts) document.fonts.load('700 74px "Atkinson Hyperlegible Next"').then(() => bench.repaint(), () => {});
+      showWords();
+      return prepared;
+    });
+
+    drawGlass($('start-glass'), RECIPES.find((recipe) => recipe.id === 'tower').layers);
+    for (const liquid of LIQUIDS) $('liquid').append(new Option(liquid.name, liquid.id));
+    $('liquid').value = 'water';
+    showCard();
+    wireSessionStart(ready, { started: forget, ended: forget });
+    $('start-btn').addEventListener('click', () => sounds.wake());
+    $('place-btn').addEventListener('click', putDown);
+    $('pour-btn').addEventListener('click', () => (pouring ? stopPouring() : startPouring()));
+    $('liquid').addEventListener('change', () => {
+      stopPouring();
+      tell(LIQUIDS[INDEX[$('liquid').value]].fact, 9000);
+    });
+    $('ice-btn').addEventListener('click', () => {
+      if (!lab.addIce(glassNow())) tell(glassNow().ice.length >= 3 ? 'Three cubes is as much as a glass takes.' : 'There is no room for ice in this glass.');
+    });
+    $('empty-btn').addEventListener('click', () => {
+      stopPouring();
+      lab.empty(glassNow());
+      say(`The ${WHICH[chosen]} glass is empty.`);
+    });
+    $('wipe-btn').addEventListener('click', () => {
+      lab.wipe();
+      say('The table is wiped.');
+    });
+    $('match-btn').addEventListener('click', () => {
+      matching = !matching;
+      showCard();
+      showControls();
+    });
+    $('check-btn').addEventListener('click', check);
+    $('next-btn').addEventListener('click', () => {
+      card = (card + 1) % RECIPES.length;
+      showCard();
+      say(`${RECIPES[card].name}: ${$('match-words').textContent}`);
+    });
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The glasses are taken up. Put them where the outline is.');
+    });
+    $('sound-btn').addEventListener('click', () => {
+      sounds.setOn(!sounds.on);
+      if (sounds.on) sounds.wake();
+      $('sound-btn').setAttribute('aria-checked', String(sounds.on));
+      setText('sound-btn', sounds.on ? 'On' : 'Off');
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+
+    new ResizeObserver(() => {
+      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
+    }).observe($('actions'));
+  </script>
+</body>
+</html>

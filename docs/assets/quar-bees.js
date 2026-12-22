@@ -20,9 +20,9 @@
 import {
   BAY, CASTES, CELL_DEPTH, COMB_THICK, HOLE, POLLEN, SKIN, TEX,
   combOutline, holeOutline, insideHole, seeded,
-} from './quar-bees-life.js?v=a408e47a5c';
+} from './quar-bees-life.js?v=e9a6d2b07f';
 
-export * from './quar-bees-life.js?v=a408e47a5c';
+export * from './quar-bees-life.js?v=e9a6d2b07f';
 
 /** The stencil's mark for the hole. */
 const HOLE_MARK = 1;

@@ -300,6 +300,33 @@ All notable changes to QUAR Engine are documented in this file.
   hints, foragers in the room, held while walking, the sound and the
   lighter drawing, Move, the best kept), seven phone sizes with axe, the
   engine, IWER as a phone and as a headset.
+- **Slowpour, liquids on your table** (2026-12-22; the user's words:
+  "Can we make some demo with liquids in AR?"; their choices: a pouring
+  bar, dragged then tipped by one finger, real liquids as in a science
+  class, recipes to match, fizz and ice, spills on the table, sounds, the
+  name Slowpour (a quick search found no game or app by it), and no
+  tutorial; `slowpour.html`, `quar-slowpour.js` (the drawing and the
+  sounds, 42 KB, 13 KB gzipped), `quar-slowpour-lab.js` (the rules, no
+  Three.js, 33 KB, 11 KB gzipped)). Three glasses and six bottles (honey
+  1.42, dish soap 1.06, water and sparkling water 1.00, vegetable oil
+  0.92, rubbing alcohol 0.79 grams a millilitre) at their real size.
+  **What stands in a glass is a stack of parcels of half a millilitre**,
+  each with its share of every liquid: a denser one changes places with
+  the lighter one under it, sooner the thinner they are, and liquids that
+  mix share some of what they hold as they pass, more the harder they
+  were poured. Only the stream, the splashes and the spills are drops. (A
+  liquid wholly of particles was tried first in Node: about 9.5 ms a
+  frame for 800 of them in one glass, too coarse for layers.) The table
+  takes about 0.2 ms a frame in Node. A vessel's level is found for any
+  tilt, so it runs over its lip when it should; what misses spreads as a
+  puddle and, where the browser knows the table's edge, runs off it. Ice
+  floats by its density (on water and barely on oil, not on alcohol);
+  sparkling water gives off its gas and foams. Five cards to match,
+  scored out of 100 height by height, the best kept as
+  `quar-slowpour-best`. The same by buttons (choose a liquid, Pour, Stop)
+  and with a headset's trigger. Everything is compiled on the start
+  screen. Not tried on a phone or a headset, and the page says so. Site
+  tests: the describe block "Slowpour, liquids on a table".
 - **Stillmere, a koi pond** (2026-12-21; the user's words: "a high end
   koi pond on the floor in ar ... with the ripples under the tap point";
   their choices: sunk into the floor, koi that come to look and bolt if

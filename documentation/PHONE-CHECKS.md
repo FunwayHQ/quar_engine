@@ -1487,6 +1487,36 @@ On a Quest, after `headset.md`'s first steps: does the trigger sink the
 pond where the controller points, and does a pull on the water bring
 the koi? Is **Rain** on the panel?
 
+### 49. Slowpour, liquids on your table (either phone, then a Quest)
+
+New on 2026-12-22 and not yet tried on a phone: three glasses and six
+bottles of real liquids on a table, poured with one finger. Checked in
+the made-up room, on the engine there, and on an emulated phone and
+headset.
+
+<https://engine.quar.pro/slowpour.html>
+
+At a table with something on it (a cloth's pattern, a magazine), with
+about 60 by 40 cm free.
+
+- Does **Put the glasses here** put them down without a pause, a glass
+  about 13 cm tall?
+- Drag a bottle over a glass with one finger: does it come along under
+  the finger and wait over the glass? Slide down: does it tip and pour,
+  and stop as you slide back up? Is it easy to pour slowly?
+- Pour honey, water and oil slowly into one glass: three clean layers?
+  Then pour water fast on to dish soap: do they mix where they meet?
+- Pour to one side of a glass: does the puddle lie on the real table?
+  Does **Wipe** clear it?
+- **Ice**, sparkling water's bubbles and foam, and **Cards** with
+  **Check it**: is the score fair?
+- Do you hear the note rise as a glass fills, and the bottle's glug?
+- Is it smooth while pouring (under **More**, the frames a second), and
+  did the page choose the lighter drawing by itself?
+
+On a Quest: does a trigger on a bottle choose it, and does holding the
+trigger on a glass pour until it is let go?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

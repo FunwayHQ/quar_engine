@@ -22,7 +22,7 @@ import {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, seeded, noise2,
   Ripples, Pond, VARIETIES, VARIETY_BY_ID, KOI, PADS, FLOWERS, MOST_BUBBLES, MOST_DROPS, POLLEN, STRIDERS,
   RAIN_FROM, spanWords, koiWords,
-} from './quar-koi-pond.js?v=a408e47a5c';
+} from './quar-koi-pond.js?v=e9a6d2b07f';
 
 export {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, Ripples, Pond,

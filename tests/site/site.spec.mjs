@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -10976,6 +10976,408 @@ test.describe('Stillmere, a koi pond', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await pondNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('Slowpour, liquids on a table', () => {
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const pourNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.slowpourNow === 'function');
+    return page.evaluate(() => window.quarDemo.slowpourNow());
+  };
+  /** Looking at the made-up room's table top, 75 cm above its floor. */
+  const AT_THE_TABLE = [[0, -0.15, -0.75], [0, -0.75, -1.5]];
+  const overTheGlasses = (root) => [[root[0], root[1] + 0.42, root[2] + 0.62], [root[0], root[1] + 0.05, root[2]]];
+  /** A point of the bench on the page, in CSS pixels. */
+  const onPage = (page, local) => page.evaluate((at) => {
+    const { bench, camera, session } = window.quarDemo;
+    const seen = bench.toWorld(at).project(camera);
+    const rect = session.stage.getBoundingClientRect();
+    return [rect.left + ((seen.x + 1) / 2) * rect.width, rect.top + ((1 - seen.y) / 2) * rect.height];
+  }, local);
+
+  test('the rules in the page: gentle pours match every card; the heavy sinks whichever came first; hard pours mix what can mix; ice floats on water and oil and sinks in alcohol; fizz; spills; not a drop unaccounted for', async ({ page }) => {
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const rules = await import('./assets/quar-slowpour-lab.js');
+      const { Lab, INDEX, RECIPES, Best, scoreOf, layerWords } = rules;
+      const wait = (lab, seconds) => { for (let i = 0; i < seconds * 60; i += 1) lab.step(1 / 60); };
+      /** As a person pours: tipped until it runs at this pace. */
+      const pour = (lab, id, ml, pace) => {
+        const glass = lab.glasses[0];
+        lab.pick(lab.bottles[INDEX[id]]);
+        lab.holdOver(glass);
+        const goal = glass.ml + ml;
+        let tip = 0;
+        for (let i = 0; i < 2400 && glass.ml < goal - 1; i += 1) {
+          tip = Math.max(0, Math.min(1, tip + (lab.flow < pace ? 0.35 : -0.5) / 60));
+          lab.tip(tip);
+          lab.step(1 / 60);
+        }
+        lab.tip(0);
+        wait(lab, 1);
+        lab.putDown();
+        wait(lab, 1);
+      };
+      const layersOf = (lab) => lab.state().glasses[0].layers.map((layer) => layer.id);
+      const unaccounted = (lab) => {
+        const inGlasses = lab.glasses.reduce((sum, glass) => sum + glass.column.totals().reduce((a, b) => a + b, 0), 0);
+        const { spilt, lost } = lab.state();
+        return Math.abs(lab.poured - inGlasses - spilt - lost - lab.drops.reduce((sum, drop) => sum + drop.ml, 0));
+      };
+      const cards = RECIPES.map((recipe) => {
+        const scores = [8, 60].map((pace) => {
+          const lab = new Lab({ seed: 3 });
+          for (const [id, ml] of recipe.layers) pour(lab, id, ml, pace);
+          wait(lab, 4);
+          return [scoreOf(lab.glasses[0].column, recipe), unaccounted(lab), layersOf(lab)];
+        });
+        return { id: recipe.id, wanted: recipe.layers.map(([id]) => id), gentle: scores[0], hard: scores[1] };
+      });
+      const under = new Lab();
+      pour(under, 'oil', 50, 20);
+      pour(under, 'water', 60, 20);
+      wait(under, 4);
+      const ice = Object.fromEntries(['water', 'oil', 'alcohol'].map((id) => {
+        const lab = new Lab();
+        pour(lab, id, 100, 20);
+        lab.addIce(lab.glasses[0]);
+        wait(lab, 5);
+        return [id, lab.glasses[0].ice[0].y];
+      }));
+      const fizzy = new Lab();
+      pour(fizzy, 'fizz', 120, 40);
+      const gas = fizzy.glasses[0].column.gas;
+      const foam = fizzy.glasses[0].foam;
+      wait(fizzy, 60);
+      // Tipped out over the table; then with the table ending beside it.
+      const spill = (edge) => {
+        const lab = new Lab();
+        if (edge !== null) lab.spill.setTable((x) => x > edge);
+        lab.pick(lab.bottles[INDEX.water]);
+        lab.carry(0.25, 0.15);
+        lab.tip(1);
+        wait(lab, 4);
+        lab.tip(0);
+        lab.putDown();
+        wait(lab, 4);
+        const { spilt, lost } = lab.state();
+        const wet = lab.spill.ml.filter((ml) => ml > 0.02).length;
+        const off = unaccounted(lab);
+        lab.wipe();
+        return { spilt, lost, wet, off, wiped: lab.state().spilt };
+      };
+      const kept = {};
+      const store = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
+      const best = new Best(store);
+      const notes = [best.note('first', 70), best.note('first', 60), best.note('first', 95)];
+      const same = [1, 2].map(() => {
+        const lab = new Lab({ seed: 9 });
+        pour(lab, 'water', 40, 60);
+        pour(lab, 'soap', 40, 60);
+        return Array.from(lab.glasses[0].column.mix).join();
+      });
+      return {
+        cards, under: [layersOf(under), layerWords(under.state().glasses[0].layers)], ice, gas, foam, gasLater: fizzy.glasses[0].column.gas,
+        spill: spill(null), edge: spill(0.08), notes, again: new Best(store).scores, bad: new Best({ getItem: () => '{oops' }).scores, same: same[0] === same[1],
+      };
+    });
+    for (const one of result.cards) {
+      expect(one.gentle[0], one.id).toBeGreaterThanOrEqual(97);
+      expect(one.gentle[2], one.id).toEqual(one.wanted);
+      expect(one.hard[0], one.id).toBeLessThan(one.gentle[0]);
+      for (const [, off] of [one.gentle, one.hard]) expect(off, one.id).toBeLessThan(0.01);
+    }
+    // Honey, soap and water poured hard mix where they meet.
+    expect(result.cards.find((one) => one.id === 'tower').hard[2]).toContain('mixed');
+    expect(result.under[0]).toEqual(['water', 'oil']);
+    expect(result.under[1]).toMatch(/^vegetable oil \d+ ml, on water \d+ ml$/);
+    expect(result.ice.water).toBeGreaterThan(0.035);
+    expect(result.ice.oil).toBeGreaterThan(0.035);
+    expect(result.ice.alcohol).toBeLessThan(0.012);
+    expect([result.gas > 60, result.foam > 1, result.gasLater < 15]).toEqual([true, true, true]);
+    expect(result.spill.spilt).toBeGreaterThan(150);
+    expect(result.spill.wet).toBeGreaterThan(400);
+    expect(result.edge.lost).toBeGreaterThan(20);
+    for (const one of [result.spill, result.edge]) expect([one.off < 0.01, one.wiped]).toEqual([true, 0]);
+    expect(result.notes).toEqual([{ before: null, record: true }, { before: 70, record: false }, { before: 70, record: true }]);
+    expect([result.again, result.bad, result.same]).toEqual([{ first: 95 }, {}, true]);
+  });
+
+  test('in the made-up room: put down on the table at its real size; a bottle dragged over a glass and tipped by the finger, off to one side on to the table, wiped; the Pour button; ice; a card checked and its best kept; held while walking; nothing compiled after the start; moved', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/slowpour.html?tracking=preview&seed=3&detail=full');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    expect((await pourNow(page)).ring).toBeNull();
+    await expect(page.locator('#hint')).toHaveText('Point the camera at a table.');
+
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#play-row')).toBeVisible();
+    const down = await pourNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy, down.guess]).toEqual([true, true, true, 1, 'metres', null]);
+    expect(Math.abs(down.root[1] + 0.75)).toBeLessThan(0.01);
+    await setPreviewView(page, ...overTheGlasses(down.root));
+    await page.waitForTimeout(500);
+
+    // The water's bottle, over the middle glass, then down.
+    const bottle = await page.evaluate(() => window.quarDemo.lab.bottles[2].at);
+    const glass = await page.evaluate(() => window.quarDemo.lab.glasses[1].at);
+    const from = await onPage(page, [bottle[0], 0.06, bottle[2]]);
+    const over = await onPage(page, [glass[0], 0.09, glass[2]]);
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0], from[1] + 12, { steps: 2 });
+    await page.mouse.move(over[0], over[1], { steps: 12 });
+    await expect.poll(async () => (await pourNow(page)).lab.inHand).toMatchObject({ bottle: 2, over: 1 });
+    expect((await pourNow(page)).lab.poured).toBe(0);
+    await page.mouse.move(over[0], over[1] + 210, { steps: 12 });
+    await expect.poll(async () => (await pourNow(page)).lab.glasses[1].ml, { timeout: 20_000 }).toBeGreaterThan(5);
+    await page.screenshot({ path: testInfo.outputPath('slowpour-preview-pour.png') });
+    // Aside, and it misses.
+    await page.mouse.move(over[0] + 95, over[1] + 240, { steps: 6 });
+    await expect.poll(async () => (await pourNow(page)).lab.spilt, { timeout: 20_000 }).toBeGreaterThan(3);
+    await expect.poll(async () => (await pourNow(page)).drawn.puddle).toBe(true);
+    await page.mouse.up();
+    await expect.poll(async () => (await pourNow(page)).lab.inHand).toBeNull();
+    await page.screenshot({ path: testInfo.outputPath('slowpour-preview-spill.png') });
+    await page.click('#wipe-btn');
+    expect((await pourNow(page)).lab.spilt).toBe(0);
+
+    // By its buttons: emptied, water poured and then oil, to a card.
+    await page.click('#empty-btn');
+    expect((await pourNow(page)).lab.glasses[1].ml).toBe(0);
+    await page.click('#match-btn');
+    await expect(page.locator('#match-name')).toHaveText('Oil on water');
+    await expect(page.locator('#match-words')).toHaveText('vegetable oil 50 ml, on water 70 ml.');
+    for (const [id, name, until] of [['water', 'water', 68], ['oil', 'vegetable oil', 118]]) {
+      await page.selectOption('#liquid', id);
+      await page.click('#pour-btn');
+      await expect(page.locator('#pour-btn')).toHaveText('Stop');
+      await expect(page.locator('#hint')).toHaveText(/./);
+      // Stopped within the page as it reaches the mark: a round trip is slow on a busy machine.
+      await page.evaluate((ml) => new Promise((done) => {
+        const { lab, session, stopPouring } = window.quarDemo;
+        const stop = session.onFrame(() => {
+          if (lab.glasses[1].ml < ml) return;
+          stop();
+          stopPouring();
+          done();
+        });
+      }), until);
+      await expect(page.locator('#pour-btn'), name).toHaveText('Pour');
+      await expect.poll(async () => (await pourNow(page)).lab.inHand).toBeNull();
+      await expect.poll(async () => (await pourNow(page)).lab.drops, { timeout: 15_000 }).toBe(0);
+    }
+    await page.waitForTimeout(1500);
+    expect((await pourNow(page)).lab.glasses[1].layers.map((layer) => layer.id)).toEqual(['water', 'oil']);
+    await page.click('#check-btn');
+    await expect(page.locator('#said')).toHaveText(/^A match! \d+ of 100\.$/);
+    expect((await pourNow(page)).best.first).toBeGreaterThanOrEqual(90);
+    await expect(page.locator('#match-words')).toHaveText(/Your best: \d+ of 100\.$/);
+    await page.screenshot({ path: testInfo.outputPath('slowpour-preview-card.png') });
+    await page.click('#next-btn');
+    await expect(page.locator('#match-name')).toHaveText('Slow sunrise');
+    await page.click('#match-btn');
+    await expect(page.locator('#match')).toBeHidden();
+
+    // Ice into it; another glass and a bottle chosen with a click.
+    await page.click('#ice-btn');
+    await expect.poll(async () => (await pourNow(page)).drawn.ice).toBe(1);
+    const right = await page.evaluate(() => window.quarDemo.lab.glasses[2].at);
+    await page.mouse.click(...await onPage(page, [right[0], 0.05, right[2]]));
+    await expect.poll(async () => (await pourNow(page)).chosen).toBe(2);
+    const honey = await page.evaluate(() => window.quarDemo.lab.bottles[0].at);
+    await page.mouse.click(...await onPage(page, [honey[0], 0.05, honey[2]]));
+    await expect(page.locator('#liquid')).toHaveValue('honey');
+    await expect(page.locator('#hint')).toHaveText(/^Honey is about 40% denser than water/);
+
+    await setPreviewView(page, [down.root[0] - 0.8, -0.1, down.root[2] + 0.7], down.root);
+    await page.waitForTimeout(600);
+    expect(apart((await pourNow(page)).root, down.root)).toBeLessThan(1e-6);
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    expect((await pourNow(page)).sound.on).toBe(false);
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Lighter: no shadows');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Full');
+    await page.click('.readout-more');
+    // Everything was compiled on the start screen.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('#move-btn');
+    expect((await pourNow(page)).placed).toBe(false);
+    await page.reload();
+    expect((await pourNow(page)).best.first).toBeGreaterThanOrEqual(90);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing, placed and with a card', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await page.goto('/slowpour.html?tracking=preview&seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, select') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions select')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          for (const [id, at, reached] of controls) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`slowpour-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_TABLE);
+    };
+    await checkAll('placing', ['place-btn']);
+    await page.click('#place-btn');
+    await checkAll('placed', ['liquid', 'pour-btn', 'ice-btn', 'empty-btn', 'wipe-btn', 'match-btn', 'move-btn']);
+    await page.click('#match-btn');
+    await checkAll('card', ['check-btn', 'next-btn', 'liquid', 'pour-btn']);
+    // Over 3.6 s after putting it down the page has judged its frames: on the
+    // processor here it may have chosen the lighter drawing, and kept that.
+    await page.waitForTimeout(4000);
+    const chosen = (await pourNow(page)).detail;
+    console.log(`slowpour: the page chose to draw in ${chosen} detail`);
+    if (chosen === 'lite') expect(await page.evaluate(() => window.localStorage.getItem('quar-slowpour-detail'))).toBe('lite');
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: put down on level ground the engine has found, at its real size by the phone\'s height, and poured', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/slowpour.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => pourNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect.poll(() => pourNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1 && state.located), { timeout: 60_000 }).toBe(true);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.bench.root.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#pour-btn');
+    await expect.poll(() => pourNow(page).then((state) => state.lab.glasses[1].ml), { timeout: 40_000 }).toBeGreaterThan(5);
+    await page.click('#pour-btn');
+    await page.click('#move-btn');
+    expect((await pourNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: put down at its real size, poured, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/slowpour.html?seed=3');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const down = await pourNow(page);
+    expect([down.placed, down.holds, down.located, down.scale, down.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(down.root[1] + 1.55)).toBeLessThan(0.02);
+    await press(page, 'pour-btn');
+    await expect.poll(() => pourNow(page).then((state) => state.lab.glasses[1].ml), { timeout: 40_000 }).toBeGreaterThan(5);
+    await press(page, 'pour-btn');
+    await page.screenshot({ path: testInfo.outputPath('slowpour-webxr.png') });
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await pourNow(page);
+    expect(apart(walked.root, down.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await pourNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: put down with the trigger, a glass poured into while the trigger is held on it, ice from the panel; nothing said of a phone; held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/slowpour.html?seed=3');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => pourNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const down = await pourNow(page);
+    expect([down.holds, down.scale, down.sizedBy]).toEqual([true, 1, 'metres']);
+    await expect(page.locator('#hint')).toHaveText('Point a controller at a bottle and pull the trigger to choose it. Then hold the trigger on a glass to pour.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // Straight down at the middle glass, the trigger held on it.
+    const glass = await page.evaluate(() => window.quarDemo.benchPoint([0, 0.1, 0.09]));
+    await pointController(page, 'right', { x: glass[0], z: glass[2] });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 1); });
+    await expect.poll(() => pourNow(page).then((state) => state.pouring), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => pourNow(page).then((state) => state.lab.glasses[1].ml), { timeout: 40_000 }).toBeGreaterThan(5);
+    await page.evaluate(() => { window.xrDevice.controllers.right.updateButtonValue('trigger', 0); });
+    await expect.poll(() => pourNow(page).then((state) => state.pouring), { timeout: 10_000 }).toBe(false);
+    await pressOnPanel(page, 'Ice');
+    await expect.poll(() => pourNow(page).then((state) => state.lab.glasses[1].ice.length), { timeout: 10_000 }).toBe(1);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await pourNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await pourNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

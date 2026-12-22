@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Door to the sea", "description": "A portal in AR, in the phone's browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.", "url": "https://engine.quar.pro/portal-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=a408e47a5c">
+  <link rel="stylesheet" href="assets/quar.css?v=e9a6d2b07f">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -140,16 +140,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a408e47a5c" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e9a6d2b07f" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth,
-    } from './assets/quar-demo.js?v=a408e47a5c';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=a408e47a5c';
-    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=a408e47a5c';
+    } from './assets/quar-demo.js?v=e9a6d2b07f';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=e9a6d2b07f';
+    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=e9a6d2b07f';
 
     /**
      * On the engine, where no level ground has been found under the
