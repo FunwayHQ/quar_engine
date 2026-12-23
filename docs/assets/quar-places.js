@@ -11,6 +11,8 @@
  * nothing. Nothing is downloaded.
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 /** The site's colours, from the logo. */
 export const COLOURS = {
   violet: 0x7b3fe4,
@@ -47,7 +49,7 @@ export async function fontsReady() {
 }
 
 function canvasTexture(THREE, canvas) {
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
@@ -159,11 +161,15 @@ export class Signpost {
     this.object = new THREE.Group();
     this.object.name = 'signpost';
     this.boards = new Map();
+    // A board kept out of sight: the cities' come once the phone knows where
+    // it is, and are painted on what this one had compiled on the start screen.
+    const { group } = this.makeBoard({ id: 'none', name: '', far: '', colour: 0 }, '');
+    group.visible = false;
+    this.object.add(group);
 
     const wood = new THREE.MeshStandardMaterial({ color: COLOURS.wood, roughness: 0.72, metalness: 0 });
     const dark = new THREE.MeshStandardMaterial({ color: COLOURS.darkWood, roughness: 0.6, metalness: 0 });
     const brass = new THREE.MeshStandardMaterial({ color: COLOURS.brass, roughness: 0.32, metalness: 0.9 });
-    this.materials = { wood, dark, brass };
 
     const post = new THREE.Mesh(new THREE.CylinderGeometry(POST.radius * 0.92, POST.radius, POST.height, 24), wood);
     post.position.y = POST.height / 2;
@@ -315,7 +321,6 @@ export class Signpost {
     const board = this.boards.get(id);
     if (!board || !(Math.hypot(x, z) > 1e-9)) return;
     board.group.rotation.y = Math.atan2(-z, x);
-    board.yaw = board.group.rotation.y;
   }
 
   /** Turn the compass rose so that its N lies along `[x, z]` (north in the post's own axes), or hide it with null. */
@@ -396,7 +401,6 @@ export class NoteCard {
     card.position.y = NOTE.height / 2 - 0.02;
     card.castShadow = true;
     this.card.add(card);
-    this.cardMesh = card;
     const shade = shadeDisc(THREE, 0.35);
     shade.scale.setScalar(0.4);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: COLOURS.lilac, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false }));
@@ -686,8 +690,18 @@ export class Chest {
     }
   }
 
-  get isOpen() {
-    return this.opening;
+  /** Give its memory back, once it is taken out of the scene. */
+  dispose() {
+    const materials = new Set();
+    this.object.traverse((part) => {
+      part.geometry?.dispose();
+      if (part.isInstancedMesh) part.dispose();
+      if (part.material) materials.add(part.material);
+    });
+    for (const material of materials) {
+      material.map?.dispose();
+      material.dispose();
+    }
   }
 
   /** Its box in its own axes, for a press to meet: [min, max]. */

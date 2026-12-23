@@ -5,9 +5,9 @@
  */
 import {
   LIQUIDS, GLASS, BOTTLE, GLASS_HOLDS, PARCEL, ICE_SIDE, SPREAD, MOST_DROPS, radiusAt, seeded,
-} from './quar-slowpour-lab.js?v=7d02315182';
+} from './quar-slowpour-lab.js?v=8b7272589b';
 
-export * from './quar-slowpour-lab.js?v=7d02315182';
+export * from './quar-slowpour-lab.js?v=8b7272589b';
 
 /** Guessed sizes: as large as it would look from here. */
 export const VIEW_DISTANCE = 0.9;

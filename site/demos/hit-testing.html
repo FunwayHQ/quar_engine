@@ -63,8 +63,9 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, dashedRing, heightLine, heightWords, GuessedFloor, inTheMadeUpRoom,
+      landingOn, dashedRing, heightLine, heightWords, GuessedFloor, inTheMadeUpRoom, pictureTexture,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
     import { SurfaceOutlines } from './assets/quar-sdk.js?v=0';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
@@ -146,7 +147,7 @@ three: yes
           ctx.fillStyle = '#f4efff';
           ctx.textBaseline = 'middle';
           ctx.fillText(words, 18, 34);
-          const texture = new THREE.CanvasTexture(canvas);
+          const texture = pictureTexture(THREE, canvas);
           texture.colorSpace = THREE.SRGBColorSpace;
           sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, toneMapped: false }));
           // 6 cm tall, readable across a room.
@@ -439,7 +440,7 @@ three: yes
 
     // How high the phone is held above the floor: the slider's, which can
     // be changed as the session runs.
-    const ready = prepareSession({ capture: true, phoneHeight: parseFloat($('floor').value) }).then((prepared) => {
+    const ready = prepareSession({ capture: true, phoneHeight: parseFloat($('floor').value) }).then(async (prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       raycaster = new THREE.Raycaster();
@@ -480,6 +481,17 @@ three: yes
       session.onSelect(() => {
         if (!session.can.overlay) placeMarker();
       });
+      // One of each thing a marker is made of, kept out of sight and drawn
+      // once behind the start screen: a program lasts as long as something
+      // uses it, and a marker put down then has nothing to wait for.
+      const sample = new THREE.Group();
+      sample.visible = false;
+      sample.add(
+        new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ roughness: 0.4 })),
+        heightLine(THREE, new THREE.Vector3(0, -1, 0), 0.75, 1, '75 cm'),
+      );
+      prepared.scene.add(sample);
+      await makeReady(prepared, [sample, reticle, guess]);
       return prepared;
     });
 

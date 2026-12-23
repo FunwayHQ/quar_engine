@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Duskjar", "description": "Duskjar, catching fireflies in AR in the phone's browser: stand a jar in your room, dusk falls, and you pinch fireflies out of the air with your own hand and carry them to the jar.", "url": "https://engine.quar.pro/duskjar.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* While the hand model loads: a jar filling with lights as the files
        come, beside how far they have come. */
@@ -422,18 +422,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, Growth, handsOptions, DemoError, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
+      deviceStore, restSounds,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import {
-      Duskjar, DuskSounds, Meadow, FireflyLog, KINDS, KIND_BY_ID, LoadingJar, jarMark, drawFirefly, ROUND_SECONDS, JAR,
-    } from './assets/quar-fireflies.js?v=7d02315182';
+      Duskjar, DuskSounds, Meadow, FireflyLog, KINDS, KIND_BY_ID, LoadingJar, jarMark, drawFirefly, 
+    } from './assets/quar-fireflies.js?v=4c06659803';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
@@ -452,7 +453,7 @@
     const params = new URLSearchParams(location.search);
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9);
     const meadow = new Meadow({ seed });
-    const log = new FireflyLog(window.localStorage);
+    const log = new FireflyLog(deviceStore());
     const sounds = new DuskSounds();
     const waitingJar = new LoadingJar($('loading-jar'));
     let hit = null;                       // level ground under the ring, before the jar is placed
@@ -633,6 +634,7 @@
 
     function takeUp() {
       placed = false;
+      sounds.update(0, 0);
       pointer = null;
       rayPress = null;
       lastTick = null;
@@ -697,12 +699,6 @@
       stage.addEventListener('pointercancel', lift, true);
     }
 
-    /**
-     * On a headset a trigger pulled with its ray on a firefly catches it;
-     * it is carried along the ray at the distance it was caught at, and let
-     * go when the trigger is. Taken only where a headset's own pointers
-     * press, never a phone's screen.
-     */
     /** The flying firefly a controller's ray meets first (within 3 degrees and its size), and how far along the ray. */
     function fireflyAlong(ray) {
       if (!session.can.worldSpace || !placed || paused) return null;
@@ -719,6 +715,12 @@
       return best;
     }
 
+    /**
+     * On a headset a trigger pulled with its ray on a firefly catches it;
+     * it is carried along the ray at the distance it was caught at, and let
+     * go when the trigger is. Taken only where a headset's own pointers
+     * press, never a phone's screen.
+     */
     const taker = {
       meets(ray) {
         return fireflyAlong(ray)?.along ?? null;
@@ -1039,7 +1041,7 @@
     }).then(async (prepared) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       try {
-        handsModule = await import('./assets/quar-hands.js?v=7d02315182');
+        handsModule = await import('./assets/quar-hands.js?v=041c3749f9');
       } catch (err) {
         throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
       }
@@ -1066,6 +1068,7 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || session.scaleFrom === 'scene') return;

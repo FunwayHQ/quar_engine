@@ -18,6 +18,8 @@
  *   <a-entity water-tank><a-entity toy-ship></a-entity></a-entity>
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 const FRAME = 0x2b2140;
 const PURPLE = 0x7b3fe4;
 const LILAC = 0xcdb2f5;
@@ -336,7 +338,7 @@ function buildContactShadow(THREE) {
     ctx.roundRect(inset, inset, canvas.width - 2 * inset, canvas.height - 2 * inset, 18);
     ctx.fill();
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   const patch = new THREE.Mesh(
     new THREE.PlaneGeometry(TANK.length * 1.18, TANK.width * 1.22).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),

@@ -1049,7 +1049,7 @@ export class Race {
         // The rivals cruise on round; you drive on as you like.
         if (!kart.you) kart.autopilot = true;
       } else {
-        this.events.push({ type: 'lap', kart: kart.n, lap: lap + 1, time });
+        this.events.push({ type: 'lap', kart: kart.n, lap: lap + 1, last: lap + 1 === this.laps, time });
       }
     } else if (lap > kart.lap) {
       kart.lap = lap;

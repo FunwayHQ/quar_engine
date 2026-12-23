@@ -29,7 +29,8 @@
  * (`bringHere`).
  */
 
-import { LoadingDots } from './quar-demo.js?v=7d02315182';
+import { LoadingDots } from './quar-demo.js?v=1c8b40e114';
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
 
 /** The groups and their parts, in the order the page offers them. */
 export const SKY_GROUPS = {
@@ -143,7 +144,7 @@ function canvasTexture(THREE, width, height, paint) {
   canvas.width = width;
   canvas.height = height;
   paint(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;

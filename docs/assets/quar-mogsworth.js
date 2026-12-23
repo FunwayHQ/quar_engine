@@ -1,9 +1,10 @@
 /* Mogsworth, drawn, with his bowl, his tray, a cup and a feather, and his sounds. Three.js is handed over by the page.
  * His skin, his fur's pattern and his voice are made by `maker()` in quar-mogsworth-coats.js, in a worker. */
-import { BONES, BONE, restOf, HEAD_AT, HEAD_SIZE, EYE, eyeAxes, earAt, earAxes } from './quar-mogsworth-body.js?v=7d02315182';
-import { COATS, BOXES } from './quar-mogsworth-coats.js?v=7d02315182';
-import { solve, turn, add } from './quar-mogsworth-pose.js?v=7d02315182';
-export { COATS } from './quar-mogsworth-coats.js?v=7d02315182';
+import { BONES, BONE, restOf, HEAD_AT, HEAD_SIZE, EYE, eyeAxes, earAt, earAxes } from './quar-mogsworth-body.js?v=6d2ba945e4';
+import { COATS, BOXES } from './quar-mogsworth-coats.js?v=deb4793477';
+import { solve, turn, add } from './quar-mogsworth-pose.js?v=0febe65859';
+import { compiled } from './quar-compile.js?v=4f7750d627';
+export { COATS } from './quar-mogsworth-coats.js?v=deb4793477';
 
 const LIGHT = /* glsl */`
   uniform vec3 uSunAt, uSun, uSky, uGround;
@@ -284,8 +285,7 @@ export class CatDrawing {
           vec3 L = reflect(-V, N);
           float f = 0.03 + 0.97 * pow(1.0 - max(0.0, dot(N, V)), 5.0);
           float window = smoothstep(0.935, 0.955, dot(L, normalize(uSunAt + vec3(0.0, 0.25, 0.35))));
-          float cross_ = 1.0;
-          col += window * uSun * 0.42 * cross_ + around(L) * f * 0.8;
+          col += window * uSun * 0.42 + around(L) * f * 0.8;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -616,28 +616,49 @@ export class CatSet {
     return [{ where: 'head', at: of('head', [0, 0.012, 0.03]), r: 0.055 }, { where: 'back', at: of('neck', [0, 0, 0]), r: 0.055 }, { where: 'back', at: of('chest', [0, 0, 0]), r: 0.066 }, { where: 'back', at: of('thorax', [0, 0, 0]), r: 0.068 }, { where: 'back', at: of('pelvis', [0, 0, 0.02]), r: 0.066 }, { where: 'belly', at: of('thorax', [0, -0.055, 0]), r: 0.045 }, { where: 'tail', at: of('tail3', [0, 0, 0]), r: 0.035 }, { where: 'tail', at: of('tail6', [0, 0, 0]), r: 0.035 }];
   }
 
-  /**
-   * Everything drawn, all of it shown, so that nothing is made ready when he comes in.
-   * Drawn three times: a shadow's shaders go by the lights of the frame before, so
-   * once without his lights, then with them twice, as the frames when he comes in go.
-   */
-  warmUp(renderer, scene, camera) {
+  /** `run` with him, his things and one of each thing he may leave shown ahead of the camera; everything as it was afterwards. */
+  ahead(scene, camera, run) {
     const { THREE, root } = this;
     const spare = ['poo', 'clump', 'puddle'].map((k) => makeLeft(THREE, k));
-    root.add(...spare);
     const was = { visible: root.visible, at: root.position.clone() };
-    root.visible = false;
-    renderer.render(scene, camera);
+    const hidden = [];
+    const culled = [];
+    root.add(...spare);
     root.visible = true;
-    const hidden = []; const culled = [];
-    root.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    root.traverse((o) => {
+      if (!o.visible) { hidden.push(o); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
+    });
     root.position.copy(camera.getWorldPosition(new THREE.Vector3())).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 1.2);
-    this.shelf.geometry.dispose(); this.shelf.geometry = this.floor.geometry.clone();
-    renderer.render(scene, camera); renderer.render(scene, camera);
-    for (const o of hidden) o.visible = false;
-    for (const o of culled) o.frustumCulled = true;
-    for (const o of spare) o.removeFromParent();
-    root.position.copy(was.at); root.visible = was.visible; this.top = undefined;
+    this.shelf.geometry.dispose();
+    this.shelf.geometry = this.floor.geometry.clone();
+    try {
+      run();
+    } finally {
+      for (const o of hidden) o.visible = false;
+      for (const o of culled) o.frustumCulled = true;
+      for (const o of spare) o.removeFromParent();
+      root.position.copy(was.at);
+      root.visible = was.visible;
+      this.top = undefined;
+    }
+  }
+
+  /**
+   * Every program compiled with the page alive, then everything drawn, so that
+   * nothing is made ready when he comes in. Drawn three times: a shadow's
+   * shaders go by the lights of the frame before, so once without his lights,
+   * then with them twice, as the frames when he comes in go.
+   */
+  async warmUp(renderer, scene, camera) {
+    await compiled(renderer, () => this.ahead(scene, camera, () => renderer.compile(scene, camera)));
+    this.ahead(scene, camera, () => {
+      this.root.visible = false;
+      renderer.render(scene, camera);
+      this.root.visible = true;
+      renderer.render(scene, camera);
+      renderer.render(scene, camera);
+    });
     renderer.clear();
   }
 }

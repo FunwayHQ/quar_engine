@@ -15,6 +15,8 @@
  * (`renderer.shadowMap.enabled = true`).
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 /** The site's colours: the demos' palette, taken from the logo. */
 const COLOURS = {
   hull: 0xeef0ff,
@@ -154,9 +156,10 @@ function buildRocket(THREE) {
   flame.add(outer, core);
   flame.visible = false;
   const glow = new THREE.PointLight(COLOURS.amber, 0, 1.4, 2);
-  glow.position.y = -0.05;
-  flame.add(glow);
-  group.add(flame);
+  // Beside the flame, not in it: a light that comes and goes has every
+  // material it can shine on compiled again, in the middle of the countdown.
+  glow.position.y = flame.position.y - 0.05;
+  group.add(flame, glow);
 
   // The parachute, folded away until it is needed. Its origin is the tip of
   // the nose, where the lines meet.
@@ -223,7 +226,7 @@ function shadeTexture(THREE) {
   fade.addColorStop(1, 'rgba(10, 6, 20, 0)');
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(canvas);
+  return pictureTexture(THREE, canvas);
 }
 
 function buildPad(THREE) {
@@ -315,6 +318,10 @@ class Smoke {
   }
 
   update(dt) {
+    // No smoke: nothing to work out, and nothing to send or draw.
+    const smoking = this.puffs.some((puff) => puff.age < puff.life);
+    if (!smoking && !this.mesh.visible) return;
+    this.mesh.visible = smoking;
     const slow = Math.exp(-2.2 * dt);
     this.puffs.forEach((puff, i) => {
       this.scratch.scale.setScalar(0);
@@ -402,6 +409,9 @@ const LEAN = 0.09; // how far it tips over while climbing, radians
 const SINK = 0.55; // speed under the parachute
 const SWAY = 0.12; // how far it swings under the parachute, radians
 
+/** So small that it is not seen, and still there. */
+const NOWHERE = 1e-4;
+
 /**
  * The rocket's flight, from arriving on the pad to landing back on it.
  *
@@ -476,7 +486,9 @@ export class Flight {
   arrive() {
     this.reset();
     this.phase = 'arriving';
-    this.parts.rocket.group.visible = false;
+    // Not hidden: its light would go with it, and every material it can
+    // shine on be compiled again, now and as it comes back.
+    this.parts.rocket.group.scale.setScalar(NOWHERE);
     this.parts.pad.scale.setScalar(0.01);
   }
 
@@ -513,9 +525,9 @@ export class Flight {
     // The pad grows out of the ring it was aimed with; the rocket drops onto it.
     pad.scale.setScalar(Math.max(0.01, overshoot(this.time / 0.36)));
     const fall = clamp01((this.time - 0.16) / 0.3);
-    rocket.group.visible = this.time > 0.16;
     this.place.set(0, 0.42 * (1 - fall * fall), 0);
     this.pose();
+    if (this.time <= 0.16) rocket.group.scale.setScalar(NOWHERE);
     if (fall >= 1) this.settle(this.time - 0.46);
     if (this.time > 0.95) {
       this.phase = 'ready';

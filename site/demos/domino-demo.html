@@ -189,10 +189,10 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth, waitsFor,
+      landingOn, Growth, waitsFor, restSounds,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
     import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=0';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
@@ -214,7 +214,7 @@ three: yes
     };
 
     let THREE, session, camera, renderer, scene, set, reticle, coaching, up;
-    let growth, light;
+    let growth, light, shadows;
     const run = new Run();
     const sounds = new DominoSounds();
     let hit = null;                       // level ground under the ring, before the run is placed
@@ -283,6 +283,7 @@ three: yes
 
     function takeUp() {
       placed = false;
+      sounds.update(null);
       press = null;
       headsetPress = null;
       run.clear();
@@ -610,6 +611,7 @@ three: yes
           end: run.building && !run.stroke ? run.endFor() : null,
           slow,
         });
+        shadows();
         sounds.update(paused ? null : run.ballPlace());
         if (moving !== run.moving) showControls();
         showRun();
@@ -646,6 +648,7 @@ three: yes
       set = new DominoSet(THREE);
       set.root.visible = false;
       scene.add(set.root);
+      shadows = stillShadows(renderer, set.root);
       growth = new Growth(session);
 
       reticle = aimMark(THREE);
@@ -654,6 +657,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || session.scaleFrom === 'scene') return;

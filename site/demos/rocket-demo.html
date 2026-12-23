@@ -65,6 +65,7 @@ three: yes
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing, GuessedFloor, inTheMadeUpRoom,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
     import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=0';
 
     // The site is built 0.46 units tall; at this size the rocket stands
@@ -275,7 +276,7 @@ three: yes
       }
     }
 
-    const ready = prepareSession({ capture: true }).then((prepared) => {
+    const ready = prepareSession({ capture: true }).then(async (prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       // The rocket throws a shadow on the pad and on the floor around it,
@@ -328,6 +329,9 @@ three: yes
         if (!placed) putDown();
         else if (flight.onPad) flight.launch();
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [parts.site, reticle], { waits: () => !placed });
       return prepared;
     });
 

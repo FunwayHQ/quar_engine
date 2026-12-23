@@ -17,6 +17,9 @@ dist/
 # docs/pkg/quar_engine_bg.wasm, is tracked already.
 !docs/assets/vendor/**/*.wasm
 
+# Python
+__pycache__/
+
 # IDE
 .idea/
 .vscode/

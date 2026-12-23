@@ -25,7 +25,6 @@ const LARGEST = 0.0275;
 const SMALLEST = 0.0085;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const mix = (a, b, t) => a + (b - a) * t;
 /** A ball's millilitres, and the other way round. */
 export const mlOf = (r) => (4 / 3) * Math.PI * r ** 3 * 1e6;
 export const radiusOf = (ml) => Math.cbrt((3 * ml * 1e-6) / (4 * Math.PI));

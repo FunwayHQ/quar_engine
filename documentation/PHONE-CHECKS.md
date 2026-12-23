@@ -196,13 +196,17 @@ The bank card on the measuring tape read about 7% short, and an A4 sheet
 6.4%; after the measure was changed, the sheet read 11 to 13% long. These
 two recordings say how far the engine's metres are out, and why.
 
+(Done once, 23 December, with a code 145 mm wide, but for 8 seconds each:
+2.5% short and 2.7% long as far as they went, `LIMITS.md`. Eight seconds are
+too few for the engine to be sure: still wanted at 20.)
+
 - Print <https://engine.quar.pro/assets/quar-measuring-sheet.svg> at
   actual size (100%, not "fit to page"). Measure the line at its foot: it
   should be 10 cm. If it is not, measure the code itself, from the outer
   edge of one black corner square to the outer edge of the other, and tell
   me that width.
 - Lay it flat on a table, or fix it to a wall, in good light.
-- Open <https://engine.quar.pro/record.html>, open **More** and set
+- Open <https://engine.quar.pro/record.html> and set
   **Length** to 20 seconds. Point the phone at the sheet: the hint says when
   the code is in view and how many pixels wide. Come near enough for about
   100 (roughly 40 to 60 cm away).
@@ -231,7 +235,7 @@ stay on its place too. It has only been tried in simulated rooms.
   beside it, and by how much (a finger's width, a hand's, a picture's)?
   Does it jump as it comes back, and does it then stay?
 - If you can, the same as a recording: on
-  <https://engine.quar.pro/record.html> set **Length** under **More** to
+  <https://engine.quar.pro/record.html> set **Length** to
   30 seconds, and record the walk from the first wall round and back to
   it. Send me the zip.
 
@@ -1017,10 +1021,9 @@ and headset.
   little until the outline lands, then **Park it here**. Does the car's
   near end stand where the outline's did, the car beyond it, turned so
   that you see its front and one side? Does it look its real size against
-  the room (a real car beside it, if there is one)? The first time, does
-  "Parking the car…" show at once, and for about how long? (Since
-  2026-12-19: before, the page stood still without a word. Parked again
-  after **Move**, it should be at once.)
+  the room (a real car beside it, if there is one)? Does it stand
+  there at once as you press, the first time too? (Since 2026-12-23 it is
+  made ready on the start screen; before, the page stood still for a moment.)
 - Walk round it. Does it stay where it was parked, on the floor, without
   sliding as you walk? Is it smooth (under **More**, the frames a
   second), and does the phone warm up?

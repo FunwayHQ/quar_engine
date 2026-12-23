@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A kite in the real sky", "description": "A kite flown in the real sky in AR in the phone's browser: steer it by twisting the phone, ride the gusts, and keep it clear of the real trees and roofs the sky model finds.", "url": "https://engine.quar.pro/kite-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* The page's buttons in rows; the end of a flight above them. */
     .actions {
@@ -580,26 +580,27 @@
       </div>
       <button class="btn btn-primary" type="button" id="start-btn">Start</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Best out of doors, under open sky. Uses the camera and the motion sensor; a first visit downloads about 14 MB for the sky model. Nothing leaves this device.</p>
+      <p class="start-note">Not yet tried on a phone. Best out of doors, under open sky. Uses the camera and the motion sensor; a first visit downloads about 6.5 MB for the sky model. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
-      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom, runsInVR,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isThePages } from './assets/quar-sdk.js?v=7d02315182';
-    import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=7d02315182';
+      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom, runsInVR, restSounds,
+      deviceStore,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isThePages } from './assets/quar-sdk.js?v=a87f08df81';
+    import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=06395ea422';
     import {
-      Flight, KITES, KITE_ORDER, CAUSES, KiteRecords, rollOf, steeringOf, timeWords, clockWords, metresWords, windWords, vectors,
-    } from './assets/quar-kite-flight.js?v=7d02315182';
+      Flight, KITES, CAUSES, KiteRecords, rollOf, steeringOf, timeWords, clockWords, metresWords, windWords, vectors,
+    } from './assets/quar-kite-flight.js?v=c16f27a109';
 
-    const { add, sub, scale, dot, length, unit } = vectors;
+    const { add, sub, scale, dot, unit } = vectors;
     const KIND_KEY = 'quar-kite-kind';
     const address = new URLSearchParams(location.search);
     const inThePreview = address.get('tracking') === 'preview';
@@ -612,13 +613,7 @@
     /** Within this share of the stage's edges, the kite counts as in view. */
     const IN_VIEW = 0.03;
 
-    const store = (() => {
-      try {
-        return window.localStorage;
-      } catch {
-        return null;
-      }
-    })();
+    const store = deviceStore();
     const records = new KiteRecords(store);
     let kind = (() => {
       const asked = address.get('kite') ?? store?.getItem(KIND_KEY);
@@ -649,6 +644,13 @@
     const held = { left: false, right: false, out: false, in: false };
     const keys = { left: false, right: false, out: false, in: false };
     const bursts = { left: 0, right: 0, out: 0, in: 0 };
+    const letGo = () => {
+      for (const name of Object.keys(held)) {
+        held[name] = false;
+        keys[name] = false;
+        bursts[name] = 0;
+      }
+    };
     const slowDown = slowDownCoach(() => prepared?.session.turnRate ?? null, () => prepared?.session.trackingRate ?? null);
 
     // ------------------------------------------------------------ loading
@@ -826,6 +828,8 @@
       $('twist').hidden = !flying;
       for (const id of ['left-btn', 'out-btn', 'in-btn', 'right-btn']) $(id).disabled = !flying;
       $('card').hidden = !card;
+      // Nothing is held on into the next flight: a button switched off under a finger may never tell that it was let go.
+      if (!flying) letGo();
     }
 
     function choose(id) {
@@ -1106,6 +1110,7 @@
       scene.add(view.root);
       wireCapture(session, { dock: $('dock') });
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(() => {
         // A new world: the kite is back in the hand, nothing told.
         flight = new Flight({ kind, seed: nextSeed() });
@@ -1270,10 +1275,7 @@
       const name = KEYS[event.key];
       if (name) keys[name] = false;
     }, true);
-    window.addEventListener('blur', () => {
-      for (const name of Object.keys(keys)) keys[name] = false;
-      for (const name of Object.keys(held)) held[name] = false;
-    });
+    window.addEventListener('blur', letGo);
 
     // The controls' height, so that the photo and record buttons stand above them.
     new ResizeObserver(() => {

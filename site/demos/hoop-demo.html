@@ -103,8 +103,9 @@ aframe: yes
     } from './assets/quar-hoop.js?v=0';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
-      landingOn, Growth,
+      landingOn, Growth, restSounds,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then. On the
@@ -363,7 +364,7 @@ aframe: yes
       return things.join(', ').replace(/^./, (c) => c.toUpperCase());
     }
 
-    const ready = aframeSession(sceneEl).then((made) => {
+    const ready = aframeSession(sceneEl).then(async (made) => {
       session = made;
       game = hoop.components['hoop-game'];
       game.session = session;
@@ -406,6 +407,7 @@ aframe: yes
       session.onFrame(onFrame);
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): where the hoop hung means nothing in it.
+      restSounds(sounds, session);
       session.onReset(takeDown);
       // The world made larger or smaller (sized by the phone's height once
       // the floor is found, or put in metres from the phone's motion): the
@@ -426,6 +428,9 @@ aframe: yes
         const pointer = session.pointer();
         shoot(pointer ? { ray: { origin: pointer.origin, direction: pointer.direction } } : {});
       });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, [hoop.object3D], { waits: () => !placed });
       return prepared;
     });
 

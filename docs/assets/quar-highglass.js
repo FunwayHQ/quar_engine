@@ -9,18 +9,19 @@
  * Everything is in the plan's axes and metres, under `root`, which the page
  * puts down, turns and sizes. `world` holds the dusk that falls over the view.
  */
-import { CITY, PAD, seeded, street } from './quar-highglass-plan.js?v=7d02315182';
+import { CITY, PAD, seeded, street } from './quar-highglass-plan.js?v=29e0ad88fe';
 import {
   WORDS, buildAirship, buildBridges, buildCars, buildFish, buildGround, buildInside, buildLift, buildPads, buildPerson, buildRail, buildRing,
   buildSigns, buildTower, buildTree, streetTrees,
-} from './quar-highglass-build.js?v=7d02315182';
-import { CITY_GLSL, PAINT, ROOMS, SHEEN, f } from './quar-highglass-paint.js?v=7d02315182';
-import { KINDS, PAINTS, darkAt } from './quar-highglass-life.js?v=7d02315182';
-import { RoomMap } from './quar-quickgleam-metal.js?v=7d02315182';
-import { compiled } from './quar-compile.js?v=7d02315182';
-import { Soup, light } from './quar-soup.js?v=7d02315182';
+} from './quar-highglass-build.js?v=4644c4fe09';
+import { CITY_GLSL, PAINT, ROOMS, SHEEN, f } from './quar-highglass-paint.js?v=75e9f2e170';
+import { KINDS, PAINTS, darkAt } from './quar-highglass-life.js?v=2614b382b2';
+import { RoomLooks, RoomMap } from './quar-quickgleam-metal.js?v=bb8a58af4c';
+import { compiled } from './quar-compile.js?v=4f7750d627';
+import { Soup, light } from './quar-soup.js?v=293485be83';
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
 
-export { RoomMap };
+export { RoomLooks, RoomMap };
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -122,7 +123,6 @@ export class GlassCity {
     this.world.name = 'highglass-dusk';
     this.time = 0;
     this.materials = {};
-    this.cells = signPicture();
     this.uniforms = this.makeUniforms();
     this.build();
     this.makeCars();
@@ -139,14 +139,14 @@ export class GlassCity {
   }
 
   makeUniforms() {
-    const { THREE, map, cells } = this;
+    const { THREE, map } = this;
     const room = new THREE.DataTexture(map.data, map.width, map.height, THREE.RGBAFormat, THREE.UnsignedByteType);
     room.wrapS = THREE.RepeatWrapping;
     room.minFilter = THREE.LinearFilter;
     room.magFilter = THREE.LinearFilter;
     room.needsUpdate = true;
     this.roomSeen = map.changed;
-    const signs = new THREE.CanvasTexture(cells);
+    const signs = pictureTexture(THREE, signPicture());
     signs.anisotropy = 4;
     this.mirrors = [0, 1].map(() => {
       const target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 0 });
@@ -1047,11 +1047,9 @@ export class GlassCity {
     }
   }
 
-  /** The pictures sent again after a graphics context has come back. */
+  /** After a lost graphics context has come back: the pictures come back by themselves, the shadows are drawn again. */
   repaint() {
-    signPicture(this.cells);
-    const { uRoom, uNoise, uSigns } = this.uniforms;
-    for (const { value } of [uRoom, uNoise, uSigns]) value.needsUpdate = true;
+    this.shaded = null;
   }
 
   state() {
@@ -1066,7 +1064,8 @@ export class GlassCity {
 }
 
 /** The signs' words painted: tubes in red, their white cores in green, their halo in blue. */
-function signPicture(canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 })) {
+function signPicture() {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 });
   const ctx = canvas.getContext('2d');
   ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#000';

@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A meadow, fast on a slow phone</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=7d02315182" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
   <style>
     html, body {
@@ -78,7 +78,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=7d02315182';
+    } from '../../assets/quar-sdk.js?v=a87f08df81';
 
     const $ = (id) => document.getElementById(id);
 
@@ -89,9 +89,22 @@
       lighter: { grass: 1000, flowers: 150, pixels: 1 },
     };
     const KEPT = 'meadow-detail';
-    // As this phone drew it last time, else in full.
-    let detail = localStorage.getItem(KEPT) === 'lighter'
-      ? 'lighter' : 'full';
+    // As this phone drew it last time, else in full. (A browser told
+    // to keep nothing refuses its storage with an error.)
+    let detail = 'full';
+    try {
+      if (localStorage.getItem(KEPT) === 'lighter') detail = 'lighter';
+    } catch {
+      // Nothing kept: in full.
+    }
+
+    function keep() {
+      try {
+        localStorage.setItem(KEPT, detail);
+      } catch {
+        // Not kept: judged afresh next time.
+      }
+    }
 
     // No smoothed edges: on thousands of thin blades they cost much
     // and show little. And at most 1.5 pixels to each of the page's.
@@ -262,15 +275,15 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=7d02315182');
+        const engine = await import('../../pkg/quar_engine.js?v=65bb1aa522');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=7d02315182',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f3e7e6892d',
         });
         return engine;
       },
       // On Chrome the engine runs in this worker: drawing the meadow
       // and tracking the camera do not wait for each other there.
-      engineWorker: '../../assets/quar-engine-worker.js?v=7d02315182',
+      engineWorker: '../../assets/quar-engine-worker.js?v=65f4157ca7',
       // On the engine, sizes come from the phone held 1.4 m above the
       // floor, once the floor is found.
       phoneHeight: 1.4,
@@ -313,7 +326,7 @@
       placedAt = null;
       if (detail === 'full' && middle(judged) > SLOW_MS) {
         drawAs('lighter');
-        localStorage.setItem(KEPT, 'lighter');
+        keep();
       }
     }
 
@@ -394,7 +407,7 @@
     // The person can choose too, and the choice is kept.
     $('detail-btn').addEventListener('click', () => {
       drawAs(detail === 'full' ? 'lighter' : 'full');
-      localStorage.setItem(KEPT, detail);
+      keep();
       placedAt = null; // their choice stands
     });
     session.onReset(takeUp);

@@ -527,9 +527,12 @@ export function danceWords(dance) {
   return `food about ${metres} away, ${way}`;
 }
 
+/** How many days old the larva in a cell is: a larva is fed for about six. */
+const larvaDays = (cell) => Math.max(1, Math.round(1 + (cell.level / 255) * 5));
+
 /** What a bee is doing, in words. */
 export function doingWords(bee, colony) {
-  const larva = (cell) => `${Math.max(1, Math.round((cell.level / 255) * 6))} day${Math.round((cell.level / 255) * 6) > 1 ? 's' : ''}`;
+  const larva = (cell) => `${larvaDays(cell)} day${larvaDays(cell) > 1 ? 's' : ''}`;
   if (bee.flight) {
     const { kind } = bee.flight;
     if (bee.caste === 'drone') return kind === 'return' ? 'Flying home from a drone congregation area.' : 'Flying off to a drone congregation area, to look for a queen.';
@@ -582,11 +585,13 @@ export class Colony {
     this.nextId = 1;
     this.paused = false;
     this.dance = this.newDance();
+    this.nextDance = null;
     this.nextEmerge = 6 + this.random() * 8;
     this.nextDrone = 20 + this.random() * 30;
     /** The queen's piping: a call of long and short toots, now and then. */
     this.nextPipe = 30 + this.random() * 25;
     this.populate();
+    this.most = this.bees.length;
   }
 
   // ------------------------------------------------------ making the colony
@@ -739,6 +744,7 @@ export class Colony {
       return !skip;
     });
     this.detail = 'lite';
+    this.most = this.bees.length;
   }
 
   // ------------------------------------------------------ steps
@@ -765,9 +771,9 @@ export class Colony {
       }
     }
     if (this.time - this.dance.since > 24) {
-      this.dance = this.newDance();
-      this.counts.dances += 1;
-      this.events.push({ type: 'dance', dance: { ...this.dance } });
+      // Taken up at the end of the circuit she is on (`danceStep`): changed in
+      // the middle of a run, it had her leap across the comb.
+      this.nextDance ??= this.newDance();
     }
     this.nextEmerge -= dt;
     if (this.nextEmerge <= 0) {
@@ -792,7 +798,7 @@ export class Colony {
         continue;
       }
       if (bee.flight) this.fly(bee, dt, eye, metresPerUnit);
-      else if (bee.festoon) this.hang(bee, dt);
+      else if (bee.festoon) this.hang(bee);
       else if (bee.caste === 'queen') this.queenStep(bee, dt);
       else this.walkerStep(bee, dt);
     }
@@ -1011,6 +1017,19 @@ export class Colony {
   queenStep(queen, dt) {
     const comb = this.combs[0];
     queen.timer -= dt;
+    if (queen.goal) {
+      // Up to the cell she has chosen, at her own pace.
+      const [x, y, heading] = queen.goal;
+      const left = Math.hypot(x - queen.x, y - queen.y);
+      const pace = CASTES.queen.speed * dt;
+      queen.walking = 0.7;
+      queen.heading = turnTowards(queen.heading, heading, dt * 4);
+      queen.x += (x - queen.x) * Math.min(1, pace / Math.max(left, 1e-9));
+      queen.y += (y - queen.y) * Math.min(1, pace / Math.max(left, 1e-9));
+      if (left <= pace) queen.goal = null;
+      queen.timer = 1.6; // for looking into it, once she is there
+      return;
+    }
     if (queen.job === 'inspect' || queen.job === 'turn' || queen.job === 'lay') {
       queen.walking = queen.job === 'turn' ? 0.7 : 0;
       if (queen.job === 'inspect') queen.dip += (0.9 - queen.dip) * Math.min(1, dt * 3);
@@ -1061,10 +1080,8 @@ export class Colony {
       if (cell) {
         queen.job = 'inspect';
         queen.cell = cell;
-        queen.heading = Math.atan2(cell.x - queen.x, cell.y - queen.y);
-        queen.x = cell.x - Math.sin(queen.heading) * 0.0072;
-        queen.y = cell.y - Math.cos(queen.heading) * 0.0072;
-        queen.timer = 1.6;
+        const heading = Math.atan2(cell.x - queen.x, cell.y - queen.y);
+        queen.goal = [cell.x - Math.sin(heading) * 0.0072, cell.y - Math.cos(heading) * 0.0072, heading];
       } else {
         queen.timer = 2 + this.random() * 3;
       }
@@ -1096,7 +1113,7 @@ export class Colony {
       const wobble = 0.0012 * Math.sin(this.time * 2 * Math.PI * 13);
       bee.x = c.at[0] + along[0] * speed * t + along[1] * wobble;
       bee.y = c.at[1] + along[1] * speed * t - along[0] * wobble;
-      bee.heading = angle;
+      bee.heading = turnTowards(bee.heading, angle, dt * 12);
       return;
     }
     bee.waggle = 0;
@@ -1116,6 +1133,12 @@ export class Colony {
     }
     bee.x = c.at[0];
     bee.y = c.at[1];
+    if (this.nextDance) {
+      this.dance = { ...this.nextDance, since: this.time };
+      this.nextDance = null;
+      this.counts.dances += 1;
+      this.events.push({ type: 'dance', dance: { ...this.dance } });
+    }
     this.startCircuit(bee);
   }
 
@@ -1276,7 +1299,7 @@ export class Colony {
 
   // ------------------------------------------------------ the chains
 
-  hang(bee, dt) {
+  hang(bee) {
     const h = bee.festoon;
     bee.wing = 0;
     bee.walking = 0.15;
@@ -1291,9 +1314,11 @@ export class Colony {
   keepApart() {
     const cells = new Map();
     const size = 0.012;
+    // (A whole number for each square: named by a string, this took most of a step.)
+    const square = (comb, x, y) => (comb * 1024 + x + 512) * 1024 + y + 512;
     for (const bee of this.bees) {
       if (bee.flight || bee.away || bee.festoon) continue;
-      const key = `${bee.comb}:${Math.floor(bee.x / size)}:${Math.floor(bee.y / size)}`;
+      const key = square(bee.comb, Math.floor(bee.x / size), Math.floor(bee.y / size));
       let list = cells.get(key);
       if (!list) cells.set(key, (list = []));
       list.push(bee);
@@ -1305,7 +1330,7 @@ export class Colony {
       const reach = CASTES[bee.caste].length * 0.62;
       for (let i = -1; i <= 1; i += 1) {
         for (let j = -1; j <= 1; j += 1) {
-          const list = cells.get(`${bee.comb}:${gx + i}:${gy + j}`);
+          const list = cells.get(square(bee.comb, gx + i, gy + j));
           if (!list) continue;
           for (const other of list) {
             if (other.id <= bee.id) continue;
@@ -1339,12 +1364,26 @@ export class Colony {
         bee.home = [cell.x, cell.y];
         this.emerging = null;
         this.counts.emerged += 1;
+        this.makeRoom();
         this.events.push({ type: 'emerged', id: bee.id, x: cell.x, y: cell.y });
       }
     }
   }
 
   // ------------------------------------------------------ seeing and choosing
+
+  /**
+   * A colony keeps its number: for one come out of her cell, one on the
+   * combs behind, as far from the hole as any, is let go, out of sight.
+   */
+  makeRoom() {
+    if (this.bees.length <= this.most) return;
+    const plain = this.bees.filter((bee) => bee.caste === 'worker' && bee.comb > 0
+      && !bee.forager && !bee.festoon && !bee.flight && !bee.away);
+    if (plain.length === 0) return;
+    const gone = plain.reduce((far, bee) => (Math.hypot(bee.x, bee.y) > Math.hypot(far.x, far.y) ? bee : far));
+    this.bees = this.bees.filter((bee) => bee !== gone);
+  }
 
   /** Every bee's pose, where she is drawn. */
   pose(bee) {
@@ -1518,7 +1557,7 @@ export function cellWords(cell) {
     case CONTENT.egg:
       return { title: 'An egg', words: `Laid ${days(level, 0, 2)} day${days(level, 0, 2) > 1 ? 's' : ''} ago, standing on end at the bottom of the cell. It hatches on the third day.`, fact: drone ? 'Unfertilised, so it will be a drone.' : 'The queen checks each cell is clean before she lays in it.', extra: size };
     case CONTENT.larva: {
-      const d = days(level, 1, 5);
+      const d = larvaDays(cell);
       return { title: `A ${kind === 'drone' ? 'drone' : 'worker'} larva, ${d} day${d > 1 ? 's' : ''} old`, words: 'Nurse bees feed it many times an hour: royal jelly for its first days, then pollen and honey.', fact: 'A larva grows about 1,500 times heavier in six days.', extra: size };
     }
     case CONTENT.capped:

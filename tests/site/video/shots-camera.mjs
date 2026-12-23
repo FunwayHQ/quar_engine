@@ -40,8 +40,6 @@ async function start(page, address) {
   await page.locator('#start').waitFor({ state: 'hidden', timeout: 180_000 });
 }
 
-const text = (id) => document.getElementById(id)?.textContent ?? '';
-
 const SHOTS = {
   /** The QR anchor: a tower stood on the landing page's code. */
   async qr(browser, how) {
@@ -475,7 +473,7 @@ const how = {
   film: (name) => (hd ? { name: `${name}-hd`, slow: SLOW, blend: true, quality: 90 } : { name }),
 };
 const names = args.filter((arg) => !arg.startsWith('--'));
-// Unnamed, QUAR's own video's shots (the kite's are named by make-kite.sh).
+// Unnamed, QUAR's own video's shots (the kite's are named by make.sh).
 const chosen = names.length ? names : ['qr', 'target', 'bottle', 'sky', 'watch', 'glasses'];
 if (!args.includes('--now')) await waitForQuiet('filming in real time');
 const browser = await launch(hd ? { scale: 2.5 } : {});

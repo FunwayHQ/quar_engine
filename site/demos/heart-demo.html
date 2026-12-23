@@ -366,14 +366,17 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      keepOnDevice, chosenDetail,
     } from './assets/quar-demo.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
     import {
       buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, beatAt, FOOT_RADIUS, SLOW_BEAT,
     } from './assets/quar-heart.js?v=0';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 30;
+    /** The most of a gap between frames that the story goes on by: it waits while the page is hidden. */
+    const LONGEST_STEP_S = 0.25;
     /** How far ahead the heart is put where no level ground is under the ring, in metres. */
     const AHEAD = 0.5;
     /**
@@ -400,6 +403,7 @@ three: yes
     let metric = false;    // and was placed at life size
     let at = 0;            // where the story is, from 0 (never smoked) to 1 (stopped 20 years ago)
     let playing = false;
+    let failed = false;     // the heart could not be made on this device
     let frames = 0;
     let view = 'outside';
     let folded = false;
@@ -420,13 +424,7 @@ three: yes
 
     /** Full, unless the address says otherwise or this phone was found to draw the heart slowly. */
     function chooseDetail() {
-      try {
-        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
-        if (askedDetail) return askedDetail;
-        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-      } catch {
-        return askedDetail || 'full';
-      }
+      return chosenDetail(DETAIL_KEY);
     }
 
     function showDetail() {
@@ -447,11 +445,7 @@ three: yes
       frameTimes.sort((a, b) => a - b);
       if (frameTimes[Math.floor(frameTimes.length / 2)] <= SLOW_FRAME) return;
       display.setDetail('lite');
-      try {
-        localStorage.setItem(DETAIL_KEY, 'lite');
-      } catch {
-        // Not kept (private browsing): lighter for this visit only.
-      }
+      keepOnDevice(DETAIL_KEY, 'lite');
       showDetail();
     }
 
@@ -474,7 +468,7 @@ three: yes
       const words = stageWords(state);
       setText('stage-name', words.title);
       setText('stage-words', words.words);
-      setText('heart', placed ? words.short : display ? 'Not placed' : 'Being made');
+      setText('heart', placed ? words.short : display ? 'Not placed' : failed ? 'Could not be made' : 'Being made');
       showRate(state);
       const years = $('years');
       const step = String(Math.round(at * 1000));
@@ -534,7 +528,6 @@ three: yes
       display.root.position.copy(foot);
       display.root.scale.setScalar(size);
       display.setStand(Boolean(hit));
-      light();
       display.root.visible = true;
       // Growing up from the stand.
       display.reveal();
@@ -549,6 +542,7 @@ three: yes
 
     function takeUp() {
       placed = false;
+      setPlaying(false);
       // Quiet until the heart beats in the room again.
       sound.rest();
       if (display) {
@@ -651,7 +645,7 @@ three: yes
           ? { depth: false, words: COACHING_WORDS }
           : { surfaces: 'level', metres: true, words: COACHING_WORDS };
         showHint(coaching.update(), placed ? {} : {
-          aim: hit ? '' : 'Point the camera at a table, or place the heart in front of you.',
+          aim: failed ? 'The heart could not be made on this device. Reload the page to try again.' : hit ? '' : 'Point the camera at a table, or place the heart in front of you.',
           otherwise: 'Put the ring where the heart should stand.',
         });
         $('place-btn').disabled = !canPlace();
@@ -668,7 +662,7 @@ three: yes
       }
 
       if (playing) {
-        show(at + delta / PLAY_SECONDS);
+        show(at + Math.min(delta, LONGEST_STEP_S) / PLAY_SECONDS);
         if (at >= 1) setPlaying(false);
       }
       if (placed && watchingFrames) watchDrawing(delta);
@@ -676,14 +670,18 @@ three: yes
     }
 
     /** The hearts, once their shapes are made (in a worker, a second or two after the page opens). */
-    function made(kit, scene) {
+    async function made(kit, prepared) {
       const detail = kit.detail;
-      display = new HeartDisplay(THREE, kit);
-      display.setDetail(detail);
+      const hearts = new HeartDisplay(THREE, kit);
+      hearts.setDetail(detail);
+      hearts.root.visible = false;
+      prepared.scene.add(hearts.root);
+      // Made ready to draw before it can be placed: the press that puts it in
+      // the room then waits for nothing.
+      await makeReady(prepared, [hearts.root, reticle], { light, waits: () => !placed, ways: hearts.ways() });
+      display = hearts;
       watchingFrames = detail === 'full' && !askedDetail;
       showDetail();
-      display.root.visible = false;
-      scene.add(display.root);
       // What was chosen before the hearts were made.
       display.setView(view);
       display.setSlow($('slow-btn').getAttribute('aria-pressed') === 'true');
@@ -697,8 +695,7 @@ three: yes
       wireCapture(session, { dock: $('dock') });
       const { renderer, scene } = prepared;
       // The heart throws a shadow on the table, can be cut open, and its
-      // wet surface reflects a soft room of the demo's own, made when it is
-      // first placed.
+      // wet surface reflects a soft room of the demo's own.
       light = prepareRenderer(THREE, renderer, scene);
 
       // The ring to aim with: the size of the stand's foot.
@@ -714,9 +711,10 @@ three: yes
       // The hearts' shapes take a second or two to make: begun now, while
       // the start screen is read, and not waited for before the start.
       const detail = chooseDetail();
-      buildHeartKit(THREE, { detail }).then((kit) => made(Object.assign(kit, { detail }), scene), (error) => {
+      buildHeartKit(THREE, { detail }).then((kit) => made(Object.assign(kit, { detail }), prepared)).catch((error) => {
         console.error('The heart could not be made', error);
-        setText('heart', 'Could not be made');
+        failed = true;
+        show(at);
       });
 
       coaching = new Coaching(session);

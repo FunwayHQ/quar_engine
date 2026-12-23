@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Your own 3D model", "description": "A 3D model in your room in the phone's browser: an armchair at its real size in the fabric you choose, or your own GLB or glTF, moved, turned and sized with your fingers.", "url": "https://engine.quar.pro/model-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* Two readings share the bar (the model's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -398,8 +398,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=7d02315182",
-      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=7d02315182"
+      "three": "./assets/vendor/three.module.min.js?v=6812821b5d",
+      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=a01bb480ef"
     }
   }
   </script>
@@ -408,12 +408,12 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
-    import { Gestures } from './assets/quar-sdk.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=ced4ef2c28';
+    import { Gestures } from './assets/quar-sdk.js?v=a87f08df81';
     import {
-      ARMCHAIR, FABRICS, MADE_IN, TOO_LARGE, TOO_SMALL, Showpiece, readModel, lengthWords, sizeWords,
-    } from './assets/quar-model.js?v=7d02315182';
+      ARMCHAIR, FABRICS, MADE_IN, TOO_LARGE, TOO_SMALL, Showpiece, readModel, missingWords, lengthWords, sizeWords,
+    } from './assets/quar-model.js?v=bad4beb645';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     /**
@@ -453,15 +453,17 @@
     };
 
     let THREE, session, camera, scene, piece, gestures, coaching, ring;
-    let light;            // the soft room the model reflects, made when it is first placed
+    let light;            // makes the soft room the model reflects
+    let shadows;          // draws its shadows again only when something has moved
+    let prepared = null;  // the page's renderer, scene and camera
     let armchair = null;  // the armchair as read, kept to be shown again
     let hit = null;       // where the ring is: { position, distance }
     let placed = false;   // the model is in the room
     let kept = 1;         // the share of its real size chosen: kept when it is taken up, for placing it again
     let reading = 'Loading the armchair.'; // what is being read, or why it could not be: said in the hint
+    let asked = 0; // models asked for: only the latest is shown, whichever comes first
     let gestured = 0;     // gestures made, and buttons pressed, since it was placed
     let badgeUntil = 0;   // the size is shown until then
-    let frames = 0;
     let drawn = 0;
     let since = performance.now();
 
@@ -516,7 +518,6 @@
     // again after Move, it keeps the size chosen for it.
     function place() {
       if (placed || !canPlace()) return;
-      light();
       const root = piece.root;
       root.position.copy(hit.position);
       root.quaternion.copy(facing(hit.position));
@@ -547,8 +548,7 @@
       try {
         piece.show(gltf, name, options);
       } catch (err) {
-        reading = `This model could not be shown: ${err.message}.`;
-        showModel();
+        sayForNow(`This model could not be shown: ${err.message}.`);
         return;
       }
       reading = '';
@@ -559,12 +559,27 @@
         // The same holder, measured again, at its real size.
         gestures.take(piece.root);
         gestures.setShare(1);
+      } else {
+        // Made ready to draw while the ring is brought to its place.
+        makeReady(prepared, [piece.root, ring], { light });
       }
       showModel();
     }
 
+    /** Say something of the file chosen for a few seconds: what was shown before stays. */
+    function sayForNow(words) {
+      reading = words;
+      showModel();
+      window.setTimeout(() => {
+        if (reading !== words) return;
+        reading = '';
+        showModel();
+      }, 8000);
+    }
+
     /** The armchair, read once and kept. */
     async function showArmchair() {
+      const mine = (asked += 1);
       if (armchair) {
         show(armchair, ARMCHAIR.name, { fabrics: true, keep: true });
         return;
@@ -573,11 +588,12 @@
       showModel();
       try {
         const { gltf } = await readModel(THREE, GLTFLoader, ARMCHAIR.address, (share) => {
-          reading = `Loading the armchair: ${Math.round(share * 100)}%`;
+          if (mine === asked) reading = `Loading the armchair: ${Math.round(share * 100)}%`;
         });
         armchair = gltf;
-        show(armchair, ARMCHAIR.name, { fabrics: true, keep: true });
+        if (mine === asked) show(armchair, ARMCHAIR.name, { fabrics: true, keep: true });
       } catch (err) {
+        if (mine !== asked) return;
         reading = `The armchair could not be loaded: ${err.message}.`;
         showModel();
       }
@@ -586,23 +602,19 @@
     /** The visitor's own model, from the files chosen: read on this device. */
     async function showYours(files) {
       if (!files || files.length === 0) return;
+      const mine = (asked += 1);
       reading = 'Reading your model on this device.';
       showModel();
       try {
-        const { gltf, name } = await readModel(THREE, GLTFLoader, files, (share) => {
-          reading = `Reading your model on this device: ${Math.round(share * 100)}%`;
+        const { gltf, name, missing } = await readModel(THREE, GLTFLoader, files, (share) => {
+          if (mine === asked) reading = `Reading your model on this device: ${Math.round(share * 100)}%`;
         });
+        if (mine !== asked) return;
         show(gltf, name);
+        if (missing.length > 0 && piece.name === name) sayForNow(`Shown without its pictures: ${missingWords(missing)}`);
       } catch (err) {
-        reading = `Your model could not be read: ${err.message}.`;
-        showModel();
-        // What was shown before stays.
-        window.setTimeout(() => {
-          if (reading.startsWith('Your model could not be read')) {
-            reading = '';
-            showModel();
-          }
-        }, 8000);
+        if (mine !== asked) return;
+        sayForNow(`Your model could not be read: ${err.message}.`);
       }
     }
 
@@ -683,7 +695,6 @@
 
     /** A new world has begun, or the session ended: back to aiming. */
     function forget() {
-      frames = 0;
       hit = null;
       if (ring) ring.visible = false;
       takeUp();
@@ -693,7 +704,6 @@
       drawn += 1;
       if (tracked) {
         showTracking(session);
-        frames += 1;
         if (!placed) aim();
         // Until it is placed: what the tracking needs, the floor or a table
         // found, where to aim. Once it is placed, only what keeps it there.
@@ -708,6 +718,7 @@
       }
       // Its animations, and its shadow kept to its size.
       piece.update(delta);
+      shadows(Boolean(piece.mixer));
       if (!$('size-badge').hidden && !gestures.active && performance.now() > badgeUntil) $('size-badge').hidden = true;
 
       const now = performance.now();
@@ -733,17 +744,19 @@
     chosenName.textContent = FABRICS[0].name;
     for (const unit of MADE_IN) $('made-in').add(new Option(unit.words, unit.id));
 
-    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((made) => {
+      prepared = made;
       ({ THREE, session, camera, scene } = prepared);
       const { renderer } = prepared;
       wireCapture(session);
       // The model throws soft shadows on the floor, and its varnish reflects
-      // a soft room of the demo's own, made when it is first placed.
+      // a soft room of the demo's own.
       light = prepareRenderer(THREE, renderer, scene);
 
       piece = new Showpiece(THREE);
       piece.root.visible = false;
       scene.add(piece.root);
+      shadows = stillShadows(renderer, piece.root);
 
       // The ring to aim with, as large as the model's footprint.
       ring = new THREE.Mesh(

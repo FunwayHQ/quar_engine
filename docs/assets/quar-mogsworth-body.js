@@ -470,7 +470,6 @@ function mouth(out) {
 const NOSE = 1.0;
 function nose(out) {
   const at = H(0, -0.0115, 0.0463);
-  const list = null; void list;
   const f = (x, y, z) => {
     const ax = Math.abs(x);
     // Wide at the top, narrow below.

@@ -17,6 +17,8 @@
  * Handed the page's Three.js and Spark's SplatMesh; imports neither.
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 /**
  * The plant: "Potted Plant 02" by Rico Cilliers, from Poly Haven (CC0),
  * rendered from 240 places round it and trained into a splat on this site's
@@ -78,9 +80,8 @@ export async function readSplat(files) {
   return { bytes, name: nameOf(file.name), fileName: file.name };
 }
 
-/** A file's name without its folder and its extension. */
-function nameOf(address) {
-  const file = decodeURIComponent(address.split(/[/\\]/).pop().split(/[?#]/)[0]);
+/** A file's name without its extension. */
+function nameOf(file) {
   return file.replace(/\.(ply|spz)$/i, '') || 'Splat';
 }
 
@@ -322,9 +323,11 @@ export class SplatPiece {
    * says what kind it is), and show it, standing on its base, upright as
    * `upright` says, in `units`. The one shown before is let go (and its
    * memory freed, unless it was kept). `progress(share)` is told how far
-   * loading has come where the length is known. Resolves to the SplatMesh.
+   * loading has come where the length is known. `wanted()` says whether it is
+   * still to be shown once it has come: if not, it is loaded and left at that
+   * (or freed, unless `keep`). Resolves to the SplatMesh.
    */
-  async load({ address = null, bytes = null, fileName = '', name = 'Splat', upright = 'y-up', units = 'metres', keep = false, progress = () => {} } = {}) {
+  async load({ address = null, bytes = null, fileName = '', name = 'Splat', upright = 'y-up', units = 'metres', keep = false, progress = () => {}, wanted = () => true } = {}) {
     const options = address
       ? { url: address, onProgress: (event) => event.lengthComputable && event.total > 0 && progress(Math.min(event.loaded / event.total, 0.99)) }
       : { fileBytes: bytes, fileName };
@@ -339,7 +342,8 @@ export class SplatPiece {
       mesh.dispose();
       throw new Error('it has no splats');
     }
-    this.show(mesh, name, { upright, units, keep });
+    if (wanted()) this.show(mesh, name, { upright, units, keep });
+    else if (!keep) mesh.dispose();
     return mesh;
   }
 
@@ -459,7 +463,7 @@ export class SplatPiece {
     fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
     g.fillStyle = fade;
     g.fillRect(0, 0, 128, 128);
-    const texture = new THREE.CanvasTexture(canvas);
+    const texture = pictureTexture(THREE, canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lighting estimation", "description": "A grey ball lit the way the phone's camera sees the room, in the browser: the QUAR engine estimates the light's brightness, colour and direction.", "url": "https://engine.quar.pro/lighting-estimation.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -69,14 +69,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, loadThree, openCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageSize, setState, setText, showRunning, wireStart,
-    } from './assets/quar-demo.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
 
     let THREE, video, grabber, estimator, renderer, scene, camera, ambient, sun;
     let lastEstimate = 0;
@@ -122,9 +122,9 @@
     wireStart(async () => {
       const engine = await loadEngine();
       THREE = await loadThree();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
+      ({ video } = await openCamera());
       // Lighting needs colour and brightness, not detail: a small frame is plenty.
+      grabber?.free();
       grabber = new FrameGrabber(video, 320);
       estimator = engine.LightingEstimatorHandle.with_smoothing(0.85);
       // Every frame it is given, ten a second: left to itself it looks at one in six.
@@ -147,7 +147,7 @@
 
       fit();
       showRunning();
-      onVideoResize(video, () => { grabber = new FrameGrabber(video, 320); });
+      onVideoResize(video, () => { grabber.free(); grabber = new FrameGrabber(video, 320); });
       window.addEventListener('resize', fit);
       onVideoFrame(video, processFrame);
       (function render() {

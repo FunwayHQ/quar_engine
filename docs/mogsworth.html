@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Mogsworth, a cat in your room", "description": "Mogsworth is a lifelike cat in AR in the phone's browser: he lives in your room, eats, naps, climbs your real furniture, uses his tray, and lets you stroke him with your own hand.", "url": "https://engine.quar.pro/mogsworth.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* While he is made and the hand model comes: his paw prints, one after
        another, beside how far it has got. */
@@ -332,20 +332,21 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth, handsOptions, DemoError, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
-    import { maker } from './assets/quar-mogsworth-coats.js?v=7d02315182';
-    import { Moves } from './assets/quar-mogsworth-pose.js?v=7d02315182';
-    import { Life, BOWL, TRAY, TOPS, insideOf } from './assets/quar-mogsworth-life.js?v=7d02315182';
-    import { CatSet, CatSounds, COATS, SHELLS } from './assets/quar-mogsworth.js?v=7d02315182';
+      landingOn, Growth, handsOptions, DemoError, waitsFor, restSounds,
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
+    import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
+    import { maker } from './assets/quar-mogsworth-coats.js?v=deb4793477';
+    import { Moves } from './assets/quar-mogsworth-pose.js?v=0febe65859';
+    import { Life, BOWL, TRAY, TOPS, insideOf } from './assets/quar-mogsworth-life.js?v=9685197b08';
+    import { CatSet, CatSounds, COATS, SHELLS } from './assets/quar-mogsworth.js?v=84ceb3b6a2';
 
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
@@ -365,11 +366,7 @@
     };
 
     const params = new URLSearchParams(location.search);
-    const store = {
-      get(key) { try { return window.localStorage.getItem(key); } catch { return null; } },
-      set(key, value) { try { window.localStorage.setItem(key, value); } catch { /* Kept for this visit only. */ } },
-    };
-    let kept = (() => { try { return JSON.parse(store.get(KEPT_KEY) || 'null'); } catch { return null; } })();
+    let kept = (() => { try { return JSON.parse(readKept(KEPT_KEY) || 'null'); } catch { return null; } })();
     let away = 0;             // hours since he was last here
     let coat = [params.get('coat'), kept?.coat].find((id) => COATS[id]) || 'tabby';
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6) + 1;
@@ -396,7 +393,7 @@
     let strokedWith = null;
     let changing = false;     // another coat is being made
     let lastHand = new Map();
-    let lite = (params.get('detail') || store.get(DETAIL_KEY)) === 'lite';
+    let lite = (params.get('detail') || readKept(DETAIL_KEY)) === 'lite';
     let judging = null;       // the frames since he came in, to see how fast this phone draws him
     let eye = [0, 1.4, 1];
 
@@ -550,7 +547,7 @@
     /** What he remembers, kept on this device. */
     function keepHim() {
       kept = placed ? { version: 1, when: Date.now(), coat, life: life.keep() } : { ...kept, version: 1, coat };
-      store.set(KEPT_KEY, JSON.stringify(kept));
+      keepOnDevice(KEPT_KEY, JSON.stringify(kept));
     }
 
     // ---------------------------------------------------------------- his room
@@ -884,7 +881,7 @@
       lite = on;
       set.cat.most = on ? SHELLS.lite : SHELLS.full;
       set.cat.shells = 0;
-      if (chosen || on) store.set(DETAIL_KEY, on ? 'lite' : 'full');
+      if (chosen || on) keepOnDevice(DETAIL_KEY, on ? 'lite' : 'full');
       showControls();
     }
 
@@ -895,7 +892,7 @@
       if (judging.reduce((a, b) => a + b, 0) < 3600) return;
       const middle = judging.slice(4).sort((a, b) => a - b)[Math.floor((judging.length - 4) / 2)];
       judging = null;
-      if (middle > SLOW_FRAME_MS && store.get(DETAIL_KEY) !== 'full') setLite(true);
+      if (middle > SLOW_FRAME_MS && readKept(DETAIL_KEY) !== 'full') setLite(true);
     }
 
     // ---------------------------------------------------------------- each frame
@@ -965,7 +962,7 @@
     ]).then(async ([made, prepared]) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       try {
-        handsModule = await import('./assets/quar-hands.js?v=7d02315182');
+        handsModule = await import('./assets/quar-hands.js?v=041c3749f9');
       } catch (err) {
         throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
       }
@@ -996,6 +993,7 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || session.scaleFrom === 'scene') return;
@@ -1028,18 +1026,19 @@
       }));
 
       // Everything made ready behind the start screen, so that letting him in does not stand the page still.
-      const warmUp = () => {
+      const warmUp = async () => {
         try {
           light();
           set.update(0, { life, pose: moves.step(0, life), eye: [0, 1, 1] });
           reticle.visible = true;
-          set.warmUp(renderer, scene, camera);
-          reticle.visible = false;
+          await set.warmUp(renderer, scene, camera);
         } catch (err) {
           console.warn('Made ready as he is first drawn, then.', err);
+        } finally {
+          reticle.visible = false;
         }
       };
-      warmUp();
+      await warmUp();
       renderer.domElement.addEventListener('webglcontextrestored', () => {
         set.repaint();
         if (!placed) requestAnimationFrame(warmUp);

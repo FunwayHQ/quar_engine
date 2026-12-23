@@ -127,6 +127,64 @@ All notable changes to QUAR Engine are documented in this file.
   - The WebAssembly no longer holds the paths of the machine it was built on
     (`scripts/build-engine.sh`), and CI finds out an engine changed in `src/`
     and not built again for the site.
+- **The demos, the same way** (2026-12-23).
+  - **What a demo places is made and compiled on its start screen** in some
+    twenty more demos (Skidway, the car, the door to the sea, the railway, the
+    heart and the lungs in all their views, the rocket, the model, the signposts,
+    hit testing, the walls, the faces and hands and more): the press that puts
+    it down no longer holds the page up.
+  - **Shadows are drawn again only when something that casts one has moved**, in
+    the car, the door, the model, Feltway and Tumbleline, where a still scene
+    drew its shadow map in every frame; in Quaylight twelve times a second, and
+    its water's mirror only while water is in view.
+  - **Pictures painted by the page outlive the graphics they were drawn on.** A
+    phone may take a page's graphics away while it is in the background, and
+    asphalt, felt, labels and signs then came back black.
+  - **Sounds rest while the page is out of sight**, once the AR view has ended,
+    and when a thing is taken up: engines, the wind and hums went on as they
+    last were.
+  - **Keys that drive** leave the browser its shortcuts (Cmd+R reeled in
+    Icewell), and a key let go is heard whatever has happened since: one that
+    was not drove the kart off by itself once the track was put down again.
+  - **"Full detail" stays chosen.** On a phone the page found slow, it was
+    undone at the next visit. The lighter drawing of Waxglow, Quickgleam, the
+    bees and Stillmere now also draws fewer pixels, which is what costs there.
+  - **The camera taken away** (a call, another app) brings the start screen back
+    with the reason on the demos that drive the engine themselves, and a phone
+    turned while it records keeps what was recorded.
+  - Demos that keep something on the device start where the browser keeps
+    nothing (site data blocked): reading the store throws there.
+  - The car: a press on it took 10 ms to find which part it met, now 0.3 (a
+    line is tried only against the triangles near it).
+  - Skidway and Gyrolane keep a best lap as it is driven, though the race is
+    left before its end. Feltway's Move after a hole goes on to the next one, and
+    a round counts only with all nine holes played. Tumbleline replays the last
+    fall, not the one before with it. Quaylight's lamps are as bright at night
+    as they are drawn (the dusk was laid over them as well). Icewell says "too soon" of a strike before
+    the float goes under. Mogsworth asked for something in the middle of a leap
+    lands first. Quaylight's boats, the bees' leaps and the kite's flutter as
+    they should be.
+  - The solar system stands along the street again where the browser begins its
+    AR world afresh, the walk going on; Venus and Uranus turn the way they do.
+  - A model of your own: a file name with a "%" in it is read, a picture named on
+    another server is never asked for, and of two files chosen quickly the later
+    is shown; so with splats, and in the splat tutorial.
+  - The room planner's outline and plan follow the piece chosen in the
+    catalogue; a treasure hunt opened by a link goes on where it was left; what
+    was sized by a guess grows into its real size in six more demos; no more
+    than thirty notes are kept at a place.
+  - **How long a recording lasts is set beside the button that records**
+    (2026-12-23, after two recordings of 8 seconds that were to be 20). It was
+    under "More".
+- **A visitor who comes back downloads only what has changed** (2026-12-23).
+  Every file's version tag is now its own (a hash of the file and of what it
+  brings in), where one tag stood for all: any change to one demo had every
+  visitor fetch the engine, Three.js and the session again. The lists of the
+  tutorials' downloads (0.5 MB) are fetched only when a zip is asked for, and
+  the starter no longer carries the two React projects' sources, which have
+  zips of their own.
+- **React's licences travel with the pages written in React** (2026-12-23):
+  `docs/assets/vendor/LICENSE-react.txt`, written by the build.
 - **The sky demo's storm flashes less** (2026-12-23). A bolt could flash four
   times within a second, and WCAG 2.3.1 allows three, for people whom flashing
   light can give a fit. Now it flashes once or twice, the second time weaker;
@@ -278,19 +336,13 @@ All notable changes to QUAR Engine are documented in this file.
   `?reach=` (how far out each splat is drawn) and `?budget=` (how many
   splats a splat drawn lighter keeps), and says what is in use under More
   ("Drawn at").
-- **The car says it is being parked** (2026-12-19, asked for after "When
-  the car is placed, sometimes it takes quite a moment"). The first
-  "Park it here" stood the page still while the car was first drawn: the
-  soft room its paint reflects was made, its shaders compiled, its 185,316
-  triangles uploaded and its shadow drawn (217 to 267 ms on this Mac's
-  graphics chip, longer on a phone). "Parking the car…" now shows at once
-  (on a headset, on the panel in the view), with brackets closing in; the
-  soft room is made and the shaders compiled behind it, aside where the
-  browser can compile them so (`compileAsync`, WebGL's
-  `KHR_parallel_shader_compile`), the outline staying where the car will
-  stand; the car is parked, and the words go once it has been drawn. The
-  first draw itself still holds the page up (233 to 333 ms here) with the
-  words on the screen. Parked again, it is at once. Not tried on a phone.
+- **The car is parked at once** (2026-12-19, asked for after "When the car
+  is placed, sometimes it takes quite a moment", and again 2026-12-23). The
+  first "Park it here" stood the page still while the car was first drawn:
+  the soft room its paint reflects was made, its shaders compiled, its
+  185,316 triangles uploaded and its shadow drawn. At first words said so
+  meanwhile ("Parking the car…"); now all of it is done on the start screen,
+  and the press compiles nothing.
 - **Distances no longer come out long when the phone turns as it is
   swayed** (2026-12-19). The accelerometer sits a few centimetres from the
   camera, and a phone turned as it moves swings it about the camera: its
@@ -358,7 +410,7 @@ All notable changes to QUAR Engine are documented in this file.
 - **Brookboard's video** (2026-12-22; not on the site, and no video file in
   the repository): upright, 30 seconds, with a theme of its own, the game
   first and QUAR's door to the sea and rocket last, then a card with the
-  demo's address. `sh tests/site/video/make-brookboard.sh` makes it again.
+  demo's address. `sh tests/site/video/make.sh brookboard` makes it again.
 - **Skidway's video** (2026-12-19; not on the site, and no video file in
   the repository): upright, 30 s, the race first and QUAR at the end, as
   Glasswell's, with a theme of its own (`music/skidway.js`: C major, 120 a
@@ -371,13 +423,13 @@ All notable changes to QUAR Engine are documented in this file.
   would), and a walk round the track while the race runs; then the door
   to the sea and the rocket, then a card. A shot may put its words at the
   top of the picture (`wordsAt: 'top'`), the veil turned with them.
-  `sh tests/site/video/make-skidway.sh` makes it again.
+  `sh tests/site/video/make.sh skidway` makes it again.
 - **Glasswell's video** (2026-12-18; not on the site, and no video file in
   the repository): upright, 30 s, the game first and QUAR at the end, with
   a theme of its own (marimba and glass, 120 a minute). Five shots of the
   game in the made-up room, filmed from the page itself with fingertips
   drawn where its touches land, then the door to the sea and the rocket,
-  then a card. `sh tests/site/video/make-glasswell.sh` makes it again.
+  then a card. `sh tests/site/video/make.sh glasswell` makes it again.
 
 ### Added
 
@@ -413,7 +465,7 @@ All notable changes to QUAR Engine are documented in this file.
 - **Highglass's video** (2026-12-22; not on the site, and no video file in the
   repository): upright, 30 s, with a theme of its own (`music/highglass.js`: a
   night drive, 96 a minute, D minor to D major).
-  `sh tests/site/video/make-highglass.sh` makes it again.
+  `sh tests/site/video/make.sh highglass` makes it again.
 - **Gyrolane, robots on one wheel** (2026-12-22; `gyrolane.html`,
   `quar-gyrolane.js`, `quar-gyrolane-race.js`, `quar-gyrolane-robots.js`,
   `quar-gyrolane-sounds.js`; the user's words: "the mono wheel robots racing
@@ -444,7 +496,7 @@ All notable changes to QUAR Engine are documented in this file.
   repository): upright, 30 s, with a theme of its own (`music/gyrolane.js`: a
   robot funk, 120 a minute, C minor to C major, a lead that talks through a
   mouth's formants, and the four robots' own words).
-  `sh tests/site/video/make-gyrolane.sh` makes it again.
+  `sh tests/site/video/make.sh gyrolane` makes it again.
 - **An immersive VR mode, for headsets whose browser has VR and no AR**
   (2026-12-21; the user asked whether the demos work on Apple Vision Pro,
   whose Safari offers `immersive-vr` but not `immersive-ar`, then chose a
@@ -563,7 +615,7 @@ All notable changes to QUAR Engine are documented in this file.
   room and not the mill, whose lit windows it had halved, and the front opens
   from left to right as soon as it is asked, where nothing was seen for almost
   a second. Its marketing video (30 s, upright) is made by
-  `tests/site/video/make-moara.sh`, with a hora of its own in which the mill's
+  `tests/site/video/make.sh moara`, with a hora of its own in which the mill's
   engine keeps the time.
 - **Quaylight, a canal city** (2026-12-22; in the user's words "a small Venice
   like city, built on water channels with this high end water like in koi
@@ -2438,6 +2490,13 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **The site's scripts are read by a linter** (2026-12-23): `npm run lint:site`
+  in `sdk/`, in CI, reads every script written in a page, every module of
+  `docs/assets` written by hand, and the tests and tools. A name declared twice
+  or never brought in is said in seconds; until then only a browser test of
+  that very page found it.
+- **The videos are made by one script** (2026-12-23), `tests/site/video/make.sh`,
+  where fourteen stood side by side.
 - **`CLAUDE.md` is short again** (2026-12-23): 12 KB of what binds, where it
   had grown to 628 KB. The long accounts went to `documentation/`
   (`ENGINE.md`, `SESSION.md`, `MODULES.md`, `DEMOS.md`, `SITE.md`,

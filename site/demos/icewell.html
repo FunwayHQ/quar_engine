@@ -486,10 +486,11 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds,
+      deviceStore, keepOnDevice, chosenDetail,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer } from './assets/quar-room.js?v=0';
     import {
       Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
       REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
@@ -527,21 +528,10 @@ three: yes
     const askedSeed = Number.isFinite(Number(params.get('seed'))) && params.get('seed') !== null ? Number(params.get('seed')) : null;
 
     function chooseDetail() {
-      try {
-        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
-        if (askedDetail) return askedDetail;
-        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-      } catch {
-        return askedDetail || 'full';
-      }
+      return chosenDetail(DETAIL_KEY);
     }
 
-    let storage = null;
-    try {
-      storage = window.localStorage;
-    } catch {
-      // No store: the log lasts this visit.
-    }
+    const storage = deviceStore();
 
     let THREE, session, camera, renderer, scene, icewell, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth, light;
@@ -816,7 +806,6 @@ three: yes
       }
     }
 
-    /** What to do next, once the hole is cut. */
     /** The words for what is done with the hands here: a headset's controllers, a mouse in the made-up room, or fingers. */
     const HANDS = {
       touch: {
@@ -852,6 +841,7 @@ three: yes
       return session.backend === 'preview' ? HANDS.mouse : HANDS.touch;
     }
 
+    /** What to do next, once the hole is cut. */
     function gameHint(state) {
       if (news && performance.now() < news.until) return news.words;
       switch (state.phase) {
@@ -860,7 +850,7 @@ three: yes
         case 'waiting':
           if (!state.visitor) return hands().hop;
           if (state.visitor.state === 'biting') return hands().strike;
-          if (state.visitor.state === 'nibbling') return 'Nibbling. Wait for the float to go right under.';
+          if (state.visitor.state === 'nibbling' || state.visitor.state === 'waitingToBite') return 'Nibbling. Wait for the float to go right under.';
           return 'A fish is looking. Keep still.';
         case 'raising': return '';
         case 'fighting': {
@@ -1041,11 +1031,7 @@ three: yes
       detail = 'lite';
       lighter = 'slow';
       icewell.setDetail('lite');
-      try {
-        localStorage.setItem(DETAIL_KEY, 'lite');
-      } catch {
-        // Not kept.
-      }
+      keepOnDevice(DETAIL_KEY, 'lite');
       showWords();
     }
 
@@ -1171,6 +1157,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(icewell.root) || session.scaleFrom === 'scene') return;
@@ -1317,9 +1304,6 @@ three: yes
       setText('forget-btn', 'Forgotten');
       showLog();
       showWords();
-    });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) sounds.setWind(false);
     });
 
     // The reel, wound round with a finger: either way round counts.

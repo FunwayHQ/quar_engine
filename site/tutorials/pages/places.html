@@ -243,7 +243,11 @@
       const places = pins.map(({ place }) => ({
         latitude: place.latitude, longitude: place.longitude,
       }));
-      localStorage.setItem(KEY, JSON.stringify(places));
+      try {
+        localStorage.setItem(KEY, JSON.stringify(places));
+      } catch {
+        // A browser may keep nothing: they stay for this visit.
+      }
     }
     // [/drop]
 

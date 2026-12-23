@@ -13,6 +13,8 @@
  * your right).
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 /** Its size, in metres. */
 export const CAR = {
   length: 5.06,
@@ -817,7 +819,7 @@ function drawn(THREE, width, height, draw, { colour = true } = {}) {
   canvas.width = width;
   canvas.height = height;
   draw(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   if (colour) texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
@@ -1146,6 +1148,77 @@ function makeMaterials(THREE) {
   };
 }
 
+/** This many triangles in a row share a box: near one another, as the car's shapes are laid. */
+const IN_A_BOX = 48;
+
+/**
+ * A mesh's triangles for lines of sight: in boxes of `IN_A_BOX`, so that a line
+ * is tried only against the few it passes. On a headset the car is asked twice
+ * a frame where a controller points: tried against all of its 185,000
+ * triangles, that took 12 ms each time on a laptop.
+ */
+function solid(mesh) {
+  const { geometry } = mesh;
+  const at = geometry.attributes.position.array;
+  const index = geometry.index?.array ?? null;
+  const count = (index ? index.length : at.length / 3) / 3;
+  const boxes = new Float32Array(Math.ceil(count / IN_A_BOX) * 6);
+  for (let k = 0; k < boxes.length; k += 6) boxes.fill(Infinity, k, k + 3).fill(-Infinity, k + 3, k + 6);
+  for (let i = 0; i < count * 3; i += 1) {
+    const p = 3 * (index ? index[i] : i);
+    const k = 6 * Math.floor(i / (3 * IN_A_BOX));
+    for (let a = 0; a < 3; a += 1) {
+      const v = at[p + a];
+      if (v < boxes[k + a]) boxes[k + a] = v;
+      if (v > boxes[k + a + 3]) boxes[k + a + 3] = v;
+    }
+  }
+  const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  return { mesh, at, index, count, boxes, material };
+}
+
+/** What a line (arrays, in the world) meets first of `solids`: `{ solid, distance }` or null. */
+function nearestMet(THREE, solids, origin, direction) {
+  const start = new THREE.Vector3().fromArray(origin);
+  const way = new THREE.Vector3().fromArray(direction).normalize();
+  const [back, ray] = [new THREE.Matrix4(), new THREE.Ray()];
+  const [a, b, c, hit] = [0, 1, 2, 3].map(() => new THREE.Vector3());
+  let best = null;
+  for (const one of solids) {
+    if (!one.mesh.visible) continue;
+    // The line in the part's own axes, its direction as long as the world's
+    // unit is there, so that distances along it are the world's.
+    back.copy(one.mesh.matrixWorld).invert();
+    ray.origin.copy(start).applyMatrix4(back);
+    ray.direction.copy(way).transformDirection(back);
+    const unit = one.mesh.matrixWorld.getMaxScaleOnAxis();
+    const oneSided = one.material.side === THREE.FrontSide;
+    const [ox, oy, oz] = [ray.origin.x, ray.origin.y, ray.origin.z];
+    const [ix, iy, iz] = [1 / ray.direction.x, 1 / ray.direction.y, 1 / ray.direction.z];
+    for (let k = 0; k * 6 < one.boxes.length; k += 1) {
+      const p = k * 6;
+      const x0 = (one.boxes[p] - ox) * ix;
+      const x1 = (one.boxes[p + 3] - ox) * ix;
+      const y0 = (one.boxes[p + 1] - oy) * iy;
+      const y1 = (one.boxes[p + 4] - oy) * iy;
+      const z0 = (one.boxes[p + 2] - oz) * iz;
+      const z1 = (one.boxes[p + 5] - oz) * iz;
+      const enter = Math.max(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), 0);
+      const leave = Math.min(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1));
+      if (enter > leave + 1e-6 || (best && enter * unit > best.distance)) continue;
+      for (let t = k * IN_A_BOX; t < Math.min(one.count, (k + 1) * IN_A_BOX); t += 1) {
+        a.fromArray(one.at, 3 * (one.index ? one.index[3 * t] : 3 * t));
+        b.fromArray(one.at, 3 * (one.index ? one.index[3 * t + 1] : 3 * t + 1));
+        c.fromArray(one.at, 3 * (one.index ? one.index[3 * t + 2] : 3 * t + 2));
+        if (!ray.intersectTriangle(a, b, c, oneSided, hit)) continue;
+        const distance = hit.distanceTo(ray.origin) * unit;
+        if (!best || distance < best.distance) best = { solid: one, distance };
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * The car: `root`, its origin on the ground under its middle, +z its
  * front; its doors, bonnet and boot on hinges (`open`, `toggle`); its
@@ -1326,21 +1399,25 @@ export class GrandSaloon {
    * nothing of the car. Its shadow, shade and glow are not the car.
    */
   partAlong(origin, direction) {
-    const THREE = this.THREE;
-    const ray = new THREE.Raycaster(new THREE.Vector3().fromArray(origin), new THREE.Vector3().fromArray(direction).normalize());
     this.root.updateMatrixWorld(true);
+    this.solids ??= this.solidParts();
+    const met = nearestMet(this.THREE, this.solids, origin, direction);
+    return met && { opening: met.solid.opening, distance: met.distance };
+  }
+
+  /** Every part a line can meet, with what of the car it opens with, its triangles in boxes (`solid`). */
+  solidParts() {
     const skip = new Set([this.ground, this.shade, ...this.glow.children]);
-    const met = ray.intersectObject(this.root, true).find((hit) => !skip.has(hit.object) && hit.object.visible);
-    if (!met) return null;
-    let opening = null;
-    for (let part = met.object; part && part !== this.root; part = part.parent) {
-      const found = Object.values(this.openings).find((each) => each.hinge === part);
-      if (found) {
-        opening = found.name;
-        break;
+    const solids = [];
+    this.root.traverse((mesh) => {
+      if (!mesh.isMesh || skip.has(mesh)) return;
+      let opening = null;
+      for (let part = mesh; part && part !== this.root && !opening; part = part.parent) {
+        opening = Object.values(this.openings).find((each) => each.hinge === part)?.name ?? null;
       }
-    }
-    return { opening, distance: met.distance };
+      solids.push({ ...solid(mesh), opening });
+    });
+    return solids;
   }
 
   /**
@@ -1365,7 +1442,6 @@ export class GrandSaloon {
   build() {
     const THREE = this.THREE;
     const skin = makeSkin();
-    this.skin = skin;
     const panels = makePanels(skin);
     for (const panel of panels) {
       const holder = this.holderFor(panel.name);
@@ -1713,7 +1789,6 @@ export class GrandSaloon {
     const hat = new THREE.CylinderGeometry(0.1, 0.1, 0.05, 32).rotateZ(Math.PI / 2);
     const caliper = new THREE.TorusGeometry(0.168, 0.034, 10, 16, 1.0).scale(1, 1, 1.5).rotateY(Math.PI / 2);
     const cap = new THREE.CylinderGeometry(0.036, 0.036, 0.012, 32).rotateZ(Math.PI / 2);
-    this.wheelSet = [];
     for (const [axle, z] of [['front', STATIONS.frontAxle], ['rear', STATIONS.rearAxle]]) {
       for (const side of [1, -1]) {
         const wheel = new THREE.Group();
@@ -1748,7 +1823,6 @@ export class GrandSaloon {
         caliperMesh.rotation.x = side > 0 ? 2.1 : -2.1 + Math.PI;
         wheel.add(caliperMesh);
         group.add(wheel);
-        this.wheelSet.push(wheel);
       }
     }
     return group;
@@ -2167,11 +2241,6 @@ export class GrandSaloon {
     m.tail.emissiveIntensity = on ? 2.6 : 0.08;
     if (this.glow) this.glow.visible = this.lights;
   }
-
-  /** Whether anything is open or still swinging. */
-  get moving() {
-    return Object.values(this.openings).some((opening) => opening.speed !== 0);
-  }
 }
 
 /**
@@ -2221,4 +2290,3 @@ export function carOutline(THREE, { colour = 0xeef0ff } = {}) {
   return group;
 }
 
-export { makeSkin, makePanels, skinPoint, rowPoint, cellOf, ROWS, HALF, rowAt, archAt, sideFoot, planShare, TOP, RAIL, BELT, SHOULDER, UNDER, HALF_WIDTH, OPENS, OPEN_ANGLE, SWING_S };

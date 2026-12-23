@@ -377,6 +377,7 @@ three: yes
         <button class="btn btn-primary" type="button" id="here-btn" data-t="here">Here</button>
         <button class="btn" type="button" id="good-btn" data-t="good">It fits</button>
         <button class="btn" type="button" id="restart-btn" data-t="restart">Start again</button>
+        <button class="btn" type="button" id="rather-btn" data-t="instead">On a table instead</button>
       </div>
       <section class="card story-card" id="card" aria-labelledby="card-title" tabindex="-1" hidden>
         <h2 id="card-title"></h2>
@@ -411,7 +412,8 @@ three: yes
 <script>
     import {
       $, setText, setState, prepareSession, wireSessionStart, wireCapture, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, prepareGeo, startWithGeo, showGeoDetails,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, prepareGeo, startWithGeo, showGeoDetails, restSounds, mayJudge, drawPixels,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { Gestures, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { MillShow, millMark, MILL } from './assets/quar-mill.js?v=0';
@@ -445,14 +447,10 @@ three: yes
     const KEYS = { language: 'quar-mill-language', detail: 'quar-mill-detail' };
 
     const params = new URLSearchParams(location.search);
-    const store = {
-      get(key) { try { return window.localStorage.getItem(key); } catch { return null; } },
-      set(key, value) { try { window.localStorage.setItem(key, value); } catch { /* For this visit only. */ } },
-    };
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
     const askedDetail = ['lite', 'full'].includes(params.get('detail')) ? params.get('detail') : null;
-    let detail = askedDetail ?? (store.get(KEYS.detail) === 'lite' ? 'lite' : 'full');
-    let language = firstLanguage(params.get('lang'), store.get(KEYS.language), navigator.languages ?? [navigator.language]);
+    let detail = askedDetail ?? (readKept(KEYS.detail) === 'lite' ? 'lite' : 'full');
+    let language = firstLanguage(params.get('lang'), readKept(KEYS.language), navigator.languages ?? [navigator.language]);
     let w = WORDS[language];
 
     let THREE, session, camera, renderer, scene, geo, places, show, reticle, solid, dashed, coaching, raycaster, floor, up;
@@ -641,7 +639,7 @@ three: yes
     /** It stands, on a table or at the mill: the years slide back to 1902 by themselves the first time. */
     function stands() {
       toldAt = performance.now();
-      judging = askedDetail ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(KEYS.detail) ? null : { from: performance.now(), last: null, gaps: [] };
       share = calm.matches ? 1 : 0;
       intro = calm.matches ? null : 0;
       opening = 0;
@@ -716,6 +714,8 @@ three: yes
     function toTheTable(why) {
       mode = 'table';
       place = null;
+      // Where you are is not wanted here.
+      geo?.stop();
       if (show) show.root.visible = false;
       setDay();
       if (why) tell(why, 7000);
@@ -1096,11 +1096,11 @@ three: yes
       detail = next;
       show.setDetail(detail);
       fitPixels();
-      if (keep) store.set(KEYS.detail, detail);
+      if (keep) keepOnDevice(KEYS.detail, detail);
       showWords();
     }
 
-    const fitPixels = () => renderer.setPixelRatio(detail === 'lite' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const fitPixels = () => drawPixels(renderer, detail === 'lite', Math.min(window.devicePixelRatio || 1, 2));
 
     /** Between 0.8 and 3.8 s after it stands: a typical frame over 45 ms draws it lighter from then on. */
     function judge(now) {
@@ -1222,6 +1222,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(begin);
       session.onRescale(() => {
         if (mode === 'lining' || mode === 'site') { rescaled = true; return; }
@@ -1321,7 +1322,7 @@ three: yes
     for (const input of document.querySelectorAll('input[name$="language"]')) {
       input.addEventListener('change', () => {
         language = input.value;
-        store.set(KEYS.language, language);
+        keepOnDevice(KEYS.language, language);
         speak();
       });
     }
@@ -1354,7 +1355,7 @@ three: yes
     $('place-btn').addEventListener('click', putDown);
     $('smaller-btn').addEventListener('click', () => resize(1 / SIZE_STEP));
     $('larger-btn').addEventListener('click', () => resize(SIZE_STEP));
-    $('instead-btn').addEventListener('click', () => toTheTable(''));
+    for (const id of ['instead-btn', 'rather-btn']) $(id).addEventListener('click', () => toTheTable(''));
     $('here-btn').addEventListener('click', () => markHere());
     $('good-btn').addEventListener('click', standThere);
     $('restart-btn').addEventListener('click', () => { sights = []; showLay(); });

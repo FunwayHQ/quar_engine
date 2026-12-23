@@ -48,7 +48,7 @@ note: The camera image is processed on this device and never leaves it.
 
 <script>
     import {
-      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
+      $, loadEngine, openCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter, wireCodeSize,
     } from './assets/quar-demo.js?v=0';
 
@@ -61,6 +61,7 @@ note: The camera image is processed on this device and never leaves it.
 
     function createDetector() {
       // QR modules are small: give the detector more pixels than the tracker needs.
+      grabber?.free();
       grabber = new FrameGrabber(video, 960);
       if (detector) detector.free();
       detector = new engine.QrDetectorHandle();
@@ -141,8 +142,7 @@ note: The camera image is processed on this device and never leaves it.
 
     wireStart(async () => {
       engine = await loadEngine();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
+      ({ video } = await openCamera());
       createDetector();
       showRunning();
       onVideoResize(video, createDetector);

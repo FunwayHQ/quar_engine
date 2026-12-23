@@ -298,10 +298,11 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth, handsOptions, DemoError, waitsFor,
+      landingOn, Growth, handsOptions, DemoError, waitsFor, restSounds,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer } from './assets/quar-room.js?v=0';
     import { maker } from './assets/quar-mogsworth-coats.js?v=0';
     import { Moves } from './assets/quar-mogsworth-pose.js?v=0';
     import { Life, BOWL, TRAY, TOPS, insideOf } from './assets/quar-mogsworth-life.js?v=0';
@@ -325,11 +326,7 @@ three: yes
     };
 
     const params = new URLSearchParams(location.search);
-    const store = {
-      get(key) { try { return window.localStorage.getItem(key); } catch { return null; } },
-      set(key, value) { try { window.localStorage.setItem(key, value); } catch { /* Kept for this visit only. */ } },
-    };
-    let kept = (() => { try { return JSON.parse(store.get(KEPT_KEY) || 'null'); } catch { return null; } })();
+    let kept = (() => { try { return JSON.parse(readKept(KEPT_KEY) || 'null'); } catch { return null; } })();
     let away = 0;             // hours since he was last here
     let coat = [params.get('coat'), kept?.coat].find((id) => COATS[id]) || 'tabby';
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6) + 1;
@@ -356,7 +353,7 @@ three: yes
     let strokedWith = null;
     let changing = false;     // another coat is being made
     let lastHand = new Map();
-    let lite = (params.get('detail') || store.get(DETAIL_KEY)) === 'lite';
+    let lite = (params.get('detail') || readKept(DETAIL_KEY)) === 'lite';
     let judging = null;       // the frames since he came in, to see how fast this phone draws him
     let eye = [0, 1.4, 1];
 
@@ -510,7 +507,7 @@ three: yes
     /** What he remembers, kept on this device. */
     function keepHim() {
       kept = placed ? { version: 1, when: Date.now(), coat, life: life.keep() } : { ...kept, version: 1, coat };
-      store.set(KEPT_KEY, JSON.stringify(kept));
+      keepOnDevice(KEPT_KEY, JSON.stringify(kept));
     }
 
     // ---------------------------------------------------------------- his room
@@ -844,7 +841,7 @@ three: yes
       lite = on;
       set.cat.most = on ? SHELLS.lite : SHELLS.full;
       set.cat.shells = 0;
-      if (chosen || on) store.set(DETAIL_KEY, on ? 'lite' : 'full');
+      if (chosen || on) keepOnDevice(DETAIL_KEY, on ? 'lite' : 'full');
       showControls();
     }
 
@@ -855,7 +852,7 @@ three: yes
       if (judging.reduce((a, b) => a + b, 0) < 3600) return;
       const middle = judging.slice(4).sort((a, b) => a - b)[Math.floor((judging.length - 4) / 2)];
       judging = null;
-      if (middle > SLOW_FRAME_MS && store.get(DETAIL_KEY) !== 'full') setLite(true);
+      if (middle > SLOW_FRAME_MS && readKept(DETAIL_KEY) !== 'full') setLite(true);
     }
 
     // ---------------------------------------------------------------- each frame
@@ -956,6 +953,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || session.scaleFrom === 'scene') return;
@@ -988,18 +986,19 @@ three: yes
       }));
 
       // Everything made ready behind the start screen, so that letting him in does not stand the page still.
-      const warmUp = () => {
+      const warmUp = async () => {
         try {
           light();
           set.update(0, { life, pose: moves.step(0, life), eye: [0, 1, 1] });
           reticle.visible = true;
-          set.warmUp(renderer, scene, camera);
-          reticle.visible = false;
+          await set.warmUp(renderer, scene, camera);
         } catch (err) {
           console.warn('Made ready as he is first drawn, then.', err);
+        } finally {
+          reticle.visible = false;
         }
       };
-      warmUp();
+      await warmUp();
       renderer.domElement.addEventListener('webglcontextrestored', () => {
         set.repaint();
         if (!placed) requestAnimationFrame(warmUp);

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Quickgleam, liquid metal over your table", "description": "Quickgleam floats liquid metal over your table in AR in the phone's browser: it reflects your room, can be poked, pulled and sliced, changes shape, and dances to music.", "url": "https://engine.quar.pro/quickgleam.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .start-metal {
       display: block;
@@ -314,19 +314,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail, drawPixels,
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
+    import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import {
-      MetalDrawing, MetalSounds, Metal, RoomMap, METALS, SHAPES, BALL, dishMark, drawMetal, metalWords, VIEW_DISTANCE,
-    } from './assets/quar-quickgleam.js?v=7d02315182';
+      MetalDrawing, MetalSounds, Metal, RoomMap, RoomLooks, METALS, SHAPES, BALL, dishMark, drawMetal, metalWords, VIEW_DISTANCE,
+    } from './assets/quar-quickgleam.js?v=9230c65ba7';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;
@@ -336,31 +337,11 @@
     const SLOW_FRAME_MS = 45;
     const DETAIL_KEY = 'quar-quickgleam-detail';
     const COLOUR_KEY = 'quar-quickgleam-metal';
-    /** A look at the room for the reflections: this often while turning, and this often at rest. */
-    const LOOK_MS = 700;
-    const LOOK_STILL_MS = 5000;
-    const LOOK_TURN = 0.17;
-    const LOOK_WIDE = 128;
 
     const params = new URLSearchParams(location.search);
     const seed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : Date.now() % 2147483647;
-    const asked = params.get('detail');
-    const read = (key) => {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    };
-    const keep = (key, value) => {
-      try {
-        window.localStorage.setItem(key, value);
-      } catch {
-        // Kept for this visit only.
-      }
-    };
-    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-    let colour = METALS.some((one) => one.id === read(COLOUR_KEY)) ? read(COLOUR_KEY) : METALS[0].id;
+    let detail = chosenDetail(DETAIL_KEY);
+    let colour = METALS.some((one) => one.id === readKept(COLOUR_KEY)) ? readKept(COLOUR_KEY) : METALS[0].id;
 
     let THREE, session, camera, renderer, scene, gleam, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth, light;
@@ -379,7 +360,7 @@
     let judging = null;
     let holding = null;          // the trigger holding the metal: { id, far }
     let micWords = null;
-    const look = { at: -1e9, turn: null, canvas: null, failed: false };
+    const looks = new RoomLooks(map);   // what the camera sees, painted into it
 
     // ---------------------------------------------------------------- placing
 
@@ -454,7 +435,7 @@
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       say('The metal floats over its dish.');
       showControls();
@@ -488,6 +469,8 @@
 
     function forget() {
       hit = null;
+      // (Another room, perhaps, or this one in a new world.)
+      looks.forget();
       if (reticle) reticle.visible = false;
       takeUp();
     }
@@ -504,7 +487,7 @@
     function setMetal(id) {
       colour = id;
       gleam.setMetal(id);
-      keep(COLOUR_KEY, id);
+      keepOnDevice(COLOUR_KEY, id);
       showWords();
     }
 
@@ -576,49 +559,14 @@
       showSwitches();
     }
 
+    // The microphone is not held while the page is out of sight.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && sounds.source === 'microphone') setMicrophone(false);
+    });
+
     function showSwitches() {
       $('music-btn').setAttribute('aria-checked', String(sounds.source === 'music'));
       $('mic-btn').setAttribute('aria-checked', String(sounds.source === 'microphone'));
-    }
-
-    /**
-     * A look at what the camera sees, small, for the metal to reflect: the
-     * camera's own frame, or at a desk the made-up room as just drawn.
-     */
-    function lookAtTheRoom(now) {
-      if (look.failed) return;
-      camera.updateMatrixWorld();
-      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
-      const turned = look.turn ? turn.angleTo(look.turn) > LOOK_TURN : true;
-      if (now - look.at < (turned ? LOOK_MS : LOOK_STILL_MS)) return;
-      let from;
-      if (session.backend === 'preview') {
-        const image = session.stage.querySelector('canvas.backdrop');
-        if (!image?.width) return;
-        const fy = (camera.projectionMatrix.elements[5] * image.height) / 2;
-        from = { image, width: image.width, height: image.height, fx: fy, fy, cx: image.width / 2, cy: image.height / 2, rotation: turn.toArray() };
-      } else from = session.cameraFrame();
-      if (!from) return;
-      const k = LOOK_WIDE / Math.max(from.width, from.height);
-      const width = Math.max(1, Math.round(from.width * k)), height = Math.max(1, Math.round(from.height * k));
-      look.canvas ||= document.createElement('canvas');
-      Object.assign(look.canvas, { width, height });
-      const g = look.canvas.getContext('2d', { willReadFrequently: true });
-      try {
-        if (from.image instanceof ImageData) {
-          look.whole ||= document.createElement('canvas');
-          Object.assign(look.whole, { width: from.image.width, height: from.image.height });
-          look.whole.getContext('2d').putImageData(from.image, 0, 0);
-          g.drawImage(look.whole, 0, 0, width, height);
-        } else g.drawImage(from.image, 0, 0, width, height);
-        map.add({ data: g.getImageData(0, 0, width, height).data, width, height, fx: from.fx * k, fy: from.fy * k, cx: from.cx * k, cy: from.cy * k, rotation: from.rotation });
-      } catch (err) {
-        look.failed = true;
-        console.warn('The room could not be read for the reflections:', err);
-        return;
-      }
-      look.at = now;
-      look.turn = turn;
     }
 
     // ---------------------------------------------------------------- words
@@ -665,7 +613,7 @@
 
     function showWords() {
       setText('size', sizeWords());
-      setText('detail', detail === 'lite' ? 'Lighter: drawn in fewer pixels' : 'Full');
+      setText('detail', detail === 'lite' ? 'Lighter: fewer pixels, worked out more roughly' : 'Full');
       $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
       setText('whole', placed ? metalWords(metal.state()) : 'Not put down');
       setText('dance', { music: 'Music', microphone: 'The room' }[sounds.source] || 'Nothing');
@@ -675,17 +623,17 @@
 
     // ---------------------------------------------------------------- each frame
 
-    /** The metal is worked out for each pixel, so fewer pixels are what makes it lighter. (A headset's own view is its browser's.) */
+    /** The metal is worked out for each pixel, so fewer pixels are what makes it lighter. */
     function showPixels() {
-      if (renderer.xr.isPresenting) return;
-      renderer.setPixelRatio(detail === 'lite' ? 1 : fullPixels);
+      drawPixels(renderer, detail === 'lite', fullPixels);
     }
 
     function setDetail(next, kept) {
       if (next === detail) return;
       detail = next;
+      gleam.setDetail(detail);
       showPixels();
-      if (kept) keep(DETAIL_KEY, detail);
+      if (kept) keepOnDevice(DETAIL_KEY, detail);
       showWords();
     }
 
@@ -709,7 +657,7 @@
         else guesses.update();
       }
       // Not only in the frames tracked: with the tracker in a worker, the camera's new frame comes in others.
-      if (session.tracking === 'tracking') lookAtTheRoom(now);
+      if (session.tracking === 'tracking') looks.look(now, { THREE, session, camera });
       if (placed) {
         judge(now);
         paused = waitsFor(session, gleam.root, [0, 0.15, 0]);
@@ -837,9 +785,8 @@
       scene.add(reticle);
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(() => {
-        map.forget();
-        look.at = -1e9;
         forget();
       });
       session.onRescale(() => {

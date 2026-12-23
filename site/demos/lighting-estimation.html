@@ -29,7 +29,7 @@ three: yes
 
 <script>
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, loadThree, openCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageSize, setState, setText, showRunning, wireStart,
     } from './assets/quar-demo.js?v=0';
 
@@ -77,9 +77,9 @@ three: yes
     wireStart(async () => {
       const engine = await loadEngine();
       THREE = await loadThree();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
+      ({ video } = await openCamera());
       // Lighting needs colour and brightness, not detail: a small frame is plenty.
+      grabber?.free();
       grabber = new FrameGrabber(video, 320);
       estimator = engine.LightingEstimatorHandle.with_smoothing(0.85);
       // Every frame it is given, ten a second: left to itself it looks at one in six.
@@ -102,7 +102,7 @@ three: yes
 
       fit();
       showRunning();
-      onVideoResize(video, () => { grabber = new FrameGrabber(video, 320); });
+      onVideoResize(video, () => { grabber.free(); grabber = new FrameGrabber(video, 320); });
       window.addEventListener('resize', fit);
       onVideoFrame(video, processFrame);
       (function render() {

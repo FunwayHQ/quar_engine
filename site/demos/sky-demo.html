@@ -262,6 +262,7 @@ three: yes
     import {
       $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
     import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=0';
 
     let prepared = null;
@@ -436,7 +437,7 @@ three: yes
       tell(group === 'weather' ? first : group);
     }
 
-    const ready = prepareSky({ session: { capture: true } }).then((p) => {
+    const ready = prepareSky({ session: { capture: true } }).then(async (p) => {
       prepared = p;
       looks = new SkyLooks(p.THREE, p);
       looks.onChange = showParts;
@@ -449,6 +450,9 @@ three: yes
       p.session.onSelect(() => looks.bringHere());
       p.sky.onLoading(showLoading);
       p.sky.onError((err) => console.error(err));
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(p, [p.scene], { waits: () => !p.session.running });
       return p;
     });
 

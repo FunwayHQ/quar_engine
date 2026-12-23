@@ -76,7 +76,9 @@ three: yes
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
 
     // Longest side of the picture as registered. The engine also describes it
     // at smaller sizes, but not larger: it is found from about a fifth of the
@@ -97,7 +99,10 @@ three: yes
     const LOOK_EVERY_MS = 100;
 
     let THREE, session, camera, engine, detector, marker, coaching;
-    let picture = null;       // the picture to look for: an <img> or an ImageBitmap
+    let picture = null;       // the picture to look for, on a canvas as large as it is registered
+    let refused = '';         // why there is no picture to look for, where there is none
+    let unread = -Infinity;   // when a file was chosen that is no picture
+    const UNREAD = 'That file could not be read as a picture.';
     let aspect = 1;           // its height over its width
     let lookingFor = 'the demo picture';
     // The bottle the picture is wrapped round, as registered: its radius in
@@ -132,12 +137,8 @@ three: yes
       const input = $('round');
       const key = 'quar-picture-round';
       const acrossAt = (position) => (Number(position) > 0 ? (2.5 + 0.5 * Number(position)) / 100 : 0);
-      try {
-        const kept = Number(localStorage.getItem(key));
-        if (Number.isInteger(kept) && kept >= 0 && kept <= 25) input.value = String(kept);
-      } catch {
-        // No storage here (a private window): each visit starts afresh.
-      }
+      const kept = Number(readKept(key));
+      if (Number.isInteger(kept) && kept >= 0 && kept <= 25) input.value = String(kept);
       const show = () => {
         const across = acrossAt(input.value);
         setText('round-value', across ? `${(100 * across).toFixed(1)} cm across` : 'Not wrapped');
@@ -146,11 +147,7 @@ three: yes
       input.addEventListener('input', show);
       // Registered again once the slider is let go, not at every step of it.
       input.addEventListener('change', () => {
-        try {
-          localStorage.setItem(key, input.value);
-        } catch {
-          // Not kept: it is set again next time.
-        }
+        keepOnDevice(key, input.value);
         registerPicture();
       });
       return () => acrossAt(input.value);
@@ -169,20 +166,22 @@ three: yes
       } catch (err) {
         throw new DemoError('The demo picture did not load. Check the connection and reload the page.', err);
       }
-      return image;
+      return asRegistered(image, image.naturalWidth, image.naturalHeight);
+    }
+
+    /** A picture as large as it is registered (a phone's own photo would take 190 MB to keep whole): its pixels. */
+    function asRegistered(image, width, height) {
+      const k = Math.min(1, TEMPLATE_SIDE / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(8, Math.round(width * k));
+      canvas.height = Math.max(8, Math.round(height * k));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
     }
 
     function registerPicture() {
       if (!detector || !picture) return;
-      const pictureWidthPx = picture.naturalWidth || picture.width;
-      const pictureHeightPx = picture.naturalHeight || picture.height;
-      const k = Math.min(1, TEMPLATE_SIDE / Math.max(pictureWidthPx, pictureHeightPx));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(8, Math.round(pictureWidthPx * k));
-      canvas.height = Math.max(8, Math.round(pictureHeightPx * k));
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
       // Registering under the same id replaces the previous picture. Round
       // a bottle it is registered as a label, in units of its width like a
@@ -191,22 +190,21 @@ three: yes
       const radius = across / 2 / pictureWidth();
       const goesRoundTwice = across > 0 && 2 * Math.PI * radius * 1.05 < 1;
       const accepted = !goesRoundTwice && (across
-        ? detector.add_curved_template('picture', pixels.data, canvas.width, canvas.height, radius, radius, canvas.height / canvas.width)
-        : detector.add_template('picture', pixels.data, canvas.width, canvas.height, REGISTERED_WIDTH));
+        ? detector.add_curved_template('picture', picture.data, picture.width, picture.height, radius, radius, picture.height / picture.width)
+        : detector.add_template('picture', picture.data, picture.width, picture.height, REGISTERED_WIDTH));
       if (!accepted) detector.remove_template('picture');
-      aspect = canvas.height / canvas.width;
+      aspect = picture.height / picture.width;
       wrapped = accepted && across ? { radius } : null;
       if (marker) fitMarker();
       setText('which', `${lookingFor[0].toUpperCase()}${lookingFor.slice(1)}${wrapped ? ', round a bottle' : ''}`);
       setText('features', accepted ? String(detector.get_template_feature_count('picture')) : 'Too few');
       // Another picture: what was learned of the last one's place goes.
       if (session.running) startAfresh();
+      refused = '';
+      if (goesRoundTwice) refused = 'At this width the picture goes round the bottle more than once. Set the bottle wider, or the picture narrower.';
+      else if (!accepted) refused = 'That picture has too little detail to recognise. Try one with more texture.';
       $('hint').hidden = false;
-      $('hint').textContent = accepted
-        ? `Point the camera at ${lookingFor}.`
-        : goesRoundTwice
-          ? 'At this width the picture goes round the bottle more than once. Set the bottle wider, or the picture narrower.'
-          : 'That picture has too little detail to recognise. Try one with more texture.';
+      $('hint').textContent = refused || `Point the camera at ${lookingFor}.`;
     }
 
     // What is laid on the picture, in units of its width, standing on it
@@ -420,7 +418,7 @@ three: yes
       const scaleKnown = anchor.unitsPerMetre !== null;
       const advice = coaching.update();
       showHint(placed || advice?.topic === 'tooFast' ? advice : null, {
-        aim: !placed ? `Point the camera at ${lookingFor}.` : scaleKnown ? '' : 'Now move the phone a little to one side, with the picture in view.',
+        aim: (performance.now() - unread < 5000 && UNREAD) || refused || (!placed ? `Point the camera at ${lookingFor}.` : scaleKnown ? '' : 'Now move the phone a little to one side, with the picture in view.'),
       });
       setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');
     }
@@ -455,7 +453,7 @@ three: yes
       // The picture is looked for by the engine's detector, on either back end.
       loadEngine(),
       loadDemoPicture(),
-    ]).then(([prepared, loaded, demoPicture]) => {
+    ]).then(async ([prepared, loaded, demoPicture]) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       engine = loaded;
@@ -490,6 +488,9 @@ three: yes
         target.position.multiplyScalar(factor);
         if (placed && !session.holds(marker)) marker.position.multiplyScalar(factor);
       });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, [marker], { waits: () => !placed });
       return prepared;
     });
 
@@ -499,10 +500,14 @@ three: yes
       const file = event.target.files[0];
       if (!file) return;
       try {
-        picture = await createImageBitmap(file);
+        const photo = await createImageBitmap(file);
+        picture = asRegistered(photo, photo.width, photo.height);
+        photo.close();
       } catch (err) {
+        // The picture there was is still looked for.
+        unread = performance.now();
         $('hint').hidden = false;
-        $('hint').textContent = 'That file could not be read as a picture.';
+        $('hint').textContent = UNREAD;
         return;
       }
       lookingFor = 'your picture';

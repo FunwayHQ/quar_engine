@@ -10,10 +10,11 @@
  * (where the start line is) towards +z.
  */
 
-import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=7d02315182';
+import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=75ee0973ab';
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
 
 export { Circuit, Race };
-export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=7d02315182';
+export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=75ee0973ab';
 
 /** Its drawing tools, which Gyrolane builds with too. */
 export { Parts, place, roundedBox, Sparks, asLight };
@@ -290,7 +291,7 @@ function grain(THREE) {
       }
     }
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -322,7 +323,7 @@ function chevrons(THREE) {
     g.closePath();
     g.fill();
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -350,7 +351,7 @@ function numbers(THREE, drivers) {
     g.textBaseline = 'middle';
     g.fillText(String(driver.number), cx, 68);
   });
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
@@ -375,7 +376,7 @@ function banner(THREE) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('SKIDWAY', 256, 34);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
@@ -393,7 +394,7 @@ function dot(THREE) {
   gradient.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gradient;
   g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(canvas);
+  return pictureTexture(THREE, canvas);
 }
 
 /**
@@ -573,6 +574,7 @@ class Sparks {
         }`,
     }));
     this.points = new THREE.Points(geometry, this.material);
+    this.alight = false;
     this.points.name = 'sparks';
     this.points.frustumCulled = false;
     this.points.renderOrder = 10;
@@ -588,15 +590,19 @@ class Sparks {
     this.size[i] = size;
     this.life[i] = lasts;
     this.lasts[i] = lasts;
+    this.alight = true;
     this.floor[i] = floor;
   }
 
   update(dt) {
+    if (!this.alight) return; // none in the air, and the last of them drawn away
+    this.alight = false;
     for (let i = 0; i < SPARKS; i += 1) {
       if (this.life[i] <= 0) {
         this.size[i] = 0;
         continue;
       }
+      this.alight = true;
       this.life[i] -= dt;
       const k = i * 3;
       this.velocity[k + 1] -= 0.9 * dt;
@@ -1057,6 +1063,12 @@ export class KartSet {
       this.content.add(mesh);
     }
     this.turned = race.karts.map(() => 0);
+    // Used over in every frame: a few hundred objects made and dropped a second make a phone stop to clear them away.
+    this.spare = {
+      m: new THREE.Matrix4(), wheel: new THREE.Matrix4(), turn: new THREE.Quaternion(), rolling: new THREE.Quaternion(),
+      at: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1), c: new THREE.Color(),
+      up: new THREE.Vector3(0, 1, 0), across: new THREE.Vector3(0, 0, 1),
+    };
     // Which kart is yours: a small violet arrow over it.
     const arrow = new THREE.ConeGeometry(0.009, 0.016, 3).rotateX(Math.PI);
     this.yours = new THREE.Mesh(arrow, asLight(THREE, new THREE.MeshBasicMaterial({ color: 0x9d7bff })));
@@ -1185,7 +1197,7 @@ export class KartSet {
     race.gems.forEach((gem, i) => {
       const back = gem.back;
       const size = back > 0 ? (back < 0.25 ? 1 - back / 0.25 : 0) : 1;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), time * 2.2 + i);
+      q.setFromAxisAngle(this.spare.up, time * 2.2 + i);
       v.set(gem.x, gem.y + 0.028 + Math.sin(time * 3 + i) * 0.004, gem.z);
       one.setScalar(Math.max(1e-4, size));
       this.gemMesh.setMatrixAt(i, m.compose(v, q, one));
@@ -1204,7 +1216,7 @@ export class KartSet {
         continue;
       }
       const spread = Math.min(1, slick.age / 0.3);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), slick.seed * 6.28);
+      q.setFromAxisAngle(this.spare.up, slick.seed * 6.28);
       v.set(slick.x, slick.y + 0.0031, slick.z);
       one.set(0.034 * spread, 1, 0.034 * spread);
       this.slickMesh.setMatrixAt(i, m.compose(v, q, one));
@@ -1226,12 +1238,8 @@ export class KartSet {
   }
 
   updateKarts(dt) {
-    const { THREE, race } = this;
-    const m = new THREE.Matrix4();
-    const wheel = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const c = new THREE.Color();
-    const up = new THREE.Vector3(0, 1, 0);
+    const { race } = this;
+    const { m, wheel, turn, rolling, at, one, c, up, across } = this.spare;
     race.karts.forEach((kart, n) => {
       const model = this.models[n];
       const g = model.group;
@@ -1256,10 +1264,8 @@ export class KartSet {
       const steer = kart.drift ? -kart.drift * 0.3 : kart.steer * 0.42;
       g.updateMatrix();
       WHEELS.forEach((spot, w) => {
-        const turn = new THREE.Quaternion().setFromAxisAngle(up, spot.front ? steer : 0);
-        const rolling = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -this.turned[n]);
-        q.multiplyQuaternions(turn, rolling);
-        wheel.compose(new THREE.Vector3(spot.x, RIDE, spot.z), q, new THREE.Vector3(1, 1, 1));
+        turn.setFromAxisAngle(up, spot.front ? steer : 0).multiply(rolling.setFromAxisAngle(across, -this.turned[n]));
+        wheel.compose(at.set(spot.x, RIDE, spot.z), turn, one);
         m.multiplyMatrices(g.matrix, wheel);
         this.tyres.setMatrixAt(n * 4 + w, m);
         this.rims.setMatrixAt(n * 4 + w, m);
@@ -1426,13 +1432,6 @@ export class KartSounds {
     if (this.master) this.master.gain.setTargetAtTime(on ? 0.8 : 0, this.context.currentTime, 0.05);
   }
 
-  /** Quiet while the race waits or the page is hidden. */
-  rest(resting) {
-    if (!this.context) return;
-    if (resting && this.context.state === 'running') this.context.suspend();
-    if (!resting && this.context.state === 'suspended') this.context.resume();
-  }
-
   makeEngine() {
     const audio = this.context;
     const low = audio.createOscillator();
@@ -1478,13 +1477,18 @@ export class KartSounds {
   drive(state, running) {
     if (!this.engine || this.context.state !== 'running') return;
     const now = this.context.currentTime;
+    if (!running) {
+      this.engine.level.gain.setTargetAtTime(0, now, 0.1);
+      this.engine.slide.gain.setTargetAtTime(0, now, 0.05);
+      return;
+    }
     const speed = Math.abs(state.forward ?? state.speed ?? 0);
     const pitch = 58 + speed * 150 + (state.boost > 0 ? 40 : 0);
     this.engine.low.frequency.setTargetAtTime(pitch, now, 0.06);
     this.engine.high.frequency.setTargetAtTime(pitch * 2.01, now, 0.06);
     this.engine.filter.frequency.setTargetAtTime(380 + speed * 1500, now, 0.08);
-    this.engine.level.gain.setTargetAtTime(running ? 0.05 + speed * 0.09 : 0, now, 0.1);
-    this.engine.slide.gain.setTargetAtTime(running && state.drifting ? 0.045 : 0, now, 0.05);
+    this.engine.level.gain.setTargetAtTime(0.05 + speed * 0.09, now, 0.1);
+    this.engine.slide.gain.setTargetAtTime(state.drifting ? 0.045 : 0, now, 0.05);
   }
 
   /** A tone: `type`, from `f0` to `f1` Hz, `length` seconds, `level`, `delay` seconds from now. */
@@ -1552,7 +1556,7 @@ export class KartSounds {
           if (!mine) break;
           this.tone('triangle', 784, 784, 0.12, 0.12);
           this.tone('triangle', 1046, 1046, 0.2, 0.12, 0.1);
-          if (event.lap === 3) this.tone('triangle', 1318, 1318, 0.25, 0.12, 0.22);
+          if (event.last) this.tone('triangle', 1318, 1318, 0.25, 0.12, 0.22);
           break;
         case 'finish':
           if (!mine) break;

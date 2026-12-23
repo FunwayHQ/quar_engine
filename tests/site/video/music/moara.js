@@ -292,26 +292,9 @@
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.004); g.gain.setTargetAtTime(0, t + 0.02, 0.09);
       chain(o, g, KIT); o.start(t); o.stop(t + 0.6);
     }
-    function rim(t, vel, pan = 0.15) {
-      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 1750;
-      const g = gain(0); g.gain.setValueAtTime(vel * 0.6, t); g.gain.setTargetAtTime(0, t, 0.012);
-      chain(o, g, panner(pan), KIT); o.start(t); o.stop(t + 0.1);
-      const ng = gain(0); ng.gain.setValueAtTime(vel * 0.5, t); ng.gain.setTargetAtTime(0, t, 0.02);
-      noiseAt(t, 0.08, biquad('bandpass', 3000, 1.5), ng, panner(pan), KIT);
-    }
     function shaker(t, vel, pan = 0.35) {
       const g = gain(0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.012); g.gain.setTargetAtTime(0, t + 0.012, 0.025);
       noiseAt(t, 0.12, biquad('highpass', 5500, 0.7), biquad('lowpass', 11000, 0.6), g, panner(pan), KIT);
-    }
-    function clap(t, vel) {
-      for (const [at, share] of [[0, 0.7], [0.011, 0.8], [0.022, 1]]) {
-        const g = gain(0); g.gain.setValueAtTime(vel * share, t + at); g.gain.setTargetAtTime(0, t + at, at === 0.022 ? 0.07 : 0.008);
-        noiseAt(t + at, 0.3, biquad('bandpass', 1300, 1.1), g, panner(-0.1), KIT);
-      }
-    }
-    function brush(t, vel, pan = 0.12) {
-      const g = gain(0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.008); g.gain.setTargetAtTime(0, t + 0.012, 0.045);
-      noiseAt(t, 0.3, biquad('bandpass', 2600, 0.6), g, panner(pan), KIT);
     }
     function snare(t, vel) {
       const g = gain(0); g.gain.setValueAtTime(vel, t); g.gain.setTargetAtTime(0, t, 0.035);

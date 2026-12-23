@@ -57,8 +57,9 @@ aframe: yes
     import { registerShipTank, TANK } from './assets/quar-ship.js?v=0';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
-      landingOn,
+      landingOn, Growth,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then.
@@ -71,7 +72,7 @@ aframe: yes
     const tank = $('tank');
     const COACHING_WORDS = { lookBack: 'Point the camera back at the tank.' };
 
-    let session, coaching;
+    let session, coaching, growth;
     let placed = false;
     let drawn = 0;
     let since = performance.now();
@@ -92,7 +93,8 @@ aframe: yes
       tank.removeAttribute('quar-hold');
       tank.setAttribute('position', { x: hit.position[0], y: hit.position[1], z: hit.position[2] });
       tank.setAttribute('rotation', { x: 0, y: THREE.MathUtils.radToDeg(Math.atan2(-facing.x, -facing.z)), z: 0 });
-      tank.setAttribute('scale', { x: size, y: size, z: size });
+      growth.stop(tank.object3D);
+      tank.object3D.scale.setScalar(size);
       tank.setAttribute('visible', true);
       // Kept where it is in the world while the tracking puts itself right.
       tank.setAttribute('quar-hold', '');
@@ -140,7 +142,7 @@ aframe: yes
       since = now;
     }
 
-    const ready = aframeSession(sceneEl).then((made) => {
+    const ready = aframeSession(sceneEl).then(async (made) => {
       session = made;
       // A-Frame's inspector comes from another server when it is asked for
       // (a key press); this site loads nothing from elsewhere.
@@ -157,6 +159,12 @@ aframe: yes
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): where the tank stood means nothing in it.
       session.onReset(clearTank);
+      // The engine has measured distances: a tank sized by a guess grows, or
+      // shrinks, into its real size.
+      growth = new Growth(session);
+      session.onRescale(() => {
+        if (placed && session.units === 'metres') growth.to(tank.object3D, 1);
+      });
       // Where the browser shows its AR without the page over it, a tap on
       // the view places the tank, then makes waves; a headset's trigger
       // makes them where its controller points.
@@ -165,6 +173,9 @@ aframe: yes
         if (placed) makeWaves(session.pointer());
         else placeTank();
       });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, [tank.object3D, reticle.object3D], { waits: () => !placed });
       return prepared;
     });
 

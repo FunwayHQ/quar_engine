@@ -234,14 +234,15 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
-      landingOn, GuessedFloor, levelLabel,
+      landingOn, GuessedFloor, Growth, levelLabel,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { NoteCard, NOTE_COLOURS, WayArrow, agoWords, fontsReady, PlacesSounds } from './assets/quar-places.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
 
     const KEPT_KEY = 'quar-notes-here';
-    /** At most this many notes are kept: the oldest go first. */
+    /** At most this many notes are kept: at the last one, one has to be taken away for another. */
     const MOST_KEPT = 30;
     /** Notes nearer than this are stood up in the world; further ones only listed. */
     const REACH_M = 200;
@@ -253,11 +254,11 @@ three: yes
     const VIEW_DISTANCE = 2;
     const ASSUMED_FLOOR = 1.2;
 
-    let THREE, session, camera, scene, renderer, geo, coaching, guesses, light, sounds, arrow;
+    let THREE, session, camera, scene, renderer, geo, coaching, guesses, growth, light, sounds, arrow;
     let reticle, solid, dashed, raycaster, up, floor;
     let hit = null;
     let assumed = false;
-    let kept = readKept();
+    let kept = keptNotes();
     /** The notes stood up, by id: `{ card, held, placing }`. */
     const shown = new Map();
     let wayTo = null;
@@ -266,9 +267,9 @@ three: yes
     let since = performance.now();
     let listedAt = 0;
 
-    function readKept() {
+    function keptNotes() {
       try {
-        const list = JSON.parse(localStorage.getItem(KEPT_KEY) || '[]');
+        const list = JSON.parse(readKept(KEPT_KEY) || '[]');
         if (!Array.isArray(list)) return [];
         return list.filter((n) => n && typeof n.words === 'string' && Number.isFinite(n.latitude) && Number.isFinite(n.longitude) && Math.abs(n.latitude) <= 90);
       } catch {
@@ -277,8 +278,7 @@ three: yes
     }
 
     function keep() {
-      kept = kept.slice(-MOST_KEPT);
-      localStorage.setItem(KEPT_KEY, JSON.stringify(kept));
+      keepOnDevice(KEPT_KEY, JSON.stringify(kept));
     }
 
     function sizeFor(distance) {
@@ -330,13 +330,14 @@ three: yes
       reticle.visible = Boolean(hit);
     }
 
+    const full = () => kept.length >= MOST_KEPT;
     const words = () => $('words').value.trim().slice(0, 80);
     const paper = () => Number(document.querySelector('input[name="paper"]:checked')?.value ?? 0);
 
     /** The note written, stood where the ring is, held there, and kept with its place on the map. */
     function leave() {
       const said = words();
-      if (!hit || !said || !geo.ready) return;
+      if (!hit || !said || !geo.ready || full()) return;
       const place = geo.toPlace(hit.position);
       if (!place) return;
       const note = { id: `n${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, words: said, colour: paper(), time: Date.now(), latitude: place.latitude, longitude: place.longitude };
@@ -347,7 +348,6 @@ three: yes
       card.object.quaternion.copy(facing(hit.position));
       card.object.scale.setScalar(sizeFor(hit.distance));
       scene.add(card.object);
-      light();
       session.hold(card.object);
       shown.set(note.id, { card, held: true, placing: null, note });
       if (assumed) {
@@ -382,7 +382,6 @@ three: yes
         const card = new NoteCard(THREE, note);
         card.object.scale.setScalar(1 / geo.metresPerUnit);
         scene.add(card.object);
-        light();
         const placing = geo.place(card.object, { latitude: note.latitude, longitude: note.longitude });
         shown.set(note.id, { card, held: false, placing, note });
       }
@@ -400,6 +399,7 @@ three: yes
     }
 
     function takeDown(one) {
+      growth.stop(one.card.object);
       if (one.held) session.release(one.card.object);
       if (one.placing) one.placing.remove();
       scene.remove(one.card.object);
@@ -528,10 +528,11 @@ three: yes
             : found ? (found.far < THERE_M ? `You are at your note: "${one.words}"` : `Follow the arrow: ${distanceWords(found.far)} to go.`)
             : guesses.hint('note') || (!hit ? 'Point the camera at the floor where the note should stand.'
               : assumed ? 'Move the phone a step to the side to find what is under the ring.'
-              : !words() ? 'Write a note, then leave it where the ring is.' : '')),
+              : full() ? `${MOST_KEPT} notes are kept, the most there is room for. Take one away for another.`
+                : !words() ? 'Write a note, then leave it where the ring is.' : '')),
           otherwise: 'Leave it where the ring is.',
         });
-        $('leave-btn').disabled = !hit || !words() || !geo.ready;
+        $('leave-btn').disabled = !hit || !words() || !geo.ready || full();
       }
       updateTheWorld();
       if (now - since < 500) return;
@@ -590,6 +591,14 @@ three: yes
       coaching = new Coaching(session);
       session.onFrame(onFrame);
       session.onReset(forget);
+      // Sizes are known: a note left at a guessed one grows into its own.
+      growth = new Growth(session);
+      session.onRescale(() => {
+        if (session.scaleFrom === 'scene') return;
+        for (const one of shown.values()) {
+          if (one.held && !guesses.waits(one.card.object)) growth.to(one.card.object, 1);
+        }
+      });
       session.onSelect(() => {
         if (!session.can.overlay) leave();
       });
@@ -599,7 +608,7 @@ three: yes
         leave();
       });
       $('words').addEventListener('input', () => {
-        $('leave-btn').disabled = !hit || !words() || !geo.ready;
+        $('leave-btn').disabled = !hit || !words() || !geo.ready || full();
       });
       $('leave-btn').addEventListener('click', leave);
       $('list-btn').addEventListener('click', () => {
@@ -641,6 +650,10 @@ three: yes
         way: wayTo,
         arrow: arrow.object.visible ? { tip: new THREE.Vector3(0, 0, -1).applyQuaternion(arrow.turn.getWorldQuaternion(new THREE.Quaternion())).toArray(), words: arrow.words } : null,
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      const sample = new NoteCard(THREE, { words: 'A note', colour: 0 });
+      await makeReady(prepared, [sample.object, arrow.object, reticle], { light, waits: () => shown.size === 0 });
       return prepared;
     });
 

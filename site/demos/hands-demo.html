@@ -204,6 +204,7 @@ three: yes
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
     import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=0';
 
     let prepared = null;
@@ -420,7 +421,7 @@ three: yes
       }
     }
 
-    const ready = prepareHands({ session: { capture: true }, front: { capture: true } }).then((p) => {
+    const ready = prepareHands({ session: { capture: true }, front: { capture: true } }).then(async (p) => {
       prepared = p;
       looks = new HandLooks(p.THREE, p.renderer, p.scene, p.camera, p.hands);
       // For the tests and the console, beside the sessions (window.quarDemo).
@@ -429,6 +430,12 @@ three: yes
       p.hands.onFrame(onHands);
       p.hands.onLoading(showLoading);
       p.hands.onError((err) => console.error(err));
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(p, [p.scene], {
+        light: () => p.scene.environment ?? looks.environment(),
+        waits: () => !p.session.running && !p.front.running,
+      });
       return p;
     });
 

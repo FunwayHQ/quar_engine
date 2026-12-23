@@ -486,3 +486,76 @@ export class RoomMap {
   /** The share of the directions round it that has been seen. */
   get share() { return this.seen.reduce((sum, v) => sum + (v ? 1 : 0), 0) / this.seen.length; }
 }
+
+/** The room is looked at this often while the phone turns, and this often while it rests, in milliseconds... */
+const LOOK_MS = 700;
+const LOOK_STILL_MS = 5000;
+/** ...a turn being this many radians since the last look; and in a picture this many pixels along its longer side. */
+const LOOK_TURN = 0.17;
+const LOOK_WIDE = 128;
+
+/**
+ * What the camera sees, painted into a `RoomMap` every so often: the camera's
+ * own frame, or at a desk the made-up room as just drawn. `look` in every
+ * frame drawn, not only in those tracked: with the tracker in a worker the
+ * camera's new frame comes in others.
+ */
+export class RoomLooks {
+  constructor(map) {
+    this.map = map;
+    this.failed = false;
+    this.forget();
+  }
+
+  /** Another room, or this one in a world begun afresh. */
+  forget() {
+    this.map.forget();
+    this.at = -Infinity;
+    this.turn = null;
+  }
+
+  look(now, { THREE, session, camera }) {
+    if (this.failed) return;
+    camera.updateMatrixWorld();
+    const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+    const turned = this.turn ? turn.angleTo(this.turn) > LOOK_TURN : true;
+    if (now - this.at < (turned ? LOOK_MS : LOOK_STILL_MS)) return;
+    const from = session.backend === 'preview' ? madeUpFrame(session, camera, turn) : session.cameraFrame();
+    if (!from) {
+      // On the browser's AR the picture is read off the graphics chip before it
+      // is known whether it can be used: not in every frame then.
+      if (session.backend === 'webxr') this.at = now;
+      return;
+    }
+    const k = LOOK_WIDE / Math.max(from.width, from.height);
+    const [width, height] = [from.width, from.height].map((side) => Math.max(1, Math.round(side * k)));
+    this.canvas ||= document.createElement('canvas');
+    Object.assign(this.canvas, { width, height });
+    const g = this.canvas.getContext('2d', { willReadFrequently: true });
+    try {
+      let { image } = from;
+      if (image instanceof ImageData) {
+        this.whole ||= document.createElement('canvas');
+        Object.assign(this.whole, { width: image.width, height: image.height });
+        this.whole.getContext('2d').putImageData(image, 0, 0);
+        image = this.whole;
+      }
+      g.drawImage(image, 0, 0, width, height);
+      this.map.add({ data: g.getImageData(0, 0, width, height).data, width, height, fx: from.fx * k, fy: from.fy * k, cx: from.cx * k, cy: from.cy * k, rotation: from.rotation });
+    } catch (err) {
+      this.failed = true;
+      console.warn('The room could not be read for the reflections:', err);
+      return;
+    }
+    this.at = now;
+    this.turn = turn;
+  }
+}
+
+/** The made-up room as it was just drawn, as a camera's frame. */
+function madeUpFrame(session, camera, turn) {
+  const image = session.stage.querySelector('canvas.backdrop');
+  if (!image?.width) return null;
+  const focal = (camera.projectionMatrix.elements[5] * image.height) / 2;
+  return { image, width: image.width, height: image.height, fx: focal, fy: focal, cx: image.width / 2, cy: image.height / 2, rotation: turn.toArray() };
+}

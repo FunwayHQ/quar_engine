@@ -386,12 +386,13 @@ three: yes
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel, Growth,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords,
+      deviceStore, readKept, keepOnDevice, restSounds,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import { WayArrow, fontsReady } from './assets/quar-places.js?v=0';
     import { SolarLine, SolarSounds, sunMark, drawBody, drawStamp, POST } from './assets/quar-solar.js?v=0';
     import {
-      BODIES, BODY_BY_ID, PLANETS, WALKS, WALK_BY_ID, Walk, Passport, factsOf, lengthWords, timeWords,
+      BODIES, BODY_BY_ID, WALK_BY_ID, Walk, Passport, factsOf, lengthWords, timeWords,
     } from './assets/quar-solar-walk.js?v=0';
 
     /** How high above the ground the phone is taken to be held, in metres. */
@@ -399,6 +400,8 @@ three: yes
     const WALK_KEY = 'quar-solar-walk';
     /** Within this many metres of the Sun the map is lined up with the Sun again, every frame: there the tracking is the better witness. */
     const ALIGN_NEAR = 25;
+    /** How long the Sun waits to be stood again by the map, in a world begun afresh, before it has to be put down again. */
+    const RETURN_WAITS_MS = 60_000;
     /** How long a piece of news stays over the hint. */
     const NEWS_MS = 4000;
     const MAP_WORDS = '12 m of the Sun';
@@ -410,14 +413,16 @@ three: yes
     let THREE, session, camera, scene, renderer, geo, places, coaching, sounds, arrow, line, reticle, growth;
     const params = new URLSearchParams(location.search);
     let walkId = WALK_BY_ID[params.get('walk')] ? params.get('walk')
-      : (WALK_BY_ID[localStorage.getItem(WALK_KEY)] ? localStorage.getItem(WALK_KEY) : 'km');
+      : (WALK_BY_ID[readKept(WALK_KEY)] ? readKept(WALK_KEY) : 'km');
     let walk = new Walk(walkId);
-    const passport = new Passport(window.localStorage);
+    const passport = new Passport(deviceStore());
     let hit = null;
     let placed = false;
     let sizedBy = null;
     /** The line on the map: where the Sun is and the bearing the planets go, once where you are is known. */
     let mapLine = null;
+    let returning = null;   // since when the line waits to be stood again by the map, in a world begun afresh
+    let onTheMap = false;   // the Sun itself stands where the map put it
     let ground = null;
     let distances = [];
     let news = null;
@@ -492,6 +497,8 @@ three: yes
       if (!line) return;
       if (placed) session.release(line.sun);
       placed = false;
+      returning = null;
+      onTheMap = false;
       walk = new Walk(walkId);
       mapLine = null;
       line.sun.visible = false;
@@ -500,6 +507,43 @@ three: yes
       closeCard();
       showControls();
       showWords();
+    }
+
+    /**
+     * The tracking's world has begun afresh (the phone turned on its side, or
+     * the picture lost for good). A walk whose street is on the map goes on:
+     * the Sun is stood there again as soon as the map is known in the new
+     * world. Without that, it has to be put down again.
+     */
+    function worldBeginsAgain() {
+      if (!placed || !mapLine) {
+        forget();
+        return;
+      }
+      if (session.holds(line.sun)) session.release(line.sun);
+      returning = performance.now();
+      line.sun.visible = false;
+      line.world.visible = false;
+      ground = null;
+      arrow.follow(camera, null);
+    }
+
+    /** The Sun stood again where it was on the map, once the map is known here. */
+    function standAgain(now) {
+      const at = geo.ready ? geo.toWorld(mapLine.origin) : null;
+      const way = geo.ready ? geo.directionOf(mapLine.bearing) : null;
+      if (!at || !way) {
+        if (now - returning > RETURN_WAITS_MS) forget();
+        return;
+      }
+      line.sun.position.set(at[0], session.floor?.centre[1] ?? eye.y - PHONE_HEIGHT, at[2]);
+      line.sun.rotation.set(0, Math.atan2(-way[0], -way[2]), 0);
+      line.sun.visible = true;
+      line.world.visible = true;
+      session.hold(line.sun);
+      returning = null;
+      onTheMap = true;
+      tell('The planets stand along your street again.');
     }
 
     function forget() {
@@ -511,7 +555,7 @@ three: yes
     function chooseWalk(id) {
       if (placed || !WALK_BY_ID[id]) return;
       walkId = id;
-      localStorage.setItem(WALK_KEY, id);
+      keepOnDevice(WALK_KEY, id);
       walk = new Walk(walkId);
       line.setWalk(walkId);
       for (const button of $('walk-choice').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.walk === id));
@@ -528,7 +572,7 @@ three: yes
       way.normalize();
       const fromSun = Math.hypot(eye.x - sunAt.x, eye.z - sunAt.z);
       // Near the Sun the map is lined up with it afresh: the tracking is right there, and the fit gets better as you stand.
-      if (geo.ready && (!mapLine || fromSun < ALIGN_NEAR)) {
+      if (geo.ready && !onTheMap && (!mapLine || fromSun < ALIGN_NEAR)) {
         const origin = geo.toPlace(sunAt);
         const bearing = geo.bearingOf(way);
         if (origin && Number.isFinite(bearing)) {
@@ -590,7 +634,8 @@ three: yes
         if (!placed) aim();
       }
 
-      if (placed) {
+      if (returning !== null) standAgain(now);
+      if (placed && returning === null) {
         const lineHere = lineNow(dt);
         distances = line.layOut(lineHere, at);
         walk.step(now, distances);
@@ -641,6 +686,7 @@ three: yes
     }
 
     function walkingHint(now) {
+      if (returning !== null) return 'Finding your street on the map again. Walk on a few steps.';
       if (news && now < news.until) return news.words;
       const next = walk.next;
       if (next === null) return 'You have walked the whole solar system. Look back at the light still on its way.';
@@ -680,7 +726,7 @@ three: yes
       setText('earth-size', `${lengthWords(scale.size(BODIES[3]))} across, ${lengthWords(scale.distance(BODIES[3]))} from the Sun`);
       setText('light-pace', `${lengthWords(scale.lightSpeed)} a second`);
       setText('stamped', passport.stamped ? `${passport.stamped} of 8 stamped, on ${passport.walks} ${passport.walks === 1 ? 'walk' : 'walks'}` : 'None stamped');
-      setText('stand-by', !placed ? 'Not placed' : mapLine
+      setText('stand-by', !placed ? 'Not placed' : onTheMap ? 'The map' : mapLine
         ? `The tracking within ${MAP_WORDS}, the map further off`
         : 'The tracking alone, until where you are is known');
       if (!placed) setText('next', 'The Sun');
@@ -736,7 +782,7 @@ three: yes
 
     /** A tap on the Sun or a planet's post: its facts. */
     function bodyAlong(origin, direction) {
-      if (!placed) return null;
+      if (!placed || returning !== null) return null;
       const from = new THREE.Vector3().fromArray(origin);
       const towards = new THREE.Vector3().fromArray(direction).normalize();
       const centres = [{ index: 0, at: line.sun.position.clone().add(new THREE.Vector3(0, line.sunCentre, 0)), size: line.sunRadius }];
@@ -831,7 +877,8 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
-      session.onReset(forget);
+      restSounds(sounds, session);
+      session.onReset(worldBeginsAgain);
       session.onRescale(() => {
         if (!placed || session.scaleFrom === 'scene') return;
         growth.to(line.sun, 1);
@@ -871,6 +918,7 @@ three: yes
         passport,
         sounds,
         placeSun,
+        worldBeginsAgain,
         chooseWalk,
         sendLight: () => walk.sendLight(performance.now()),
         /** The light as if it had left the Sun `seconds` ago, for tests and the console. */

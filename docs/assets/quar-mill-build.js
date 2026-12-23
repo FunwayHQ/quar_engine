@@ -305,7 +305,7 @@ export function buildMill(triangulate, { ruin = false } = {}) {
   /** What a hundred years have added and left: ties, an awning, a ladder, a hoist's cabin, burnt rafters, torn sheets, creeper. */
   function remains() {
     const TIES = [1.31, 3.29, 5.25, 7.02, 8.87, 10.92, 12.86, 14.55]; const p = 0.07;
-    const tie = (a, b, n) => { beam('iron', a, b, 0.035, 0.065, { worn: 0.004, tone: 0.8 }); const m = Math.max(1, Math.round(Math.hypot(...sub(b, a)) / 4)); for (let i = 0; i < m; i += 1) { const t = (i + 0.5) / m; const c = a.map((v, k) => v + (b[k] - v) * t); const d = unit(sub(b, a)); beam('iron', add(c, d.map((v) => -v * 0.2)), add(c, d.map((v) => v * 0.2)), 0.07, 0.11, { tone: 0.7 }); } };
+    const tie = (a, b) => { beam('iron', a, b, 0.035, 0.065, { worn: 0.004, tone: 0.8 }); const m = Math.max(1, Math.round(Math.hypot(...sub(b, a)) / 4)); for (let i = 0; i < m; i += 1) { const t = (i + 0.5) / m; const c = a.map((v, k) => v + (b[k] - v) * t); const d = unit(sub(b, a)); beam('iron', add(c, d.map((v) => -v * 0.2)), add(c, d.map((v) => v * 0.2)), 0.07, 0.11, { tone: 0.7 }); } };
     for (const y of TIES) {
       const F = [[T0, Z + p], [X + p, Z + p], [X + p, -Z - p], [-X - (y < 9.6 ? 0 : p), -Z - p]]; for (let i = 0; i < 3; i += 1) tie([F[i][0], y, F[i][1]], [F[i + 1][0], y, F[i + 1][1]]); tie([-X, y, Z + p], [-T0, y, Z + p]); tie([-T0 - p, y, Z + T1 + p], [T0 + p, y, Z + T1 + p]);
       if (y < 9.6) { tie([-X, y, M.wingBack - p], [wx - p, y, M.wingBack - p]); tie([wx - p, y, M.wingBack - p], [wx - p, y, M.wingFront + p]); tie([wx - p, y, M.wingFront + p], [-X, y, M.wingFront + p]); } else tie([-X - p, y, -Z - p], [-X - p, y, Z + p]);

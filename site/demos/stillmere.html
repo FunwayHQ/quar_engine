@@ -163,10 +163,10 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail, drawPixels, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer } from './assets/quar-room.js?v=0';
     import {
       KoiPond, PondSounds, Pond, pondOutline, drawPondPicture, spanWords, koiWords, WATER_Y, VIEW_DISTANCE,
     } from './assets/quar-koi.js?v=0';
@@ -194,14 +194,7 @@ three: yes
 
     const params = new URLSearchParams(location.search);
     const askedSeed = Number.isFinite(Number(params.get('seed'))) && params.get('seed') !== null ? Number(params.get('seed')) : null;
-    const asked = params.get('detail');
-    let kept = null;
-    try {
-      kept = window.localStorage.getItem(DETAIL_KEY);
-    } catch {
-      kept = null;
-    }
-    let detail = asked === 'lite' || asked === 'full' ? asked : kept === 'lite' ? 'lite' : 'full';
+    let detail = chosenDetail(DETAIL_KEY);
 
     let THREE, session, camera, renderer, scene, koi, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth, light;
@@ -216,6 +209,7 @@ three: yes
     let since = performance.now();
     let news = null;            // { words, until }
     let paused = false;
+    let fullPixels = 1;
     let judging = null;         // the frame gaps after sinking: { from, last, gaps }
     let lastTap = null;         // { x, z, at }: where the water was last tapped, in the pond's axes
 
@@ -304,7 +298,7 @@ three: yes
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
       lastTap = null;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       sounds.play('sunk', 0.7);
       say('The pond is sunk into the floor. Tap the water.');
@@ -491,7 +485,7 @@ three: yes
 
     function showWords() {
       setText('size', sizeWords());
-      setText('detail', detail === 'lite' ? 'Lighter: the water and the light drawn more simply' : 'Full');
+      setText('detail', detail === 'lite' ? 'Lighter: fewer pixels, the light under the water drawn more simply' : 'Full');
       $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
     }
 
@@ -506,17 +500,17 @@ three: yes
 
     // ---------------------------------------------------------------- lighter drawing
 
+    /** Lighter, one pixel to each of the page's: the water costs by the pixel. */
+    function drawAsFine() {
+      drawPixels(renderer, detail === 'lite', fullPixels);
+    }
+
     function setDetail(next, keep) {
       if (next === detail) return;
       detail = next;
       koi.setDetail(detail);
-      if (keep) {
-        try {
-          window.localStorage.setItem(DETAIL_KEY, detail);
-        } catch {
-          // Kept for this visit only.
-        }
-      }
+      drawAsFine();
+      if (keep) keepOnDevice(DETAIL_KEY, detail);
       showWords();
     }
 
@@ -617,6 +611,8 @@ three: yes
       capture: true, stencil: true, far: 60, phoneHeight: PHONE_HEIGHT, room: false,
     }).then((prepared) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
+      fullPixels = renderer.getPixelRatio();
+      drawAsFine();
       renderer.localClippingEnabled = true;
       wireCapture(session, { dock: $('dock') });
       // Soft shadows, and a soft room for the stones and the water to reflect.
@@ -640,6 +636,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(koi.root) || session.scaleFrom === 'scene') return;
@@ -722,7 +719,6 @@ three: yes
       light();
       warmUp();
       renderer.domElement.addEventListener('webglcontextrestored', () => {
-        koi.repaint();
         if (!placed) requestAnimationFrame(warmUp);
       });
       showWords();

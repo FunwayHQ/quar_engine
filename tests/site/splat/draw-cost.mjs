@@ -118,8 +118,9 @@ window.load = async (url, upright) => {
   middle = new THREE.Vector3((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
   longest = Math.max(...high.map((v, i) => v - low[i]));
   const began = performance.now();
-  if (light && count > LIGHTER_ABOVE) await mesh.createLodSplats();
-  return { count, lighterMs: performance.now() - began, size: high.map((v, i) => v - low[i]) };
+  const lighter = light && count > LIGHTER_ABOVE;
+  if (lighter) await mesh.createLodSplats();
+  return { count, lighterMs: lighter ? performance.now() - began : 0, size: high.map((v, i) => v - low[i]) };
 };
 // From \`distance\` away along the line of sight, 25 degrees above the
 // middle of the plant, gone round it by \`degrees\`. With --fill, a
@@ -205,7 +206,7 @@ try {
     const far = await measure(farther);
     const near = await measure(nearer);
     const ms = (t) => `${t.median.toFixed(1)} ms (90th percentile ${t.p90.toFixed(1)})`;
-    const lighter = LIGHT && count > LIGHTER_ABOVE ? `, made lighter in ${(lighterMs / 1000).toFixed(1)} s` : '';
+    const lighter = LIGHT && lighterMs > 0 ? `, made lighter in ${(lighterMs / 1000).toFixed(1)} s` : '';
     console.log(`${path.basename(file)}: ${count} splats, ${(fs.statSync(file).size / 1e6).toFixed(2)} MB, ${box.map((v) => v.toFixed(2)).join(' by ')}${lighter}; ${words(farther)} ${ms(far)}; ${words(nearer)} ${ms(near)}`);
     if (SHOT && i === 0) {
       await page.evaluate((distance) => window.still(distance), farther);

@@ -15,9 +15,9 @@
  * beyond the first few metres, which are always in front.
  */
 
-import { KITES, vectors } from './quar-kite-flight.js?v=7d02315182';
+import { KITES, vectors } from './quar-kite-flight.js?v=c16f27a109';
 
-const { add, sub, scale, cross, unit, dot, length } = vectors;
+const { add, sub, scale, cross, unit, length } = vectors;
 
 /** The least size a kite is drawn at, as seen, in degrees. */
 export const LEAST_DEGREES = 2.6;
@@ -879,7 +879,7 @@ export class KiteSounds {
     const wind = state?.wind?.speed ?? 0;
     this.windGain.gain.setTargetAtTime(shown ? Math.min(0.32, 0.03 + wind * 0.035) : 0, t, 0.4);
     this.windFilter.frequency.setTargetAtTime(250 + wind * 110, t, 0.4);
-    const luff = flying ? (1 - state.lift) * 0.5 : state?.phase === 'snagged' ? 0.35 : 0;
+    const luff = flying ? (1 - state.lift) * 0.5 : this.on && state?.phase === 'snagged' ? 0.35 : 0;
     this.flutterGain.gain.setTargetAtTime(luff, t, 0.15);
     const pull = flying ? Math.min(1, state.tension / 2.5) : 0;
     this.humGain.gain.setTargetAtTime(pull * 0.05, t, 0.25);

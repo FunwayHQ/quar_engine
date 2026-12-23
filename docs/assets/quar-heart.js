@@ -1,3 +1,5 @@
+import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
+
 // The heart demo's model (heart-demo.html): a beating heart drawn from
 // shapes, its chambers, valves and vessels, what smoking does to one of its
 // arteries over the years, the heart attack that follows, and what stopping
@@ -60,7 +62,6 @@ const H_X = (() => {
 })();
 const H_Z = cross(H_X, H_Y);
 /** The heart's axes in the model's: columns x, y, z of the turn from the heart's frame to the model's. */
-export const HEART_AXES = [H_X, H_Y, H_Z];
 
 /** A point of the model (from the middle of the base) in the heart's frame. */
 function toHeart(m) {
@@ -604,13 +605,7 @@ export function meshField(field, box, cell) {
       quad(cellAt(i - 1, j - 1, k), cellAt(i, j - 1, k), cellAt(i, j, k), cellAt(i - 1, j, k), !here);
     }
   }
-  return { positions: new Float32Array(positions), index: new Uint32Array(index), evaluated: countEvaluated(values) };
-}
-
-function countEvaluated(values) {
-  let n = 0;
-  for (let i = 0; i < values.length; i += 1) if (values[i] === values[i]) n += 1;
-  return n;
+  return { positions: new Float32Array(positions), index: new Uint32Array(index) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1240,7 +1235,6 @@ const BOX = [-0.09, -0.1, -0.085, 0.085, 0.125, 0.125];
  * in the body.
  */
 export function buildHeartData({ detail = 'full' } = {}) {
-  const started = Date.now();
   const d = DETAILS[detail] || DETAILS.full;
   const made = anatomy(d.cell);
   const bare = makeField(made);
@@ -1317,13 +1311,11 @@ export function buildHeartData({ detail = 'full' } = {}) {
   }));
   const tubes = newTubes();
   const lumen = newTubes();
-  let ladLength = 0;
   for (const vessel of coronaries) {
     if (vessel.points.length < 2) continue;
     const smoothed = smoothLine(vessel.points, d.step);
-    const length = tube(smoothed, d.sides, vessel.kind, tubes);
+    tube(smoothed, d.sides, vessel.kind, tubes);
     if (vessel.kind === LAD) {
-      ladLength = length;
       // The narrowed artery's lumen: the blood inside it, seen through it.
       tube(smoothed.map(({ p: q, r }) => ({ p: q, r: r * 0.62 })), d.sides, LAD, lumen);
     }
@@ -1358,8 +1350,6 @@ export function buildHeartData({ detail = 'full' } = {}) {
     below: toBody(support)[1] - lowestY,
     above: highestY - toBody(support)[1],
     plaque,
-    ladLength,
-    milliseconds: Date.now() - started,
   };
 }
 
@@ -1656,8 +1646,6 @@ export async function buildHeartKit(THREE, { detail = 'full' } = {}) {
     below: data.below,
     above: data.above,
     plaque: data.plaque,
-    ladLength: data.ladLength,
-    milliseconds: data.milliseconds,
     ...heartStand(THREE),
   };
 }
@@ -1727,7 +1715,7 @@ function contactShadow(THREE) {
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 128, 128);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   const blob = new THREE.Mesh(
     new THREE.PlaneGeometry(FOOT_RADIUS * 3.2, FOOT_RADIUS * 3.2).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
@@ -2683,6 +2671,7 @@ export class Heart {
     foot.castShadow = rod.castShadow = true;
     foot.receiveShadow = true;
     this.contact = contactShadow(THREE);
+    this.foot = foot;
     this.stand.add(foot, rod, this.contact);
     this.group.add(this.stand);
 
@@ -2859,7 +2848,7 @@ function makeLabel(THREE, text) {
   canvas.width = 1280;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
@@ -2880,7 +2869,7 @@ function makeLabel(THREE, text) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(words, canvas.width / 2, 132, canvas.width - 144);
-    texture.needsUpdate = true;
+    repainted(texture, canvas);
   };
   sprite.userData.write(text);
   return sprite;
@@ -2942,7 +2931,7 @@ export class HeartDisplay {
     const lite = this.detail === 'lite';
     this.story.setLite(lite);
     this.healthy.setLite(lite);
-    this.light.castShadow = !lite;
+    this.showShadow();
   }
 
   setState(state) {
@@ -2962,7 +2951,48 @@ export class HeartDisplay {
     this.onStand = on;
     this.story.setStand(on);
     this.healthy.setStand(on);
-    this.shadow.visible = on;
+    this.showShadow();
+  }
+
+  /**
+   * The shadow drawn or not. The light goes on counting as one that casts:
+   * without that, every material here would be compiled again.
+   */
+  showShadow() {
+    const drawn = this.detail === 'full';
+    this.shadow.visible = this.onStand && drawn;
+    this.light.shadow.autoUpdate = drawn;
+    this.story.foot.receiveShadow = this.healthy.foot.receiveShadow = drawn;
+  }
+
+  /**
+   * The other ways the hearts may come to be drawn, for `makeReady`: see-through,
+   * and with less detail, as a slow phone has them from a few seconds on.
+   */
+  ways() {
+    const hearts = [this.story, this.healthy];
+    const through = () => {
+      const were = hearts.map((heart) => heart.seeThrough);
+      const see = (amounts) => hearts.forEach((heart, i) => {
+        heart.seeThrough = amounts[i];
+        heart.drawSeeThrough();
+      });
+      see([1, 1]);
+      return () => see(were);
+    };
+    const lighter = () => {
+      const was = this.detail;
+      this.setDetail('lite');
+      return () => this.setDetail(was);
+    };
+    const both = () => {
+      const [fuller, solid] = [lighter(), through()];
+      return () => {
+        solid();
+        fuller();
+      };
+    };
+    return this.detail === 'lite' ? [through] : [through, lighter, both];
   }
 
   /** One beat over `SLOW_BEAT` seconds, or at the hearts' own rates. */
@@ -3037,7 +3067,7 @@ export class HeartDisplay {
 }
 
 /** The module that plays the heart sounds, on the browser's audio thread. */
-const SOUND_MODULE = './quar-heart-sound.js?v=7d02315182';
+const SOUND_MODULE = './quar-heart-sound.js?v=d5c6b86f28';
 /** About how long after a frame is drawn it is seen: one frame at 60 a second (ms). */
 const SEEN_AFTER = 16;
 /** How often the audio thread is told where the beat is, at most (ms), unless the beat's length changes. */
@@ -3213,5 +3243,3 @@ export class HeartSound {
     if (this.heard.length > 40) this.heard.shift();
   }
 }
-
-export const _internal = { anatomy, makeField, meshField, ontoSurface, toHeart, toBody, grooveLines, fatAlong, coronaryLines, PART_COUNT, P_BODY, P_FAT, P_RED, P_BLUE, P_LEFT, P_RIGHT, P_MUSCLE, P_ALL, P_OUTER };

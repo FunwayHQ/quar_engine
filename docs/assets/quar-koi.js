@@ -22,7 +22,8 @@ import {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, seeded, noise2,
   Ripples, Pond, VARIETIES, VARIETY_BY_ID, KOI, PADS, FLOWERS, MOST_BUBBLES, MOST_DROPS, POLLEN, STRIDERS,
   RAIN_FROM, spanWords, koiWords,
-} from './quar-koi-pond.js?v=7d02315182';
+} from './quar-koi-pond.js?v=b4bb8fb13a';
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
 
 export {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, Ripples, Pond,
@@ -79,10 +80,6 @@ function canvasOf(width, height = width) {
   canvas.width = width;
   canvas.height = height;
   return canvas;
-}
-
-function rgb(hex) {
-  return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 }
 
 function css([r, g, b], a = 1) {
@@ -482,7 +479,7 @@ function skinsTexture(THREE) {
     ctx.drawImage(canvas, 0, row * rowHeight + pad, canvas.width, 1, 0, row * rowHeight, canvas.width, pad);
     ctx.drawImage(canvas, 0, (row + 1) * rowHeight - pad - 1, canvas.width, 1, 0, (row + 1) * rowHeight - pad, canvas.width, pad);
   });
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -1155,7 +1152,6 @@ const SPLASH_VERTEX = /* glsl */ `
   ${VERTEX_HEAD}
   attribute vec4 aSplash;
   varying vec2 vUv;
-  varying float vAge;
   void main() {
     vec3 at = aSplash.xyz;
     vec3 toEye = uEye - at;
@@ -1163,7 +1159,6 @@ const SPLASH_VERTEX = /* glsl */ `
     float size = 0.014 * (0.6 + aSplash.w);
     vec3 p = at + side * (uv.x - 0.5) * size * 1.6 + vec3(0.0, uv.y * size, 0.0);
     vUv = uv;
-    vAge = fract(aSplash.w);
     vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <clipping_planes_vertex>
@@ -1172,9 +1167,7 @@ const SPLASH_VERTEX = /* glsl */ `
 
 const SPLASH_FRAGMENT = /* glsl */ `
   #include <clipping_planes_pars_fragment>
-  uniform float uSplashTime;
   varying vec2 vUv;
-  varying float vAge;
   void main() {
     #include <clipping_planes_fragment>
     vec2 d = vec2((vUv.x - 0.5) * 2.0, vUv.y);
@@ -1800,7 +1793,7 @@ function padTexture(THREE) {
     ctx.arc(random() * 256, random() * 256, 2 + random() * 9, 0, TAU);
     ctx.fill();
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -1927,7 +1920,7 @@ function leafTexture(THREE) {
     ctx.arc(random() * 128, 20 + random() * 56, 1 + random() * 3, 0, TAU);
     ctx.fill();
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -1942,7 +1935,7 @@ function spotTexture(THREE) {
   g.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 32, 32);
-  return new THREE.CanvasTexture(canvas);
+  return pictureTexture(THREE, canvas);
 }
 
 /** A flat ring under the coping, from the pond's edge out to where every stone still covers it. */
@@ -2109,7 +2102,7 @@ export class KoiPond {
     this.caustics = causticsTexture(THREE, 256, 6);
     const pebbles = canvasOf(512);
     paintPebbles(pebbles);
-    this.pebbles = repeating(THREE, new THREE.CanvasTexture(pebbles));
+    this.pebbles = repeating(THREE, pictureTexture(THREE, pebbles));
     this.pebbles.colorSpace = THREE.SRGBColorSpace;
     this.skins = skinsTexture(THREE);
     const sun = new THREE.Vector3(...SUN).normalize();
@@ -2159,7 +2152,7 @@ export class KoiPond {
 
     const stoneCanvas = canvasOf(256);
     paintStone(stoneCanvas);
-    this.stoneTexture = repeating(THREE, new THREE.CanvasTexture(stoneCanvas));
+    this.stoneTexture = repeating(THREE, pictureTexture(THREE, stoneCanvas));
     this.stoneTexture.colorSpace = THREE.SRGBColorSpace;
     const stoneMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, map: this.stoneTexture, roughness: 0.88, metalness: 0 });
     this.stoneMaterial = stoneMaterial;
@@ -2420,7 +2413,7 @@ export class KoiPond {
     this.splashes = inPondMesh(new THREE.Mesh(splashQuad, asLight(THREE, new THREE.ShaderMaterial({
       vertexShader: SPLASH_VERTEX,
       fragmentShader: SPLASH_FRAGMENT,
-      uniforms: { ...this.uniforms, uSplashTime: { value: 0 } },
+      uniforms: this.uniforms,
       clipping: true,
       clippingPlanes: [this.pondPlane],
       stencilWrite: true,
@@ -2497,7 +2490,6 @@ export class KoiPond {
     // The water's surface.
     pond.ripples.pack(this.rippleBytes);
     this.rippleTexture.needsUpdate = true;
-    this.ripplesOf = pond.ripples;
 
     // The koi.
     const { matrix, euler, quaternion, position, scale } = this;
@@ -2653,11 +2645,6 @@ export class KoiPond {
       this.root.updateMatrixWorld(true);
       renderer.clear();
     }
-  }
-
-  /** After the graphics context comes back: every picture sent again. */
-  repaint() {
-    for (const texture of [this.noise, this.caustics, this.pebbles, this.skins, this.stoneTexture, this.padTexture, this.leafTexture, this.spot, this.rippleTexture]) texture.needsUpdate = true;
   }
 
   state() {

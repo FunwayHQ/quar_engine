@@ -22,7 +22,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hit testing", "description": "Web AR hit testing in the phone's browser: aim at a floor, a table top or a wall and place markers on it. Surfaces are found as you move.", "url": "https://engine.quar.pro/hit-testing.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../docs/assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -103,15 +103,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, dashedRing, heightLine, heightWords, GuessedFloor, inTheMadeUpRoom,
-    } from '../docs/assets/quar-demo.js?v=7d02315182';
-    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=7d02315182';
+      landingOn, dashedRing, heightLine, heightWords, GuessedFloor, inTheMadeUpRoom, pictureTexture,
+    } from '../docs/assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady } from '../docs/assets/quar-room.js?v=ced4ef2c28';
+    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=a87f08df81';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
     let guesses; // markers placed on the floor taken to be there, until what is under them is found
@@ -192,7 +193,7 @@
           ctx.fillStyle = '#f4efff';
           ctx.textBaseline = 'middle';
           ctx.fillText(words, 18, 34);
-          const texture = new THREE.CanvasTexture(canvas);
+          const texture = pictureTexture(THREE, canvas);
           texture.colorSpace = THREE.SRGBColorSpace;
           sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, toneMapped: false }));
           // 6 cm tall, readable across a room.
@@ -485,7 +486,7 @@
 
     // How high the phone is held above the floor: the slider's, which can
     // be changed as the session runs.
-    const ready = prepareSession({ capture: true, phoneHeight: parseFloat($('floor').value) }).then((prepared) => {
+    const ready = prepareSession({ capture: true, phoneHeight: parseFloat($('floor').value) }).then(async (prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       raycaster = new THREE.Raycaster();
@@ -526,6 +527,17 @@
       session.onSelect(() => {
         if (!session.can.overlay) placeMarker();
       });
+      // One of each thing a marker is made of, kept out of sight and drawn
+      // once behind the start screen: a program lasts as long as something
+      // uses it, and a marker put down then has nothing to wait for.
+      const sample = new THREE.Group();
+      sample.visible = false;
+      sample.add(
+        new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ roughness: 0.4 })),
+        heightLine(THREE, new THREE.Vector3(0, -1, 0), 0.75, 1, '75 cm'),
+      );
+      prepared.scene.add(sample);
+      await makeReady(prepared, [sample, reticle, guess]);
       return prepared;
     });
 

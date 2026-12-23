@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A treasure hunt", "description": "A treasure hunt in AR in the phone's browser: five chests hidden in a room, a garden or a park, warmer or colder as you walk, opened with a tap, and shared by a link.", "url": "https://engine.quar.pro/treasure-hunt.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -133,7 +133,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
@@ -141,10 +141,11 @@
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
       landingOn, levelLabel,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=7d02315182';
-    import { Chest, CHEST, WayArrow, fontsReady, PlacesSounds } from './assets/quar-places.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=a87f08df81';
+    import { Chest, CHEST, WayArrow, fontsReady, PlacesSounds } from './assets/quar-places.js?v=5ec2a76bca';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
 
     const CHESTS = 5;
     /** Each area: how far from the middle the chests are hidden (metres), and how near one must come for a chest to come up. */
@@ -155,6 +156,7 @@
     };
     const AREA_KEY = 'quar-treasure-area';
     const HUNT_KEY = 'quar-treasure-hunt';
+    const MOST_HUNTS = 5; // kept on the device
     /** A hunt hidden further off than this is somewhere else. */
     const ELSEWHERE_M = 1000;
     /** `?seed=` hides the same hunt every time (for tests). */
@@ -165,7 +167,7 @@
     let THREE, session, camera, scene, renderer, geo, places, coaching, light, sounds, arrow;
     let reticle, up;
     let hit = null;
-    let area = localStorage.getItem(AREA_KEY) in AREAS ? localStorage.getItem(AREA_KEY) : 'room';
+    let area = Object.hasOwn(AREAS, readKept(AREA_KEY)) ? readKept(AREA_KEY) : 'room';
     /** The hunt: `{ area, seed, origin }` (origin a place on the map, or null in a room). */
     let hunt = null;
     /** The chests hidden: `{ chest, holder, placing, place, at, found, opened }`. */
@@ -183,23 +185,36 @@
       if (!match) return null;
       const origin = { latitude: Number(match[3]), longitude: Number(match[4]) };
       if (Math.abs(origin.latitude) > 90 || Math.abs(origin.longitude) > 180) return null;
-      return { area: match[1], seed: Number(match[2]), origin, found: [] };
+      const linked = { area: match[1], seed: Number(match[2]), origin, found: [] };
+      // Opened here before: with what was found then.
+      return { ...linked, found: keptHunts().find((kept) => sameHunt(kept, linked))?.found ?? [] };
     }
 
-    function keptHunt() {
+    /** The hunts on a map kept on this device, the latest first: your own, and those opened by a link. */
+    function keptHunts() {
       try {
-        const kept = JSON.parse(localStorage.getItem(HUNT_KEY) || 'null');
-        if (!kept || !(kept.area in AREAS) || !AREAS[kept.area].onTheMap || !Number.isFinite(kept.seed) || !kept.origin) return null;
-        return { ...kept, found: Array.isArray(kept.found) ? kept.found.filter((i) => Number.isInteger(i)) : [] };
+        const kept = JSON.parse(readKept(HUNT_KEY) || '[]');
+        return (Array.isArray(kept) ? kept : [kept]) // (one alone was kept as it is, until there were several)
+          .filter((one) => one && Object.hasOwn(AREAS, one.area) && AREAS[one.area].onTheMap && Number.isFinite(one.seed)
+            && Number.isFinite(one.origin?.latitude) && Number.isFinite(one.origin?.longitude))
+          .map((one) => ({ ...one, found: Array.isArray(one.found) ? one.found.filter((i) => Number.isInteger(i)) : [] }));
       } catch {
-        return null;
+        return [];
       }
+    }
+
+    /** Whether two are the same hunt: a link gives its middle to six decimals, a tenth of a metre. */
+    function sameHunt(a, b) {
+      return a.area === b.area && a.seed === b.seed
+        && Math.abs(a.origin.latitude - b.origin.latitude) < 2e-6 && Math.abs(a.origin.longitude - b.origin.longitude) < 2e-6;
     }
 
     function keepHunt() {
       if (!hunt || !AREAS[hunt.area].onTheMap) return;
       const found = chests.map((c, i) => (c.opened ? i : -1)).filter((i) => i >= 0);
-      localStorage.setItem(HUNT_KEY, JSON.stringify({ area: hunt.area, seed: hunt.seed, origin: hunt.origin, found }));
+      const now = { area: hunt.area, seed: hunt.seed, origin: hunt.origin, found };
+      const others = keptHunts().filter((kept) => !sameHunt(kept, now));
+      keepOnDevice(HUNT_KEY, JSON.stringify([now, ...others].slice(0, MOST_HUNTS)));
     }
 
     /** A random number from a seed, the same on every phone (mulberry32). */
@@ -277,7 +292,6 @@
       forget();
       const origin = AREAS[which].onTheMap ? (from ? from.origin : (({ latitude, longitude }) => ({ latitude, longitude }))(geo.here)) : null;
       hunt = { area: which, seed, origin };
-      light();
       const list = spots(seed, which);
       if (which === 'room') {
         const size = sizeFor(hit.distance);
@@ -333,6 +347,7 @@
         if (one.placing) one.placing.remove();
         session.release(one.holder);
         scene.remove(one.holder);
+        one.chest.dispose();
       }
       chests = [];
       hunt = null;
@@ -511,7 +526,12 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
-      session.onReset(forget);
+      // A new world (on the engine, when the phone is turned on its side): a
+      // room's chests belonged to the old one. Those on the map stand there
+      // again as soon as the map is known in the new one.
+      session.onReset(() => {
+        if (!hunt || !AREAS[hunt.area].onTheMap) forget();
+      });
 
       // A tap on a chest that is up opens it.
       const stage = session.stage;
@@ -542,19 +562,23 @@
       for (const button of $('area-choice').querySelectorAll('button')) {
         button.addEventListener('click', () => {
           area = button.dataset.area;
-          localStorage.setItem(AREA_KEY, area);
+          keepOnDevice(AREA_KEY, area);
           showActions();
         });
       }
       $('hide-btn').addEventListener('click', () => {
         // A hunt in a garden or a park kept from before, at the same place: played on.
-        const kept = keptHunt();
-        if (kept && kept.area === area && geo.ready && geo.distanceTo(kept.origin) < AREAS[area].to) hide(kept.seed, kept);
+        // (Chests lie as far out as the area goes, and the GPS is metres off.)
+        const kept = geo.ready ? keptHunts().find((one) => one.area === area && geo.distanceTo(one.origin) < 2 * AREAS[area].to) : null;
+        if (kept) hide(kept.seed, kept);
         else hide();
       });
       $('open-btn').addEventListener('click', () => open(openable));
       $('again-btn').addEventListener('click', () => {
-        if (hunt && AREAS[hunt.area].onTheMap) localStorage.removeItem(HUNT_KEY);
+        if (hunt && AREAS[hunt.area].onTheMap) {
+          const done = hunt;
+          keepOnDevice(HUNT_KEY, JSON.stringify(keptHunts().filter((kept) => !sameHunt(kept, done))));
+        }
         forget();
       });
       $('share-hunt-btn').addEventListener('click', async () => {
@@ -608,6 +632,10 @@
         one.chest.object.updateMatrixWorld();
         return new THREE.Vector3(0, CHEST.height * 0.6, 0).applyMatrix4(one.chest.object.matrixWorld).toArray();
       };
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      const sample = new Chest(THREE);
+      await makeReady(prepared, [sample.object, arrow.object, reticle], { light, waits: () => !hunt });
       return prepared;
     });
 

@@ -62,9 +62,10 @@ three: yes
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
       landingOn, GuessedFloor, Growth, levelLabel,
       prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { Signpost, SunMark, POST, fontsReady, PlacesSounds } from './assets/quar-places.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
 
     /** The cities the post points to: eight on six continents. */
     const CITIES = [
@@ -104,7 +105,7 @@ three: yes
 
     function readHome() {
       try {
-        const kept = JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
+        const kept = JSON.parse(readKept(HOME_KEY) || 'null');
         if (kept && Math.abs(kept.latitude) <= 90 && Math.abs(kept.longitude) <= 180) return kept;
       } catch {
         // Nothing kept, or nothing readable.
@@ -176,7 +177,6 @@ three: yes
       post.object.quaternion.copy(facing(hit.position));
       post.object.scale.setScalar(size);
       post.object.visible = true;
-      light();
       session.hold(post.object);
       placed = true;
       fromGuess = assumed;
@@ -384,7 +384,7 @@ three: yes
         const here = geo.here;
         if (!here) return;
         home = { latitude: here.latitude, longitude: here.longitude, time: Date.now() };
-        localStorage.setItem(HOME_KEY, JSON.stringify(home));
+        keepOnDevice(HOME_KEY, JSON.stringify(home));
         sounds.wake();
         sounds.play('mark');
         boardsAt = 0;
@@ -425,6 +425,9 @@ three: yes
         };
       };
       prepared.post = post;
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [post.object, sun.object, reticle], { light, waits: () => !placed });
       return prepared;
     });
 

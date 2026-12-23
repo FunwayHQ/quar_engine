@@ -11,7 +11,7 @@
  * The walk itself, its figures and its rules, are in quar-solar-walk.js.
  */
 
-import { BODIES, WalkScale, MOONS_FASTER, lengthWords } from './quar-solar-walk.js?v=7d02315182';
+import { BODIES, WalkScale, MOONS_FASTER, lengthWords } from './quar-solar-walk.js?v=deecd66c01';
 
 const FONT = '"Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -97,11 +97,6 @@ function fbm(x, y, z, seed, octaves = 4) {
 
 function mix(a, b, t) {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-
-function hex(colour) {
-  const n = parseInt(colour.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 /** The colour of each body's surface at a point of the unit sphere (x, y, z, y towards its north pole), as RGB 0 to 255. */
@@ -351,7 +346,6 @@ export class SolarLine {
     this.world.name = 'quar-solar-line';
     this.time = 0;
     this.textures = new Map();
-    this.closeUps = new Map();
     this.materials = {
       post: new THREE.MeshLambertMaterial({ color: 0x6f6a7c }),
       plate: new THREE.MeshLambertMaterial({ color: 0x2a2236 }),
@@ -375,8 +369,10 @@ export class SolarLine {
       planet.holder.traverse((part) => {
         if (part.geometry) part.geometry.dispose();
       });
+      // Its label and halo are pictures of its own; the rest it shares.
+      planet.label.material.map.dispose();
+      planet.halo.material.map.dispose();
     }
-    this.closeUps.clear();
     this.planets = BODIES.slice(1).map((body, i) => this.makePlanet(body, i + 1));
   }
 
@@ -752,7 +748,6 @@ export class SolarLine {
    * the light `lightOut` metres down the line (null: none).
    */
   update(dt, { camera, eye, near = [], next = null, lightOut = null }) {
-    const THREE = this.THREE;
     this.time += dt;
     this.sunUniforms.uTime.value = this.time;
     for (const planet of this.planets) {
@@ -766,7 +761,7 @@ export class SolarLine {
         if (shown) {
           // Its own turn at an hour a second: the Earth once in 24 s, Jupiter in 10.
           const hours = DAY_HOURS[planet.body.id];
-          planet.closeUp.ball.rotation.y += ((Math.PI * 2) / (Math.abs(hours) * 3600)) * MOONS_FASTER * Math.sign(hours) * dt;
+          planet.closeUp.ball.rotation.y += ((Math.PI * 2) / (hours * 3600)) * MOONS_FASTER * dt;
           for (const moon of planet.closeUp.moons) moon.spin.rotation.y += moon.speed * dt;
         }
       }
@@ -903,9 +898,13 @@ export class SolarLine {
 
 const WHITE = { r: 1, g: 1, b: 1 };
 
-/** Hours in each planet's own turn (sidereal), for the close-up's spin at an hour a second. */
+/**
+ * Hours in each planet's own turn (sidereal), for the close-up's spin at an
+ * hour a second. Venus and Uranus turn backwards by their tilt, over 90
+ * degrees, not by their hours.
+ */
 const DAY_HOURS = {
-  mercury: 1407.6, venus: -5832.5, earth: 23.93, mars: 24.62, jupiter: 9.93, saturn: 10.66, uranus: -17.24, neptune: 16.11,
+  mercury: 1407.6, venus: 5832.5, earth: 23.93, mars: 24.62, jupiter: 9.93, saturn: 10.56, uranus: 17.24, neptune: 16.11,
 };
 
 // --------------------------------------------------------------- what is placed with

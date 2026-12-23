@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A splat of your own", "description": "A Gaussian splat stood on the floor at its real size: a potted plant, or a splat of your own in PLY or SPZ, turned upright, sized, with a soft shadow painted under it, and in photos.", "url": "https://engine.quar.pro/tutorials/splat.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 6, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=7d02315182">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=7d02315182">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=7d02315182">
+  <link rel="stylesheet" href="../assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=a49ce02835">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=1783c6d549">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -93,20 +93,27 @@ const spark = new SparkRenderer({
 });
 scene.add(spark);</code></pre></figure>
 <h2 id="loading-a-splat">Loading a splat</h2>
-<p>A <code>SplatMesh</code> is a splat: give it the address of its file. Its <code>initialized</code> promise settles once it is read and ready to draw, or fails with what went wrong. The page starts loading the plant as it opens, before the person taps Start.</p>
+<p>A <code>SplatMesh</code> is a splat: give it the address of its file. Its <code>initialized</code> promise settles once it is read and ready to draw, or fails with what went wrong. The page starts loading the plant as it opens, before the person taps Start. Someone may choose a splat of their own before the plant has come, so the page counts what it has asked for, and shows only the latest.</p>
 <figure class="cut"><figcaption>splat.html</figcaption><pre class="code" tabindex="0"><code>let splat = null; <span class="note">// the splat shown, a SplatMesh</span>
 let box = null; <span class="note">// its box in the holder: where fingers take it</span>
 let status = 'Loading the splat.';
+let asked = 0; <span class="note">// counts what has been asked for: the latest is shown</span>
 
 <span class="note">// A splat from an address ({ url }), or from a file's bytes</span>
 <span class="note">// ({ fileBytes, fileName }: the name says which kind it is).</span>
 async function load(options) {
+  const mine = (asked += 1);
   const mesh = new SplatMesh(options);
   try {
     await mesh.initialized; <span class="note">// read, and ready to draw</span>
   } catch (err) {
     mesh.dispose();
+    if (mine !== asked) return; <span class="note">// no longer wanted</span>
     say(`The splat could not be read: ${err.message}`);
+    return;
+  }
+  if (mine !== asked) {
+    mesh.dispose(); <span class="note">// another was chosen while this one came</span>
     return;
   }
   <span class="note">// A new splat is placed afresh, at its real size.</span>
@@ -633,16 +640,23 @@ function fit(time) {
     let splat = null; <span class="note">// the splat shown, a SplatMesh</span>
     let box = null; <span class="note">// its box in the holder: where fingers take it</span>
     let status = 'Loading the splat.';
+    let asked = 0; <span class="note">// counts what has been asked for: the latest is shown</span>
 
     <span class="note">// A splat from an address ({ url }), or from a file's bytes</span>
     <span class="note">// ({ fileBytes, fileName }: the name says which kind it is).</span>
     async function load(options) {
+      const mine = (asked += 1);
       const mesh = new SplatMesh(options);
       try {
         await mesh.initialized; <span class="note">// read, and ready to draw</span>
       } catch (err) {
         mesh.dispose();
+        if (mine !== asked) return; <span class="note">// no longer wanted</span>
         say(`The splat could not be read: ${err.message}`);
+        return;
+      }
+      if (mine !== asked) {
+        mesh.dispose(); <span class="note">// another was chosen while this one came</span>
         return;
       }
       <span class="note">// A new splat is placed afresh, at its real size.</span>
@@ -1027,6 +1041,6 @@ function fit(time) {
       </nav>
     </div>
   </footer>
-  <script type="module" src="../assets/quar-starter.js?v=7d02315182"></script>
+  <script type="module" src="../assets/quar-starter.js?v=485e6ac3be"></script>
 </body>
 </html>

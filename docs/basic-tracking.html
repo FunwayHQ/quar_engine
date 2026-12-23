@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Basic tracking", "description": "The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.", "url": "https://engine.quar.pro/basic-tracking.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -62,15 +62,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, loadThree, openCamera, drawInStep, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-      watchMotion, trackFrame, CameraBackdrop, backdropFromAddress, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=7d02315182';
+      watchMotion, trackFrame, showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=1c8b40e114';
 
     // Before the page's own hint: the advice to slow down, while the phone
     // turns faster than the picture can be followed (by the gyroscope): 3
@@ -84,6 +84,7 @@
 
     function createTracker() {
       // Frames go to the engine at the video's own aspect ratio, 640 px on the long side.
+      grabber?.free();
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
@@ -131,20 +132,8 @@
       await watchMotion();
       engine = await loadEngine();
       THREE = await loadThree();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
-      // On an iPhone the video alone reaches the screen about a frame before
-      // what is drawn for it: the frame the tracker is given is drawn in step
-      // with the scene instead (?backdrop=video in the address: the video).
-      if (backdropFromAddress() !== 'video') {
-        const made = new CameraBackdrop();
-        if (made.works) {
-          video.after(made.canvas);
-          backdrop = made;
-        } else {
-          made.dispose();
-        }
-      }
+      ({ video } = await openCamera());
+      backdrop = drawInStep(video);
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);

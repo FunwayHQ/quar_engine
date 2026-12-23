@@ -7,7 +7,7 @@
  * A paint sets `diffuseColor` (what the light falls on), `glow` (what shines
  * by itself or is mirrored) and `open` (how much of the sky reaches it).
  */
-import { CITY, FLOOR } from './quar-highglass-plan.js?v=7d02315182';
+import { CITY, FLOOR } from './quar-highglass-plan.js?v=29e0ad88fe';
 
 const f = (v) => { const s = String(v); return /[.e]/.test(s) ? s : `${s}.0`; };
 

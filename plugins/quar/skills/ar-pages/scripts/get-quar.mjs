@@ -22,8 +22,9 @@
 // picture.jpg, or the model a page loads, as model.glb, with a note of where
 // it came from, model.txt). A page, picture or model already in <folder> is
 // never written over.
-// The pages of the optional modules (faces, hands, the sky) need files this
-// script does not fetch, and are refused.
+// The pages of the optional modules (faces, hands, the sky, places on a map)
+// and of splats need files this script does not fetch, and are refused, with
+// a word on which of the tutorials' downloads holds them.
 //
 // The files come from the QUAR repository on GitHub, at the branch main
 // unless --ref names another branch, a tag or a commit, all of them from one
@@ -123,6 +124,15 @@ const PAGE_FILES = {
 const ALONG_WITH = {
   'model.glb': [['model.txt', 'docs/assets/models/arm_chair_01-1k-1.txt']],
 };
+
+// What the tutorials' pages need that this script does not fetch, and the
+// download on the tutorials' pages that holds the page with all of it.
+const DOWNLOADS = [
+  [/^(quar\/quar-(face|hands)\.|models\/(face|hand)_)/, 'Download faces and hands'],
+  [/^(quar\/quar-sky\.|models\/sky_)/, 'Download the sky'],
+  [/^quar\/quar-geo\./, 'Download the starter'],
+  [/^(vendor\/spark\/|splat\.)/, 'Download the splat'],
+];
 
 // The worker the session's `engineWorker` option names. The engine and the
 // session are found beside it, so it is written here rather than copied
@@ -267,9 +277,9 @@ async function readPages(options, where) {
     const named = [...new Set([...text.matchAll(BESIDE)].map((found) => found[1].slice(2)))];
     const missing = named.filter((file) => !ours.has(file) && !Object.hasOwn(PAGE_FILES, file));
     if (missing.length) {
-      const modules = missing.some((file) => /^(quar\/quar-(face|hands|sky)\.|vendor\/mediapipe\/|models\/)/.test(file));
+      const download = DOWNLOADS.find(([files]) => missing.some((file) => files.test(file)));
       throw new Error(`${name}.html needs ${missing.join(', ')}, which get-quar.mjs does not fetch`
-        + (modules ? '. QUAR\'s optional modules, Google\'s MediaPipe and the models come in the downloads of QUAR\'s tutorials ("Download faces and hands", "Download the sky")' : ''));
+        + (download ? `. The page and all it needs come in one of the downloads of QUAR's tutorials ("${download[1]}")` : ''));
     }
     if (named.some((file) => AFRAME.some(([, place]) => place === file))) options.aframe = true;
     if (named.some((file) => THREE.some(([, place]) => place === file)) && !options.three) {

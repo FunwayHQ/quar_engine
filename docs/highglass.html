@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Highglass", "description": "Highglass, a futuristic city of glass skyscrapers in AR on your table, in the phone's browser: fly a taxi between the towers, look inside them, and turn day into neon night.", "url": "https://engine.quar.pro/highglass.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -383,19 +383,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=7d02315182';
-    import { GlassCity, RoomMap, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-highglass.js?v=7d02315182';
-    import { City, KINDS, Ledger, Pilot, WISHES, clockWords, peopleIn } from './assets/quar-highglass-life.js?v=7d02315182';
-    import { CITY, Plan, USES, Ways } from './assets/quar-highglass-plan.js?v=7d02315182';
-    import { HighglassSounds } from './assets/quar-highglass-sounds.js?v=7d02315182';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords, restSounds, mayJudge, chosenDetail, heldKeys,
+      deviceStore, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=a87f08df81';
+    import { GlassCity, RoomMap, RoomLooks, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-highglass.js?v=d4d089e2b6';
+    import { City, KINDS, Ledger, Pilot, WISHES, clockWords, peopleIn } from './assets/quar-highglass-life.js?v=2614b382b2';
+    import { CITY, Plan, USES, Ways } from './assets/quar-highglass-plan.js?v=29e0ad88fe';
+    import { HighglassSounds } from './assets/quar-highglass-sounds.js?v=313412772a';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;
@@ -422,29 +423,17 @@
     const DETAIL_KEY = 'quar-highglass-detail';
     /** A pinch held longer than this flies towards where you look; a quicker one is a press. */
     const QUICK_PINCH_MS = 300;
-    /** The room is looked at for the glass this often while the phone turns, and while it does not. */
-    const LOOK_MS = 700;
-    const LOOK_STILL_MS = 5000;
-    const LOOK_TURN = 0.17;
-    const LOOK_WIDE = 128;
 
     const params = new URLSearchParams(location.search);
     const askedSeed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : null;
-    const asked = params.get('detail');
-    let kept = null;
-    try {
-      kept = window.localStorage.getItem(DETAIL_KEY);
-    } catch {
-      kept = null;
-    }
-    let detail = asked === 'lite' || asked === 'full' ? asked : kept === 'lite' ? 'lite' : 'full';
+    let detail = chosenDetail(DETAIL_KEY);
 
     let THREE, session, camera, renderer, scene, glass, city, plan, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth;
     const map = new RoomMap();
-    const look = { at: 0, turn: null, canvas: null, whole: null, failed: false };
+    const looks = new RoomLooks(map);   // what the camera sees, painted into it
     const sounds = new HighglassSounds();
-    const ledger = new Ledger((() => { try { return window.localStorage; } catch { return null; } })());
+    const ledger = new Ledger(deviceStore());
     let hit = null;             // where the city would go: { position, turn, size, distance }
     let assumed = false;
     let share = 1;              // its size against its real size, as chosen
@@ -599,13 +588,11 @@
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       sounds.play('placed', 0.8);
       say('The city stands. Fly a taxi, or tap a tower to look inside.');
-      map.forget();
-      look.turn = null;
-      look.at = 0;
+      looks.forget();
       showControls();
       showWords();
       return true;
@@ -641,7 +628,7 @@
     function forget() {
       hit = null;
       if (reticle) reticle.visible = false;
-      map.forget();
+      looks.forget();
       takeUp();
     }
 
@@ -652,43 +639,6 @@
       share = (share - 1) * (next - 1) < -1e-9 ? 1 : next;
       say(`${Math.round(share * 100)}% of its real size.`);
       showWords();
-    }
-
-    /** The room as the camera sees it now, painted into what the glass mirrors. */
-    function lookAtTheRoom(now) {
-      if (look.failed) return;
-      camera.updateMatrixWorld();
-      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
-      const turned = look.turn ? turn.angleTo(look.turn) > LOOK_TURN : true;
-      if (now - look.at < (turned ? LOOK_MS : LOOK_STILL_MS)) return;
-      let from;
-      if (session.backend === 'preview') {
-        const image = session.stage.querySelector('canvas.backdrop');
-        if (!image?.width) return;
-        const fy = (camera.projectionMatrix.elements[5] * image.height) / 2;
-        from = { image, width: image.width, height: image.height, fx: fy, fy, cx: image.width / 2, cy: image.height / 2, rotation: turn.toArray() };
-      } else from = session.cameraFrame();
-      if (!from) return;
-      const k = LOOK_WIDE / Math.max(from.width, from.height);
-      const width = Math.max(1, Math.round(from.width * k)), height = Math.max(1, Math.round(from.height * k));
-      look.canvas ||= document.createElement('canvas');
-      Object.assign(look.canvas, { width, height });
-      const g = look.canvas.getContext('2d', { willReadFrequently: true });
-      try {
-        if (from.image instanceof ImageData) {
-          look.whole ||= document.createElement('canvas');
-          Object.assign(look.whole, { width: from.image.width, height: from.image.height });
-          look.whole.getContext('2d').putImageData(from.image, 0, 0);
-          g.drawImage(look.whole, 0, 0, width, height);
-        } else g.drawImage(from.image, 0, 0, width, height);
-        map.add({ data: g.getImageData(0, 0, width, height).data, width, height, fx: from.fx * k, fy: from.fy * k, cx: from.cx * k, cy: from.cy * k, rotation: from.rotation });
-      } catch (err) {
-        look.failed = true;
-        console.warn('The room could not be read for the reflections:', err);
-        return;
-      }
-      look.at = now;
-      look.turn = turn;
     }
 
     // ---------------------------------------------------------------- flying
@@ -723,6 +673,7 @@
       if (!city.leaveCar()) return;
       result = null;
       for (const stick of Object.values(wired)) stick.set(0, 0);
+      keyboard.letGo();
       showControls();
       showWords();
       $('fly-btn').focus({ preventScroll: true });
@@ -740,7 +691,7 @@
     /** What each control asks: across and away as seen, and up. */
     const none = () => ({ x: 0, y: 0, up: 0 });
     const sticks = none();
-    const keys = { ...none(), held: new Set() };
+    const keys = none();
     let gamepad = none();
     /** When the pinch held now began (a headset aimed by looking), or null. */
     let pinchSince = null;
@@ -829,31 +780,15 @@
       KeyE: 'climb', Space: 'climb', KeyQ: 'sink', KeyC: 'sink', Escape: 'leave',
     };
 
-    function keyboard(event, down) {
-      if (!placed || !session?.running || !city.taxi) return;
-      const what = KEYS[event.code];
-      if (!what || event.metaKey || event.ctrlKey || event.altKey) return;
-      const { target } = event;
-      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')) return;
-      // Space on a button presses it, as ever.
-      if (event.code === 'Space' && target?.closest?.('button, a, [role="switch"]')) return;
-      if (target?.closest?.('.stick') && /^Arrow/.test(event.code)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (down) sounds.wake();
-      if (what === 'leave') {
-        if (down && !event.repeat) leaveCar();
-        return;
-      }
-      if (down) keys.held.add(what);
-      else keys.held.delete(what);
-      const one = (a, b) => (keys.held.has(a) ? 1 : 0) - (keys.held.has(b) ? 1 : 0);
-      Object.assign(keys, { x: one('right', 'left'), y: one('away', 'near'), up: one('climb', 'sink') });
-    }
-
-    window.addEventListener('keydown', (event) => keyboard(event, true), true);
-    window.addEventListener('keyup', (event) => keyboard(event, false), true);
-    window.addEventListener('blur', () => { keys.held.clear(); Object.assign(keys, none()); });
+    const keyboard = heldKeys({
+      keys: KEYS,
+      once: { leave: leaveCar },
+      active: () => placed && Boolean(session?.running && city.taxi),
+      begun: () => sounds.wake(),
+      changed: (on) => {
+        Object.assign(keys, { x: on('right') - on('left'), y: on('away') - on('near'), up: on('climb') - on('sink') });
+      },
+    });
 
     /** A headset's thumbsticks, as the two sticks. Aimed by looking, a pinch held flies towards where you look. */
     function readGamepads() {
@@ -1132,13 +1067,7 @@
       if (next === detail) return;
       detail = next;
       glass.setDetail(detail);
-      if (keep) {
-        try {
-          window.localStorage.setItem(DETAIL_KEY, detail);
-        } catch {
-          // Kept for this visit only.
-        }
-      }
+      if (keep) keepOnDevice(DETAIL_KEY, detail);
       showWords();
     }
 
@@ -1165,7 +1094,7 @@
         else guesses.update();
       }
       // Not only in the frames tracked: with the tracker in a worker, the camera's new frame comes in others.
-      if (placed && session.tracking === 'tracking') lookAtTheRoom(now);
+      if (placed && session.tracking === 'tracking') looks.look(now, { THREE, session, camera });
 
       if (placed) {
         judge(now);
@@ -1243,6 +1172,7 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(glass.root) || session.scaleFrom === 'scene') return;

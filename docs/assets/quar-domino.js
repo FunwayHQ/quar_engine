@@ -16,11 +16,11 @@
 
 import {
   DOMINO, BALL, PADDLE, STAIRS, MOST, FINALES, seeded,
-} from './quar-domino-game.js?v=7d02315182';
+} from './quar-domino-game.js?v=1365a0fb61';
 
 export {
   DOMINO, SPACING, MOST, CONNECT, STAIRS, FORK, FINALES, BALL, PADDLE, STEP_S, Run, seeded,
-} from './quar-domino-game.js?v=7d02315182';
+} from './quar-domino-game.js?v=1365a0fb61';
 
 const { height: H, width: W, thick: T } = DOMINO;
 
@@ -253,6 +253,7 @@ export class DominoSet {
     this.dominoes = new THREE.InstancedMesh(dominoGeometry(THREE), [this.materials.face, this.materials.edge], MOST);
     this.dominoes.name = 'dominoes';
     this.dominoes.count = 0;
+    this.sent = new Float64Array(MOST * 6).fill(NaN); // each one's place and turn as last drawn
     this.dominoes.castShadow = true;
     this.dominoes.receiveShadow = true;
     this.dominoes.frustumCulled = false;
@@ -555,13 +556,11 @@ export class DominoSet {
     const { matrix, turn, k, up, f } = this.temp;
     const count = run.count;
     this.dominoes.count = count;
+    // Only those that have moved are worked out again, and sent only then.
+    const { sent } = this;
+    let moved = false;
     for (let i = 0; i < count; i += 1) {
       const d = run.dominoes[i];
-      f.set(d.fx, 0, d.fz);
-      k.set(d.fz, 0, -d.fx);
-      matrix.makeBasis(k, up, f);
-      turn.makeRotationX(d.turn);
-      matrix.multiply(turn);
       let drop = 0;
       const born = this.born[i];
       if (born !== undefined) {
@@ -569,11 +568,28 @@ export class DominoSet {
         if (age < 1) drop = DROP_M * (1 - ease(age));
         else this.born[i] = undefined;
       }
-      matrix.setPosition(d.x + (d.fx * T) / 2, d.y + drop, d.z + (d.fz * T) / 2);
+      const s = i * 6;
+      const y = d.y + drop;
+      if (sent[s] === d.x && sent[s + 1] === y && sent[s + 2] === d.z && sent[s + 3] === d.fx && sent[s + 4] === d.fz && sent[s + 5] === d.turn) continue;
+      moved = true;
+      sent[s] = d.x;
+      sent[s + 1] = y;
+      sent[s + 2] = d.z;
+      sent[s + 3] = d.fx;
+      sent[s + 4] = d.fz;
+      sent[s + 5] = d.turn;
+      f.set(d.fx, 0, d.fz);
+      k.set(d.fz, 0, -d.fx);
+      matrix.makeBasis(k, up, f);
+      turn.makeRotationX(d.turn);
+      matrix.multiply(turn);
+      matrix.setPosition(d.x + (d.fx * T) / 2, y, d.z + (d.fz * T) / 2);
       this.dominoes.setMatrixAt(i, matrix);
     }
-    this.dominoes.instanceMatrix.needsUpdate = true;
-    this.dominoes.boundingSphere = null;
+    if (moved) {
+      this.dominoes.instanceMatrix.needsUpdate = true;
+      this.dominoes.boundingSphere = null;
+    }
 
     // The finales: a flap struck swings back and settles on what leans on it; the bell swings and the flag runs up.
     for (const [n, parts] of this.finaleParts.entries()) {
@@ -724,6 +740,7 @@ export class DominoSet {
       this.dominoes.setMatrixAt(i, matrix);
     }
     this.dominoes.instanceMatrix.needsUpdate = true;
+    this.sent.fill(NaN);
     this.dots.count = 2;
     camera.updateMatrixWorld();
     const ahead = new THREE.Vector3(0, -0.6, -1.2).applyMatrix4(camera.matrixWorld);
@@ -733,6 +750,7 @@ export class DominoSet {
     this.root.updateMatrixWorld(true);
     try {
       renderer.compile(scene, camera);
+      renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
     } finally {
       this.root.visible = shown;

@@ -33,7 +33,7 @@ note: The camera image is processed on this device and never leaves it.
 
 <script>
     import {
-      $, loadEngine, startCamera, stopCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, openCamera, stopDemo, onVideoFrame, onVideoResize, FrameGrabber,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
       watchMotion, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
@@ -45,8 +45,10 @@ note: The camera image is processed on this device and never leaves it.
     // only the smear within a frame counts.
     const slowDown = slowDownCoach();
 
-    let engine, video, stream, grabber, stopLoop;
+    let engine, video, grabber;
+    let close = null; // lets go of the camera shown, and its frames
     let facing = 'environment';
+    let refused = ''; // why the camera was not switched, for a few seconds
     const meter = new Meter();
 
     function processFrame() {
@@ -80,7 +82,7 @@ note: The camera image is processed on this device and never leaves it.
       }
 
       setState(corners.length >= 40 ? 'tracking' : 'searching');
-      showHint(slowDown());
+      showHint(slowDown(), { otherwise: refused });
       if (meter.tick(elapsed)) {
         setText('corners', corners.length > shown.length ? `${shown.length} of ${corners.length}` : String(corners.length));
         setText('ms', `${meter.ms.toFixed(1)} ms`);
@@ -88,15 +90,25 @@ note: The camera image is processed on this device and never leaves it.
       }
     }
 
-    async function openCamera() {
-      if (stopLoop) stopLoop();
-      stopCamera(stream);
-      if (video) video.remove();
-      ({ video, stream } = await startCamera({ facingMode: facing }));
-      $('stage').prepend(video);
+    // (A phone gives a page one camera at a time: the one shown goes first.)
+    async function show(which) {
+      close?.();
+      close = null;
+      const opened = await openCamera({ facingMode: which });
+      video = opened.video;
+      grabber?.free();
       grabber = new FrameGrabber(video);
-      onVideoResize(video, () => { grabber = new FrameGrabber(video); });
-      stopLoop = onVideoFrame(video, processFrame);
+      const stopResize = onVideoResize(video, () => {
+        grabber.free();
+        grabber = new FrameGrabber(video);
+      });
+      const stopLoop = onVideoFrame(video, processFrame);
+      close = () => {
+        stopLoop();
+        stopResize();
+        opened.close();
+      };
+      facing = which;
     }
 
     wireStart(async () => {
@@ -104,18 +116,23 @@ note: The camera image is processed on this device and never leaves it.
       // while the tap still counts as a gesture (iOS asks the person here).
       await watchMotion();
       engine = await loadEngine();
-      await openCamera();
+      await show(facing);
       showRunning();
       showHint(slowDown()); // nothing to say yet: hidden again
     });
 
     $('switch-btn').addEventListener('click', async () => {
-      facing = facing === 'environment' ? 'user' : 'environment';
+      const former = facing;
+      $('switch-btn').disabled = true; // one at a time
       try {
-        await openCamera();
+        await show(former === 'environment' ? 'user' : 'environment');
       } catch (err) {
         console.error(err);
-        facing = facing === 'environment' ? 'user' : 'environment';
+        refused = 'The other camera could not be opened.';
+        setTimeout(() => { refused = ''; }, 5000);
+        await show(former).catch(stopDemo);
+      } finally {
+        $('switch-btn').disabled = false;
       }
     });
 

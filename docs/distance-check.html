@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Distance check", "description": "Checks a phone's AR distances in its browser against a printed QR code of known size: how wide the code comes out by the phone's metres, and how far off distances to it are.", "url": "https://engine.quar.pro/distance-check.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* The sheet is taller than it is wide: shown whole, on its own white. */
     .start-target img {
@@ -157,14 +157,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=7d02315182';
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=a87f08df81';
 
     // The browser's AR has a picture with every frame; reading it back costs
     // a few milliseconds, so it is looked at ten times a second, as the QR
@@ -235,12 +236,8 @@
     const widthInput = $('width');
     const widthNote = $('width-note');
     let widthMm = SHEET_MM;
-    try {
-      const kept = parseFloat(localStorage.getItem(WIDTH_KEY));
-      if (kept >= LEAST_MM && kept <= MOST_MM) widthMm = kept;
-    } catch {
-      // Not kept between visits, then.
-    }
+    const kept = parseFloat(readKept(WIDTH_KEY));
+    if (kept >= LEAST_MM && kept <= MOST_MM) widthMm = kept;
     widthInput.value = String(widthMm);
     const sayOfWidth = (words) => {
       widthNote.textContent = words;
@@ -271,11 +268,7 @@
         sayOfWidth('');
         if (mm === widthMm) return;
         widthMm = mm;
-        try {
-          localStorage.setItem(WIDTH_KEY, String(mm));
-        } catch {
-          // Not kept between visits, then.
-        }
+        keepOnDevice(WIDTH_KEY, String(mm));
         // Nothing seen changes: the same sightings, measured against another width.
         measuredAt = -Infinity;
       }

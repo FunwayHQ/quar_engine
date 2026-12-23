@@ -21,7 +21,39 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Record a session", "description": "Record a few seconds of what a phone's camera and motion sensors saw, as a file, to report a tracking problem with the QUAR engine so it can be replayed.", "url": "https://engine.quar.pro/record.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <style>
+    /* How long to record, over the button that records. */
+    .length {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 0 1 320px;
+      min-height: 44px;
+      padding: 0 16px;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.85);
+      color: var(--frame);
+      font-weight: 700;
+    }
+
+    .length[hidden] {
+      display: none;
+    }
+
+    .length input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      accent-color: var(--violet-hi);
+    }
+
+    .length output {
+      min-width: 4ch;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
 </head>
 <body class="demo">
   <script>
@@ -57,12 +89,7 @@
         <div><dt>Frames recorded</dt><dd id="frames">0</dd></div>
         <div><dt>File size</dt><dd id="size">n/a</dd></div>
       </dl>
-      <div class="row">
-        <label for="length">Length</label>
-        <input type="range" id="length" min="8" max="30" step="1" value="8">
-        <output id="length-value" for="length">8 s</output>
-      </div>
-      <p>A recording holds every camera frame of those seconds in black and white, at the size the engine works on, the phone's motion sensor readings, and the engine's answers. Replayed, it reproduces the session exactly. Each second makes about 5 MB; the length is remembered on this device.</p>
+      <p>A recording holds every camera frame of those seconds in black and white, at the size the engine works on, the phone's motion sensor readings, and the engine's answers. Replayed, it reproduces the session exactly. Each second makes about 5 MB. The length, from 8 to 30 seconds, is remembered on this device.</p>
       <p>To check the distances the engine measures, print <a href="assets/quar-measuring-sheet.svg">a QR code of known size</a> at actual size, set the length to 20 seconds, and record while moving the phone side to side 40 to 70 cm from the code. The page says when the code is in view and how many pixels wide it is: under about 70, it is too far off to be read well.</p>
       <p>The file stays on this device until you share or send it yourself.</p>
     </section>
@@ -70,6 +97,11 @@
     <p class="hint" id="hint" hidden>Recording restarts tracking. Press Record, then move the phone the way that shows the problem.</p>
 
     <footer class="actions" id="actions" hidden>
+      <div class="length" id="length-row">
+        <label for="length">Length</label>
+        <input type="range" id="length" min="8" max="30" step="1" value="8">
+        <output id="length-value" for="length">8 s</output>
+      </div>
       <button class="btn btn-primary" type="button" id="record-btn">Record 8 seconds</button>
       <button class="btn btn-primary" type="button" id="share-btn" hidden>Share recording</button>
       <a class="btn" id="save-link" hidden>Save recording</a>
@@ -87,17 +119,18 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, loadThree, openCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       noteGyroReading, gyroReadingGiven,
       watchMotion, watchOrientation, frameTime, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=7d02315182';
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=bcce8d1435';
 
     // Before the page's own hint: the advice to slow down, while the phone
     // turns faster than the picture can be followed (by the gyroscope): 3
@@ -107,16 +140,12 @@
     const START_HINT = $('hint').textContent;
     let pageHint = START_HINT;
 
-    // How long a recording lasts: 8 seconds unless set under "More", where
-    // it is kept on this device.
+    // How long a recording lasts: 8 seconds unless set above the button. It
+    // is kept on this device.
     const LENGTH_KEY = 'quar-record-seconds';
     let seconds = 8;
-    try {
-      const kept = Number(localStorage.getItem(LENGTH_KEY));
-      if (Number.isInteger(kept) && kept >= 8 && kept <= 30) seconds = kept;
-    } catch (err) {
-      // Storage refused: 8 seconds.
-    }
+    const kept = Number(readKept(LENGTH_KEY));
+    if (Number.isInteger(kept) && kept >= 8 && kept <= 30) seconds = kept;
     let recordingSeconds = seconds;
     const MAX_FRAMES_A_SECOND = 75; // a guard, should the camera run faster than expected
     const recordWords = () => `Record ${seconds} seconds`;
@@ -139,6 +168,7 @@
     const meter = new Meter();
 
     function createTracker() {
+      grabber?.free();
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
@@ -243,13 +273,16 @@
       }, sensors);
       forgetRecording();
       $('record-btn').disabled = true;
+      $('length-row').hidden = true;
       pageHint = '';
       recordingSeconds = seconds;
       recorder.begin();
     }
 
-    async function finishRecording() {
+    /** End the recording and pack it; `why` it ended early, if it did. */
+    async function finishRecording(why = '') {
       recorder.stop();
+      $('length-row').hidden = false;
       $('record-btn').textContent = 'Packing…';
       try {
         recordingFile = await recorder.pack((done) => {
@@ -277,7 +310,7 @@
       $('record-btn').disabled = false;
       $('record-btn').textContent = 'Record again';
       $('record-btn').classList.remove('btn-primary');
-      pageHint = `Recorded ${recorder.log.length} frames. Share or save the file.`;
+      pageHint = `${why ? `${why} ` : ''}Recorded ${recorder.log.length} frames. Share or save the file.`;
     }
 
     function forgetRecording() {
@@ -297,8 +330,7 @@
       engine = await loadEngine();
       detector = new engine.QrDetectorHandle();
       THREE = await loadThree();
-      ({ video, stream } = await startCamera());
-      $('stage').prepend(video);
+      ({ video, stream } = await openCamera());
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
@@ -322,7 +354,9 @@
       showRunning();
 
       onVideoResize(video, () => {
-        if (recorder && recorder.active) recorder.stop(); // the frame size changed under the recording
+        // The frames have another shape from here on: the recording ends
+        // with those it has.
+        if (recorder && recorder.active) finishRecording('The phone was turned, so the recording stopped there.');
         createTracker();
       });
       window.addEventListener('resize', fit);
@@ -340,12 +374,8 @@
     $('length').addEventListener('input', () => {
       seconds = Number($('length').value);
       $('length-value').textContent = `${seconds} s`;
-      try {
-        localStorage.setItem(LENGTH_KEY, String(seconds));
-      } catch (err) {
-        // Not kept: it holds until the page is left.
-      }
-      if (/^Record \d+ seconds$/.test($('record-btn').textContent)) $('record-btn').textContent = recordWords();
+      keepOnDevice(LENGTH_KEY, String(seconds));
+      if (!$('record-btn').disabled) $('record-btn').textContent = recordWords();
     });
     $('share-btn').addEventListener('click', async () => {
       if (!recordingFile) return;

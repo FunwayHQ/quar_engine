@@ -63,6 +63,7 @@ three: yes
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
       showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -269,7 +270,7 @@ three: yes
       prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: 960, capture: true }),
       // The code reader is the engine's, on either back end.
       loadEngine(),
-    ]).then(([prepared, loaded]) => {
+    ]).then(async ([prepared, loaded]) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       engine = loaded;
@@ -302,6 +303,9 @@ three: yes
         target.position.multiplyScalar(factor);
         if (placed && !session.holds(tower)) tower.position.multiplyScalar(factor);
       });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, [tower], { waits: () => !placed });
       return prepared;
     });
 

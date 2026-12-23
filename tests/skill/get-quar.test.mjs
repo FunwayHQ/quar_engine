@@ -434,9 +434,17 @@ test('--page model brings the model the page loads and its note, and never a not
 
 test('--page refuses, before writing anything, a page that needs files it does not fetch, and a page that is not there', async () => {
   const folder = emptyFolder();
-  const modules = await getQuar([folder, '--from', repo, '--page', 'hands']);
-  assert.equal(modules.code, 1);
-  assert.match(modules.stderr, /hands\.html needs quar\/quar-face\.js, quar\/quar-hands\.js, .*which get-quar\.mjs does not fetch\. .*"Download faces and hands"/);
+  // Each says which of the tutorials' downloads holds the page with all it needs.
+  for (const [page, needs, download] of [
+    ['hands', 'quar/quar-face.js, quar/quar-hands.js', 'Download faces and hands'],
+    ['sky', 'quar/quar-sky.js', 'Download the sky'],
+    ['places', 'quar/quar-geo.js', 'Download the starter'],
+    ['splat', 'vendor/spark/', 'Download the splat'],
+  ]) {
+    const refused = await getQuar([folder, '--from', repo, '--page', page]);
+    assert.equal(refused.code, 1, page);
+    assert.ok(refused.stderr.includes(`${page}.html needs `) && refused.stderr.includes(needs) && refused.stderr.includes(`which get-quar.mjs does not fetch. `) && refused.stderr.includes(`("${download}")`), refused.stderr);
+  }
   const missing = await getQuar([folder, '--from', repo, '--page', 'no-such-page']);
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /there is no tutorial page no-such-page in the repository at the checkout/);

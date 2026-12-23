@@ -440,7 +440,6 @@
     const mix = gain(dB(mixLevels.bus));
     let stemMerger = null;
     if (stems) { stemMerger = ctx.createChannelMerger(STEMS.length); stemMerger.connect(ctx.destination); }
-    const outs = {};
     const out = (name, level) => {
       const g = gain(dB(level));
       if (stems) {

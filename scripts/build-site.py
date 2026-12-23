@@ -45,9 +45,10 @@ Five things are kept in step here, in this order.
    page together with the old copy of a script or of the engine that it
    loads, and the two do not fit: a button that does nothing, or
    "set_smoothing is not a function". To rule that out, every reference
-   carries a tag (`quar-demo.js?v=1a2b3c4d`). The tag is a hash of the files
-   that are referenced, so it changes exactly when one of them does, and a
-   page can only ever be paired with the files it was published with. In the
+   carries a tag (`quar-demo.js?v=1a2b3c4d`): a hash of the file and of all
+   the files it brings in, so it changes exactly when one of them does. A
+   page can only ever be paired with the files it was published with, and a
+   visitor who comes back downloads only what has changed. In the
    sources a reference is written with `?v=0`.
 
 Run this after rebuilding docs/pkg or changing anything in docs/ or site/
@@ -72,9 +73,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 SITE = ROOT / "site"
 
-# A reference to a script, a stylesheet or the engine, with its tag.
+# Where a text says what a part weighs, and a reference to a file with its tag.
 SIZE = re.compile(r"\{\{size: ([a-z]+)\}\}")
-TAGGED = re.compile(r"(\.(?:js|css|wasm))\?v=[0-9a-f]*")
+TAGGED = re.compile(r"([\w.-]+\.(?:js|css|wasm|d\.ts))\?v=[0-9a-f]*")
 
 # The demos that are also kept under examples/.
 EXAMPLES = ["basic-tracking.html", "hit-testing.html", "lighting-estimation.html"]
@@ -251,30 +252,59 @@ def example_copy(text, name):
     return text
 
 
-def hashed_files(generated):
-    """The files whose content the tag stands for (`generated`: scripts about to be written)."""
-    files = [DOCS / "pkg" / "quar_engine.js", DOCS / "pkg" / "quar_engine_bg.wasm"]
-    files += sorted(set((DOCS / "assets").glob("*.js")) | {path for path in generated if path.suffix == ".js"})
-    files += sorted((DOCS / "assets").glob("*.css"))
-    # Libraries hosted with the site (Three.js).
-    files += sorted((DOCS / "assets" / "vendor").glob("*.js"))
-    # QUAR's npm package as the React tutorial's zip carries it.
-    files += sorted((DOCS / "assets" / "quar-engine").glob("*.js"))
-    return files
+def tagged_files(wanted):
+    """What each file the pages reference holds, by its name (`wanted`: files about to be written)."""
+    found = {}
+    for pattern in ("pkg/*.js", "pkg/*.wasm", "pkg/*.d.ts", "assets/*.js", "assets/*.css", "assets/*.d.ts",
+                    "assets/vendor/*.js", "assets/quar-engine/*.js", "assets/quar-engine/*.d.ts"):
+        for path in DOCS.glob(pattern):
+            found[path] = path.read_bytes()
+    for path, text in wanted.items():
+        if path.parent == DOCS / "assets" and path.suffix in (".js", ".css"):
+            found[path] = text.encode("utf-8")
+    by_name = {}
+    for path, data in sorted(found.items()):
+        # Two of one name (the engine's, in docs/pkg and in the npm package's folder) share a tag.
+        by_name.setdefault(path.name, []).append(data)
+    return by_name
 
 
-def current_tag(generated):
-    """The tag: a hash of the files referenced, as they will be once `generated` is written."""
-    digest = hashlib.sha256()
-    for path in hashed_files(generated):
-        data = generated[path].encode("utf-8") if path in generated else path.read_bytes()
-        if path.suffix in (".js", ".css"):
-            # The scripts carry tags themselves; leave those out of the hash,
-            # or stamping would change what is being hashed.
-            data = TAGGED.sub(lambda m: m.group(1) + "?v=", data.decode("utf-8")).encode("utf-8")
-        digest.update(path.name.encode("utf-8"))
-        digest.update(data)
-    return digest.hexdigest()[:10]
+def current_tags(wanted):
+    """
+    A tag for each file, by its name: a hash of what it holds and of what every
+    file it brings in holds, however far down, since those carry their tags
+    inside it. A change to one demo's script leaves the engine, Three.js and
+    the rest where they are in a returning visitor's browser. Every reference
+    to a file has the same tag, so that no module is ever loaded twice.
+    """
+    holds = tagged_files(wanted)
+    brings = {}
+    own = {}
+    for name, contents in holds.items():
+        digest = hashlib.sha256()
+        brings[name] = set()
+        for data in contents:
+            if name.endswith((".js", ".css", ".d.ts")):
+                text = data.decode("utf-8")
+                brings[name] |= {match.group(1) for match in TAGGED.finditer(text)}
+                # (Its references' tags are left out, or stamping would change what is hashed.)
+                data = TAGGED.sub(lambda m: m.group(1) + "?v=", text).encode("utf-8")
+            digest.update(data)
+        own[name] = digest.hexdigest()
+
+    def tag(name):
+        reached, waiting = set(), [name]
+        while waiting:
+            one = waiting.pop()
+            if one in reached:
+                continue
+            if one not in own:
+                raise SourceError(f"{one}: tagged with ?v= in {name}, but there is no such file in docs/")
+            reached.add(one)
+            waiting.extend(brings[one])
+        return hashlib.sha256("".join(f"{one}:{own[one]};" for one in sorted(reached)).encode("utf-8")).hexdigest()[:10]
+
+    return {name: tag(name) for name in own}
 
 
 def download_sizes():
@@ -461,11 +491,18 @@ def main():
         print(error)
         return 1
 
-    tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})
+    try:
+        tags = current_tags(wanted)
+        missing = {m.group(1) for text in wanted.values() for m in TAGGED.finditer(text)} - set(tags)
+        if missing:
+            raise SourceError(f"tagged with ?v=, but not in docs/: {', '.join(sorted(missing))}")
+    except SourceError as error:
+        print(error)
+        return 1
     stale = []
     references = 0
     for path, text in wanted.items():
-        stamped, count = TAGGED.subn(lambda m: f"{m.group(1)}?v={tag}", text)
+        stamped, count = TAGGED.subn(lambda m: f"{m.group(1)}?v={tags[m.group(1)]}", text)
         references += count
         if not path.exists() or path.read_text(encoding="utf-8") != stamped:
             stale.append(path.relative_to(ROOT))
@@ -475,20 +512,20 @@ def main():
 
     if check_only:
         if stale:
-            print(f"Out of date (the tag should be {tag}):")
+            print("Out of date:")
             for path in stale:
                 print(f"  {path}")
             print("Run: python3 scripts/build-site.py")
             return 1
         print(
             f"The site is up to date: {len(generated)} demos, {count_texts(tutorials)} tutorials, "
-            f"{len(compared)} comparison{'' if len(compared) == 1 else 's'}, tag {tag} ({references} references)"
+            f"{len(compared)} comparison{'' if len(compared) == 1 else 's'}, {references} references to {len(tags)} files"
         )
         return 0
 
     print(
         f"{len(generated)} demos, {count_texts(tutorials)} tutorials, {len(compared)} comparison{'' if len(compared) == 1 else 's'}, "
-        f"tag {tag}: {references} references, {len(stale)} files written"
+        f"{references} references to {len(tags)} files, {len(stale)} files written"
     )
     return 0
 

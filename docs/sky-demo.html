@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Sky effects", "description": "Turn the real sky into a starry night with the Moon, snow, a storm or a rainbow, or fill it with balloons and lanterns, in the browser: QUAR's sky module on 8th Wall's sky model.", "url": "https://engine.quar.pro/sky-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* Which group: three choices in a row, one chosen, as the face and
        hands demos choose a look. Each is a radio button laid over its own
@@ -294,14 +294,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady } from './assets/quar-room.js?v=ced4ef2c28';
+    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=dfab63fbce';
 
     let prepared = null;
 
@@ -475,7 +476,7 @@
       tell(group === 'weather' ? first : group);
     }
 
-    const ready = prepareSky({ session: { capture: true } }).then((p) => {
+    const ready = prepareSky({ session: { capture: true } }).then(async (p) => {
       prepared = p;
       looks = new SkyLooks(p.THREE, p);
       looks.onChange = showParts;
@@ -488,6 +489,9 @@
       p.session.onSelect(() => looks.bringHere());
       p.sky.onLoading(showLoading);
       p.sky.onError((err) => console.error(err));
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(p, [p.scene], { waits: () => !p.session.running });
       return p;
     });
 

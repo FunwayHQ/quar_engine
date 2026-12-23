@@ -292,6 +292,7 @@ three: yes
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       wallAxes, Growth, waitsFor,
+      deviceStore, keepOnDevice, restSounds, mayJudge, chosenDetail, drawPixels,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import {
@@ -318,16 +319,9 @@ three: yes
     let THREE, session, camera, renderer, scene, hive, reticle, guessMark, coaching, growth;
     const params = new URLSearchParams(location.search);
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9);
-    const asked = params.get('detail');
-    let kept = null;
-    try {
-      kept = window.localStorage.getItem(DETAIL_KEY);
-    } catch {
-      kept = null;
-    }
-    let detail = asked === 'lite' || asked === 'full' ? asked : kept === 'lite' ? 'lite' : 'full';
+    let detail = chosenDetail(DETAIL_KEY);
     let colony = new Colony({ seed, detail });
-    const records = new QueenRecords(window.localStorage);
+    const records = new QueenRecords(deviceStore());
     const sounds = new BeeSounds();
     let hit = null;                       // an upright surface under the ring, before the wall is opened
     let placed = false;
@@ -337,6 +331,7 @@ three: yes
     let news = null;                      // { words, until }
     let paused = false;
     let showing = null;                   // the card: { kind: 'bee', id } or { kind: 'cell' }
+    let fullPixels = 1;
     let judging = null;                   // the frame gaps after opening: { from, last, gaps }
 
     // ---------------------------------------------------------------- placing
@@ -398,7 +393,7 @@ three: yes
       placed = true;
       reticle.visible = false;
       guessMark.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       say('The wall is open. The colony is behind it.');
       showControls();
@@ -648,7 +643,7 @@ three: yes
     function showWords() {
       setText('size', sizeWords());
       setText('best', records.best !== null ? `${secondsWords(records.best)}, found ${records.found} ${records.found === 1 ? 'time' : 'times'}` : 'None yet');
-      setText('detail', detail === 'lite' ? `Lighter: ${colony.bees.length} bees, the cells drawn flat` : `Full: ${colony.bees.length} bees`);
+      setText('detail', detail === 'lite' ? `Lighter: ${colony.bees.length} bees, the cells drawn flat, fewer pixels` : `Full: ${colony.bees.length} bees`);
       $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
     }
 
@@ -680,19 +675,19 @@ three: yes
 
     // ---------------------------------------------------------------- lighter drawing
 
+    /** Lighter, one pixel to each of the page's: the combs fill the hole, and cost by the pixel. */
+    function drawAsFine() {
+      drawPixels(renderer, detail === 'lite', fullPixels);
+    }
+
     function lighten(keep) {
       if (detail === 'lite') return;
       detail = 'lite';
       colony.lighten();
       hive.setDetail('lite');
+      drawAsFine();
       if (showing && showing.kind === 'bee' && !colony.byId(showing.id)) hideCard();
-      if (keep) {
-        try {
-          window.localStorage.setItem(DETAIL_KEY, 'lite');
-        } catch {
-          // Kept for this visit only.
-        }
-      }
+      if (keep) keepOnDevice(DETAIL_KEY, 'lite');
       showWords();
     }
 
@@ -700,14 +695,11 @@ three: yes
     function inFull() {
       if (detail === 'full') return;
       detail = 'full';
-      try {
-        window.localStorage.setItem(DETAIL_KEY, 'full');
-      } catch {
-        // Kept for this visit only.
-      }
+      keepOnDevice(DETAIL_KEY, 'full');
       const search = colony.search;
       colony = new Colony({ seed, detail });
       hive.setDetail('full');
+      drawAsFine();
       hive.makeCombs(colony);
       hideCard();
       if (search && !search.found) colony.startSearch();
@@ -792,6 +784,8 @@ three: yes
       capture: true, stencil: true, far: 60, phoneHeight: PHONE_HEIGHT, room: false,
     }).then((prepared) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
+      fullPixels = renderer.getPixelRatio();
+      drawAsFine();
       renderer.localClippingEnabled = true;
       wireCapture(session, { dock: $('dock') });
 
@@ -806,6 +800,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || session.scaleFrom === 'scene') return;

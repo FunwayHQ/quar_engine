@@ -33,16 +33,17 @@ Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
 its zip as it is (markers taken out of both).
 
-There are five zips (DOWNLOADS), all put together in the reader's browser
+There are seven zips (DOWNLOADS), all put together in the reader's browser
 by docs/assets/quar-starter.js: the starter; faces and hands, whose
 MediaPipe and models (23 MB) the other tutorials do not need; the sky,
 with MediaPipe again, the sky model, and QUAR's session and engine;
 splats, with QUAR's session and engine, World Labs' Spark and the
-tutorial's splat; and the React tutorial's project. A tutorial says which
-holds its page (`download:`, the starter unless given), and
-`<!-- starter -->` or `<!-- starter: <name> -->` offers one. The first
-four are laid out alike: a file two hold is at the same path, the same
-bytes, so any can be unpacked over another.
+tutorial's splat; the React tutorial's project and the game's; and QUAR's
+skill for AI assistants. A tutorial says which holds its page
+(`download:`, the starter unless given), and `<!-- starter -->` or
+`<!-- starter: <name> -->` offers one. The first four are laid out alike:
+a file two hold is at the same path, the same bytes, so any can be
+unpacked over another.
 
 A project (site/tutorials/projects/<name>/, `project: <name>` in its
 tutorial) is a folder a reader builds: the React tutorial's is a Vite
@@ -873,7 +874,7 @@ def download_files(root, source, tutorials, pages, projects):
                 files.append({"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text})
         if name == "starter":
             # The starter's tests, which `npm install` and `npx playwright test` run.
-            files += [{"path": page.name, "text": page.text} for page in pages.values() if not page.served]
+            files += [{"path": page.name, "text": page.text} for page in pages.values() if not page.served and not page.project]
         readme = source / "starter" / download.get("readme_from", download["readme"])
         files.append({"path": download["readme"], "text": readme.read_text(encoding="utf-8")})
         licence = "quar-engine/LICENSE" if name in REACT else "quar/LICENSE.txt"

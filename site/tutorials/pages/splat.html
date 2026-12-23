@@ -262,16 +262,23 @@
     let splat = null; // the splat shown, a SplatMesh
     let box = null; // its box in the holder: where fingers take it
     let status = 'Loading the splat.';
+    let asked = 0; // counts what has been asked for: the latest is shown
 
     // A splat from an address ({ url }), or from a file's bytes
     // ({ fileBytes, fileName }: the name says which kind it is).
     async function load(options) {
+      const mine = (asked += 1);
       const mesh = new SplatMesh(options);
       try {
         await mesh.initialized; // read, and ready to draw
       } catch (err) {
         mesh.dispose();
+        if (mine !== asked) return; // no longer wanted
         say(`The splat could not be read: ${err.message}`);
+        return;
+      }
+      if (mine !== asked) {
+        mesh.dispose(); // another was chosen while this one came
         return;
       }
       // A new splat is placed afresh, at its real size.

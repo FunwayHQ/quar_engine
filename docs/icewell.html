@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Icewell", "description": "Icewell, ice fishing in AR in the phone's browser: a hole in the ice on your floor, a lake under it, and twelve kinds of fish to catch with a swipe, a strike and a reel you wind with a finger.", "url": "https://engine.quar.pro/icewell.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -524,20 +524,21 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds,
+      deviceStore, keepOnDevice, chosenDetail,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
+    import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import {
       Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
       REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
-    } from './assets/quar-icewell.js?v=7d02315182';
+    } from './assets/quar-icewell.js?v=c1cbb0b21d';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;
@@ -571,21 +572,10 @@
     const askedSeed = Number.isFinite(Number(params.get('seed'))) && params.get('seed') !== null ? Number(params.get('seed')) : null;
 
     function chooseDetail() {
-      try {
-        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
-        if (askedDetail) return askedDetail;
-        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-      } catch {
-        return askedDetail || 'full';
-      }
+      return chosenDetail(DETAIL_KEY);
     }
 
-    let storage = null;
-    try {
-      storage = window.localStorage;
-    } catch {
-      // No store: the log lasts this visit.
-    }
+    const storage = deviceStore();
 
     let THREE, session, camera, renderer, scene, icewell, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth, light;
@@ -860,7 +850,6 @@
       }
     }
 
-    /** What to do next, once the hole is cut. */
     /** The words for what is done with the hands here: a headset's controllers, a mouse in the made-up room, or fingers. */
     const HANDS = {
       touch: {
@@ -896,6 +885,7 @@
       return session.backend === 'preview' ? HANDS.mouse : HANDS.touch;
     }
 
+    /** What to do next, once the hole is cut. */
     function gameHint(state) {
       if (news && performance.now() < news.until) return news.words;
       switch (state.phase) {
@@ -904,7 +894,7 @@
         case 'waiting':
           if (!state.visitor) return hands().hop;
           if (state.visitor.state === 'biting') return hands().strike;
-          if (state.visitor.state === 'nibbling') return 'Nibbling. Wait for the float to go right under.';
+          if (state.visitor.state === 'nibbling' || state.visitor.state === 'waitingToBite') return 'Nibbling. Wait for the float to go right under.';
           return 'A fish is looking. Keep still.';
         case 'raising': return '';
         case 'fighting': {
@@ -1085,11 +1075,7 @@
       detail = 'lite';
       lighter = 'slow';
       icewell.setDetail('lite');
-      try {
-        localStorage.setItem(DETAIL_KEY, 'lite');
-      } catch {
-        // Not kept.
-      }
+      keepOnDevice(DETAIL_KEY, 'lite');
       showWords();
     }
 
@@ -1215,6 +1201,7 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(icewell.root) || session.scaleFrom === 'scene') return;
@@ -1361,9 +1348,6 @@
       setText('forget-btn', 'Forgotten');
       showLog();
       showWords();
-    });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) sounds.setWind(false);
     });
 
     // The reel, wound round with a finger: either way round counts.

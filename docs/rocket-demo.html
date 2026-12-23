@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy rocket", "description": "A toy rocket in AR, in the phone's browser: stand it on the floor or a table, launch it, follow it up, and watch it come down under a parachute.", "url": "https://engine.quar.pro/rocket-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -101,15 +101,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing, GuessedFloor, inTheMadeUpRoom,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady } from './assets/quar-room.js?v=ced4ef2c28';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=c033031de4';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
@@ -319,7 +320,7 @@
       }
     }
 
-    const ready = prepareSession({ capture: true }).then((prepared) => {
+    const ready = prepareSession({ capture: true }).then(async (prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       // The rocket throws a shadow on the pad and on the floor around it,
@@ -372,6 +373,9 @@
         if (!placed) putDown();
         else if (flight.onPad) flight.launch();
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [parts.site, reticle], { waits: () => !placed });
       return prepared;
     });
 

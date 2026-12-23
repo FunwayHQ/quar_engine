@@ -12,6 +12,7 @@
 import {
   ARSession,
   ARSessionError,
+  CameraBackdrop,
   FrameRate,
   PointerRay,
   RoomOccluder,
@@ -24,10 +25,13 @@ import {
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   slowDownAdvice,
+  startCamera,
+  stopCamera,
   threadFromAddress,
   vrInsteadOfAR,
   vrSupported,
-} from './quar-sdk.js?v=7d02315182';
+  watchCamera,
+} from './quar-sdk.js?v=a87f08df81';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -65,16 +69,23 @@ export {
   trackFrame,
   TurnMeter,
   wallAxes,
+  watchCamera,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=7d02315182';
+} from './quar-sdk.js?v=a87f08df81';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=7d02315182', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=7d02315182', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=65bb1aa522', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f3e7e6892d', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=7d02315182', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=65f4157ca7', import.meta.url);
+
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
+export {
+  chosenDetail, deviceStore, drawPixels, keepOnDevice, mayJudge, pictureTexture, readKept, restSounds,
+} from './quar-shared.js?v=bdd4c19e25';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -205,7 +216,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=7d02315182';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=a87f08df81';
 
 // ------------------------------------------------------ a target's size
 
@@ -365,8 +376,134 @@ export function wireReadout() {
 }
 
 /**
+ * Keys that drive something for as long as they are held. `keys` names them by
+ * their codes (`{ ArrowUp: 'go', KeyW: 'go', Enter: 'use' }`); `once` holds what
+ * a name does at a press instead (`{ use: () => {} }`); `active()` says whether
+ * the keyboard drives now; `changed(on)` is told whenever a key is pressed or
+ * let go, `on('go')` being 1 or 0; `begun()` at each press.
+ *
+ * Taken before the made-up room walks with them. The browser's own shortcuts
+ * are left to it; so are fields being typed into, Space and Enter on a button,
+ * and the arrows on a stick that has the focus. A key let go is always heard,
+ * whatever has happened since it was pressed: one that was not once drove a
+ * kart off by itself as the track was put down again. `letGo()` lets go of all.
+ */
+export function heldKeys({ keys, once = {}, active, changed, begun = () => {} }) {
+  const held = new Set();
+  const on = (name) => ([...held].some((code) => keys[code] === name) ? 1 : 0);
+  const letGo = () => {
+    held.clear();
+    changed(on);
+  };
+  window.addEventListener('keydown', (event) => {
+    const name = keys[event.code];
+    if (!name || event.ctrlKey || event.metaKey || event.altKey || !active()) return;
+    const { target } = event;
+    if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')) return;
+    if (/^(Space|Enter|NumpadEnter)$/.test(event.code) && target?.closest?.('button, a, [role="switch"]')) return;
+    if (/^Arrow/.test(event.code) && target?.closest?.('.stick')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    begun();
+    if (once[name]) {
+      if (!event.repeat) once[name]();
+      return;
+    }
+    held.add(event.code);
+    changed(on);
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (!held.delete(event.code)) return;
+    event.preventDefault();
+    changed(on);
+  }, true);
+  window.addEventListener('blur', letGo);
+  return { letGo };
+}
+
+/** What to undo if the demo does not start, or its camera goes: the last first, once. */
+const undoing = [];
+
+/** Have `undo` called if the start fails half way, or the camera goes while the demo runs. */
+export function undoLater(undo) {
+  undoing.push(undo);
+}
+
+function undoAll() {
+  while (undoing.length > 0) {
+    try {
+      undoing.pop()();
+    } catch (err) {
+      console.warn(err);
+    }
+  }
+}
+
+/** Stop the demo and say why on its start screen, whose button then loads the page afresh. */
+export function stopDemo(err) {
+  undoAll();
+  for (const id of ['readout', 'actions', 'hint', 'details']) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
+  delete $('stage').dataset.state;
+  $('start').hidden = false;
+  const errorBox = $('start-error');
+  if (errorBox) {
+    errorBox.textContent = forPeople(err) ? err.message : `The demo stopped (${(err && err.message) || err}).`;
+    errorBox.hidden = false;
+  }
+  const button = $('start-btn');
+  button.disabled = false;
+  button.textContent = 'Start again';
+  button.dataset.over = 'true';
+}
+
+/**
+ * The camera, for a demo that drives the engine itself (one on the AR
+ * session has the session's): its video stood in the stage, and watched, so
+ * that a camera another app or a call takes away brings the start screen
+ * back, with the reason, instead of a picture that stands still. Let go of,
+ * video and all, if the rest of the start fails. `close` lets it go.
+ */
+export async function openCamera(options) {
+  const { video, stream } = await startCamera(options);
+  $('stage').prepend(video);
+  const unwatch = watchCamera(video, stream, stopDemo);
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    unwatch();
+    stopCamera(stream);
+    video.remove();
+  };
+  undoLater(close);
+  return { video, stream, close };
+}
+
+/**
+ * On an iPhone the video alone reaches the screen about a frame before what
+ * is drawn for it: the frame the tracker is given is drawn in step with the
+ * scene instead, on a canvas over the video. Null where that cannot be had,
+ * or where the address says `?backdrop=video`: the video then shows.
+ */
+export function drawInStep(video) {
+  if (backdropFromAddress() === 'video') return null;
+  const backdrop = new CameraBackdrop();
+  if (!backdrop.works) {
+    backdrop.dispose();
+    return null;
+  }
+  video.after(backdrop.canvas);
+  undoLater(() => backdrop.canvas.remove());
+  return backdrop;
+}
+
+/**
  * Standard start button behaviour: disable it, run `start`, and if that
- * fails put the reason on the start screen instead of an alert box.
+ * fails put the reason on the start screen instead of an alert box, with
+ * what it had begun undone (`undoLater`), so that a second try begins afresh.
  */
 export function wireStart(start) {
   const button = $('start-btn');
@@ -375,6 +512,10 @@ export function wireStart(start) {
   wireReadout();
 
   button.addEventListener('click', async () => {
+    if (button.dataset.over) {
+      location.reload();
+      return;
+    }
     button.disabled = true;
     button.textContent = 'Starting…';
     if (errorBox) errorBox.hidden = true;
@@ -382,6 +523,7 @@ export function wireStart(start) {
       await start();
     } catch (err) {
       console.error(err);
+      undoAll();
       if (errorBox) {
         errorBox.textContent =
           forPeople(err) ? err.message : `The demo did not start (${(err && err.message) || err}).`;
@@ -498,7 +640,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=7d02315182');
+    face = await import('./quar-face.js?v=4acd87fdc3');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -550,7 +692,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=7d02315182'), import('./quar-face.js?v=7d02315182')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=041c3749f9'), import('./quar-face.js?v=4acd87fdc3')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -607,7 +749,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=7d02315182');
+    module = await import('./quar-sky.js?v=18f0b1d7ff');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -670,7 +812,7 @@ export function standInFromAddress() {
 export async function prepareGeo(prepared, options = {}) {
   let module;
   try {
-    module = await import('./quar-geo.js?v=7d02315182');
+    module = await import('./quar-geo.js?v=f1a06b71e9');
   } catch (err) {
     throw new DemoError('The location module did not load. Check the connection and reload the page.', err);
   }
@@ -987,7 +1129,7 @@ export function heightLine(THREE, down, height, size, words) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(words, 128, 50);
-    const texture = new THREE.CanvasTexture(canvas);
+    const texture = pictureTexture(THREE, canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
     label.scale.set(0.12 * size, 0.045 * size, 1);

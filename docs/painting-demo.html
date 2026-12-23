@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A picture that comes alive", "description": "An animated picture in AR, in the phone's browser: a painted harbour at dusk comes alive behind its frame, deep as a window, and its gulls fly out into the room.", "url": "https://engine.quar.pro/painting-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -102,16 +102,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
-    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
+    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=520a999e63';
 
     // Longest side of the painting as registered: it is found from about a
     // fifth of the camera's picture up to filling it.
@@ -266,7 +266,6 @@
           harbour.root.position.copy(target.position);
           harbour.root.quaternion.copy(target.rotation);
           if (!placed) {
-            light();
             harbour.show();
           }
           placed = true;
@@ -341,14 +340,14 @@
       prepareSession({ near: 0.005, far: 1000, stencil: true, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE, capture: true, room: false }),
       loadEngine(),
       loadPainting(),
-    ]).then(([prepared, loaded, image]) => {
+    ]).then(async ([prepared, loaded, image]) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       engine = loaded;
       painting = image;
       target.position = new THREE.Vector3();
       target.rotation = new THREE.Quaternion();
-      // The gilt frame reflects a soft room, made when the painting is first found.
+      // The gilt frame reflects a soft room.
       light = prepareRenderer(THREE, prepared.renderer, prepared.scene);
 
       harbour = new LivingPicture(THREE, { metresPerWidth: paintingWidth() });
@@ -399,6 +398,9 @@
       window.quarDemo.harbour = harbour;
       // For the tests: the painting drawn afresh, to hold against the one shown.
       window.quarDemo.paintingPixels = paintingPixels;
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [harbour.root], { light, waits: () => !placed });
       return prepared;
     });
 

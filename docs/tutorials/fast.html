@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Fast on a slow phone", "description": "A meadow of thousands of blades of grass on the floor, drawn fast: one draw for many copies, the wind on the graphics chip, fewer pixels, and a lighter drawing where frames take too long.", "url": "https://engine.quar.pro/tutorials/fast.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 16, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=7d02315182">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=7d02315182">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=7d02315182">
+  <link rel="stylesheet" href="../assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=a49ce02835">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=1783c6d549">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -262,9 +262,22 @@ const DETAIL = {
   lighter: { grass: 1000, flowers: 150, pixels: 1 },
 };
 const KEPT = 'meadow-detail';
-<span class="note">// As this phone drew it last time, else in full.</span>
-let detail = localStorage.getItem(KEPT) === 'lighter'
-  ? 'lighter' : 'full';</code></pre></figure>
+<span class="note">// As this phone drew it last time, else in full. (A browser told</span>
+<span class="note">// to keep nothing refuses its storage with an error.)</span>
+let detail = 'full';
+try {
+  if (localStorage.getItem(KEPT) === 'lighter') detail = 'lighter';
+} catch {
+  <span class="note">// Nothing kept: in full.</span>
+}
+
+function keep() {
+  try {
+    localStorage.setItem(KEPT, detail);
+  } catch {
+    <span class="note">// Not kept: judged afresh next time.</span>
+  }
+}</code></pre></figure>
 <p>Lighter draws only the first 1,000 blades and 150 flowers. Since every copy was scattered at random, the first thousand cover the whole meadow as the 3,000 do, only more thinly. <code>count</code> changes how many copies an <code>InstancedMesh</code> draws without making anything again:</p>
 <figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Lighter draws only the first so many copies of each. They were</span>
 <span class="note">// scattered at random, so fewer still cover the whole meadow.</span>
@@ -295,14 +308,14 @@ function judge(time) {
   placedAt = null;
   if (detail === 'full' &amp;&amp; middle(judged) &gt; SLOW_MS) {
     drawAs('lighter');
-    localStorage.setItem(KEPT, 'lighter');
+    keep();
   }
 }</code></pre></figure>
 <p>It never goes back by itself: switching back and forth as the frame time crosses a line would make it flicker. The person can choose, with a button, and their choice is kept as well:</p>
 <figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The person can choose too, and the choice is kept.</span>
 $('detail-btn').addEventListener('click', () =&gt; {
   drawAs(detail === 'full' ? 'lighter' : 'full');
-  localStorage.setItem(KEPT, detail);
+  keep();
   placedAt = null; <span class="note">// their choice stands</span>
 });</code></pre></figure>
 <h2 id="the-engine-off-the-page-s-thread">The engine off the page's thread</h2>
@@ -406,9 +419,22 @@ engineWorker: './quar/quar-engine-worker.js',</code></pre></figure>
       lighter: { grass: 1000, flowers: 150, pixels: 1 },
     };
     const KEPT = 'meadow-detail';
-    <span class="note">// As this phone drew it last time, else in full.</span>
-    let detail = localStorage.getItem(KEPT) === 'lighter'
-      ? 'lighter' : 'full';
+    <span class="note">// As this phone drew it last time, else in full. (A browser told</span>
+    <span class="note">// to keep nothing refuses its storage with an error.)</span>
+    let detail = 'full';
+    try {
+      if (localStorage.getItem(KEPT) === 'lighter') detail = 'lighter';
+    } catch {
+      <span class="note">// Nothing kept: in full.</span>
+    }
+
+    function keep() {
+      try {
+        localStorage.setItem(KEPT, detail);
+      } catch {
+        <span class="note">// Not kept: judged afresh next time.</span>
+      }
+    }
 
     <span class="note">// No smoothed edges: on thousands of thin blades they cost much</span>
     <span class="note">// and show little. And at most 1.5 pixels to each of the page's.</span>
@@ -630,7 +656,7 @@ engineWorker: './quar/quar-engine-worker.js',</code></pre></figure>
       placedAt = null;
       if (detail === 'full' &amp;&amp; middle(judged) &gt; SLOW_MS) {
         drawAs('lighter');
-        localStorage.setItem(KEPT, 'lighter');
+        keep();
       }
     }
 
@@ -711,7 +737,7 @@ engineWorker: './quar/quar-engine-worker.js',</code></pre></figure>
     <span class="note">// The person can choose too, and the choice is kept.</span>
     $('detail-btn').addEventListener('click', () =&gt; {
       drawAs(detail === 'full' ? 'lighter' : 'full');
-      localStorage.setItem(KEPT, detail);
+      keep();
       placedAt = null; <span class="note">// their choice stands</span>
     });
     session.onReset(takeUp);

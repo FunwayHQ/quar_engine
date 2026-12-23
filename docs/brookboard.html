@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Brookboard, a water puzzle on your table", "description": "Brookboard is a water puzzle in AR in the phone's browser: set chutes, splitters and buckets on a board on your table, open the tap and fill the glasses. Ten levels.", "url": "https://engine.quar.pro/brookboard.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .start-board {
       display: block;
@@ -359,19 +359,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail, drawPixels,
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
+    import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import {
       BoardDrawing, BrookSounds, Game, LEVELS, PIECES, SIZE, boardMark, drawBoard, drawPiece, goalWords, missWords, VIEW_DISTANCE,
-    } from './assets/quar-brookboard.js?v=7d02315182';
+    } from './assets/quar-brookboard.js?v=3ca0a1c939';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;
@@ -383,27 +384,12 @@
     const STARS_KEY = 'quar-brookboard-stars';
 
     const params = new URLSearchParams(location.search);
-    const asked = params.get('detail');
-    const read = (key) => {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    };
-    const keep = (key, value) => {
-      try {
-        window.localStorage.setItem(key, value);
-      } catch {
-        // Kept for this visit only.
-      }
-    };
-    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+    let detail = chosenDetail(DETAIL_KEY);
     /** The best stars of each level, as kept on this device. */
     const stars = (() => {
       let kept = [];
       try {
-        kept = JSON.parse(read(STARS_KEY) || '[]');
+        kept = JSON.parse(readKept(STARS_KEY) || '[]');
       } catch {
         // Begun afresh.
       }
@@ -511,7 +497,7 @@
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       say(`The board stands on the table. Level ${number + 1}, ${game.level.name}. ${goalWords(game.level)}`);
       showControls();
@@ -647,7 +633,7 @@
       const best = done.stars > stars[number];
       if (best) {
         stars[number] = done.stars;
-        keep(STARS_KEY, JSON.stringify(stars));
+        keepOnDevice(STARS_KEY, JSON.stringify(stars));
       }
       const last = number === LEVELS.length - 1;
       setText('card-title', last && stars.every(Boolean) ? 'The whole board done' : `${game.level.name}: done`);
@@ -752,10 +738,10 @@
         if (!from || event.pointerId !== from.id) return;
         const { off } = from;
         from = null;
-        if (!off || event.type !== 'pointerup') return;
+        if (!off) return;
         const cell = cursor;
         cursor = null;
-        if (cell && !game.pieceAt(cell.c, cell.r)) setPiece(cell.c, cell.r);
+        if (event.type === 'pointerup' && cell && !game.pieceAt(cell.c, cell.r)) setPiece(cell.c, cell.r);
       };
       button.addEventListener('pointerup', lift);
       button.addEventListener('pointercancel', lift);
@@ -822,8 +808,7 @@
     // ---------------------------------------------------------------- each frame
 
     function showPixels() {
-      if (renderer.xr.isPresenting) return;
-      renderer.setPixelRatio(detail === 'lite' ? 1 : fullPixels);
+      drawPixels(renderer, detail === 'lite', fullPixels);
     }
 
     function setDetail(next, kept) {
@@ -831,7 +816,7 @@
       detail = next;
       view.setDetail(detail);
       showPixels();
-      if (kept) keep(DETAIL_KEY, detail);
+      if (kept) keepOnDevice(DETAIL_KEY, detail);
       showWords();
     }
 
@@ -988,6 +973,7 @@
       scene.add(reticle);
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(view.root) || session.scaleFrom === 'scene') return;

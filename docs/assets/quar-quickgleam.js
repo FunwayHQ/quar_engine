@@ -4,9 +4,9 @@
  * and the music (or the microphone) it dances to. The rules are in
  * quar-quickgleam-metal.js. The page hands over Three.js.
  */
-import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=7d02315182';
+import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=bb8a58af4c';
 
-export * from './quar-quickgleam-metal.js?v=7d02315182';
+export * from './quar-quickgleam-metal.js?v=bb8a58af4c';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -30,7 +30,7 @@ const METAL_FRAGMENT = /* glsl */ `
   uniform vec4 uCore; uniform vec2 uTurn; uniform int uShape; uniform int uWas; uniform float uMorph;
   uniform vec4 uPieces[${MOST}]; uniform float uStretch[${MOST}]; uniform int uCount;
   uniform vec4 uFrom; uniform vec4 uTo; uniform vec4 uRipples[${MOST_RIPPLES}]; uniform float uHard[${MOST_RIPPLES}];
-  uniform vec4 uMagnet; uniform vec3 uSound; uniform float uTime; uniform vec3 uTint; uniform float uFilm; uniform sampler2D uRoom; uniform float uPixel;
+  uniform vec4 uMagnet; uniform vec3 uSound; uniform float uTime; uniform vec3 uTint; uniform float uFilm; uniform sampler2D uRoom; uniform float uPixel; uniform float uSteps;
   const vec3 LEAST = vec3(${f(-ROOM.half)}, 0.0, ${f(-ROOM.half)}); const vec3 MOST = vec3(${f(ROOM.half)}, ${f(ROOM.top)}, ${f(ROOM.half)});
   float join(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
   float arm(vec3 q) { float t = clamp(abs(q.x) / 0.115, 0.0, 1.0); return length(vec3(q.x - sign(q.x) * t * 0.115, q.yz)) - (0.043 * (1.0 - t) + 0.006); }
@@ -101,12 +101,13 @@ const METAL_FRAGMENT = /* glsl */ `
     float t = max(max(lo.x, max(lo.y, lo.z)), 0.0), end = min(hi.x, min(hi.y, hi.z));
     float closest = 1.0, at = t; bool met = false;
     for (int i = 0; i < 72; i++) {
+      if (float(i) >= uSteps) break;
       vec3 p = vEye + way * t;
       float d = metal(p);
       float edge = d / t;
       if (edge < closest) { closest = edge; at = t; }
       if (d < 0.00035) { met = true; break; }
-      t += d < 0.014 ? max(d * 0.55, 0.0003) : d * 0.75;
+      t += d < 0.014 ? max(d * 0.55, uSteps < 60.0 ? 0.0006 : 0.0003) : d * 0.75;
       if (t > end) break;
     }
     // A pixel the edge runs through is partly metal.
@@ -210,7 +211,7 @@ export class MetalDrawing {
       uCore: { value: new THREE.Vector4(...HOME, 1) }, uTurn: { value: new THREE.Vector2(1, 0) }, uShape: { value: 0 }, uWas: { value: 0 }, uMorph: { value: 1 },
       uPieces: { value: vectors(MOST) }, uStretch: { value: new Array(MOST).fill(1) }, uCount: { value: 0 },
       uFrom: { value: new THREE.Vector4() }, uTo: { value: new THREE.Vector4() }, uRipples: { value: vectors(MOST_RIPPLES) }, uHard: { value: new Array(MOST_RIPPLES).fill(0) },
-      uMagnet: { value: new THREE.Vector4(0, 0, 1, 0) }, uSound: { value: new THREE.Vector3() }, uTime: { value: 0 }, uTint: { value: new THREE.Vector3() }, uFilm: { value: 0 },
+      uMagnet: { value: new THREE.Vector4(0, 0, 1, 0) }, uSound: { value: new THREE.Vector3() }, uTime: { value: 0 }, uSteps: { value: 72 }, uTint: { value: new THREE.Vector3() }, uFilm: { value: 0 },
       uRoom: { value: this.room }, uPixel: { value: 0.002 },
     };
     const size = [ROOM.half * 2, ROOM.top, ROOM.half * 2];
@@ -221,6 +222,11 @@ export class MetalDrawing {
     this.mesh.name = 'metal';
     this.mesh.renderOrder = 4;
     this.root.add(this.mesh);
+  }
+
+  /** Lighter: fewer, longer steps to the metal for each pixel (no more programs). */
+  setDetail(detail) {
+    this.uniforms.uSteps.value = detail === 'lite' ? 44 : 72;
   }
 
   setMetal(id, atOnce = false) {

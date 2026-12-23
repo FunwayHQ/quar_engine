@@ -13,8 +13,9 @@
  * expression.
  */
 
-import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=7d02315182';
-import { LoadingDots } from './quar-demo.js?v=7d02315182';
+import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=4acd87fdc3';
+import { LoadingDots } from './quar-demo.js?v=1c8b40e114';
+import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['glasses', 'mask', 'makeup'];
@@ -295,7 +296,7 @@ function featherPicture() {
 }
 
 function feathers(THREE) {
-  const map = new THREE.CanvasTexture(featherPicture());
+  const map = pictureTexture(THREE, featherPicture());
   map.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshStandardMaterial({ map, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.65 });
   const group = new THREE.Group();
@@ -450,7 +451,7 @@ export class FaceLooks {
     session.attach(this.hatOn);
 
     // The mask, a few millimetres off the skin, and the feathers at the left temple.
-    const maskMap = new THREE.CanvasTexture(maskPicture(1024));
+    const maskMap = pictureTexture(THREE, maskPicture(1024));
     maskMap.colorSpace = THREE.SRGBColorSpace;
     maskMap.anisotropy = 4;
     this.mask = new FaceMesh(THREE, {
@@ -463,7 +464,7 @@ export class FaceLooks {
     session.attach(this.plume, { point: 251 });
 
     // Make-up, multiplied into the picture of the face.
-    this.makeupMap = new THREE.CanvasTexture(makeupPicture(1024, PALETTES[0]));
+    this.makeupMap = pictureTexture(THREE, makeupPicture(1024, PALETTES[0]));
     this.makeupMap.colorSpace = THREE.SRGBColorSpace;
     this.makeup = new FaceMesh(THREE, {
       material: new THREE.MeshBasicMaterial({
@@ -487,8 +488,7 @@ export class FaceLooks {
   nextPalette() {
     this.palette = (this.palette + 1) % PALETTES.length;
     const palette = PALETTES[this.palette];
-    this.makeupMap.image = makeupPicture(1024, palette);
-    this.makeupMap.needsUpdate = true;
+    repainted(this.makeupMap, makeupPicture(1024, palette));
     return palette.name;
   }
 

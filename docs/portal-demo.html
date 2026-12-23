@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Door to the sea", "description": "A portal in AR, in the phone's browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.", "url": "https://engine.quar.pro/portal-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -140,16 +140,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
-    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=7d02315182';
+      keepOnDevice, chosenDetail,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=ced4ef2c28';
+    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=0a51a79fb5';
 
     /**
      * On the engine, where no level ground has been found under the
@@ -188,19 +189,14 @@
 
     /** How much of the sea to draw: as the address asks, else as this device was found to manage. */
     function chooseDetail() {
-      try {
-        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
-        if (askedDetail) return askedDetail;
-        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-      } catch {
-        return askedDetail || 'full';
-      }
+      return chosenDetail(DETAIL_KEY);
     }
 
     let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses;            // a door put down on the floor taken to be there, until the floor under it is found
     let growth;             // the door growing into its real size after the world changed size
     let light;              // lights the door with its soft room, the first time it is placed
+    let shadows;          // draws its shadows again only when something has moved
     let hit = null;         // where the outline is: { position, distance }
     let assumed = false;    // on a floor taken to be there, not found
     let placed = false;     // the door is in the room
@@ -296,7 +292,6 @@
       portal.root.position.copy(hit.position);
       portal.root.quaternion.copy(facing(hit.position));
       portal.root.scale.setScalar(sizeFor(hit.distance));
-      light();
       portal.reset();
       portal.root.visible = true;
       sizedBy = session.scaleFrom;
@@ -413,11 +408,7 @@
       detail = 'lite';
       lighter = 'slow';
       portal.setDetail('lite');
-      try {
-        localStorage.setItem(DETAIL_KEY, 'lite');
-      } catch {
-        // Not kept: the next visit finds out again.
-      }
+      keepOnDevice(DETAIL_KEY, 'lite');
       showWords();
     }
 
@@ -457,6 +448,7 @@
       if (placed) {
         const inside = portal.inside;
         portal.update(delta, camera, renderer);
+        shadows();
         if (portal.inside !== inside) showWords();
         watchDrawing(delta);
       }
@@ -473,13 +465,12 @@
     // A stencil buffer for the canvas: the sea is drawn only where the
     // doorway has been drawn into it. A far plane far enough for the sea's
     // distance at any size the door is drawn at.
-    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT, room: false }).then(async (prepared) => {
       ({ THREE, session, camera, renderer } = prepared);
       const { scene } = prepared;
       wireCapture(session, { dock: $('dock') });
       // The door throws soft shadows on itself and on the floor, and its
-      // lacquer and brass reflect a soft room of the demo's own, made when it
-      // is first placed. (This also lets materials be cut off by a plane,
+      // lacquer and brass reflect a soft room of the demo's own. (This also lets materials be cut off by a plane,
       // which the sea is, at the door.)
       light = prepareRenderer(THREE, renderer, scene);
       raycaster = new THREE.Raycaster();
@@ -489,6 +480,7 @@
       portal = new Portal(THREE, { detail });
       portal.root.visible = false;
       scene.add(portal.root);
+      shadows = stillShadows(renderer, portal.root);
       guesses = new GuessedFloor(THREE, session, camera);
       growth = new Growth(session);
 
@@ -548,6 +540,9 @@
           };
         },
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [portal.root, reticle], { light, waits: () => !placed });
       return prepared;
     });
 

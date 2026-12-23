@@ -15,8 +15,8 @@ so a tracking problem can be studied, and a fix checked, without the phone.
   objects on it, a bookshelf, a patterned floor. A blank wall gives the
   tracker nothing to hold on to (unless a blank wall is the problem you want
   to show).
-- A recording lasts 8 seconds unless you set it longer (up to 30) under
-  **More**, and makes a file of about 5 MB for each second.
+- A recording lasts 8 seconds unless you set it longer (up to 30) with
+  **Length**, above the Record button, and makes a file of about 5 MB for each second.
 - The file contains the camera pictures. Look at what is in view before you
   record, and before you send the file to anyone.
 
@@ -75,7 +75,7 @@ one more:
   (100%, not "fit to page"), and check that the line at its foot is 10 cm
   long; if it is not, measure the code (from the outer edge of one black
   corner square to the outer edge of the other) and note that. Lay it flat
-  or fix it to a wall, set the length to 20 seconds under **More**, and
+  or fix it to a wall, set **Length** to 20 seconds, and
   come near enough for the hint to say the code is about 100 pixels across
   (40 to 60 cm away). Then record while swaying the phone side to side, a
   hand's width or two, for about ten seconds, and step back and forth for

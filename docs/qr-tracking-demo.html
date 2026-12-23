@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "QR anchor", "description": "AR anchored to a QR code, in the phone's browser: a small tower stands on the code, tilted as the code is, and stays where it was when the code is gone.", "url": "https://engine.quar.pro/qr-tracking-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -97,14 +97,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady } from './assets/quar-room.js?v=ced4ef2c28';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -311,7 +312,7 @@
       prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: 960, capture: true }),
       // The code reader is the engine's, on either back end.
       loadEngine(),
-    ]).then(([prepared, loaded]) => {
+    ]).then(async ([prepared, loaded]) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       engine = loaded;
@@ -344,6 +345,9 @@
         target.position.multiplyScalar(factor);
         if (placed && !session.holds(tower)) tower.position.multiplyScalar(factor);
       });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, [tower], { waits: () => !placed });
       return prepared;
     });
 

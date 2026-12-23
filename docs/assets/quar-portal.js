@@ -25,6 +25,8 @@
  * frame's depth) is the portal, and the sea lies beyond it, at -Z.
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 /** The doorway, in metres: the clear opening and the step it stands on. */
 export const DOOR = Object.freeze({ width: 0.9, height: 2.05, step: 0.025 });
 
@@ -477,7 +479,7 @@ function stoneTexture(THREE) {
     g.fillStyle = `rgba(120, 104, 84, ${0.12 + random() * 0.2})`;
     g.fillRect(random() * size, random() * size, 1 + random() * 2.5, 1 + random() * 1.2);
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -527,7 +529,7 @@ function fanTexture(THREE) {
     g.lineTo(x + (random() - 0.5) * 7, y + (random() - 0.5) * 7);
     g.stroke();
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.NoColorSpace;
   return texture;
 }

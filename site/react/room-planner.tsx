@@ -68,13 +68,16 @@ function seeded(seed: number): () => number {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
+/** What is painted on a canvas: it outlives the graphics, which a browser may take away and give back with every canvas blank. */
+const pixelsOf = (canvas: HTMLCanvasElement): ImageData => (canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, canvas.width, canvas.height);
+
 /** A picture drawn on a canvas, as a texture that repeats. */
-function picture(width: number, height: number, draw: (pen: CanvasRenderingContext2D) => void, colour = true): THREE.CanvasTexture {
+function picture(width: number, height: number, draw: (pen: CanvasRenderingContext2D) => void, colour = true): THREE.CanvasTexture<ImageData> {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   draw(canvas.getContext('2d') as CanvasRenderingContext2D);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(pixelsOf(canvas));
   if (colour) texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
@@ -82,7 +85,7 @@ function picture(width: number, height: number, draw: (pen: CanvasRenderingConte
 }
 
 /** Linen: a pale weave, thread by thread. */
-function linen(): THREE.CanvasTexture {
+function linen(): THREE.CanvasTexture<ImageData> {
   const next = seeded(5);
   return picture(256, 256, (pen) => {
     pen.fillStyle = '#efe6d6';
@@ -102,7 +105,7 @@ function linen(): THREE.CanvasTexture {
 }
 
 /** White marble with grey veins, for the lamp's foot. */
-function marble(): THREE.CanvasTexture {
+function marble(): THREE.CanvasTexture<ImageData> {
   const next = seeded(23);
   return picture(512, 512, (pen) => {
     pen.fillStyle = '#ece9e4';
@@ -175,7 +178,7 @@ export function makeLamp(): THREE.Group {
 }
 
 /** The rug's face: a flat-woven wool rug, a cream field under a lattice of diamonds, a border of saw teeth. */
-function rugFace(): THREE.CanvasTexture {
+function rugFace(): THREE.CanvasTexture<ImageData> {
   const next = seeded(41);
   const W = 1024;
   const H = 716;
@@ -335,8 +338,10 @@ export class Furniture {
 
   /** A piece of `kind` to put in the scene: its origin at the middle of its foot, its front towards +Z. */
   make(kind: KindName): THREE.Object3D {
-    if (kind === 'lamp') return shadows(makeLamp());
-    if (kind === 'rug') return shadows(makeRug(), false);
+    // The lamp and the rug are drawn here, once: every one put down shares
+    // its shapes and pictures with the first, as the models' copies do.
+    if (kind === 'lamp' && !this.stood.has(kind)) this.stood.set(kind, shadows(makeLamp()));
+    if (kind === 'rug' && !this.stood.has(kind)) this.stood.set(kind, shadows(makeRug(), false));
     const model = this.stood.get(kind);
     if (!model) throw new Error(`The ${KINDS[kind].name.toLowerCase()} has not been loaded.`);
     return model.clone(true);
@@ -608,7 +613,7 @@ const SHADE_TEXTURE = (() => {
     shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
     pen.fillStyle = shade;
     pen.fillRect(0, 0, 128, 128);
-    made = new THREE.CanvasTexture(canvas);
+    made = new THREE.CanvasTexture(pixelsOf(canvas));
     made.colorSpace = THREE.SRGBColorSpace;
     return made;
   };
@@ -821,6 +826,54 @@ function Plan({ plan, chosen, choose, overlapping, sized }: {
 
 // ------------------------------------------------------------ the page's panel
 
+/** The plan while it is open: where every piece stands now, and the phone, four times a second. */
+function LivePlan({ store, room, ...rest }: { store: ARStore; room: Room; chosen: number | null; choose: (id: number) => void; overlapping: Set<number>; sized: boolean }) {
+  const [plan, setPlan] = useState<PlanState>(() => planOf(store, room));
+  const last = useRef(0);
+  useARFrame(() => {
+    const now = performance.now();
+    if (now - last.current < 250) return;
+    last.current = now;
+    setPlan(planOf(store, room));
+  }, store);
+  return <Plan plan={plan} {...rest} />;
+}
+
+function planOf(store: ARStore, room: Room): PlanState {
+  const prints = room.footprints();
+  const parts = store.parts;
+  let eye: [number, number] | null = null;
+  let looking: [number, number] | null = null;
+  if (parts) {
+    parts.camera.updateMatrixWorld();
+    const p = new THREE.Vector3().setFromMatrixPosition(parts.camera.matrixWorld);
+    const f = new THREE.Vector3(0, 0, -1).transformDirection(parts.camera.matrixWorld);
+    eye = [p.x, p.z];
+    looking = Math.hypot(f.x, f.z) > 1e-3 ? [f.x, f.z] : null;
+  }
+  return {
+    prints: room.getState().filter((p) => prints.has(p.id)).map((p) => ({ id: p.id, kind: p.kind, corners: prints.get(p.id)! })),
+    eye,
+    looking,
+  };
+}
+
+/** How the piece chosen stands against its nearest, a few times a second. */
+function Clearance({ room, piece }: { room: Room; piece: Piece }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 300);
+    return () => clearInterval(timer);
+  }, []);
+  const near = nearest(room, piece.id);
+  if (!near) return null;
+  return (
+    <span className={`clear${near.distance === 0 ? ' overlapping' : ''}`} id="clearance">
+      {near.distance === 0 ? `Overlaps ${near.piece.kind === piece.kind ? 'another' : KINDS[near.piece.kind].the}` : `${lengthWords(near.distance)} from ${KINDS[near.piece.kind].the}`}
+    </span>
+  );
+}
+
 interface PanelProps {
   store: ARStore;
   room: Room;
@@ -831,23 +884,15 @@ interface PanelProps {
   choose: (id: number | null) => void;
   gestures: Gestures | null;
   yaw: RefObject<number>;
-  plan: PlanState;
   overlapping: Set<number>;
 }
 
-function Panel({ store, room, pieces, kind, setKind, chosen, choose, gestures, yaw, plan, overlapping }: PanelProps) {
+function Panel({ store, room, pieces, kind, setKind, chosen, choose, gestures, yaw, overlapping }: PanelProps) {
   const { running, aiming, session } = useAR(store);
   const [planOpen, setPlanOpen] = useState(false);
   const [said, setSaid] = useState('');
-  const [, tick] = useState(0);
-  useEffect(() => {
-    // How the chosen piece stands against the others, a few times a second.
-    const timer = setInterval(() => tick((n) => n + 1), 300);
-    return () => clearInterval(timer);
-  }, []);
   const sized = Boolean(session && session.scaleFrom !== 'scene');
   const chosenPiece = pieces.find((piece) => piece.id === chosen) ?? null;
-  const near = chosenPiece ? nearest(room, chosenPiece.id) : null;
 
   const place = () => {
     const hit = store.aim;
@@ -882,11 +927,7 @@ function Panel({ store, room, pieces, kind, setKind, chosen, choose, gestures, y
           <p className="chosen-words">
             <b>{KINDS[chosenPiece.kind].name}</b>{' '}
             <span className="dims">{lengthWords(KINDS[chosenPiece.kind].width)} by {lengthWords(KINDS[chosenPiece.kind].depth)}</span>
-            {near && (
-              <span className={`clear${near.distance === 0 ? ' overlapping' : ''}`} id="clearance">
-                {near.distance === 0 ? `Overlaps ${near.piece.kind === chosenPiece.kind ? 'another' : KINDS[near.piece.kind].the}` : `${lengthWords(near.distance)} from ${KINDS[near.piece.kind].the}`}
-              </span>
-            )}
+            <Clearance room={room} piece={chosenPiece} />
           </p>
           <div className="chosen-buttons" role="group" aria-label="Move and turn it">
             {tool('turn-left', 'Turn left', () => gestures?.turnBy(15), 'M7.05 8.05A7 7 0 1 0 12 6M15 3l-3 3 3 3')}
@@ -903,7 +944,7 @@ function Panel({ store, room, pieces, kind, setKind, chosen, choose, gestures, y
       )}
       {planOpen ? (
         <section className="plan" id="plan" aria-label="Plan from above" data-xr-ui>
-          <Plan plan={plan} chosen={chosen} choose={(id) => choose(id)} overlapping={overlapping} sized={sized} />
+          <LivePlan store={store} room={room} chosen={chosen} choose={(id) => choose(id)} overlapping={overlapping} sized={sized} />
           <p className="plan-key">{pieces.length === 0 ? 'Nothing put down yet.' : sized ? 'From above. The dot is the phone; a square is a metre.' : 'From above, sizes not yet known.'}</p>
         </section>
       ) : (
@@ -1060,7 +1101,7 @@ function Scene({ room, furniture, pieces, kind, chosen, gestures, overlapping, y
       <Pointer />
       <RoomOccluder />
       <HeadsetPanel from={PANEL_FROM} />
-      <Outline kind={chosen ? pieces.find((p) => p.id === chosen)?.kind ?? kind : kind} store={store} onYaw={(y) => (yaw.current = y)} />
+      <Outline kind={kind} store={store} onYaw={(y) => (yaw.current = y)} />
       {pieces.map((piece) => (
         <PlacedPiece key={piece.id} piece={piece} room={room} furniture={furniture} gestures={gestures} chosen={chosen === piece.id} overlapping={overlapping.has(piece.id)} />
       ))}
@@ -1093,7 +1134,6 @@ function App({ store, room, furniture, panel, shared }: { store: ARStore; room: 
     };
   }, [shared]);
   const [gestures, setGestures] = useState<Gestures | null>(null);
-  const [plan, setPlan] = useState<PlanState>({ prints: [], eye: null, looking: null });
   const [overlapping, setOverlapping] = useState<Set<number>>(() => new Set());
   const yaw = useRef(shared.yaw);
   useARFrame(() => {
@@ -1163,26 +1203,16 @@ function App({ store, room, furniture, panel, shared }: { store: ARStore; room: 
     return () => offs.forEach((off) => off());
   }, [session, room]);
 
-  // The plan, four times a second: where every piece stands now, and the phone.
-  const lastPlan = useRef(0);
+  // Which pieces overlap, four times a second. (The app is drawn again only
+  // when that changes; the plan keeps its own time, while it is open.)
+  const lastLook = useRef(0);
   useARFrame(() => {
     const now = performance.now();
-    if (now - lastPlan.current < 250) return;
-    lastPlan.current = now;
-    const prints = room.footprints();
-    const parts = store.parts;
-    let eye: [number, number] | null = null;
-    let looking: [number, number] | null = null;
-    if (parts) {
-      parts.camera.updateMatrixWorld();
-      const p = new THREE.Vector3().setFromMatrixPosition(parts.camera.matrixWorld);
-      const f = new THREE.Vector3(0, 0, -1).transformDirection(parts.camera.matrixWorld);
-      eye = [p.x, p.z];
-      looking = Math.hypot(f.x, f.z) > 1e-3 ? [f.x, f.z] : null;
-    }
-    setPlan({ prints: room.getState().filter((p) => prints.has(p.id)).map((p) => ({ id: p.id, kind: p.kind, corners: prints.get(p.id)! })), eye, looking });
+    if (now - lastLook.current < 250) return;
+    lastLook.current = now;
     const over = new Set<number>();
     const all = room.getState().filter((p) => !KINDS[p.kind].underfoot);
+    const prints = all.length > 1 ? room.footprints() : new Map<number, Array<[number, number]>>();
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
         const a = prints.get(all[i].id);
@@ -1220,7 +1250,6 @@ function App({ store, room, furniture, panel, shared }: { store: ARStore; room: 
           choose={setChosen}
           gestures={gestures}
           yaw={yaw}
-          plan={plan}
           overlapping={overlapping}
         />,
         panel,

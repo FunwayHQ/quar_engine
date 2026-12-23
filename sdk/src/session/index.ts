@@ -112,7 +112,7 @@ export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';
 export { EngineAnchors } from './engine/anchors';
 export type { AnchorTracker } from './engine/anchors';
 export { surfacesInWorld, landingInWorld } from './engine/EngineBackend';
-export { cameraErrorMessage, frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera } from './engine/camera';
+export { cameraErrorMessage, frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, watchCamera } from './engine/camera';
 export { CameraBackdrop, backdropFromAddress } from './engine/backdrop';
 export type { BackdropMode, BackdropSource } from './engine/backdrop';
 export type { CameraOptions, VideoFrameInfo } from './engine/camera';

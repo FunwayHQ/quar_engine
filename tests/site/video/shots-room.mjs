@@ -78,8 +78,6 @@ async function until(page, ready, { frames = 4, tries = 300, what = 'it' } = {})
   throw new Error(`waited too long for ${what}`);
 }
 
-const enabled = (id) => `!document.getElementById('${id}').disabled && !document.getElementById('${id}').hidden`;
-
 // ------------------------------------------------------------------- shots
 
 const SHOTS = {
@@ -1393,7 +1391,6 @@ const GOLF_SHOTS = {
     const { context, page } = await openFeltway(browser);
     await page.addStyleTag({ content: SHOW_HOLE_CARD });
     const tee = await holePoint(page, [0, 0.02, 0]);
-    const loop = await holePoint(page, [0, 0.06, -0.95]);
     const cup = await holePoint(page, [0.08, 0.02, -1.8]);
     // Low behind the tee for the pull, held still while the finger is down;
     // then up and along beside the hole as the ball runs, ending over the cup.
@@ -2533,7 +2530,7 @@ const CAT_SHOTS = {
 
   /** The black and white one after the feather, led with a fingertip on the floor: he springs, and has it (noted, for 14 s). */
   async 'cat-feather'(browser, stills) {
-    const { context, page, have, begin, marks } = await openMogsworth(browser, { coat: 'tuxedo' });
+    const { context, page, have, begin } = await openMogsworth(browser, { coat: 'tuxedo' });
     const cdp = await context.newCDPSession(page);
     await page.evaluate(() => { const { life } = window.quarDemo; life.room.bowl.at = [0.9, 0, -0.6]; window.quarDemo.set.bowl.root.position.set(0.9, 0, -0.6); life.at = [-0.3, 0, -0.1]; life.heading = 1.2; });
     await have("while (true) yield* life.hold('sit', 60);");
@@ -2714,8 +2711,6 @@ const QUAY_SHOTS = {
     await city(`const bridge = city.bridge('palace'); const white = city.boats.find((one) => one.kind === 'ship'); const course = city.plan.courses.find((one) => one.id === 'grand');
       const p = course.at(bridge.s + arg); Object.assign(white, { state: 'moored', stage: null, wait: 1e9, x: p.x, z: p.z, way: p.way + Math.PI, v: 0.02 });`, 0.2);
     await city('city.toggle(city.bridge("palace"));');
-    const palace = await city('const { x, z, way } = city.bridge("palace"); return [x, z, way];');
-    const [x, z] = palace;
     const view = overCity([[-0.545, 0.165, 0.15], [-0.52, 0.125, 0.125]], [[-0.33, 0.05, 0.12], [-0.32, 0.062, 0.12]], 5.4);
     let rises = null;
     await runFrames(page, 6, () => setView(page, view(0)));

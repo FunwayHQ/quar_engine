@@ -307,7 +307,7 @@ export class Fishing {
       this.hook(visitor);
       return 'hooked';
     }
-    if (visitor && (visitor.state === 'nibbling' || visitor.state === 'looking')) {
+    if (visitor && ['nibbling', 'waitingToBite', 'looking'].includes(visitor.state)) {
       this.letGo('tooSoon');
       this.jigHop = 1;
       return 'tooSoon';

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Gaussian splats", "description": "A Gaussian splat in your room in the phone's browser, drawn by World Labs' Spark: a potted plant at its real size, or your own PLY or SPZ, moved, turned and sized with your fingers.", "url": "https://engine.quar.pro/splat-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* Two readings share the bar (the splat's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -348,8 +348,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=7d02315182",
-      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=7d02315182",
+      "three": "./assets/vendor/three.module.min.js?v=6812821b5d",
+      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=69dd513111",
       "@sparkjsdev/spark": "./assets/vendor/spark/2.4.0/spark.module.min.js"
     }
   }
@@ -359,11 +359,12 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { Gestures } from './assets/quar-sdk.js?v=7d02315182';
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { Gestures } from './assets/quar-sdk.js?v=a87f08df81';
     import {
       PLANT, UPRIGHT, UNITS, UNSIZED, SplatPiece, SplatBudget, BUDGET, readSplat, lengthWords, sizeWords,
-    } from './assets/quar-splat.js?v=7d02315182';
+    } from './assets/quar-splat.js?v=87eab16801';
     import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
     /**
@@ -462,9 +463,9 @@
     let placed = false;   // the splat is in the room
     let kept = 1;         // the share of its real size chosen: kept when it is taken up, for placing it again
     let reading = 'Loading the plant.'; // what is being read, or why it could not be: said in the hint
+    let asked = 0; // splats asked for: only the latest is shown, whichever comes first
     let gestured = 0;     // gestures made, and buttons pressed, since it was placed
     let badgeUntil = 0;   // the size is shown until then
-    let frames = 0;
     let drawn = 0;
     let since = performance.now();
     let detail = firstDetail(); // 'full', or 'lighter' for a splat of more than budget.value splats
@@ -474,35 +475,22 @@
     /** Full detail where the address asks or it was chosen on this device; otherwise lighter on a phone. */
     function firstDetail() {
       if (askedDetail) return askedDetail === 'full' ? 'full' : 'lighter';
-      let chosen = null;
-      try {
-        chosen = window.localStorage.getItem(DETAIL_KEY);
-      } catch {
-        // Storage refused: as for a first visit.
-      }
+      const chosen = readKept(DETAIL_KEY);
       if (chosen === 'full' || chosen === 'lighter') return chosen;
       return window.matchMedia('(hover: hover) and (pointer: fine)').matches ? 'full' : 'lighter';
     }
 
     /** The budget this device was last fitted to, if any. */
     function rememberedBudget() {
-      try {
-        const kept = Number(window.localStorage.getItem(BUDGET_KEY));
-        return Number.isFinite(kept) && kept > 0 ? kept : null;
-      } catch {
-        return null;
-      }
+      const kept = Number(readKept(BUDGET_KEY));
+      return Number.isFinite(kept) && kept > 0 ? kept : null;
     }
 
     /** Kept on this device, for the next visit. */
     function keepBudget() {
       if (!budget.fitting || budget.value === budgetKept) return;
       budgetKept = budget.value;
-      try {
-        window.localStorage.setItem(BUDGET_KEY, String(budget.value));
-      } catch {
-        // Not kept: fitted afresh next time.
-      }
+      keepOnDevice(BUDGET_KEY, String(budget.value));
     }
 
     /**
@@ -590,11 +578,7 @@
     /** Full detail, or lighter: kept on this device. */
     function chooseDetail(chosen) {
       detail = chosen;
-      try {
-        window.localStorage.setItem(DETAIL_KEY, chosen);
-      } catch {
-        // Not kept: chosen for this visit.
-      }
+      keepOnDevice(DETAIL_KEY, chosen);
       applyDetail();
     }
 
@@ -692,6 +676,7 @@
 
     /** The plant, loaded once and kept. */
     async function showPlant() {
+      const mine = (asked += 1);
       if (plant) {
         piece.show(plant, PLANT.name, { keep: true });
         shown();
@@ -704,12 +689,15 @@
           address: PLANT.address,
           name: PLANT.name,
           keep: true,
+          wanted: () => mine === asked,
           progress: (share) => {
-            reading = `Loading the plant: ${Math.round(share * 100)}%`;
+            if (mine === asked) reading = `Loading the plant: ${Math.round(share * 100)}%`;
           },
         });
-        shown();
+        if (mine === asked) shown();
+        else showSplat();
       } catch (err) {
+        if (mine !== asked) return;
         reading = `The plant could not be loaded: ${err.message}.`;
         showSplat();
       }
@@ -718,13 +706,16 @@
     /** The visitor's own splat, from the file chosen: read on this device. */
     async function showYours(files) {
       if (!files || files.length === 0) return;
+      const mine = (asked += 1);
       reading = 'Reading your splat on this device.';
       showSplat();
       try {
         const { bytes, name, fileName } = await readSplat(files);
-        await piece.load({ bytes, fileName, name });
+        await piece.load({ bytes, fileName, name, wanted: () => mine === asked });
+        if (mine !== asked) return;
         shown();
       } catch (err) {
+        if (mine !== asked) return;
         reading = `Your splat could not be read: ${err.message}.`;
         showSplat();
         // What was shown before stays.
@@ -814,7 +805,6 @@
 
     /** A new world has begun, or the session ended: back to aiming. */
     function forget() {
-      frames = 0;
       hit = null;
       if (ring) ring.visible = false;
       takeUp();
@@ -825,7 +815,6 @@
       fitBudget();
       if (tracked) {
         showTracking(session);
-        frames += 1;
         if (!placed) aim();
         // Until it is placed: what the tracking needs, the floor or a table
         // found, where to aim. Once it is placed, only what keeps it there.
@@ -856,11 +845,11 @@
     // To tell on a phone what darkens the browser's AR view (an Android
     // phone's was black, 2026-12-18): `?spark=off` leaves Spark out (the
     // shadow alone is placed), `?antialias=on` smooths the canvas's edges.
-    const asked = new URLSearchParams(location.search);
-    const withSpark = asked.get('spark') !== 'off';
+    const params = new URLSearchParams(location.search);
+    const withSpark = params.get('spark') !== 'off';
     // Splats are blended many deep: smoothing the canvas's edges took two to
     // five times as long to draw them on a laptop's Intel chip.
-    const antialias = asked.get('antialias') === 'on';
+    const antialias = params.get('antialias') === 'on';
     // A splat that fills the view costs by the pixel: 1.5 to each of the
     // page's took 49 ms a frame for one of 788,946 splats on this Mac's
     // Intel chip, where 2 took 70.

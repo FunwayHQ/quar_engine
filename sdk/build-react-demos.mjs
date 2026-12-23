@@ -12,6 +12,7 @@
 // (docs/assets/quar-engine-load.js). A reader builds the same sources with
 // the package's own files.
 import { build } from 'vite';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,12 +32,27 @@ const builds = [
   }),
 ];
 
-for (const { name, out, root, entry, from } of builds.filter((b) => !only || only.includes(b.name))) {
+/** The packages that went into the scripts, by where they lie: their licences ask to travel with copies. */
+const used = new Map();
+const noteLicences = {
+  name: 'note-licences',
+  generateBundle(_options, bundle) {
+    for (const chunk of Object.values(bundle)) {
+      for (const id of Object.keys(chunk.modules ?? {})) {
+        const found = id.match(/^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/);
+        if (found) used.set(found[0].split('/node_modules/').pop(), found[0].replace(/^\0/, ''));
+      }
+    }
+  },
+};
+
+for (const { out, root, entry, from } of builds.filter((b) => !only || only.includes(b.name))) {
   await build({
     configFile: false,
     root,
     logLevel: 'warn',
     mode: 'production',
+    plugins: [noteLicences],
     resolve: {
       alias: [
         { find: /^quar-engine\/react$/, replacement: join(sdk, 'src', 'react', 'index.ts') },
@@ -59,10 +75,32 @@ for (const { name, out, root, entry, from } of builds.filter((b) => !only || onl
         output: {
           format: 'es',
           entryFileNames: '[name].js',
-          postBanner: `// Built from ${from} by \`npm run build:site\` (in sdk/). Do not edit by hand.`,
+          postBanner: `// Built from ${from} by \`npm run build:site\` (in sdk/). Do not edit by hand.\n// With React, React Three Fiber and what they use (MIT): vendor/LICENSE-react.txt.`,
         },
       },
     },
   });
   console.log(`docs/assets/${out}.js`);
+}
+
+if (!only) {
+  const licences = [...used].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, folder]) => {
+    const { version, license, author, repository } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+    const file = readdirSync(folder).find((one) => /^licen[cs]e(\.|$)/i.test(one));
+    // (React Three Fiber's package brings none: what it says of itself, then.)
+    const words = file
+      ? readFileSync(join(folder, file), 'utf8').replace(/\r\n/g, '\n').trim()
+      : `The package holds no licence file. It says of itself: ${license} licence, by ${author?.name ?? author},\n${(repository?.url ?? repository).replace(/^git\+/, '')}. The MIT licence's text is under the others here.`;
+    if (!file && license !== 'MIT') throw new Error(`${name} has no licence file to pass on`);
+    return `${name} ${version}\n${'-'.repeat(name.length + version.length + 1)}\n\n${words}\n`;
+  });
+  writeFileSync(join(assets, 'vendor', 'LICENSE-react.txt'), [
+    'What the scripts of the pages written with React hold besides QUAR:',
+    'quar-sticky-notes.js, quar-room-planner.js, quar-glasswell.js,',
+    'quar-tutorial-sticky-notes.js and quar-tutorial-table-game.js.',
+    'Written by sdk/build-react-demos.mjs.',
+    '',
+    ...licences,
+  ].join('\n'));
+  console.log(`docs/assets/vendor/LICENSE-react.txt: ${used.size} packages`);
 }

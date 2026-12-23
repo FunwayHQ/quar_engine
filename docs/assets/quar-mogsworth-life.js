@@ -21,6 +21,8 @@ export const BOWL = { most: 5, helping: 1 };
 export const TRAY = { standsFor: 3, wide: 0.42, deep: 0.32, high: 0.032 };
 export const BODY = { long: 0.42, reach: 0.17, walk: 0.42, trot: 1.05, turn: 2.6 };
 /** Furniture he can put his paws on standing, and furniture he can jump on to. */
+/** What he is doing while he is off the ground, or about to be: nothing breaks into it. */
+const LEAPING = ['gather', 'jump', 'landed'];
 export const TOPS = { paws: [0.26, 0.56], jump: [0.2, 1.15] };
 /** Furniture lower than this he goes round; under anything higher he walks. */
 export const UNDER = 0.58;
@@ -68,7 +70,7 @@ export class Life {
     for (const k of Object.keys(this.wants)) if (Number.isFinite(kept.wants?.[k])) this.wants[k] = clamp(kept.wants[k] + WANTS[k].away * h);
     this.bowl = clamp(Number(kept.bowl) || 0, 0, BOWL.most); this.tray = Math.max(0, Math.floor(Number(kept.tray) || 0));
     this.trust = clamp(Number(kept.trust) || 0); this.age = Math.max(0, Number(kept.age) || 0);
-    this.mess = (Array.isArray(kept.mess) ? kept.mess : []).filter((m) => (m.kind === 'poo' || m.kind === 'pee') && Array.isArray(m.at) && m.at.length === 3 && m.at.every(Number.isFinite)).slice(0, 6);
+    this.mess = (Array.isArray(kept.mess) ? kept.mess : []).filter((m) => m && (m.kind === 'poo' || m.kind === 'pee') && Array.isArray(m.at) && m.at.length === 3 && m.at.every(Number.isFinite)).slice(0, 6);
     // While you were out he slept, ate what there was, and went where he had to.
     this.wants.sleep = clamp(this.wants.sleep - h * 0.12);
     const ate = Math.min(this.bowl, Math.floor(h / 4)); this.bowl -= ate;
@@ -283,10 +285,10 @@ export class Life {
       yield* this.hold('sniff', 1.4); yield* this.hold('sit', 0.6); this.look = 'person'; yield* this.meow('plead'); this.say('empty');
       yield* this.hold('sit', 2.5); if (this.rand() < 0.5) yield* this.meow('meow'); this.after.eat = 25; return;
     }
-    this.act = 'eat'; this.since = 0; this.detail = {}; let bite = 0; let had = 0;
+    this.act = 'eat'; this.since = 0; this.detail = {}; let bite = 0;
     const seconds = 7 + 5 * this.rand();
-    while (this.since < seconds) { bite -= this.dt; if (bite < 0) { bite = 0.42; this.say('crunch'); } had += this.dt / seconds; yield; }
-    void had; this.bowl = Math.max(0, this.bowl - BOWL.helping); this.wants.food = clamp(this.wants.food - 0.7);
+    while (this.since < seconds) { bite -= this.dt; if (bite < 0) { bite = 0.42; this.say('crunch'); } yield; }
+    this.bowl = Math.max(0, this.bowl - BOWL.helping); this.wants.food = clamp(this.wants.food - 0.7);
     const wait = ([a, b]) => a + (b - a) * this.rand();
     this.inside.push({ kind: 'pee', after: wait(LEAVES_AFTER.pee) }); if (this.rand() < 0.75) this.inside.push({ kind: 'poo', after: wait(LEAVES_AFTER.poo) });
     this.say('ate', { left: this.bowl }); this.wants.wash = clamp(this.wants.wash + 0.45);
@@ -408,7 +410,13 @@ export class Life {
   }
   pick(list) { return list.length ? list[Math.floor(this.rand() * list.length) % list.length] : null; }
 
-  begin(name) { this.name = name; this.call = null; this.script = this[`do${name[0].toUpperCase()}${name.slice(1)}`](); }
+  /** Something else to do, from now on; in the middle of a leap, once he has landed (broken off there, he dropped through the table). */
+  begin(name) {
+    if (this.script && LEAPING.includes(this.act)) { this.next = name; return; }
+    this.next = null;
+    this.name = name; this.call = null;
+    this.script = this[`do${name[0].toUpperCase()}${name.slice(1)}`]();
+  }
   /** What he would most like to do next. */
   choose() {
     const w = this.wants; const r = this.room; const list = [];
@@ -424,7 +432,7 @@ export class Life {
   }
 
   step(seconds) {
-    if (this.paused) return;
+    if (this.paused || !(seconds > 0)) return;
     this.dt = Math.min(seconds, 0.1); const dt = this.dt; this.age += dt; this.since += dt;
     if (this.act !== 'sleep') for (const k of Object.keys(this.wants)) this.wants[k] = clamp(this.wants[k] + WANTS[k].here * dt);
     for (const one of this.inside) one.after -= dt;
@@ -439,7 +447,8 @@ export class Life {
     // How fast the feather goes, for his spring.
     if (this.toy) { const [x, , z] = this.toy.at; if (this.toyWas) { const k = Math.min(1, dt * 9); const goes = this.toyGoes ?? [0, 0]; this.toyGoes = [goes[0] + ((x - this.toyWas[0]) / dt - goes[0]) * k, goes[1] + ((z - this.toyWas[1]) / dt - goes[1]) * k]; } this.toyWas = [x, z]; } else { this.toyWas = null; this.toyGoes = null; }
     if (this.toy && !this.toyBores && this.wants.play > 0.1 && (['wander', 'come', 'wash', 'paws', 'arrive', 'leave'].includes(this.name) || (this.name === 'stroked' && this.stroked < 0.15)) && !(this.upset > 0) && !this.on) this.begin('hunt');
-    if (!this.script) this.begin(this.name === 'arrive' ? 'arrive' : this.choose());
+    if (this.next && !LEAPING.includes(this.act)) this.begin(this.next);
+    if (!this.script) this.begin(this.next ?? (this.name === 'arrive' ? 'arrive' : this.choose()));
     if (this.script.next().done) { this.after[this.name] = Math.max(this.after[this.name] ?? 0, { eat: 12, wander: 0, climb: 25, paws: 25, scratch: 30, wash: 20, come: 45 }[this.name] ?? 0); this.look = null; this.script = null; this.name = 'next'; }
   }
 }

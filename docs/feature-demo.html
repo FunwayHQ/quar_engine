@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Feature detection", "description": "The corners the QUAR engine follows from frame to frame, found live in the phone's camera picture by its FAST detector, in the browser.", "url": "https://engine.quar.pro/feature-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -75,10 +75,10 @@
 
   <script type="module">
     import {
-      $, loadEngine, startCamera, stopCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, openCamera, stopDemo, onVideoFrame, onVideoResize, FrameGrabber,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
       watchMotion, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
 
     // The page's one hint: the advice to slow down, while the phone turns
     // faster than the picture can be followed (by the gyroscope). From 90
@@ -87,8 +87,10 @@
     // only the smear within a frame counts.
     const slowDown = slowDownCoach();
 
-    let engine, video, stream, grabber, stopLoop;
+    let engine, video, grabber;
+    let close = null; // lets go of the camera shown, and its frames
     let facing = 'environment';
+    let refused = ''; // why the camera was not switched, for a few seconds
     const meter = new Meter();
 
     function processFrame() {
@@ -122,7 +124,7 @@
       }
 
       setState(corners.length >= 40 ? 'tracking' : 'searching');
-      showHint(slowDown());
+      showHint(slowDown(), { otherwise: refused });
       if (meter.tick(elapsed)) {
         setText('corners', corners.length > shown.length ? `${shown.length} of ${corners.length}` : String(corners.length));
         setText('ms', `${meter.ms.toFixed(1)} ms`);
@@ -130,15 +132,25 @@
       }
     }
 
-    async function openCamera() {
-      if (stopLoop) stopLoop();
-      stopCamera(stream);
-      if (video) video.remove();
-      ({ video, stream } = await startCamera({ facingMode: facing }));
-      $('stage').prepend(video);
+    // (A phone gives a page one camera at a time: the one shown goes first.)
+    async function show(which) {
+      close?.();
+      close = null;
+      const opened = await openCamera({ facingMode: which });
+      video = opened.video;
+      grabber?.free();
       grabber = new FrameGrabber(video);
-      onVideoResize(video, () => { grabber = new FrameGrabber(video); });
-      stopLoop = onVideoFrame(video, processFrame);
+      const stopResize = onVideoResize(video, () => {
+        grabber.free();
+        grabber = new FrameGrabber(video);
+      });
+      const stopLoop = onVideoFrame(video, processFrame);
+      close = () => {
+        stopLoop();
+        stopResize();
+        opened.close();
+      };
+      facing = which;
     }
 
     wireStart(async () => {
@@ -146,18 +158,23 @@
       // while the tap still counts as a gesture (iOS asks the person here).
       await watchMotion();
       engine = await loadEngine();
-      await openCamera();
+      await show(facing);
       showRunning();
       showHint(slowDown()); // nothing to say yet: hidden again
     });
 
     $('switch-btn').addEventListener('click', async () => {
-      facing = facing === 'environment' ? 'user' : 'environment';
+      const former = facing;
+      $('switch-btn').disabled = true; // one at a time
       try {
-        await openCamera();
+        await show(former === 'environment' ? 'user' : 'environment');
       } catch (err) {
         console.error(err);
-        facing = facing === 'environment' ? 'user' : 'environment';
+        refused = 'The other camera could not be opened.';
+        setTimeout(() => { refused = ''; }, 5000);
+        await show(former).catch(stopDemo);
+      } finally {
+        $('switch-btn').disabled = false;
       }
     });
 

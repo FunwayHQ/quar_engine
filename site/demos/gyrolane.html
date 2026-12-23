@@ -421,9 +421,10 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor,
+      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor, restSounds, heldKeys,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer } from './assets/quar-room.js?v=0';
     import { GyroSet, GyroSounds, Race, Ribbon, Ghost, ITEMS, TRACKS, trackOutline, drawTrack, VIEW_DISTANCE } from './assets/quar-gyrolane.js?v=0';
 
     /** On the engine, where no level ground has been found under the outline: the floor is taken to be this far below the start. */
@@ -456,7 +457,6 @@ three: yes
     let placedFrom = null;
     let waiting = null;    // why the race waits: 'hidden', 'lost', or null
     let backFor = 0;       // how long it has been back in view after waiting
-    let frames = 0;
     let drawn = 0;
     let since = performance.now();
     let bannerUntil = 0;
@@ -465,13 +465,14 @@ three: yes
     let news = null;       // what just happened to you that is worth a word: { words, until }
     const sounds = new GyroSounds();
     const bests = loadBests();
+    let bestedNow = false;   // a best lap was driven in the race under way
     const ghosts = loadGhosts();
 
     // ---------------------------------------------------------------- input
 
     /** What each way of driving asks for now; the first that asks anything drives. */
     const sticks = { throttle: 0, steer: 0 };
-    const keys = { throttle: 0, steer: 0, held: new Set() };
+    const keys = { throttle: 0, steer: 0 };
     let gamepad = { throttle: 0, steer: 0 };
     let padJump = false;   // whether a controller's jump is held, so that one press is one jump
     /** When the pinch held now began (a headset aimed by looking), or null. */
@@ -562,35 +563,16 @@ three: yes
       Space: 'jump', Enter: 'use', NumpadEnter: 'use',
     };
 
-    function keyboard(event, down) {
-      if (!placed || !session || !session.running) return;
-      const what = KEYS[event.code];
-      if (!what) return;
-      const target = event.target;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      // Space and Enter on a button press it, as ever.
-      if ((what === 'jump' || what === 'use') && target && target.closest && target.closest('button, a, [role="switch"]')) return;
-      if (target && target.closest && target.closest('.stick')) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (down) sounds.begin();
-      if (what === 'use' || what === 'jump') {
-        if (down && !event.repeat) race.input[what] = true;
-        return;
-      }
-      if (down) keys.held.add(what);
-      else keys.held.delete(what);
-      keys.throttle = (keys.held.has('go') ? 1 : 0) - (keys.held.has('back') ? 1 : 0);
-      // The race steers left for a positive value, as a turn anticlockwise seen from above.
-      keys.steer = (keys.held.has('left') ? 1 : 0) - (keys.held.has('right') ? 1 : 0);
-    }
-
-    window.addEventListener('keydown', (event) => keyboard(event, true), true);
-    window.addEventListener('keyup', (event) => keyboard(event, false), true);
-    window.addEventListener('blur', () => {
-      keys.held.clear();
-      keys.throttle = 0;
-      keys.steer = 0;
+    const keyboard = heldKeys({
+      keys: KEYS,
+      once: { use: () => { race.input.use = true; }, jump: () => { race.input.jump = true; } },
+      active: () => placed && Boolean(session?.running),
+      begun: () => sounds.begin(),
+      changed: (on) => {
+        keys.throttle = on('go') - on('back');
+        // The race steers left for a positive value, as a turn anticlockwise seen from above.
+        keys.steer = on('left') - on('right');
+      },
     });
 
     /**
@@ -728,6 +710,8 @@ three: yes
 
     function takeUp() {
       placed = false;
+      keyboard.letGo();
+      sounds.drive(null, false);
       if (guesses) guesses.clear();
       if (growth && set) growth.stop(set.root);
       if (set) {
@@ -786,6 +770,7 @@ three: yes
       $('race-card').hidden = true;
       // Started again mid-race: everyone back to the grid.
       race.practise();
+      bestedNow = false;
       race.start(seed());
       say('Lights. The race starts on green.');
       showPlaced();
@@ -793,18 +778,14 @@ three: yes
 
     function kept(key) {
       try {
-        return JSON.parse(localStorage.getItem(key) || 'null');
+        return JSON.parse(readKept(key) || 'null');
       } catch {
         return null;
       }
     }
 
     function keep(key, value) {
-      try {
-        localStorage.setItem(key, JSON.stringify(value));
-      } catch {
-        // Kept for this visit only.
-      }
+      keepOnDevice(key, JSON.stringify(value));
     }
 
     /** The best on each track. */
@@ -830,7 +811,8 @@ three: yes
       ghosts[trackId] = new Ghost(event.trace, event.time);
       set.setGhost(ghosts[trackId]);
       keepGhosts();
-      say(`Your ghost now rides your best lap, ${seconds(event.time)}.`);
+      const best = bests[trackId].lap;
+      say(`Your ghost now rides ${best === null || event.time <= best ? 'your best lap' : 'that lap'}, ${seconds(event.time)}.`);
       showWords();
     }
 
@@ -906,6 +888,8 @@ three: yes
         } else if (event.bot === 0 && event.type === 'item') {
           say(`Pick-up: ${ITEMS[event.item].name}.`);
         } else if (event.bot === 0 && event.type === 'lapTrace') {
+          // Kept as it is done, whether or not the race is seen through.
+          bestedNow = keepBest({ bestLap: event.time, finishTime: null }) || bestedNow;
           offerGhost(event);
         } else if (event.bot === 0 && event.type === 'fall') {
           tidings(FELL[event.why]);
@@ -920,7 +904,7 @@ three: yes
     }
 
     function showCard(state) {
-      const better = keepBest(state);
+      const better = keepBest(state) || bestedNow;
       const place = PLACES[(state.finishPlace ?? 4) - 1];
       setText('card-title', `You came ${place}`);
       const laps = state.lapTimes.map(seconds).join(', ');
@@ -1006,7 +990,6 @@ three: yes
     // ---------------------------------------------------------------- the frame
 
     function forget() {
-      frames = 0;
       hit = null;
       if (reticle) reticle.visible = false;
       waiting = null;
@@ -1024,7 +1007,6 @@ three: yes
       drawn += 1;
       if (tracked) {
         showTracking(session);
-        frames += 1;
         if (!placed) aim();
         else guesses.update();
         coaching.options = placed
@@ -1145,6 +1127,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       // Sizes become known (the floor found, or distances measured): a track
       // on ground the engine found grows into its real size.
@@ -1256,7 +1239,6 @@ three: yes
       $('sound-btn').setAttribute('aria-checked', String(on));
       setText('sound-btn', on ? 'On' : 'Off');
     });
-    document.addEventListener('visibilitychange', () => sounds.rest(document.hidden));
     setInterval(() => {
       if (!sounds.context) return;
       setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');

@@ -35,7 +35,7 @@ Then the `SparkRenderer`, told how to draw large splats lightly. Each splat is a
 
 ## Loading a splat
 
-A `SplatMesh` is a splat: give it the address of its file. Its `initialized` promise settles once it is read and ready to draw, or fails with what went wrong. The page starts loading the plant as it opens, before the person taps Start.
+A `SplatMesh` is a splat: give it the address of its file. Its `initialized` promise settles once it is read and ready to draw, or fails with what went wrong. The page starts loading the plant as it opens, before the person taps Start. Someone may choose a splat of their own before the plant has come, so the page counts what it has asked for, and shows only the latest.
 
 <!-- code: splat.html#load -->
 

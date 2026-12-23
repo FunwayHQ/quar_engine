@@ -22,13 +22,11 @@
  * tutorial's, laid out the same way; `#skill-btn` (and `#skill-status`), ar-pages.zip, the skill.
  */
 
-import {
-  FACES_AND_HANDS_FILES, GAME_FILES, REACT_FILES, SKILL_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
-} from './quar-starter-files.js?v=7d02315182';
-
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its
- * own SOURCE and README files. They are laid out alike, and a file two of
+ * own SOURCE and README files (`files` names its list in
+ * quar-starter-files.js, which holds every finished page as text and is only
+ * fetched once a zip is asked for). They are laid out alike, and a file two of
  * them hold is the same file, so any can be unpacked over another; these
  * two files are named apart for that. The React project is a folder of its
  * own.
@@ -36,7 +34,7 @@ import {
 export const DOWNLOADS = {
   starter: {
     folder: 'quar-starter',
-    files: STARTER_FILES,
+    files: 'STARTER_FILES',
     source: 'quar/SOURCE.txt',
     readme: 'README.txt',
     what: 'QUAR as the tutorials there use it',
@@ -44,7 +42,7 @@ export const DOWNLOADS = {
   },
   'faces-and-hands': {
     folder: 'quar-faces-and-hands',
-    files: FACES_AND_HANDS_FILES,
+    files: 'FACES_AND_HANDS_FILES',
     source: 'quar/SOURCE-faces-and-hands.txt',
     readme: 'README-faces-and-hands.txt',
     what: "QUAR's faces and hands as the tutorials there\nuse them, with MediaPipe and its models",
@@ -52,7 +50,7 @@ export const DOWNLOADS = {
   },
   sky: {
     folder: 'quar-sky',
-    files: SKY_FILES,
+    files: 'SKY_FILES',
     source: 'quar/SOURCE-sky.txt',
     readme: 'README-sky.txt',
     what: "QUAR's sky as the tutorial there uses it, with\nQUAR's AR session and engine, MediaPipe and the\nsky model",
@@ -60,7 +58,7 @@ export const DOWNLOADS = {
   },
   splat: {
     folder: 'quar-splat',
-    files: SPLAT_FILES,
+    files: 'SPLAT_FILES',
     source: 'quar/SOURCE-splat.txt',
     readme: 'README-splat.txt',
     what: "QUAR's AR session and engine as the tutorial on\nsplats uses them, with World Labs' Spark and the\ntutorial's splat",
@@ -69,7 +67,7 @@ export const DOWNLOADS = {
   // A Vite project of its own, not laid out as the others.
   react: {
     folder: 'quar-sticky-notes',
-    files: REACT_FILES,
+    files: 'REACT_FILES',
     source: 'SOURCE.txt',
     readme: 'README.md',
     what: "the React tutorial's project, with QUAR's npm\npackage (quar-engine) as a folder, quar-engine/",
@@ -78,7 +76,7 @@ export const DOWNLOADS = {
   // The game tutorial's Vite project, laid out as the React one.
   game: {
     folder: 'quar-table-game',
-    files: GAME_FILES,
+    files: 'GAME_FILES',
     source: 'SOURCE.txt',
     readme: 'README.md',
     what: "the game tutorial's project, with QUAR's npm\npackage (quar-engine) as a folder, quar-engine/",
@@ -88,7 +86,7 @@ export const DOWNLOADS = {
   // does not unpack it.
   skill: {
     folder: 'ar-pages',
-    files: SKILL_FILES,
+    files: 'SKILL_FILES',
     source: 'SOURCE.txt',
     readme: 'SKILL.md',
     what: "QUAR's skill for AI assistants, ar-pages, as the\nplugin in QUAR's repository has it",
@@ -96,9 +94,6 @@ export const DOWNLOADS = {
     done: 'Upload it as it is, without unpacking it: in the Claude app, Customize, then Skills.',
   },
 };
-
-/** The folder the starter unpacks into. */
-export const STARTER_FOLDER = DOWNLOADS.starter.folder;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -208,8 +203,9 @@ function sourceText(download, date) {
  */
 export async function makeStarter({ name = 'starter', onProgress = () => {}, date = new Date() } = {}) {
   const download = DOWNLOADS[name];
+  const lists = await import('./quar-starter-files.js?v=d640241db9');
   const encoder = new TextEncoder();
-  const files = [...download.files, { path: download.source, text: sourceText(download, date) }];
+  const files = [...lists[download.files], { path: download.source, text: sourceText(download, date) }];
   let done = 0;
   const entries = await Promise.all(files.map(async (file) => {
     let bytes;

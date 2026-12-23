@@ -4,11 +4,10 @@
  * and rotors as they sound. Everything is made here from simple shapes; the
  * flying is in quar-hoverlea-flight.js. The page hands over its Three.js.
  */
-import { CRAFT, CRAFT_ORDER, standsAt } from './quar-hoverlea-flight.js?v=7d02315182';
+import { CRAFT, CRAFT_ORDER, standsAt } from './quar-hoverlea-flight.js?v=417ab754ee';
 
-export * from './quar-hoverlea-flight.js?v=7d02315182';
+export * from './quar-hoverlea-flight.js?v=417ab754ee';
 
-const DEG = Math.PI / 180;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 export const COLOURS = {
@@ -673,7 +672,7 @@ export function padMark(THREE, { dashed = false } = {}) {
 
 /** The field as it is seen: `root` is held by the session, its axes and metres those of the flying. */
 export class HoverleaView {
-  constructor(THREE, { detail = 'full' } = {}) {
+  constructor(THREE) {
     this.THREE = THREE;
     this.root = new THREE.Group();
     this.root.visible = false;
@@ -746,13 +745,8 @@ export class HoverleaView {
     this.root.add(this.pad, this.stand, this.spot, this.sun, this.sun.target, this.sky, this.floor, this.under, this.hold.group, this.pass, this.after, this.down, this.foot, ...this.bits.map((one) => one.mesh));
     this.id = 'whoop';
     this.shadowAt = null;
-    this.setDetail(detail);
     this.choose('whoop');
     this.mark(null);
-  }
-
-  setDetail(detail) {
-    this.detail = detail;
   }
 
   choose(id) {
@@ -963,7 +957,7 @@ export class HoverleaView {
 
   state() {
     return {
-      shown: this.root.visible, id: this.id, detail: this.detail,
+      shown: this.root.visible, id: this.id,
       at: this.models[this.id].holder.position.toArray(),
       hold: this.hold.group.visible, pass: this.pass.visible, spot: this.spot.visible, nose: this.nose.visible,
       bits: this.bits.filter((one) => one.mesh.visible).length,
@@ -1084,12 +1078,6 @@ export class HoverleaSounds {
     if (this.master) this.master.gain.setTargetAtTime(on ? 0.85 : 0, this.context.currentTime, 0.04);
   }
 
-  rest(resting) {
-    if (!this.context) return;
-    if (resting && this.context.state === 'running') this.context.suspend();
-    if (!resting && this.context.state === 'suspended') this.context.resume();
-  }
-
   /** Every frame: `away` the way from the ears to it (metres), `right` which way is right. */
   update(craft, { away = [0, 0, -2], right = [1, 0, 0], running = true, at = null } = {}) {
     if (!this.context || !this.far) return;
@@ -1201,5 +1189,3 @@ export class HoverleaSounds {
     }
   }
 }
-
-export { DEG };

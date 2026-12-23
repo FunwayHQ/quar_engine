@@ -18,6 +18,8 @@
  * calls.
  */
 
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+
 // ------------------------------------------------------------------ sizes and colours
 
 /** The track: 40 mm wide and 12 mm high, its two grooves 6 mm wide, 3 mm deep and 25 mm apart. */
@@ -480,7 +482,7 @@ function grainTexture(THREE) {
     g.fillStyle = `rgba(110, 62, 24, ${0.08 + random() * 0.14})`;
     g.fillRect(random() * width, random() * height, 2 + random() * 5, 0.8 + random() * 0.8);
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -824,7 +826,7 @@ function carriage(THREE, materials, last = false) {
   const roof = new THREE.ExtrudeGeometry(shape, { depth: 0.091, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0006, bevelSegments: 2 });
   gloss.add(roof, COLOUR.roof, place(THREE, -0.0455, 0.0512, 0, 0, Math.PI / 2, 0));
   for (const x of [-0.022, 0, 0.022]) gloss.add(new THREE.CylinderGeometry(0.0022, 0.0024, 0.003, 12), COLOUR.graphite, place(THREE, x, 0.0585, 0));
-  buffers(THREE, metal, 0.044, last ? [1, -1] : [1, -1]);
+  buffers(THREE, metal, 0.044, [1, -1]);
   if (last) {
     metal.add(rodX(THREE, 0.0026, 0.003, 14), COLOUR.brass, place(THREE, -0.0455, 0.022, 0.009));
     glow.add(new THREE.CircleGeometry(0.0019, 14), COLOUR.red, place(THREE, -0.0471, 0.022, 0.009, 0, -Math.PI / 2, 0));
@@ -992,7 +994,7 @@ class Train {
   }
 
   /** Where each car is, into its group's matrix: on the track between its outermost axles. */
-  place(THREE) {
+  place() {
     const front = {};
     const back = {};
     for (let i = 0; i < this.cars.length; i += 1) {
@@ -1472,14 +1474,13 @@ export class Railway {
    * second.
    */
   update(dt) {
-    const { THREE } = this;
     let left = Math.min(Math.max(dt, 0), 0.5);
     do {
       const step = Math.min(left, 0.05);
       left -= step;
       for (const train of this.trains) {
         train.update(step, this.running);
-        train.place(THREE);
+        train.place();
       }
       this.makeSteam(step);
       this.steam.update(step);

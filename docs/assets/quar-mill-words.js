@@ -42,7 +42,7 @@ export const CARDS = {
     boiler: ['Cazanul', 'Focul de sub cazanul lung face aburul. Conducta de-a lungul zidului îl duce la mașină.'],
     engine: ['Mașina cu aburi', 'Aburul împinge pistonul înainte și înapoi, iar biela și manivela prefac mișcarea în rotație. Volantul greu o ține uniformă, iar o curea lată de piele o urcă la etajele de sus.'],
     belts: ['Arbori și curele', 'O singură mașină mișcă totul. Curelele urcă de la un arbore la altul, etaj cu etaj. O roată mică mișcată de una mare se învârte mai repede, și astfel fiecare utilaj primește viteza de care are nevoie.'],
-    hoist: ['Ascensorul de saci', 'O funie de sub coamă ridică sacii printr-o trapă la fiecare etaj. Grâul urcă o dată, apoi coboară prin moară sub propria greutate.'],
+    hoist: ['Ascensorul de saci', 'O funie de sub coamă ridică sacii printr-o trapă la fiecare etaj. Boabele urcă o dată, apoi coboară prin moară sub propria greutate.'],
     bins: ['Buncărele de cereale', 'Cerealele așteaptă aici, deasupra morilor, și coboară la ele prin jgheaburi pătrate de lemn.'],
     stones: ['Pietrele de moară', 'Trei perechi de pietre, fiecare în cutia ei rotundă de lemn. Boabele cad prin ochiul pietrei de sus, care se învârte. Cea de jos stă pe loc. Făina iese pe margine și coboară pe un jgheab în sac.'],
     rollers: ['Valțurile', 'Cilindri de fier în locul pietrelor, răspândiți în morile Europei la sfârșitul secolului al XIX-lea. Deschid bobul câte puțin la fiecare trecere, iar făina iese mai albă.'],
@@ -51,7 +51,7 @@ export const CARDS = {
   ru: {
     stone: ['Белый камень, 1884', 'Сначала паровая мельница была деревянной, в один ярус. В 1884 году её отстроили заново из камня, в три яруса, в духе эклектики, и она стала одним из самых высоких зданий на Инзовой горе. По белому камню её и назвали: Moara Albă, Белая мельница.'],
     brick: ['Красный кирпич, после 1901', 'В 1901 году верхний этаж сгорел. При восстановлении, в начале нового века, к мельнице добавили два этажа из красного кирпича. С тех пор это Moara Roșie, Красная мельница. 1902 год на этой странице обозначает то время: точного года источник не называет.'],
-    tower: ['Мельница Левензона', 'В 1889 или 1890 году купец Абрам Левензон купил мельницу у прежних владельцев, Гудевича и Лежинского. Она стала настоящим промышленным центром, и люди звали её мельницей Левензона. Невысокий выступ-башня посреди фасада поднимается над карнизом и заканчивается собственным фронтоном.'],
+    tower: ['Мельница Левензона', 'В 1889 или 1890 году купец Абрам Левензон купил мельницу у прежних владельцев, Гудевича и Лежинского. Она стала настоящим промышленным центром, и люди звали её мельницей Левензона. Слабо выступающая башня посреди фасада поднимается над карнизом и заканчивается собственным фронтоном.'],
     roof: ['Крыша', 'Большой крыши сегодня нет: вдоль карниза остались только обломки стропил. Её уклон ещё читается по торцевым стенам. Чем она была покрыта, здесь только догадка: крашеным листовым железом.'],
     wing: ['Низкое крыло', 'Крыло с юго-восточной стороны ниже, с маленькими круглыми окнами под карнизом, и его крыша ещё цела. Эта страница ставит сюда котёл, и это догадка.'],
     ruin: ['Как она стоит сегодня', 'Окна заложены бутовым камнем, штукатурка осыпалась, на каждом этаже стены стянуты железными тяжами. Мельница внесена в реестр памятников истории и культуры Кишинёва как памятник промышленной архитектуры местного значения. Модель измерена по фотографиям. Это не обмерный чертёж.'],

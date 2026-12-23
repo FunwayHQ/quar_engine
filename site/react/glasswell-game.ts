@@ -160,10 +160,6 @@ export class Game {
   piece: Piece | null = null;
   /** The layers being cleared and how far through (seconds). */
   clearing: { layers: number[]; t: number } | null = null;
-  /** How many times the falling piece has come down a layer, for the drawing to follow smoothly. */
-  fallen = 0;
-  /** Seconds since the piece last came down, against how long a fall takes now: for the drawing. */
-  fallShare = 0;
 
   private phase: Phase = 'waiting';
   private beforePause: Phase = 'playing';
@@ -296,7 +292,6 @@ export class Game {
     if (!piece) return;
     const every = fallEvery(this.level);
     if (this.lockIn !== null) {
-      this.fallShare = 0;
       this.lockIn -= dt;
       if (this.fits(piece.cells, [0, -1, 0])) {
         this.lockIn = null;
@@ -307,13 +302,10 @@ export class Game {
       return;
     }
     this.fallIn -= dt;
-    this.fallShare = Math.min(1, 1 - this.fallIn / every);
     if (this.fallIn > 0) return;
     if (this.fits(piece.cells, [0, -1, 0])) {
       this.piece = movedPiece(piece, [0, -1, 0]);
-      this.fallen += 1;
       this.fallIn += every;
-      this.fallShare = 0;
       if (!this.fits(this.piece.cells, [0, -1, 0])) this.lockIn = LOCK_S;
     } else {
       this.lockIn = LOCK_S;
@@ -355,7 +347,6 @@ export class Game {
     if (!this.canAct()) return 0;
     const fell = this.landing();
     this.piece = movedPiece(this.piece as Piece, [0, -fell, 0]);
-    this.fallen += fell;
     this.score += DROP_SCORE * fell;
     this.tell({ type: 'drop', fell });
     this.settle();
@@ -420,7 +411,6 @@ export class Game {
     const size = [0, 2].map((a) => Math.max(...cells.map((c) => c[a])) + 1);
     this.piece = makePiece(kind, [Math.floor((WIDE - size[0]) / 2), TALL, Math.floor((DEEP - size[1]) / 2)]);
     this.fallIn = fallEvery(this.level);
-    this.fallShare = 0;
     this.lockIn = null;
     this.waits = 0;
     this.pieces += 1;
@@ -537,8 +527,4 @@ export class Game {
     this.state = this.snapshot();
     for (const listener of this.listeners) listener();
   }
-}
-
-export function shift(cells: Cell[], [dx, dy, dz]: Cell): Cell[] {
-  return cells.map(([x, y, z]) => [x + dx, y + dy, z + dz] as Cell);
 }

@@ -231,10 +231,11 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail,
+      deviceStore,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer } from './assets/quar-room.js?v=0';
     import {
       SlowpourBench, PourSounds, Lab, Best, LIQUIDS, INDEX, RECIPES, GLASS, benchOutline, drawGlass, layerWords, scoreOf, VIEW_DISTANCE,
     } from './assets/quar-slowpour.js?v=0';
@@ -259,21 +260,8 @@ three: yes
 
     const params = new URLSearchParams(location.search);
     const seed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : 1;
-    const asked = params.get('detail');
-    const read = (key) => {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    };
-    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-    let store = null;
-    try {
-      store = window.localStorage;
-    } catch {
-      // Best scores then last for this visit.
-    }
+    let detail = chosenDetail(DETAIL_KEY);
+    const store = deviceStore();
 
     let THREE, session, camera, renderer, scene, bench, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth, light;
@@ -375,7 +363,7 @@ three: yes
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       sounds.play('bench', 0.7);
       say('Three glasses and six bottles stand on the table. The middle glass is chosen.');
@@ -778,6 +766,7 @@ three: yes
       scene.add(reticle);
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(bench.root) || session.scaleFrom === 'scene') return;

@@ -20,9 +20,9 @@
 import {
   BAY, CASTES, CELL_DEPTH, COMB_THICK, HOLE, POLLEN, SKIN, TEX,
   combOutline, holeOutline, insideHole, seeded,
-} from './quar-bees-life.js?v=7d02315182';
+} from './quar-bees-life.js?v=f4123774ae';
 
-export * from './quar-bees-life.js?v=7d02315182';
+export * from './quar-bees-life.js?v=f4123774ae';
 
 /** The stencil's mark for the hole. */
 const HOLE_MARK = 1;
@@ -723,8 +723,8 @@ const COMB_FRAGMENT = /* glsl */ `
         vec3 n = normalize(vec3(d0 / inner * dome * rr, 1.0));
         vec3 cap = content == 5 ? vec3(0.94, 0.87, 0.64) : (drone ? vec3(0.6, 0.41, 0.21) : vec3(0.72, 0.51, 0.27));
         cap *= 0.85 + 0.25 * grain;
-        look = hiveLit(cap, n, p, content == 5 ? 0.35 : 0.08);
         average = hiveLit(cap * 0.92, face, p, 0.1);
+        look = fine > 0.0 ? hiveLit(cap, n, p, content == 5 ? 0.35 : 0.08) : average;
         if (content == 7) {
           // A cell opening: the cap chewed away from the middle, a bee's head beneath.
           float hole = level * inner * 1.1 * (0.85 + 0.3 * texture2D(uNoise, d0 * 900.0 + centre * 37.0).r);
@@ -735,8 +735,15 @@ const COMB_FRAGMENT = /* glsl */ `
           average = mix(average, hiveLit(vec3(0.1, 0.07, 0.05), face, p, 0.2), level);
         }
       } else {
+        average = content == 4 ? hiveLit(mix(inside, vec3(0.8, 0.52, 0.12), 0.6), face, p, 1.2)
+          : content == 6 ? hiveLit(pollen * 0.8, face, p, 0.05)
+          : content == 2 ? hiveLit(mix(inside, vec3(0.95, 0.92, 0.82), 0.25 + 0.4 * level), face, p, 0.2)
+          : hiveLit(inside * 1.05, face, p, 0.1);
         float lit = 0.3 + 0.7 * exp(-min(wall, bottom) / 0.006);
-        if (wall < bottom) {
+        if (fine <= 0.0) {
+          // Too far off to see into, or drawn lighter: flat, and no more worked out.
+          look = average;
+        } else if (wall < bottom) {
           look = hiveLit(inside, face, p, 0.05) * (0.25 + 0.75 * exp(-wall / 0.004));
         } else {
           vec2 dB = d0 + dir * bottom;
@@ -763,10 +770,6 @@ const COMB_FRAGMENT = /* glsl */ `
           }
           look = hiveLit(b, face, p, gloss) * lit;
         }
-        average = content == 4 ? hiveLit(mix(inside, vec3(0.8, 0.52, 0.12), 0.6), face, p, 1.2)
-          : content == 6 ? hiveLit(pollen * 0.8, face, p, 0.05)
-          : content == 2 ? hiveLit(mix(inside, vec3(0.95, 0.92, 0.82), 0.25 + 0.4 * level), face, p, 0.2)
-          : hiveLit(inside * 1.05, face, p, 0.1);
       }
       float wallTop = smoothstep(inner - px * 0.7, inner + px * 0.7, hexd(d0));
       vec3 rim = hiveLit(wax * 1.06, face, p, 0.35);
@@ -1209,13 +1212,9 @@ export class BeeHive {
   /** The combs, from the colony's: their faces and edges, and the pictures of their cells and of the bees' shade on them. */
   makeCombs(colony) {
     const { THREE } = this;
-    for (const old of this.combs) {
-      this.root.remove(old.mesh);
-      old.mesh.geometry.dispose();
-      old.mesh.material.dispose();
-      old.cells.dispose();
-      old.shade.dispose();
-    }
+    const before = this.combs;
+    for (const old of before) this.root.remove(old.mesh);
+    this.throughMaterials = this.throughMaterials.filter((one) => !before.some((old) => old.mesh.material === one));
     this.combs = colony.combs.map((comb) => {
       const cells = new THREE.DataTexture(comb.cells, TEX.width, TEX.height, THREE.RGBAFormat);
       cells.magFilter = THREE.NearestFilter;
@@ -1253,6 +1252,19 @@ export class BeeHive {
       this.root.add(mesh);
       return { comb, mesh, cells, shade, shadeData, box, accumulate: new Float32Array(SHADE.width * SHADE.height), version: comb.version, sentAt: -1 };
     });
+    // The old ones let go only once the new have been drawn: a program that no
+    // material uses is thrown away, and would be compiled again.
+    const [first] = this.combs;
+    if (!before.length || !first) return;
+    first.mesh.onAfterRender = () => {
+      first.mesh.onAfterRender = () => {};
+      for (const old of before) {
+        old.mesh.geometry.dispose();
+        old.mesh.material.dispose();
+        old.cells.dispose();
+        old.shade.dispose();
+      }
+    };
   }
 
   /** Lighter drawing for a slow phone: cells drawn flat, without looking into them (a uniform: nothing to compile). */

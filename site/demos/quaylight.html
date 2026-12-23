@@ -339,7 +339,8 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords, restSounds, mayJudge, chosenDetail, heldKeys,
+      deviceStore, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import { QuayCity, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-quaylight.js?v=0';
@@ -375,19 +376,12 @@ three: yes
 
     const params = new URLSearchParams(location.search);
     const askedSeed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : null;
-    const asked = params.get('detail');
-    let kept = null;
-    try {
-      kept = window.localStorage.getItem(DETAIL_KEY);
-    } catch {
-      kept = null;
-    }
-    let detail = asked === 'lite' || asked === 'full' ? asked : kept === 'lite' ? 'lite' : 'full';
+    let detail = chosenDetail(DETAIL_KEY);
 
     let THREE, session, camera, renderer, scene, quay, city, plan, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth;
     const sounds = new CitySounds();
-    const ledger = new Ledger((() => { try { return window.localStorage; } catch { return null; } })());
+    const ledger = new Ledger(deviceStore());
     let hit = null;             // where the city would go: { position, turn, size, distance }
     let assumed = false;
     let share = 1;              // its size against its real size, as chosen
@@ -541,7 +535,7 @@ three: yes
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       sounds.play('placed', 0.7);
       say('The city stands. Tap a boat to take its helm, or a bridge to raise it.');
@@ -619,6 +613,7 @@ three: yes
       if (!city.leaveHelm()) return;
       ran = null;
       for (const stick of Object.values(wired)) stick.set(0);
+      keyboard.letGo();
       showControls();
       showWords();
       $('helm-btn').focus({ preventScroll: true });
@@ -649,7 +644,7 @@ three: yes
     // ---------------------------------------------------------------- the sticks
 
     const sticks = { throttle: 0, rudder: 0 };
-    const keys = { throttle: 0, rudder: 0, held: new Set() };
+    const keys = { throttle: 0, rudder: 0 };
     let gamepad = { throttle: 0, rudder: 0 };
     let gripHeld = false;
     /** When the pinch held now began (a headset aimed by looking), or null. */
@@ -720,31 +715,16 @@ three: yes
       Space: 'ring', Enter: 'errand', NumpadEnter: 'errand', Escape: 'leave',
     };
 
-    function keyboard(event, down) {
-      if (!placed || !session?.running || !city.helm) return;
-      const what = KEYS[event.code];
-      if (!what || event.metaKey || event.ctrlKey || event.altKey) return;
-      const { target } = event;
-      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')) return;
-      // Space and Enter on a button press it, as ever.
-      if ((what === 'ring' || what === 'errand') && target?.closest?.('button, a, [role="switch"]')) return;
-      if (target?.closest?.('.stick') && what !== 'ring' && what !== 'leave') return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (down) sounds.wake();
-      if (what === 'ring' || what === 'errand' || what === 'leave') {
-        if (down && !event.repeat) ({ ring, errand: takeErrand, leave: leaveHelm })[what]();
-        return;
-      }
-      if (down) keys.held.add(what);
-      else keys.held.delete(what);
-      keys.throttle = (keys.held.has('ahead') ? 1 : 0) - (keys.held.has('astern') ? 1 : 0);
-      keys.rudder = (keys.held.has('right') ? 1 : 0) - (keys.held.has('left') ? 1 : 0);
-    }
-
-    window.addEventListener('keydown', (event) => keyboard(event, true), true);
-    window.addEventListener('keyup', (event) => keyboard(event, false), true);
-    window.addEventListener('blur', () => { keys.held.clear(); keys.throttle = 0; keys.rudder = 0; });
+    const keyboard = heldKeys({
+      keys: KEYS,
+      once: { ring, errand: takeErrand, leave: leaveHelm },
+      active: () => placed && Boolean(session?.running && city.helm),
+      begun: () => sounds.wake(),
+      changed: (on) => {
+        keys.throttle = on('ahead') - on('astern');
+        keys.rudder = on('right') - on('left');
+      },
+    });
 
     /** A headset's thumbsticks, as the two sticks; a grip rings. Aimed by looking, a pinch held steers towards where you look. */
     function readGamepads() {
@@ -1013,13 +993,7 @@ three: yes
       if (next === detail) return;
       detail = next;
       quay.setDetail(detail);
-      if (keep) {
-        try {
-          window.localStorage.setItem(DETAIL_KEY, detail);
-        } catch {
-          // Kept for this visit only.
-        }
-      }
+      if (keep) keepOnDevice(DETAIL_KEY, detail);
       showWords();
     }
 
@@ -1117,6 +1091,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(quay.root) || session.scaleFrom === 'scene') return;
@@ -1181,15 +1156,14 @@ three: yes
 
       // Everything the city draws made and compiled behind the start screen,
       // so that putting it down does not stand the page still.
-      const warmUp = () => {
+      let lost = false;
+      renderer.domElement.addEventListener('webglcontextlost', () => { lost = true; });
+      const warmUp = async (told) => {
         const shown = [reticle.visible, solid.visible, dashed.visible];
         try {
-          quay.warmUp(renderer, scene, camera);
+          await quay.warmUp(renderer, scene, camera, told);
           // The outline as it is drawn: with the city and its sun hidden (its programs count the lights).
-          reticle.visible = true;
-          solid.visible = true;
-          dashed.visible = true;
-          quay.root.visible = false;
+          [reticle.visible, solid.visible, dashed.visible] = [true, true, true];
           renderer.compile(reticle, camera, scene);
         } catch (err) {
           console.warn('The city could not be made ready ahead:', err);
@@ -1197,18 +1171,22 @@ three: yes
           [reticle.visible, solid.visible, dashed.visible] = shown;
         }
       };
-      await step('Lighting the lamps');
-      warmUp();
-      try {
-        quay.portrait($('start-city'), renderer, scene);
-      } catch (err) {
-        console.warn('The city could not be drawn on the start screen:', err);
-      }
-      setText('start-building', '');
+      const portrait = () => {
+        try {
+          quay.portrait($('start-city'), renderer, scene);
+        } catch (err) {
+          console.warn('The city could not be drawn on the start screen:', err);
+        }
+      };
       renderer.domElement.addEventListener('webglcontextrestored', () => {
         quay.repaint();
-        if (!placed) requestAnimationFrame(warmUp);
+        lost = false;
+        if (!placed) requestAnimationFrame(async () => { await warmUp(); portrait(); });
       });
+      await step('Lighting the lamps');
+      await warmUp((come, all) => { if (all) setText('start-building', `Lighting the lamps, ${Math.round((100 * come) / all)}%`); });
+      if (!lost) portrait();
+      setText('start-building', '');
       showControls();
       showWords();
       return prepared;

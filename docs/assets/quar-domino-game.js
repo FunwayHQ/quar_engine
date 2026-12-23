@@ -691,8 +691,14 @@ export class Run {
    * off the edge of a step down.
    */
   findFlats() {
+    // With no step within its reach a domino falls as any does on the floor:
+    // worked out once. (Each one worked out afresh took 30 ms for a run of
+    // 500 at every line, piece and undo.)
+    const reach = Math.hypot(H + T, W);
     for (const d of this.dominoes) {
-      d.flat = this.flatOf(d);
+      const clear = !d.y && !this.blocks.some((block) => Math.hypot(d.x - block.x, d.z - block.z) < reach + Math.hypot(block.along, block.across));
+      if (clear) this.floorFlat ??= this.flatOf(d);
+      d.flat = clear ? this.floorFlat : this.flatOf(d);
     }
   }
 
@@ -733,7 +739,11 @@ export class Run {
     d.awake = true;
     d.still = 0;
     d.rest = 0;
-    if (this.began === null) this.began = this.steps;
+    if (this.began === null) {
+      this.began = this.steps;
+      // A fall of its own: the pushes of the one before are not part of it.
+      if (!this.replaying) this.tips = [];
+    }
     if (!this.replaying) this.tips.push({ at: this.steps - this.began, index });
     this.moving = true;
     this.settled = null;

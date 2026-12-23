@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Worker thread", "description": "The QUAR engine's tracker run on the page's own thread or in a Web Worker, in the browser: switch between them and watch the page's frame rate.", "url": "https://engine.quar.pro/worker-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
 </head>
 <body class="demo">
   <script>
@@ -77,10 +77,10 @@
 
   <script type="module">
     import {
-      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, openCamera, undoLater, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
       watchMotion, trackFrame, frameTime, rememberedGyroReading, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
 
     // The page's one hint: the advice to slow down, while the phone turns
     // faster than the picture can be followed (by the gyroscope): 3 degrees
@@ -91,13 +91,17 @@
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
     let workerBusy = false;
+    let turns = 0; // how often the trackers have been made
     let offered = 0, tracked = 0;
     const meter = new Meter();
 
     function startWorker() {
       return new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./assets/tracker-worker.js?v=7d02315182', import.meta.url), { type: 'module' });
-        const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=3849c39b89', import.meta.url), { type: 'module' });
+        const timeout = setTimeout(() => {
+          w.terminate();
+          reject(new DemoError('The background worker did not start. This browser may not support module workers.'));
+        }, 10000);
         w.onerror = (event) => {
           clearTimeout(timeout);
           reject(new DemoError('The background worker failed to load.', event));
@@ -122,13 +126,23 @@
     }
 
     async function createTrackers() {
+      grabber?.free();
       grabber = new FrameGrabber(video);
       if (localTracker) localTracker.free();
       localTracker = newTracker(engine, grabber.width, grabber.height);
+      // Until the new one is ready there is no worker: a frame handed to the
+      // old one would never be answered, and none would be sent after it.
       if (worker) worker.terminate();
-      workerBusy = false;
+      worker = null;
+      const turn = (turns += 1);
       const started = await startWorker();
+      if (turn !== turns) { // turned again meanwhile: a newer one is on its way
+        started.terminate();
+        return;
+      }
       worker = started;
+      workerBusy = false;
+      undoLater(() => started.terminate());
       // The worker's tracker gets the gyroscope's readings as messages. A
       // worker that has been replaced refuses them, which takes it off the list.
       motion.feed({
@@ -197,12 +211,16 @@
     wireStart(async () => {
       motion = await watchMotion(); // first, while the tap still counts as a gesture
       engine = await loadEngine();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
+      ({ video } = await openCamera());
       await createTrackers();
       showRunning();
       showHint(slowDown()); // nothing to say yet: hidden again
-      onVideoResize(video, () => { createTrackers().catch(console.error); });
+      onVideoResize(video, () => {
+        createTrackers().catch((err) => {
+          console.error(err);
+          setMode('main'); // the page's own thread goes on
+        });
+      });
       onVideoFrame(video, processFrame);
       watchPageRate();
     });

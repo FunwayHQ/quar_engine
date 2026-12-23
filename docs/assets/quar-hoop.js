@@ -649,7 +649,6 @@ export function registerHoop(aframe) {
       this.best = 0;
       this.lastThrow = null;
       this.lastResult = null;
-      this.events = [];
       this.local = new THREE.Matrix4();
       this.floorY = null;
       this.planes = [];
@@ -678,7 +677,6 @@ export function registerHoop(aframe) {
       this.streak = 0;
       this.lastThrow = null;
       this.lastResult = null;
-      this.events = [];
       this.el.emit('hoop-score', { made: 0, thrown: 0, streak: 0, best: this.best, swish: false, reset: true });
     },
 
@@ -750,7 +748,6 @@ export function registerHoop(aframe) {
       ball.el.object3D.visible = true;
       this.thrown += 1;
       this.lastThrow = { from: from.toArray(), velocity: velocity.toArray(), speed, rise, heading, along, up, power, turn, tap };
-      this.events.push({ kind: 'throw', at: performance.now() });
       this.el.emit('hoop-throw', this.lastThrow);
       return this.lastThrow;
     },
@@ -812,10 +809,9 @@ export function registerHoop(aframe) {
     tick(time, delta) {
       const balls = this.flights();
       if (!this.el.object3D.visible) return;
-      const toLocal = this.toLocal();
-      this.surroundings(toLocal);
       this.fitLight();
       if (!balls.some((b) => b.flying)) return;
+      this.surroundings(this.toLocal());
       let left = Math.min(LONGEST_FRAME_S, (delta || 16) / 1000);
       while (left > 1e-6) {
         const step = Math.min(STEP_S, left);
@@ -968,7 +964,6 @@ export function registerHoop(aframe) {
     touch(ball, what, speed, named = what) {
       if (speed < 0.15) return;
       if (ball.touched[ball.touched.length - 1] !== named) ball.touched.push(named);
-      this.events.push({ kind: what, speed, at: performance.now() });
       this.el.emit('hoop-bounce', { what, speed });
     },
 
@@ -978,7 +973,6 @@ export function registerHoop(aframe) {
       this.best = Math.max(this.best, this.streak);
       const swish = !ball.touched.includes('rim') && !ball.touched.includes('board');
       this.lastResult = { made: true, swish, touched: ball.touched.slice() };
-      this.events.push({ kind: 'made', swish, at: performance.now() });
       this.el.emit('hoop-score', { made: this.made, thrown: this.thrown, streak: this.streak, best: this.best, swish, touched: ball.touched.slice(), speed: ball.v.length() });
     },
 
@@ -1002,6 +996,7 @@ export function registerHoop(aframe) {
 
     /** What the game stands at, for the page and its tests. */
     state() {
+      this.surroundings(this.toLocal());
       return {
         made: this.made,
         thrown: this.thrown,

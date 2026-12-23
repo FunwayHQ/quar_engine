@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lungs and smoking", "description": "A pair of lungs in AR, in the phone's browser: what forty years of smoking does to them, and what stopping does and does not undo. A teaching sketch.", "url": "https://engine.quar.pro/lungs-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the lungs are placed. It and the photo and record
@@ -358,19 +358,23 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=7d02315182';
+      keepOnDevice, chosenDetail,
+    } from './assets/quar-demo.js?v=1c8b40e114';
     import {
-      buildLungKit, LungDisplay, lungState, stageWords, prepareRenderer,
-    } from './assets/quar-lungs.js?v=7d02315182';
+      buildLungKit, LungDisplay, lungState, stageWords,
+    } from './assets/quar-lungs.js?v=df2972c696';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 25;
+    /** The most of a gap between frames that the story goes on by: it waits while the page is hidden. */
+    const LONGEST_STEP_S = 0.25;
     /** How far ahead the lungs are put where no level ground is under the ring, in metres. */
     const AHEAD = 0.6;
     /** The stand's foot, which the ring stands for, in metres. */
@@ -408,13 +412,7 @@
 
     /** Full, unless the address says otherwise or this phone was found to draw the lungs slowly. */
     function chooseDetail() {
-      try {
-        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
-        if (askedDetail) return askedDetail;
-        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-      } catch {
-        return askedDetail || 'full';
-      }
+      return chosenDetail(DETAIL_KEY);
     }
 
     function showDetail() {
@@ -435,11 +433,7 @@
       frameTimes.sort((a, b) => a - b);
       if (frameTimes[Math.floor(frameTimes.length / 2)] <= SLOW_FRAME) return;
       display.setDetail('lite');
-      try {
-        localStorage.setItem(DETAIL_KEY, 'lite');
-      } catch {
-        // Not kept (private browsing): lighter for this visit only.
-      }
+      keepOnDevice(DETAIL_KEY, 'lite');
       showDetail();
     }
 
@@ -514,7 +508,6 @@
       display.root.position.copy(foot);
       display.root.scale.setScalar(size);
       display.setStand(Boolean(hit));
-      light();
       display.root.visible = true;
       // Growing up from the stand.
       display.reveal();
@@ -528,6 +521,7 @@
 
     function takeUp() {
       placed = false;
+      setPlaying(false);
       session.release(display.root);
       display.root.visible = false;
       showPlaced();
@@ -620,20 +614,19 @@
       }
 
       if (playing) {
-        show(at + delta / PLAY_SECONDS);
+        show(at + Math.min(delta, LONGEST_STEP_S) / PLAY_SECONDS);
         if (at >= 1) setPlaying(false);
       }
       if (placed && watchingFrames) watchDrawing(delta);
       if (placed) display.update(delta);
     }
 
-    const ready = prepareSession({ capture: true }).then((prepared) => {
+    const ready = prepareSession({ capture: true }).then(async (prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session, { dock: $('dock') });
       const { renderer, scene } = prepared;
       // The lungs throw a shadow on the table, can be cut open, and their
-      // wet surface reflects a soft room of the demo's own, made when they
-      // are first placed.
+      // wet surface reflects a soft room of the demo's own.
       light = prepareRenderer(THREE, renderer, scene);
 
       // The ring to aim with: the size of the stand's foot.
@@ -665,6 +658,9 @@
         else $('play-btn').click();
       });
       show(0);
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [display.root, reticle], { light, waits: () => !placed, ways: display.ways() });
       return prepared;
     });
 

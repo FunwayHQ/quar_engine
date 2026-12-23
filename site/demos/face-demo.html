@@ -203,6 +203,7 @@ three: yes
     import {
       $, setState, setText, prepareFaceSession, wireSessionStart, wireCapture,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
     import { FaceLooks, LoadingFace } from './assets/quar-face-looks.js?v=0';
 
     let session = null;
@@ -300,7 +301,7 @@ three: yes
       }
     }
 
-    const ready = prepareFaceSession({ capture: true }).then((prepared) => {
+    const ready = prepareFaceSession({ capture: true }).then(async (prepared) => {
       ({ session } = prepared);
       looks = new FaceLooks(prepared.THREE, prepared.renderer, prepared.scene, session);
       // For the tests and the console, beside the session (window.quarDemo).
@@ -310,6 +311,12 @@ three: yes
       session.onLoading(showLoading);
       session.onEnd(() => {
         viewFace.visible = false;
+      });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, [prepared.scene], {
+        light: () => prepared.scene.environment ?? looks.environment(),
+        waits: () => !session.running,
       });
       return prepared;
     });

@@ -21,8 +21,9 @@
  * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=7d02315182';
-import { LoadingDots } from './quar-demo.js?v=7d02315182';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=041c3749f9';
+import { LoadingDots } from './quar-demo.js?v=1c8b40e114';
+import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -109,7 +110,7 @@ function canvasTexture(THREE, width, height, paint, data = false) {
   canvas.width = width;
   canvas.height = height;
   paint(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   if (!data) texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
@@ -996,9 +997,9 @@ function watchKit(THREE) {
     showDate(day) {
       if (day === shownDay) return;
       shownDay = day;
-      const canvas = dateTexture.image;
-      datePicture(day)(canvas.getContext('2d'), canvas.width, canvas.height);
-      dateTexture.needsUpdate = true;
+      const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 96 });
+      datePicture(day)(canvas.getContext('2d'), 128, 96);
+      repainted(dateTexture, canvas);
     },
   };
   return kit;

@@ -22,13 +22,14 @@
  */
 
 import {
-  SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, BED_Y, bedAt, LIFT_S, LINE_PER_TURN, seeded,
-} from './quar-icewell-game.js?v=7d02315182';
+  SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, bedAt, LIFT_S, LINE_PER_TURN, seeded,
+} from './quar-icewell-game.js?v=6d1ed7b0db';
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
 
 export {
   SPECIES, SPECIES_BY_ID, DEPTHS, Fishing, CatchLog, LOG_KEY, REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK,
   weightWords, lengthWords, weightOf, LIFT_S, HOLE,
-} from './quar-icewell-game.js?v=7d02315182';
+} from './quar-icewell-game.js?v=6d1ed7b0db';
 
 /** How far the sheet of ice reaches from the hole's middle, typically: about 1.1 m across. */
 export const PATCH = 0.55;
@@ -344,7 +345,7 @@ function icePictures(THREE, size) {
   }
 
   const texture = (canvas, srgb) => {
-    const made = new THREE.CanvasTexture(canvas);
+    const made = pictureTexture(THREE, canvas);
     if (srgb) made.colorSpace = THREE.SRGBColorSpace;
     made.anisotropy = 4;
     return made;
@@ -361,7 +362,7 @@ function iceGeometry(THREE, segments = 144) {
   const profile = [];
   // From the mouth out: the bevel round the hole, the top in rings (lifted
   // where snow lies), the bevel down to the floor.
-  profile.push((angle) => [HOLE, MOUTH_Y]);
+  profile.push(() => [HOLE, MOUTH_Y]);
   profile.push(() => [HOLE + 0.0035, ICE_TOP - 0.0013]);
   profile.push(() => [HOLE + 0.01, ICE_TOP]);
   const rings = 9;
@@ -624,7 +625,7 @@ function skinsPicture(THREE, width) {
     ctx.fillStyle = edge;
     ctx.fillRect(fx, y0, fw, rowHeight);
   });
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1911,6 +1912,12 @@ export class Icewell {
       for (const [part, which] of users) part.material = this.otherDrawing[which];
       renderer.compile(scene, camera);
       for (const [part, which] of users) part.material = this.lakeMaterials[which];
+      // Drawn without it first: a shadow's programs go by the lights of the
+      // frame before, which has none as the ice is cut.
+      for (const part of parts) part.visible = false;
+      renderer.render(scene, camera);
+      for (const part of parts) part.visible = true;
+      renderer.render(scene, camera);
       renderer.render(scene, camera);
     } finally {
       for (const [part, which] of users) part.material = this.lakeMaterials[which];
@@ -2437,7 +2444,7 @@ function shadeTexture(THREE) {
   g.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.format = THREE.RGBAFormat;
   // The material is black: this picture is only how much it shades.
   return texture;
@@ -2468,7 +2475,7 @@ function skimmer(THREE) {
     ctx.arc(64, 64, 3.6, 0, Math.PI * 2);
     ctx.fill();
   }
-  const alpha = new THREE.CanvasTexture(holes);
+  const alpha = pictureTexture(THREE, holes);
   const bowlMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa1a7, metalness: 0.85, roughness: 0.3, alphaMap: alpha, alphaTest: 0.5, side: THREE.DoubleSide });
   // The scoop, its uv laid on from above, so that the holes are round.
   const profile = [];

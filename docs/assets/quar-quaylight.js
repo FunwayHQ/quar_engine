@@ -8,10 +8,11 @@
  * Everything is in the plan's axes and metres, under `root`, which the page
  * puts down, turns and sizes. `world` holds the dusk that falls over the view.
  */
-import { BRIDGES, CITY, SQUARES, TOWER, groundAt, seeded } from './quar-quaylight-plan.js?v=7d02315182';
-import { Soup, buildArches, buildGround, buildHouses, buildLandmarks, buildLeaf, buildPiers, buildQuays, buildSmall, light, LEAF_TURN, STONE } from './quar-quaylight-build.js?v=7d02315182';
-import { SHAPES, loadShape, pigeon, walker } from './quar-quaylight-boats.js?v=7d02315182';
-import { DAY, darkAt } from './quar-quaylight-life.js?v=7d02315182';
+import { BRIDGES, CITY, SQUARES, groundAt, seeded } from './quar-quaylight-plan.js?v=72950b3129';
+import { Soup, buildArches, buildGround, buildHouses, buildLandmarks, buildLeaf, buildPiers, buildQuays, buildSmall, light, LEAF_TURN } from './quar-quaylight-build.js?v=1787b65722';
+import { compiled } from './quar-compile.js?v=4f7750d627';
+import { SHAPES, loadShape, pigeon, walker } from './quar-quaylight-boats.js?v=16d41ea3df';
+import { DAY, darkAt } from './quar-quaylight-life.js?v=fdce12c36a';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -23,6 +24,8 @@ export const VIEW_DISTANCE = 1.15;
 
 /** What stands in the mirror of the water is on this layer as well. */
 const MIRRORED = 1;
+/** How often the shadows are drawn again, in seconds. */
+const SHADOWS_EVERY_S = 1 / 12;
 
 // --------------------------------------------------------------------- the light
 
@@ -65,7 +68,6 @@ const CITY_GLSL = /* glsl */ `
   uniform float uLit;
   uniform float uWaterY;
   uniform float uMirroring;
-  uniform float uDetail;
   uniform vec3 uEye;
   uniform vec3 uWarm;
   uniform vec4 uSeek;
@@ -602,7 +604,7 @@ export class QuayCity {
     shoreMap.needsUpdate = true;
     const { cell, x0, z0, nx, nz } = shore;
     return {
-      uTime: { value: 0 }, uDark: { value: 0 }, uLit: { value: 0 }, uWaterY: { value: CITY.water }, uMirroring: { value: 0 }, uDetail: { value: 1 },
+      uTime: { value: 0 }, uDark: { value: 0 }, uLit: { value: 0 }, uWaterY: { value: CITY.water }, uMirroring: { value: 0 },
       uEye: { value: new THREE.Vector3(0, 1, 1) }, uWarm: { value: new THREE.Vector3(1, 0.62, 0.27) },
       uShore: { value: shoreMap }, uShoreBox: { value: new THREE.Vector4(x0 - cell / 2, z0 - cell / 2, 1 / (nx * cell), 1 / (nz * cell)) },
       uMap: { value: null }, uNoise: { value: noiseMap(THREE) }, uToCity: { value: new THREE.Matrix4() }, uFlutter: { value: 0.00055 },
@@ -612,7 +614,7 @@ export class QuayCity {
 
   /** Seen from above: the lamps' light, how open to the sky the ground lies between the houses, and its height. */
   paintMap() {
-    const { THREE, plan } = this;
+    const { plan } = this;
     const [nx, nz] = [500, 400];
     const shade = new Float32Array(nx * nz);
     const at = (i, j) => [((i + 0.5) / nx - 0.5) * 2 * CITY.x, ((j + 0.5) / nz - 0.5) * 2 * CITY.z];
@@ -651,7 +653,7 @@ export class QuayCity {
   }
 
   /** A paint: one of Three.js's own materials, lit and shadowed as it does, with the city's colours worked out in it. */
-  paint(name, { motion = null, side = null, instanced = false, steps = false, crowd = false } = {}) {
+  paint(name, { motion = null, side = null, instanced = false, steps = false } = {}) {
     const key = `${name}${motion ?? ''}${instanced ? 'i' : ''}${side ?? ''}${steps ? 's' : ''}`;
     if (this.materials[key]) return this.materials[key];
     const { THREE, uniforms } = this;
@@ -693,11 +695,10 @@ export class QuayCity {
           float lamps = 0.0;
           { ${PAINT[name]} }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += glow + diffuseColor.rgb * uWarm * lamps * uDark * 2.3;`)
+          totalEmissiveRadiance += glow + diffuseColor.rgb * uWarm * lamps * uDark * 1.5;`)
         .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= open;');
     };
     material.customProgramCacheKey = () => key;
-    void crowd;
     this.materials[key] = material;
     return material;
   }
@@ -969,17 +970,19 @@ export class QuayCity {
   drawMirror(renderer, scene, camera) {
     const { THREE, root } = this;
     const eyes = renderer.xr.isPresenting ? renderer.xr.getCamera().cameras : [camera];
-    if (!root.visible) return;
     root.updateWorldMatrix(true, false);
+    if (!root.visible || !this.inView(eyes)) return;
     const plane = this.plane ??= { point: new THREE.Vector3(), normal: new THREE.Vector3(), at: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), turn: new THREE.Matrix4(), size: new THREE.Vector2() };
     plane.point.set(0, this.city.waterY, 0).applyMatrix4(root.matrixWorld);
     plane.normal.set(0, 1, 0).transformDirection(root.matrixWorld);
     renderer.getDrawingBufferSize(plane.size);
     const share = this.detail === 'full' ? 0.5 : 0.3;
-    const kept = { target: renderer.getRenderTarget(), xr: renderer.xr.enabled, shadows: renderer.shadowMap.autoUpdate, tone: renderer.toneMapping, alpha: renderer.getClearAlpha(), clear: renderer.autoClear };
+    const kept = { target: renderer.getRenderTarget(), xr: renderer.xr.enabled, shadows: [renderer.shadowMap.autoUpdate, renderer.shadowMap.needsUpdate], alpha: renderer.getClearAlpha(), clear: renderer.autoClear };
     this.uniforms.uMirroring.value = 1;
     renderer.xr.enabled = false;
+    // (Its camera sees only what is mirrored: shadows drawn for it would be of that alone.)
     renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
     renderer.setClearAlpha(0);
     renderer.autoClear = true;
     eyes.slice(0, 2).forEach((eye, k) => {
@@ -1011,9 +1014,34 @@ export class QuayCity {
     this.uniforms.uMirroring.value = 0;
     renderer.setRenderTarget(kept.target);
     renderer.xr.enabled = kept.xr;
-    renderer.shadowMap.autoUpdate = kept.shadows;
+    [renderer.shadowMap.autoUpdate, renderer.shadowMap.needsUpdate] = kept.shadows;
     renderer.setClearAlpha(kept.alpha);
     renderer.autoClear = kept.clear;
+  }
+
+  /** Whether any of the eyes sees the city at all. */
+  inView(eyes) {
+    const { THREE, root } = this;
+    const t = this.seeing ??= { ball: new THREE.Sphere(), frustum: new THREE.Frustum(), both: new THREE.Matrix4() };
+    t.ball.center.set(0, 0.12, 0).applyMatrix4(root.matrixWorld);
+    t.ball.radius = Math.hypot(CITY.x, CITY.z, 0.2) * root.matrixWorld.getMaxScaleOnAxis();
+    return eyes.some((eye) => {
+      eye.updateWorldMatrix?.(true, false);
+      t.both.copy(eye.matrixWorld).invert().premultiply(eye.projectionMatrix);
+      return t.frustum.setFromProjectionMatrix(t.both).intersectsSphere(t.ball);
+    });
+  }
+
+  /**
+   * The shadows, drawn again a dozen times a second: all that moves is a boat
+   * or a person a few millimetres long, and every house would be drawn into
+   * them again.
+   */
+  drawShadows(renderer) {
+    renderer.shadowMap.autoUpdate = false;
+    if (this.time - (this.shaded ?? -1) < SHADOWS_EVERY_S && this.time >= this.shaded) return;
+    this.shaded = this.time;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   // ------------------------------------------------------------------ the boats
@@ -1172,14 +1200,19 @@ export class QuayCity {
     sun.shadow.normalBias = 0.0019 * s;
   }
 
+  /**
+   * Night over the camera's picture. Drawn among the solid things and first,
+   * so that the city is drawn over it: a transparent veil comes after them,
+   * and took half the light out of its own lit windows and lamps.
+   */
   makeDusk() {
     const { THREE, uniforms } = this;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.dusk = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms, transparent: true, depthTest: false, depthWrite: false,
+      uniforms, transparent: false, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { float edge = smoothstep(0.35, 1.5, length(vAt)); gl_FragColor = vec4(vec3(0.004, 0.006, 0.02) , uDark * (0.52 + 0.24 * edge)); }',
+      fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { float edge = smoothstep(0.35, 1.5, length(vAt)); float a = uDark * (0.52 + 0.24 * edge); gl_FragColor = vec4(vec3(0.004, 0.006, 0.02) * a, a); }',
     }));
     this.dusk.frustumCulled = false;
     this.dusk.renderOrder = -1000;
@@ -1207,9 +1240,8 @@ export class QuayCity {
 
   setDetail(detail) {
     this.detail = detail;
-    this.uniforms.uDetail.value = detail === 'full' ? 1 : 0;
     const size = detail === 'full' ? 2048 : 1024;
-    if (this.sun && this.sun.shadow.mapSize.x !== size) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    if (this.sun && this.sun.shadow.mapSize.x !== size) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.shaded = null; }
   }
 
   toWorld(at) { this.root.updateWorldMatrix(true, false); return new this.THREE.Vector3(...at).applyMatrix4(this.root.matrixWorld); }
@@ -1269,7 +1301,10 @@ export class QuayCity {
     this.placeBoats(m);
     this.placeCrowd(m, still ? 0 : dt);
     this.placeSigns(m);
-    if (renderer && scene && camera && root.visible) this.drawMirror(renderer, scene, camera);
+    if (renderer && scene && camera && root.visible) {
+      this.drawMirror(renderer, scene, camera);
+      this.drawShadows(renderer);
+    }
   }
 
   placeBoats(m) {
@@ -1362,9 +1397,9 @@ export class QuayCity {
     pinRing.scale.set(r * (1 - 0.45 * full), 1, r * (1 - 0.45 * full));
   }
 
-  /** Every part compiled and drawn once ahead of the camera, before anyone waits for it. */
-  warmUp(renderer, scene, camera) {
-    const { root, world, city } = this;
+  /** `run` with the city a metre ahead of the camera and all of it shown; everything as it was afterwards. */
+  ahead(scene, camera, run) {
+    const { root, world } = this;
     const kept = { parent: root.parent, visible: root.visible, position: root.position.clone(), turn: root.quaternion.clone(), scale: root.scale.clone(), dusk: world.parent };
     const hidden = [];
     try {
@@ -1378,9 +1413,7 @@ export class QuayCity {
       this.update(0, { camera });
       root.traverse((object) => { if (!object.visible) { hidden.push(object); object.visible = true; } });
       this.dusk.visible = true;
-      this.drawMirror(renderer, scene, camera);
-      renderer.render(scene, camera);
-      renderer.render(scene, camera);
+      run();
     } finally {
       for (const object of hidden) object.visible = false;
       root.position.copy(kept.position);
@@ -1390,14 +1423,41 @@ export class QuayCity {
       if (!kept.parent) root.removeFromParent();
       if (!kept.dusk) world.removeFromParent();
       this.dusk.visible = false;
-      renderer.clear();
-      void city;
+      this.shaded = null;
     }
+  }
+
+  /** Every program compiled with the page alive, then everything drawn once, before anyone waits for it. `told(done, all)` as they come. */
+  async warmUp(renderer, scene, camera, told) {
+    await compiled(renderer, () => this.ahead(scene, camera, () => {
+      renderer.compile(scene, camera);
+      // What the water mirrors is drawn into a picture of its own, with programs of its own.
+      const seen = new Set();
+      const kept = renderer.getRenderTarget();
+      const { target, camera: mirror } = this.mirrors[0];
+      renderer.setRenderTarget(target);
+      this.root.traverse((object) => {
+        if (!object.material || !object.layers.isEnabled(MIRRORED)) return;
+        const key = `${object.material.uuid}${object.isInstancedMesh ? 'i' : ''}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        renderer.compile(object, mirror, scene);
+      });
+      renderer.setRenderTarget(kept);
+    }), told);
+    this.ahead(scene, camera, () => {
+      for (let k = 0; k < 2; k += 1) {
+        renderer.shadowMap.needsUpdate = true;
+        renderer.render(scene, camera);
+      }
+      this.drawMirror(renderer, scene, camera);
+    });
+    renderer.clear();
   }
 
   /** The city drawn into a 2D canvas as it looks at `hour`, for the start screen. */
   portrait(canvas, renderer, scene, hour = 19.3) {
-    const { THREE, root, world, city } = this;
+    const { THREE, root, city } = this;
     const kept = { parent: root.parent, visible: root.visible, position: root.position.clone(), turn: root.quaternion.clone(), scale: root.scale.clone(), hour: city.hour };
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const wide = Math.min(size.x, (size.y * canvas.width) / canvas.height);
@@ -1420,6 +1480,7 @@ export class QuayCity {
       this.dusk.visible = false;
       this.under.visible = false;
       renderer.toneMappingExposure = 1.9;
+      renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1433,13 +1494,12 @@ export class QuayCity {
       root.scale.copy(kept.scale);
       root.visible = kept.visible;
       if (!kept.parent) root.removeFromParent();
-      void world;
       renderer.clear();
     }
   }
 
-  /** The pictures sent again after a graphics context has come back. */
-  repaint() { for (const map of [this.uniforms.uShore.value, this.uniforms.uMap.value, this.uniforms.uNoise.value, this.waveMap]) map.needsUpdate = true; }
+  /** After a lost graphics context has come back: the pictures come back by themselves, the shadows are drawn again. */
+  repaint() { this.shaded = null; }
 
   state() {
     return {
@@ -1597,4 +1657,3 @@ export function cityMark(THREE, plan, { dashed = false, colour = 0xeef0ff } = {}
   mesh.renderOrder = 3;
   return mesh;
 }
-void TOWER; void STONE;

@@ -216,13 +216,18 @@ test('every tutorial page the skill offers is a finished page with its tutorial,
   const body = read(path.join(skill, 'SKILL.md'));
   const offered = [...body.matchAll(/^\| `([a-z0-9]+(?:-[a-z0-9]+)*)` \|/gm)].map((row) => row[1]);
   assert.ok(offered.length >= 5, `SKILL.md offers tutorial pages in a table (found ${offered.join(', ')})`);
-  const fetched = new Set(['picture.jpg', 'model.glb', 'vendor/three.module.min.js', 'vendor/GLTFLoader.min.js', 'vendor/RoomEnvironment.min.js', 'vendor/aframe.min.js']);
+  // As the script itself lists them: the files it copies, the worker it
+  // writes, and what a page may name besides.
+  const script = read(path.join(skill, 'scripts', 'get-quar.mjs'));
+  const fetched = new Set(['quar/quar-engine-worker.js', ...[...script.matchAll(/^  \['[^']+', '([^']+)', (?:true|false)\],$/gm)].map((row) => row[1])]);
+  for (const [, file] of /^const PAGE_FILES = \{\n([\s\S]*?)^\};/m.exec(script)[1].matchAll(/^  '([^']+)':/gm)) fetched.add(file);
+  assert.ok(fetched.has('quar/quar-sdk.js') && fetched.has('vendor/aframe.min.js') && fetched.has('model.glb'), [...fetched].join(', '));
   for (const name of offered) {
     const page = path.join(repo, 'site', 'tutorials', 'pages', `${name}.html`);
     assert.ok(fs.existsSync(page), `${name} is a tutorial's finished page`);
     assert.ok(fs.existsSync(path.join(repo, 'site', 'tutorials', `${name}.md`)), `${name} has a tutorial of its own`);
     for (const [, file] of read(page).matchAll(/["']\.\/([^"'?#\s]+)["']/g)) {
-      assert.ok(file.startsWith('quar/') && !/^quar\/quar-(face|hands|sky)\./.test(file) || fetched.has(file), `${name}.html needs ${file}, which get-quar.mjs does not fetch`);
+      assert.ok(fetched.has(file), `${name}.html needs ${file}, which get-quar.mjs does not fetch`);
     }
   }
 });

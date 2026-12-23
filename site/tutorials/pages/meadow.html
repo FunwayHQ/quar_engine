@@ -89,9 +89,22 @@
       lighter: { grass: 1000, flowers: 150, pixels: 1 },
     };
     const KEPT = 'meadow-detail';
-    // As this phone drew it last time, else in full.
-    let detail = localStorage.getItem(KEPT) === 'lighter'
-      ? 'lighter' : 'full';
+    // As this phone drew it last time, else in full. (A browser told
+    // to keep nothing refuses its storage with an error.)
+    let detail = 'full';
+    try {
+      if (localStorage.getItem(KEPT) === 'lighter') detail = 'lighter';
+    } catch {
+      // Nothing kept: in full.
+    }
+
+    function keep() {
+      try {
+        localStorage.setItem(KEPT, detail);
+      } catch {
+        // Not kept: judged afresh next time.
+      }
+    }
     // [/detail]
 
     // [renderer]
@@ -331,7 +344,7 @@
       placedAt = null;
       if (detail === 'full' && middle(judged) > SLOW_MS) {
         drawAs('lighter');
-        localStorage.setItem(KEPT, 'lighter');
+        keep();
       }
     }
     // [/choose]
@@ -418,7 +431,7 @@
     // The person can choose too, and the choice is kept.
     $('detail-btn').addEventListener('click', () => {
       drawAs(detail === 'full' ? 'lighter' : 'full');
-      localStorage.setItem(KEPT, detail);
+      keep();
       placedAt = null; // their choice stands
     });
     // [/switch]

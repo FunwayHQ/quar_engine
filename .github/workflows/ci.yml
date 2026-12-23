@@ -143,6 +143,11 @@ jobs:
         working-directory: sdk
         run: npm run lint
 
+      # The pages' own scripts, and the modules of docs/assets written by hand.
+      - name: Lint the site's scripts
+        working-directory: sdk
+        run: npm run lint:site
+
       - name: Run tests
         working-directory: sdk
         run: npm test

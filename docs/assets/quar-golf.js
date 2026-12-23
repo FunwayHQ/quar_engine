@@ -14,13 +14,14 @@
  */
 
 import {
-  HOLES, BALL, CUP, CUP_DEPTH, FELT, RAIL_HEIGHT, RAIL_WIDTH, WATER, groundAt, insidePolygon, seeded,
-} from './quar-golf-game.js?v=7d02315182';
+  HOLES, BALL, CUP, CUP_DEPTH, FELT, RAIL_HEIGHT, RAIL_WIDTH, groundAt, insidePolygon, seeded,
+} from './quar-golf-game.js?v=2cdc81ab75';
+import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
 
 export {
   HOLES, PAR, BALL, CUP, FELT, MOST_STROKES, MAX_PUTT, MIN_PUTT, Golf, Scorecard, CARD_KEY, scoreWords, toPar,
   strengthFor, groundAt,
-} from './quar-golf-game.js?v=7d02315182';
+} from './quar-golf-game.js?v=2cdc81ab75';
 
 /** How far off a hole of its real size is typically seen when it is put down: sizes it by distance where nothing else can. */
 export const VIEW_DISTANCE = 2.4;
@@ -57,7 +58,7 @@ function canvasOf(width, height = width) {
 }
 
 function texture(THREE, canvas, { repeat = true, colour = true } = {}) {
-  const map = new THREE.CanvasTexture(canvas);
+  const map = pictureTexture(THREE, canvas);
   if (repeat) {
     map.wrapS = THREE.RepeatWrapping;
     map.wrapT = THREE.RepeatWrapping;
@@ -1135,6 +1136,7 @@ export class Course {
     this.root.updateMatrixWorld(true);
     try {
       renderer.compile(scene, camera);
+      renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
     } finally {
       parts.forEach((part, i) => {

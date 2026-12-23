@@ -35,7 +35,7 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
 
 <script>
     import {
-      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, openCamera, undoLater, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
       watchMotion, trackFrame, frameTime, rememberedGyroReading, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
@@ -49,13 +49,17 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
     let workerBusy = false;
+    let turns = 0; // how often the trackers have been made
     let offered = 0, tracked = 0;
     const meter = new Meter();
 
     function startWorker() {
       return new Promise((resolve, reject) => {
         const w = new Worker(new URL('./assets/tracker-worker.js?v=0', import.meta.url), { type: 'module' });
-        const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
+        const timeout = setTimeout(() => {
+          w.terminate();
+          reject(new DemoError('The background worker did not start. This browser may not support module workers.'));
+        }, 10000);
         w.onerror = (event) => {
           clearTimeout(timeout);
           reject(new DemoError('The background worker failed to load.', event));
@@ -80,13 +84,23 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     }
 
     async function createTrackers() {
+      grabber?.free();
       grabber = new FrameGrabber(video);
       if (localTracker) localTracker.free();
       localTracker = newTracker(engine, grabber.width, grabber.height);
+      // Until the new one is ready there is no worker: a frame handed to the
+      // old one would never be answered, and none would be sent after it.
       if (worker) worker.terminate();
-      workerBusy = false;
+      worker = null;
+      const turn = (turns += 1);
       const started = await startWorker();
+      if (turn !== turns) { // turned again meanwhile: a newer one is on its way
+        started.terminate();
+        return;
+      }
       worker = started;
+      workerBusy = false;
+      undoLater(() => started.terminate());
       // The worker's tracker gets the gyroscope's readings as messages. A
       // worker that has been replaced refuses them, which takes it off the list.
       motion.feed({
@@ -155,12 +169,16 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     wireStart(async () => {
       motion = await watchMotion(); // first, while the tap still counts as a gesture
       engine = await loadEngine();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
+      ({ video } = await openCamera());
       await createTrackers();
       showRunning();
       showHint(slowDown()); // nothing to say yet: hidden again
-      onVideoResize(video, () => { createTrackers().catch(console.error); });
+      onVideoResize(video, () => {
+        createTrackers().catch((err) => {
+          console.error(err);
+          setMode('main'); // the page's own thread goes on
+        });
+      });
       onVideoFrame(video, processFrame);
       watchPageRate();
     });

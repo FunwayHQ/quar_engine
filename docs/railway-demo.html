@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy railway", "description": "A wooden toy railway in AR, in the phone's browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.", "url": "https://engine.quar.pro/railway-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -140,16 +140,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
-    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=7d02315182';
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
+    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=3d9ea493c8';
 
     /**
      * On the engine, where no level ground has been found under the
@@ -174,7 +174,6 @@
     let fromGuess = false; // and was put down on a floor taken to be there
     let metric = false;   // and was placed at its real size
     let placedFrom = null; // how far away it was placed, in the session's units
-    let frames = 0;
     let drawn = 0;
     let since = performance.now();
     const whistle = new Whistle();
@@ -255,7 +254,6 @@
       railway.root.position.copy(hit.position);
       railway.root.quaternion.copy(facing(hit.position));
       railway.root.scale.setScalar(sizeFor(hit.distance));
-      light();
       railway.reset();
       setRunning(true);
       railway.root.visible = true;
@@ -329,7 +327,6 @@
 
     /** A new world has begun, or the session ended: back to aiming. */
     function forget() {
-      frames = 0;
       hit = null;
       if (reticle) reticle.visible = false;
       takeUp();
@@ -342,7 +339,6 @@
       // the camera's frames, fewer than the screen draws).
       if (tracked) {
         showTracking(session);
-        frames += 1;
         if (!placed) aim();
         else guesses.update();
         // Until it is placed: what the tracking needs, the floor or a table
@@ -371,13 +367,12 @@
       since = now;
     }
 
-    const ready = prepareSession({ capture: true }).then((prepared) => {
+    const ready = prepareSession({ capture: true }).then(async (prepared) => {
       ({ THREE, session, camera } = prepared);
       const { renderer, scene } = prepared;
       wireCapture(session, { dock: $('dock') });
       // The railway throws soft shadows on itself and on the floor, and its
-      // lacquer reflects a soft room of the demo's own, made when it is
-      // first placed.
+      // lacquer reflects a soft room of the demo's own.
       light = prepareRenderer(THREE, renderer, scene);
       raycaster = new THREE.Raycaster();
       up = new THREE.Vector3(0, 1, 0);
@@ -427,6 +422,9 @@
           ...railway.state(),
         }),
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [railway.root, reticle], { light, waits: () => !placed });
       return prepared;
     });
 

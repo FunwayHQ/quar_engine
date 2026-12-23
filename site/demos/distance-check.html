@@ -122,6 +122,7 @@ three: yes
 <script>
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
+      readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=0';
 
@@ -194,12 +195,8 @@ three: yes
     const widthInput = $('width');
     const widthNote = $('width-note');
     let widthMm = SHEET_MM;
-    try {
-      const kept = parseFloat(localStorage.getItem(WIDTH_KEY));
-      if (kept >= LEAST_MM && kept <= MOST_MM) widthMm = kept;
-    } catch {
-      // Not kept between visits, then.
-    }
+    const kept = parseFloat(readKept(WIDTH_KEY));
+    if (kept >= LEAST_MM && kept <= MOST_MM) widthMm = kept;
     widthInput.value = String(widthMm);
     const sayOfWidth = (words) => {
       widthNote.textContent = words;
@@ -230,11 +227,7 @@ three: yes
         sayOfWidth('');
         if (mm === widthMm) return;
         widthMm = mm;
-        try {
-          localStorage.setItem(WIDTH_KEY, String(mm));
-        } catch {
-          // Not kept between visits, then.
-        }
+        keepOnDevice(WIDTH_KEY, String(mm));
         // Nothing seen changes: the same sightings, measured against another width.
         measuredAt = -Infinity;
       }

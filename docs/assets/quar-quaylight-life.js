@@ -8,7 +8,7 @@
  * quarter turn +x; what is on the right of someone going that way is
  * (-cos, sin).
  */
-import { CITY, SQUARES, TOWER, Course, seeded } from './quar-quaylight-plan.js?v=7d02315182';
+import { CITY, SQUARES, TOWER, Course, seeded } from './quar-quaylight-plan.js?v=72950b3129';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -53,7 +53,6 @@ export class Canals {
       const edge = Math.min(i, nx - 1 - i, j, nz - 1 - j);
       this.keep[k] = edge < 7 ? 0.82 + 0.024 * edge : WAVE_KEEP;
     });
-    this.late = 0;
   }
 
   /** Push the water at a place: down (or up) by `depth` over `radius`, and leave `foam` there. */
@@ -73,11 +72,6 @@ export class Canals {
         if (foam) this.foam[o] = Math.min(1, this.foam[o] + foam * share);
       }
     }
-  }
-
-  step(dt) {
-    this.late = Math.min(LONGEST_FRAME_S, this.late + dt);
-    while (this.late >= STEP_S) { this.late -= STEP_S; this.once(); }
   }
 
   once() {
@@ -845,7 +839,6 @@ export class City {
     const boat = this.helm;
     if (!boat) return null;
     const { stages } = this.plan;
-    const { nodes } = this.chart;
     const only = boat.kind === 'bus' || boat.kind === 'ship' ? ['grand'] : null;
     const here = this.chart.nearest(boat.x, boat.z, only);
     const can = stages.filter((stage) => !only || only.includes(stage.canal)).map((stage) => ({ stage, node: this.chart.at(stage.canal, stage.s) }));
@@ -859,7 +852,6 @@ export class City {
     const loads = LOADS[boat.carries];
     this.job = { from: pick.stage, to: drop.stage, load: loads[Math.floor(this.rand() * loads.length)], state: 'fetch', hold: 0, bumps: 0, seconds: 0, par: Math.round(drop.far / (boat.top * 0.55) + 9), long: drop.far, stars: 0 };
     this.say('job');
-    void nodes;
     return this.job;
   }
 

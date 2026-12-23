@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Things at places on a map", "description": "Out of doors, pins left on the ground by latitude and longitude, found again on another visit, and an arrow that points north, with QUAR's location module.", "url": "https://engine.quar.pro/tutorials/places.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 14, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=7d02315182">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=7d02315182">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=7d02315182">
+  <link rel="stylesheet" href="../assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=a49ce02835">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=1783c6d549">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -194,7 +194,11 @@ function save() {
   const places = pins.map(({ place }) =&gt; ({
     latitude: place.latitude, longitude: place.longitude,
   }));
-  localStorage.setItem(KEY, JSON.stringify(places));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(places));
+  } catch {
+    <span class="note">// A browser may keep nothing: they stay for this visit.</span>
+  }
 }</code></pre></figure>
 <h2 id="on-another-visit">On another visit</h2>
 <p><code>geo.place(thing, place)</code> keeps a thing at a place on the map: the module moves it there every frame, on the ground, and hides it while it cannot say where that is. The pins kept are stood up again as the session starts:</p>
@@ -474,7 +478,11 @@ session.onReset(() =&gt; {
       const places = pins.map(({ place }) =&gt; ({
         latitude: place.latitude, longitude: place.longitude,
       }));
-      localStorage.setItem(KEY, JSON.stringify(places));
+      try {
+        localStorage.setItem(KEY, JSON.stringify(places));
+      } catch {
+        <span class="note">// A browser may keep nothing: they stay for this visit.</span>
+      }
     }
 
     <span class="note">// On another visit, the map stands each pin at its place.</span>

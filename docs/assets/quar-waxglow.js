@@ -4,9 +4,9 @@
  * made as it plays. The rules are in quar-waxglow-wax.js. The page hands
  * over Three.js.
  */
-import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=7d02315182';
+import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=4985d6b158';
 
-export * from './quar-waxglow-wax.js?v=7d02315182';
+export * from './quar-waxglow-wax.js?v=4985d6b158';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -25,7 +25,7 @@ const WAX_FRAGMENT = /* glsl */ `
   precision highp float;
   varying vec3 vLocal; varying vec3 vN; varying vec3 vEye;
   uniform vec4 uBlobs[${MOST_BLOBS}]; uniform vec2 uMore[${MOST_BLOBS}]; uniform int uCount;
-  uniform float uPool; uniform float uCoil; uniform float uTime; uniform vec3 uWax; uniform vec3 uLiquid; uniform vec4 uTouch; uniform mat3 uTurn;
+  uniform float uPool; uniform float uCoil; uniform float uTime; uniform vec3 uWax; uniform vec3 uLiquid; uniform vec4 uTouch; uniform mat3 uTurn; uniform float uSteps;
   const float R = ${LAMP.radius.toFixed(4)}; const float FLOOR = ${LAMP.floor.toFixed(4)}; const float DOME = ${LAMP.dome.toFixed(4)}; const float TOP = ${LAMP.top.toFixed(4)};
   float join(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
   float wax(vec3 p) {
@@ -67,10 +67,11 @@ const WAX_FRAGMENT = /* glsl */ `
     float gone = 0.0; bool met = false; float d = 0.0;
     float near = 1.0;
     for (int i = 0; i < 44; i++) {
+      if (float(i) >= uSteps) break;
       d = wax(p);
       if (d < 0.0005) { met = true; break; }
       near = min(near, d);
-      float s = clamp(d, 0.0012, 0.016);
+      float s = clamp(d, uSteps < 40.0 ? 0.0024 : 0.0012, 0.016);
       p += way * s; gone += s;
       if (!inside(p)) break;
     }
@@ -189,7 +190,7 @@ export class WaxLamp {
     }
     this.uniforms = {
       uBlobs: { value: Array.from({ length: MOST_BLOBS }, () => new THREE.Vector4()) }, uMore: { value: Array.from({ length: MOST_BLOBS }, () => new THREE.Vector2(1, 0)) },
-      uCount: { value: 0 }, uPool: { value: LAMP.floor }, uCoil: { value: 0 }, uTime: { value: 0 }, uWax: { value: new THREE.Vector3() }, uLiquid: { value: new THREE.Vector3() },
+      uCount: { value: 0 }, uPool: { value: LAMP.floor }, uCoil: { value: 0 }, uTime: { value: 0 }, uSteps: { value: 44 }, uWax: { value: new THREE.Vector3() }, uLiquid: { value: new THREE.Vector3() },
       uTouch: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Matrix3() },
     };
     this.glass = new THREE.Mesh(new THREE.LatheGeometry(points, 72), new THREE.ShaderMaterial(overPicture(THREE, { vertexShader: PLAIN, fragmentShader: WAX_FRAGMENT, uniforms: this.uniforms })));
@@ -235,8 +236,10 @@ export class WaxLamp {
     }
   }
 
+  /** Lighter: fewer, longer steps through the wax for each pixel (no more programs). */
   setDetail(detail) {
     this.detail = detail;
+    this.uniforms.uSteps.value = detail === 'lite' ? 26 : 44;
   }
 
   toWorld(local) { return this.root.localToWorld(new this.THREE.Vector3(...local)); }

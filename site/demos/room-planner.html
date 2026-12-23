@@ -364,6 +364,7 @@ react: yes
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
+    import { makeReady } from './assets/quar-room.js?v=0';
     import { startRoomPlanner, KINDS } from './assets/quar-room-planner.js?v=0';
 
     // The React app: its canvas in the stage, its panel in the footer. The
@@ -463,7 +464,7 @@ react: yes
       };
     }
 
-    const ready = app.ready.then((parts) => {
+    const ready = app.ready.then(async (parts) => {
       ({ session } = parts);
       const prepared = { THREE, ...parts, store, room, furniture, KINDS, gestures: app.gestures, roomNow };
       // For a look from the browser's console, and for the site's tests.
@@ -483,6 +484,9 @@ react: yes
         if (session.can.overlay) return;
         if (app.chooseAlong(session.pointer()) === null) app.putDown();
       });
+      // Made ready to draw behind the start screen: what comes into view then
+      // does not hold the page up.
+      await makeReady(prepared, Object.keys(KINDS).map((kind) => furniture.make(kind)), { waits: () => room.getState().length === 0 });
       return prepared;
     });
 

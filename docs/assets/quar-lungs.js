@@ -1,3 +1,5 @@
+import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
+
 // The lungs demo's model (lungs-demo.html): a pair of lungs drawn from
 // shapes, with the windpipe and the airways inside them, what smoking does
 // to them over the years, and what stopping undoes and what it does not.
@@ -13,7 +15,7 @@
 /** How high the lungs' own origin (their lowest base) stands above the stand's foot. */
 export const LUNGS_LIFT = 0.13;
 /** From the stand's foot to the top of the windpipe. */
-export const MODEL_HEIGHT = LUNGS_LIFT + 0.3;
+const MODEL_HEIGHT = LUNGS_LIFT + 0.3;
 /** How far apart two pairs stand side by side, middle to middle. */
 export const SIDE_BY_SIDE = 0.34;
 
@@ -805,7 +807,7 @@ function vesselTrees(THREE, spec, targets) {
 export function buildLungKit(THREE, { detail = 'full' } = {}) {
   const right = lungGeometry(THREE, RIGHT, detail);
   const left = lungGeometry(THREE, LEFT, detail);
-  return {
+  const kit = {
     detail,
     right: right.geometry,
     left: left.geometry,
@@ -817,6 +819,8 @@ export function buildLungKit(THREE, { detail = 'full' } = {}) {
     ...windpipe(THREE),
     ...stand(THREE),
   };
+  kit.cut = cutMap(THREE, kit);
+  return kit;
 }
 
 /** Where the stand's rod stands: behind the windpipe. */
@@ -859,7 +863,7 @@ function contactShadow(THREE) {
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 128, 128);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   const blob = new THREE.Mesh(
     new THREE.PlaneGeometry(0.31, 0.31).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
@@ -1581,15 +1585,6 @@ const AIRWAY_VERTEX_BODY = /* glsl */ `
 transformed += normal * aRadius * uSwell;
 `;
 
-/**
- * How much of the soft room's light the model's surfaces take (its own
- * lights do the rest): the scene's `environmentIntensity`. Three.js takes
- * the room's strength from the scene, not from each material, wherever the
- * room is the scene's environment (since r163). r160 took each material's
- * `envMapIntensity`, which r187 ignores there: the lungs then took the room
- * at full strength and came out a fifth brighter and flatter.
- */
-const ROOM_LIGHT = 0.5;
 
 const AIRWAY_HEALTHY = 0xedcfc5;
 const AIRWAY_INFLAMED = 0xd9806e;
@@ -1821,6 +1816,7 @@ export class Lungs {
     foot.castShadow = rod.castShadow = true;
     foot.receiveShadow = true;
     this.contact = contactShadow(THREE);
+    this.foot = foot;
     this.stand.add(foot, rod, this.contact);
     this.group.add(this.stand);
 
@@ -1876,12 +1872,6 @@ export class Lungs {
     this.view = view === 'through' || view === 'cut' ? view : 'outside';
     this.seeThroughWanted = this.view === 'through' ? 1 : 0;
     this.cutWanted = this.view === 'cut' ? 1 : 0;
-    if (this.cutWanted && !this.kit.cut) this.kit.cut = cutMap(this.THREE, this.kit);
-  }
-
-  /** Whether the lungs are drawn see-through, the airways inside them shown. */
-  setInside(on) {
-    this.setView(on ? 'through' : 'outside');
   }
 
   /** The cut face with less detail too, where the tissue has it. */
@@ -2020,7 +2010,7 @@ function makeLabel(THREE, text) {
   canvas.width = 1280;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
@@ -2041,7 +2031,7 @@ function makeLabel(THREE, text) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(words, canvas.width / 2, 132, canvas.width - 144);
-    texture.needsUpdate = true;
+    repainted(texture, canvas);
   };
   sprite.userData.write(text);
   return sprite;
@@ -2098,7 +2088,7 @@ export class LungDisplay {
     const lite = this.detail === 'lite';
     this.story.setLite(lite);
     this.healthy.setLite(lite);
-    this.light.castShadow = !lite;
+    this.showShadow();
   }
 
   setState(state) {
@@ -2106,8 +2096,34 @@ export class LungDisplay {
     this.story.setLabel(stageWords(state).short);
   }
 
-  setInside(on) {
-    this.setView(on ? 'through' : 'outside');
+  /**
+   * The other ways the pairs may come to be drawn, for `makeReady`: see-through,
+   * and with less detail, as a slow phone has them from a few seconds on.
+   */
+  ways() {
+    const pairs = [this.story, this.healthy];
+    const through = () => {
+      const were = pairs.map((pair) => pair.seeThrough);
+      const see = (amounts) => pairs.forEach((pair, i) => {
+        pair.seeThrough = amounts[i];
+        pair.drawSeeThrough();
+      });
+      see([1, 1]);
+      return () => see(were);
+    };
+    const lighter = () => {
+      const was = this.detail;
+      this.setDetail('lite');
+      return () => this.setDetail(was);
+    };
+    const both = () => {
+      const [fuller, solid] = [lighter(), through()];
+      return () => {
+        solid();
+        fuller();
+      };
+    };
+    return this.detail === 'lite' ? [through] : [through, lighter, both];
   }
 
   /** 'outside', 'through' (see-through) or 'cut' (cut open), for both pairs. */
@@ -2120,7 +2136,18 @@ export class LungDisplay {
     this.onStand = on;
     this.story.setStand(on);
     this.healthy.setStand(on);
-    this.shadow.visible = on;
+    this.showShadow();
+  }
+
+  /**
+   * The shadow drawn or not. The light goes on counting as one that casts:
+   * without that, every material here would be compiled again.
+   */
+  showShadow() {
+    const drawn = this.detail === 'full';
+    this.shadow.visible = this.onStand && drawn;
+    this.light.shadow.autoUpdate = drawn;
+    this.story.foot.receiveShadow = this.healthy.foot.receiveShadow = drawn;
   }
 
   /**
@@ -2172,67 +2199,4 @@ export class LungDisplay {
       camera.updateProjectionMatrix();
     }
   }
-}
-
-/**
- * The renderer as the lungs want it: soft shadows on the table, cut faces
- * (local clipping planes), and a soft room for the wet surfaces to reflect.
- * Gives back the function that lights the scene with that room: call it
- * when the lungs are first shown. The room is drawn on the graphics chip
- * then, not while the page starts, when the browser may still take the
- * graphics context away (headless Chromium does, and a room drawn then
- * fails), and it is drawn again whenever the context is given back (a
- * phone takes it from a page in the background).
- */
-export function prepareRenderer(THREE, renderer, scene) {
-  renderer.shadowMap.enabled = true;
-  // Soft at the edges: Three's PCF shadows are blurred over a small disk (as
-  // soft as r160's PCFSoftShadowMap, which r187 no longer has).
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.localClippingEnabled = true;
-  let lit = false;
-  const light = () => {
-    if (scene.environment) scene.environment.dispose();
-    scene.environment = softRoom(THREE, renderer);
-    scene.environmentIntensity = ROOM_LIGHT;
-  };
-  renderer.domElement.addEventListener('webglcontextrestored', () => {
-    if (lit) light();
-  });
-  return () => {
-    if (lit) return;
-    lit = true;
-    light();
-  };
-}
-
-/**
- * Soft light from all round for shiny wet surfaces to reflect: a room made
- * of a sky, a floor and two bright panels, prefiltered for the renderer.
- */
-export function softRoom(THREE, renderer) {
-  const room = new THREE.Scene();
-  const sphere = new THREE.SphereGeometry(4, 32, 16);
-  const colours = [];
-  const position = sphere.attributes.position;
-  const top = new THREE.Color(0xf2eefa), bottom = new THREE.Color(0x4a4252), c = new THREE.Color();
-  for (let i = 0; i < position.count; i += 1) {
-    c.lerpColors(bottom, top, smooth(-0.6, 0.8, position.getY(i) / 4));
-    colours.push(c.r, c.g, c.b);
-  }
-  sphere.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-  room.add(new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  const panel = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5), side: THREE.DoubleSide });
-  const key = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.6), panel);
-  key.position.set(1.5, 2.2, 2);
-  key.lookAt(0, 0, 0);
-  const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.4), panel);
-  fill.position.set(-2.6, 0.8, 0.6);
-  fill.lookAt(0, 0, 0);
-  room.add(key, fill);
-  const prefilter = new THREE.PMREMGenerator(renderer);
-  const map = prefilter.fromScene(room, 0.03).texture;
-  prefilter.dispose();
-  sphere.dispose();
-  return map;
 }

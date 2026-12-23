@@ -38,9 +38,9 @@ three: yes
 
 <script>
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, loadThree, openCamera, drawInStep, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      CameraBackdrop, backdropFromAddress, TurnMeter, FrameRate, showHint, slowDownCoach,
+      TurnMeter, FrameRate, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
 
     // Before the page's own hint: the advice to slow down, while the phone
@@ -85,6 +85,7 @@ three: yes
     }
 
     function createTracker() {
+      grabber?.free();
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
@@ -193,20 +194,8 @@ three: yes
       await requestMotion(); // first, while the tap still counts as a gesture
       engine = await loadEngine();
       THREE = await loadThree();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
-      // On an iPhone the video alone reaches the screen about a frame before
-      // what is drawn for it: the frame the tracker is given is drawn in step
-      // with the scene instead (?backdrop=video in the address: the video).
-      if (backdropFromAddress() !== 'video') {
-        const made = new CameraBackdrop();
-        if (made.works) {
-          video.after(made.canvas);
-          backdrop = made;
-        } else {
-          made.dispose();
-        }
-      }
+      ({ video } = await openCamera());
+      backdrop = drawInStep(video);
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);

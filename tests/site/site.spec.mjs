@@ -876,14 +876,17 @@ test('landing page: every demo is linked', async ({ page }) => {
 
 test.describe('read by anyone, quick to load', () => {
   const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
-  // With the skill's starter page, which the tutorials on the skill show.
-  const finished = [...fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')), 'three-page.html'].sort();
+  // Every one the site serves: the React projects' as well, and the skill's
+  // starter page, which the tutorials on the skill show.
+  const finished = fs.readdirSync(path.join(repo, 'docs', 'tutorials', 'try')).filter((name) => name.endsWith('.html')).sort();
   const compared = COMPARISONS.map((name) => `compare/${name}.html`);
   /** The pages, by kind: the demos as their start screens show them. */
   const KINDS = {
     'the landing page and the tutorials': ['index.html', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`)],
     'the comparisons and how QUAR is built': [...compared, 'architecture/', ...NOTES.map((name) => `notes/${name}.html`)],
-    'the demos': DEMOS,
+    // (In parts: the demos make themselves ready as they open, and one test
+    // for them all ran past its time on a busy machine.)
+    ...Object.fromEntries([0, 1, 2, 3].map((part) => [`the demos, part ${part + 1} of 4`, DEMOS.filter((_, i) => i % 4 === part)])),
     'the tutorials\' finished pages': finished.map((name) => `tutorials/try/${name}`),
   };
 
@@ -6800,12 +6803,10 @@ test.describe('a car at its full size', () => {
   };
   /** The car's size as a maker gives it: width, height and length in metres, its mirrors left out. */
   const carSize = (page) => page.evaluate(() => window.quarDemo.car.size);
-  /**
-   * Until the car stands parked: the first time, it is made ready to draw
-   * behind words that say so ("Parking the car…"), which go once it has been
-   * drawn; the processor takes seconds over it.
-   */
-  const parked = (page) => expect.poll(() => carNow(page).then((state) => state.placed && state.parking === null), { timeout: 60_000 }).toBe(true);
+  /** Until the car stands parked. */
+  const parked = (page) => expect.poll(() => carNow(page).then((state) => state.placed), { timeout: 60_000 }).toBe(true);
+  /** How many programs the page's renderer has compiled and holds. */
+  const programsHeld = (page) => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
   /** Places on the car, in its own axes and metres (its front +z, its left +x): each door's outer face, the bonnet, the boot lid, the nose. */
   const ON_THE_CAR = {
     frontLeft: [0.93, 0.7, 0.4],
@@ -6855,21 +6856,15 @@ test.describe('a car at its full size', () => {
     await expect(page.locator('#hint')).toHaveText('Put the outline where the car should stand, and park it there, or click the view.');
     const before = await carNow(page);
     expect(Math.abs(before.aim[1] + 1.5)).toBeLessThan(1e-6);
-    // Parked the first time: its words at once, while it is made ready to
-    // draw, the outline left where it will stand and nothing more to press
-    // (read in the press's own task: on a fast machine it is soon over).
-    const readying = await page.evaluate(() => {
+    // Parked in the press's own task, and nothing left to compile: it was
+    // all made on the start screen.
+    const programs = await programsHeld(page);
+    const placed = await page.evaluate(() => {
       document.getElementById('place-btn').click();
-      const words = document.getElementById('parking');
-      return { ...window.quarDemo.carNow(), shown: !words.hidden, role: words.getAttribute('role'), words: words.textContent, disabled: document.getElementById('place-btn').disabled };
+      return window.quarDemo.carNow();
     });
-    expect([readying.placed, readying.parking, readying.drawnOnce, readying.shown, readying.role, readying.disabled]).toEqual([false, 'readying', false, true, 'status', true]);
-    expect(readying.words).toContain('Parking the car…');
-    expect(readying.outline).toEqual(before.outline);
-    await parked(page);
-    await expect(page.locator('#parking')).toBeHidden();
-    const placed = await carNow(page);
-    expect(placed.drawnOnce).toBe(true);
+    await page.waitForTimeout(1500);
+    expect(await programsHeld(page)).toBe(programs);
     const size = await carSize(page);
     expect([placed.placed, placed.holds, placed.located, placed.scale, placed.share, placed.caught, placed.sizeFrom]).toEqual([true, true, true, 1, 1, true, 'metres']);
     // Where the outline showed it, on the floor, its near end where the
@@ -6984,10 +6979,8 @@ test.describe('a car at its full size', () => {
     await setPreviewView(page, [1.2, 0, 1.1], [-0.2, -1.5, -0.4]);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
     await page.click('#place-btn');
-    // Drawn once already: parked at once, with no words.
     now = await carNow(page);
-    expect([now.placed, now.holds, now.parking]).toEqual([true, true, null]);
-    await expect(page.locator('#parking')).toBeHidden();
+    expect([now.placed, now.holds]).toEqual([true, true]);
     expect(now.share).toBeCloseTo(0.8 ** 4, 9);
     await expect(page.locator('#share')).toHaveText('41%');
     // Real size puts it back.
@@ -10178,7 +10171,7 @@ test.describe('the kite in the real sky', () => {
     await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
     await page.waitForTimeout(300);
     const drawn = await page.evaluate(() => {
-      const { THREE, camera, view, flight } = window.quarDemo;
+      const { camera, view, flight } = window.quarDemo;
       const hand = view.hand(camera);
       const at = hand.map((v, i) => v + flight.direction[i] * flight.line);
       return { hand, at, drawn: view.state().at, masked: view.state().masked, size: view.state().size };
@@ -10965,7 +10958,7 @@ test.describe('bees in your wall', () => {
     // A step towards the wall, the middle of the view on a bee: the select chooses the bee met there.
     await holdStill(page, true);
     const aim = await page.evaluate(() => {
-      const { colony, hive, THREE, camera } = window.quarDemo;
+      const { colony, hive, camera } = window.quarDemo;
       const eye = hive.eyeIn(camera);
       const bee = colony.bees.find((one) => one.caste === 'worker' && !one.flight && !one.away && colony.seen(colony.pose(one).position, [0, 0, 0.6]));
       return { id: bee.id, at: hive.toWorld(colony.pose(bee).position).toArray(), eye };
@@ -11365,7 +11358,7 @@ test.describe('Stillmere, a koi pond', () => {
     await page.click('#sound-btn');
     expect((await pondNow(page)).sound.on).toBe(true);
     await page.click('#detail-btn');
-    await expect(page.locator('#detail')).toHaveText('Lighter: the water and the light drawn more simply');
+    await expect(page.locator('#detail')).toHaveText('Lighter: fewer pixels, the light under the water drawn more simply');
     expect((await pondNow(page)).detail).toBe('lite');
     expect(await page.evaluate(() => window.localStorage.getItem('quar-koi-detail'))).toBe('lite');
     await page.click('#detail-btn');
@@ -12127,7 +12120,7 @@ test.describe('Waxglow, a wax lamp', () => {
     expect((await lampNow(page)).music.on).toBe(false);
     await page.click('.readout-more');
     await page.click('#detail-btn');
-    await expect(page.locator('#detail')).toHaveText('Lighter: drawn in fewer pixels');
+    await expect(page.locator('#detail')).toHaveText('Lighter: fewer pixels, worked out more roughly');
     await page.click('.readout-more');
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
@@ -14881,12 +14874,26 @@ test.describe('Quaylight, a canal city', () => {
     expect(Math.abs(stood.root[1] + 1.55)).toBeLessThan(0.02);
     await expect(page.locator('#hint')).toHaveText('Pull a trigger on a boat to take its helm, or on a bridge to raise it.', { timeout: 15_000 });
     await speaksOfNoPhone(page);
-    // Each eye sees the houses mirrored for itself.
-    const mirrors = await page.evaluate(() => {
+    // Looked at, each eye sees the houses mirrored for itself. (The mirror is
+    // drawn only while the city is in view, and it lies at the wearer's feet.)
+    await page.evaluate(() => {
+      const device = window.xrDevice;
+      const { position: p, quaternion: q } = device;
+      window.lookedFrom = [[p.x, p.y, p.z], [q.x, q.y, q.z, q.w]];
+      device.position.set(0.5, device.position.y, 1.4);
+      device.quaternion.set(Math.sin(-Math.PI / 7), 0, 0, Math.cos(-Math.PI / 7));
+    });
+    const mirrorsNow = () => page.evaluate(() => {
       const { quay } = window.quarDemo;
       return quay.mirrors.map(({ matrix, target }) => [matrix.elements.slice(), target.width]);
     });
-    expect(mirrors.every(([, width]) => width > 32)).toBe(true);
+    await expect.poll(async () => (await mirrorsNow()).every(([, width]) => width > 32), { timeout: 20_000 }).toBe(true);
+    const mirrors = await mirrorsNow();
+    await page.evaluate(() => {
+      const [place, turn] = window.lookedFrom;
+      window.xrDevice.position.set(...place);
+      window.xrDevice.quaternion.set(...turn);
+    });
     expect(Math.max(...mirrors[0][0].map((v, i) => Math.abs(v - mirrors[1][0][i])))).toBeGreaterThan(1e-3);
     // A boat brought under the controller's ray: the trigger takes its helm.
     await page.evaluate(() => {
@@ -18872,7 +18879,7 @@ test.describe('hands', () => {
       }));
       await page.waitForTimeout(250);
     }
-    console.log(`the hand out of view: ${JSON.stringify(kept.map(({ position, hint, ...rest }) => rest))}`);
+    console.log(`the hand out of view: ${JSON.stringify(kept.map(({ position: _position, hint: _hint, ...rest }) => rest))}`);
     for (const one of kept) {
       expect(one.found).toBe(0);
       expect(one.kept).toBe(true);
@@ -20669,7 +20676,6 @@ function panelNow(page, scene = 'quarDemo') {
       });
     }
     if (!panel) return null;
-    const { THREE } = window.quarDemo ?? { THREE: null };
     const at = panel.object.children[0].getWorldPosition(panel.object.children[0].position.clone());
     const facing = panel.object.children[0].getWorldDirection(panel.object.children[0].position.clone());
     return {
@@ -21439,7 +21445,7 @@ test.describe('the Quest\'s own room', () => {
     await pointController(page, 'right', { x: 0.5, z: 0.5 });
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
     await pullTrigger(page, 'right');
-    await expect.poll(() => carNow().then((state) => state.placed && state.parking === null), { timeout: 60_000 }).toBe(true);
+    await expect.poll(() => carNow().then((state) => state.placed), { timeout: 60_000 }).toBe(true);
     await pressOnPanel(page, 'Smaller');
     await expect.poll(() => carNow().then((state) => Number(state.share.toFixed(3))), { timeout: 10_000 }).toBe(0.8);
     await page.evaluate(() => document.querySelector('input[name="paint"][value="pearl"]').click());
@@ -29604,5 +29610,476 @@ test.describe('places on a map', () => {
       expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
       expect(problems).toEqual([]);
     });
+  });
+});
+
+// ------------------------------------------------- what a review put right
+
+test.describe('what the review of the whole project put right', () => {
+  /** The page open in the made-up room, its start screen gone, looking from `eye` at `target`. */
+  const inTheRoom = async (page, address, view = null) => {
+    await page.goto(address);
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    if (view) await setPreviewView(page, ...view);
+  };
+  const AT_THE_FLOOR = [[0, 0, 1.1], [0, -1.5, 0]];
+  const programsHeld = (page) => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+
+  test('keys that drive: a shortcut is left to the browser, a key let go is heard whatever has happened since, all are let go as the window is left, and a button or a field keeps its own', async ({ page }) => {
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html');
+    const found = await page.evaluate(async () => {
+      const { heldKeys } = await import(`./assets/quar-demo.js?v=${Date.now()}`);
+      let driving = true;
+      const told = [];
+      let used = 0;
+      heldKeys({
+        keys: { ArrowUp: 'go', KeyW: 'go', KeyR: 'reel', Enter: 'use' },
+        once: { use: () => { used += 1; } },
+        active: () => driving,
+        changed: (on) => told.push([on('go'), on('reel')]),
+      });
+      /** A key pressed or let go on `target`: whether the page took it. */
+      const key = (type, code, more = {}, target = document.body) => {
+        const event = new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...more });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const out = {};
+      out.reload = [key('keydown', 'KeyR', { metaKey: true }), key('keydown', 'KeyR', { ctrlKey: true }), told.length];
+      out.go = [key('keydown', 'ArrowUp'), told.at(-1)];
+      key('keydown', 'KeyW');
+      key('keyup', 'ArrowUp');
+      out.oneOfTwo = told.at(-1);
+      driving = false; // the track taken up with the key still down
+      key('keyup', 'KeyW');
+      out.letGo = told.at(-1);
+      driving = true;
+      key('keydown', 'ArrowUp');
+      window.dispatchEvent(new Event('blur'));
+      out.windowLeft = told.at(-1);
+      const button = document.createElement('button');
+      const field = document.createElement('input');
+      document.body.append(button, field);
+      out.onAButton = [key('keydown', 'Enter', {}, button), used];
+      key('keydown', 'Enter');
+      key('keydown', 'Enter', { repeat: true });
+      out.used = used;
+      out.inAField = key('keydown', 'KeyW', {}, field);
+      return out;
+    });
+    expect(found).toEqual({
+      reload: [false, false, 0], go: [true, [1, 0]], oneOfTwo: [1, 0], letGo: [0, 0], windowLeft: [0, 0],
+      onAButton: [false, 0], used: 1, inAField: false,
+    });
+    expect(problems).toEqual([]);
+  });
+
+  test('no page reads what is kept on the device bare: with site data blocked, reading it throws', async ({ page }) => {
+    // The site's own scripts go through quar-shared.js; a tutorial's page,
+    // which is all in one file, guards it in place.
+    const read = [...fs.readdirSync(path.join(repo, 'site', 'demos')).map((name) => path.join(repo, 'site', 'demos', name)),
+      ...fs.readdirSync(path.join(repo, 'docs', 'assets')).filter((name) => name.endsWith('.js') && name !== 'quar-shared.js' && name !== 'quar-demo.js' && name !== 'quar-starter-files.js')
+        .map((name) => path.join(repo, 'docs', 'assets', name))
+        .filter((file) => !/^\/\/ Built from /.test(fs.readFileSync(file, 'utf8')))];
+    expect(read.filter((file) => /localStorage\s*[.[]/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.basename(file))).toEqual([]);
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Site data is blocked', 'SecurityError'); } });
+    });
+    const { problems } = watch(page);
+    for (const name of ['kart-demo', 'golf-demo', 'icewell', 'splat-demo', 'record', 'sticky-notes', 'glasswell', 'image-target-demo', 'treasure-hunt']) {
+      await page.goto(`/${name}.html`);
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+      expect([name, problems]).toEqual([name, []]);
+    }
+  });
+
+  test('a page\'s own judgement never undoes "Full detail"; the address says how to draw for one visit', async ({ page }) => {
+    await page.goto('/hit-testing.html');
+    const chosen = async (query, kept) => {
+      await page.goto(`/hit-testing.html${query}`);
+      return page.evaluate(async (kept) => {
+        const { chosenDetail, mayJudge, keepOnDevice } = await import(`./assets/quar-shared.js?v=${Date.now()}`);
+        keepOnDevice('a-test', kept);
+        return [chosenDetail('a-test'), mayJudge('a-test')];
+      }, kept);
+    };
+    expect(await chosen('', null)).toEqual(['full', true]);
+    expect(await chosen('', 'lite')).toEqual(['lite', true]);
+    expect(await chosen('', 'full')).toEqual(['full', false]);
+    expect(await chosen('?detail=lite', 'full')).toEqual(['lite', false]);
+    expect(await chosen('?detail=full', 'lite')).toEqual(['full', false]);
+  });
+
+  test('the camera taken away brings the start screen back with the reason, and a phone that is turned while it records keeps what it has', async ({ page }) => {
+    test.setTimeout(120_000);
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 700, degrees: 10 });
+    await page.addInitScript(() => {
+      const media = navigator.mediaDevices;
+      const ask = media.getUserMedia.bind(media);
+      media.getUserMedia = async (wanted) => {
+        window.theCamera = await ask(wanted);
+        return window.theCamera;
+      };
+    });
+    const { problems } = watch(page);
+    for (const name of ['basic-tracking', '6dof-demo', 'feature-demo', 'worker-demo', 'qr-target-demo']) {
+      await page.goto(`/${name}.html`);
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      await page.evaluate(() => {
+        const [track] = window.theCamera.getVideoTracks();
+        track.stop();
+        track.dispatchEvent(new Event('ended'));
+      });
+      await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator('#start-error')).toHaveText(/camera/i);
+      await expect(page.locator('#start-btn')).toHaveText('Start again');
+      await expect(page.locator('#start-btn')).toBeEnabled();
+      await expect(page.locator('#readout')).toBeHidden();
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('record a session: how long is set beside the button that records, away while it records and back after', async ({ page }) => {
+    test.setTimeout(120_000);
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 700, degrees: 10 });
+    const { problems } = watch(page);
+    await page.goto('/record.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const [length, button] = await Promise.all([page.locator('#length-row').boundingBox(), page.locator('#record-btn').boundingBox()]);
+    expect(length.height).toBeGreaterThanOrEqual(44);
+    expect(length.y + length.height).toBeLessThanOrEqual(button.y);
+    await page.locator('#length').fill('20');
+    await expect(page.locator('#record-btn')).toHaveText('Record 20 seconds');
+    await page.locator('#length').fill('8');
+    await page.click('#record-btn');
+    await expect(page.locator('#length-row')).toBeHidden();
+    await expect(page.locator('#record-btn')).toHaveText('Record again', { timeout: 60_000 });
+    await expect(page.locator('#length-row')).toBeVisible();
+    await page.locator('#length').fill('30');
+    await expect(page.locator('#record-btn')).toHaveText('Record 30 seconds');
+    expect(problems).toEqual([]);
+  });
+
+  test('painted pictures outlive the graphics they were drawn on', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html');
+    await page.evaluate(async () => {
+      const THREE = await import('three');
+      const { pictureTexture } = await import(`./assets/quar-shared.js?v=${Date.now()}`);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const pen = canvas.getContext('2d');
+      pen.fillStyle = '#c02040';
+      pen.fillRect(0, 0, 64, 64);
+      const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+      renderer.setSize(64, 64);
+      const scene = new THREE.Scene();
+      const map = pictureTexture(THREE, canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ map })));
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 10);
+      camera.position.z = 1;
+      let lost = 0;
+      renderer.domElement.addEventListener('webglcontextlost', () => { lost += 1; });
+      window.painted = () => {
+        renderer.render(scene, camera);
+        const gl = renderer.getContext();
+        const pixel = new Uint8Array(4);
+        gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return { pixel: [...pixel], lost };
+      };
+    });
+    expect((await page.evaluate(() => window.painted())).pixel).toEqual([192, 32, 64, 255]);
+    const cdp = await browser.newBrowserCDPSession();
+    await cdp.send('Browser.crashGpuProcess').catch(() => {});
+    await expect.poll(() => page.evaluate(() => window.painted()).then(({ pixel, lost }) => (lost > 0 ? pixel : null)), { timeout: 30_000 }).toEqual([192, 32, 64, 255]);
+    expect(problems.filter((problem) => !/context|GPU/i.test(problem))).toEqual([]);
+  });
+
+  test('sounds rest while the page is out of sight and once the session has ended', async ({ page }) => {
+    await page.goto('/hit-testing.html');
+    const found = await page.evaluate(async () => {
+      const { restSounds } = await import(`./assets/quar-shared.js?v=${Date.now()}`);
+      const states = [];
+      const context = { state: 'running', suspend: async () => { context.state = 'suspended'; }, resume: async () => { context.state = 'running'; } };
+      const ended = [];
+      const frames = [];
+      const session = { running: true, onEnd: (told) => { ended.push(told); return () => {}; }, onFrame: (told) => { frames.push(told); return () => {}; } };
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      restSounds({ context }, session);
+      const settled = async () => {
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        states.push(context.state);
+      };
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settled();
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      for (const frame of frames) frame({});
+      await settled();
+      session.running = false;
+      for (const end of ended) end();
+      await settled();
+      return states;
+    });
+    expect(found).toEqual(['suspended', 'running', 'suspended']);
+  });
+
+  // Whatever a page places is made and compiled on its start screen: the
+  // press that puts it down compiles nothing.
+  for (const [name, view, button, query = ''] of [
+    ['kart-demo', AT_THE_FLOOR, '#place-btn'],
+    ['railway-demo', AT_THE_FLOOR, '#place-btn'],
+    ['portal-demo', AT_THE_FLOOR, '#place-btn', '&detail=lite'],
+    ['model-demo', AT_THE_FLOOR, '#place-btn'],
+    ['rocket-demo', AT_THE_FLOOR, '#place-btn'],
+    ['signposts', AT_THE_FLOOR, '#place-btn'],
+    ['icewell', AT_THE_FLOOR, '#place-btn', '&seed=3'],
+    ['hit-testing', AT_THE_FLOOR, '#place-btn'],
+    ['wall-demo', [[0, 0, 0], [0, 0, -3]], '#hang-btn'],
+  ]) {
+    test(`${name}: nothing left to compile as it is put down`, async ({ page }) => {
+      test.setTimeout(180_000);
+      const { problems } = watch(page);
+      await inTheRoom(page, `/${name}.html?tracking=preview${query}`, view);
+      await expect(page.locator(button)).toBeEnabled({ timeout: 30_000 });
+      // (The surfaces found in the room are outlined as they come into view.)
+      await page.waitForTimeout(1500);
+      const before = await programsHeld(page);
+      await page.click(button);
+      await page.waitForTimeout(2500);
+      expect(await programsHeld(page)).toBe(before);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  for (const name of ['heart-demo', 'lungs-demo']) {
+    test(`${name}: nothing left to compile as it is placed, seen through, cut open, compared or drawn lighter`, async ({ page }) => {
+      test.setTimeout(300_000);
+      const { problems } = watch(page);
+      await inTheRoom(page, `/${name}.html?tracking=preview&detail=lite`);
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
+      const before = await programsHeld(page);
+      await page.click('#place-btn');
+      await expect(page.locator('#story')).toBeVisible({ timeout: 30_000 });
+      for (const view of ['through', 'cut', 'outside']) {
+        await page.locator(`#view-${view}`).evaluate((input) => input.click());
+        await page.waitForTimeout(1500);
+      }
+      await page.click('#compare-btn');
+      await page.waitForTimeout(1500);
+      expect(await programsHeld(page)).toBe(before);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test('shadows are drawn again only when something that casts one has moved', async ({ page }) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await inTheRoom(page, '/car-demo.html?tracking=preview', [[1.2, 0, 1.1], [-0.2, -1.5, -0.4]]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await page.waitForTimeout(1500);
+    /** How many of the next `frames` frames drew the shadow map, `act` done as they begin. */
+    const drawn = (frames, act = '') => page.evaluate(async ([frames, act]) => {
+      const { renderer, session } = window.quarDemo;
+      const { shadowMap } = renderer;
+      let count = 0;
+      const draw = shadowMap.render;
+      shadowMap.render = (...args) => {
+        if (shadowMap.enabled && (shadowMap.autoUpdate || shadowMap.needsUpdate)) count += 1;
+        return draw.apply(shadowMap, args);
+      };
+      let seen = 0;
+      if (act) document.querySelector(act).click();
+      await new Promise((resolve) => {
+        const off = session.onFrame(() => {
+          seen += 1;
+          if (seen >= frames) { off(); resolve(); }
+        });
+      });
+      shadowMap.render = draw;
+      return count;
+    }, [frames, act]);
+    expect(await drawn(8)).toBe(0);
+    expect(await drawn(6, '#open-boot')).toBeGreaterThan(2);
+    expect(problems).toEqual([]);
+  });
+
+  test('Feltway: a hole done and its card up, Move goes on to the next hole and puts that one down', async ({ page }) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await inTheRoom(page, '/golf-demo.html?tracking=preview', [[0.4, 0, 1.3], [0.4, -1.5, -0.6]]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await page.evaluate(() => window.quarDemo.putt([0, -1], window.quarDemo.game.suggestedStrength()));
+    await page.waitForFunction(() => {
+      const now = window.quarDemo.golfNow();
+      if (now.card) return true;
+      if (now.resting && now.strokes > 0) window.quarDemo.putt(window.quarDemo.game.aim(), window.quarDemo.game.suggestedStrength());
+      return false;
+    }, null, { timeout: 60_000, polling: 500 });
+    const { score } = await page.evaluate(() => ({ score: window.quarDemo.golfNow().strokes }));
+    expect(score).toBeGreaterThan(0);
+    await page.click('#move-btn');
+    await setPreviewView(page, [0.4, 0, 1.3], [0.4, -1.5, -0.6]);
+    await expect(page.locator('#hint')).toHaveText('Put the outline where hole 2 should be.');
+    await page.click('#place-btn');
+    await expect(page.locator('#hole')).toHaveText('2 of 9');
+    await expect(page.locator('#strokes')).toHaveText(/^0, par/);
+    expect(problems).toEqual([]);
+  });
+
+  test('Skidway: a best lap is kept as it is driven, though the race is left before its end', async ({ page }) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    await inTheRoom(page, '/kart-demo.html?tracking=preview&seed=4', AT_THE_FLOOR);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await page.click('#race-btn');
+    await page.evaluate(() => { window.quarDemo.race.you.autopilot = true; });
+    // The race run on in the page, faster than the processor draws it, past its first lap.
+    await page.waitForFunction(() => {
+      const { race } = window.quarDemo;
+      for (let i = 0; i < 20 && race.you.lapTimes.length < 1; i += 1) race.step(0.05);
+      return race.you.lapTimes.length >= 1;
+    }, null, { timeout: 60_000, polling: 100 });
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('quar-kart-best') || 'null')?.circuit?.lap ?? null), { timeout: 15_000 }).toBeGreaterThan(3);
+    await page.click('#move-btn');
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kart-best')).circuit);
+    expect(kept.race).toBe(null);
+    expect(kept.lap).toBeGreaterThan(3);
+    expect(problems).toEqual([]);
+  });
+
+  test('Tumbleline: stood up and tipped again in the middle, the replay is of the last fall', async ({ page }) => {
+    await page.goto('/hit-testing.html');
+    const found = await page.evaluate(async () => {
+      const { Run } = await import(`./assets/quar-domino-game.js?v=${Date.now()}`);
+      const run = new Run();
+      run.beginStroke(0, 0);
+      for (let x = 0.02; x <= 0.6; x += 0.02) run.extendStroke(x, 0);
+      run.endStroke();
+      const play = () => { for (let t = 0; t < 12; t += 0.05) run.step(0.05); };
+      const fallen = () => run.state().fallen;
+      run.tip(0);
+      play();
+      const all = fallen();
+      run.standUp();
+      run.tip(7);
+      play();
+      const some = fallen();
+      run.replay();
+      play();
+      return { all, some, again: fallen() };
+    });
+    expect(found.some).toBe(found.all - 7);
+    expect(found.again).toBe(found.some);
+  });
+
+  test('Mogsworth asked for something else in the middle of a leap lands first', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto('/hit-testing.html');
+    const found = await page.evaluate(async () => {
+      const { Life } = await import(`./assets/quar-mogsworth-life.js?v=${Date.now()}`);
+      const lowest = [];
+      for (let seed = 1; seed <= 40; seed += 1) {
+        const life = new Life({ seed });
+        life.room.floor = [[-2, -2], [2, -2], [2, 2], [-2, 2]];
+        life.room.tops = [{ id: 1, y: 0.45, soft: false, outline: [[0.4, -0.5], [1.3, -0.5], [1.3, 0.5], [0.4, 0.5]] }];
+        life.begin('climb');
+        let asked = false;
+        let landed = null;
+        for (let t = 0; t < 40; t += 1 / 30) {
+          life.step(1 / 30, {});
+          if (!asked && life.act === 'jump') { life.begin('come'); asked = true; }
+          if (asked && landed === null && !['gather', 'jump', 'landed'].includes(life.act)) landed = life.at[1];
+        }
+        if (asked) lowest.push(landed);
+      }
+      return lowest;
+    });
+    expect(found.length).toBeGreaterThan(5);
+    // On the table's top or back on the floor, never in between.
+    expect(found.filter((y) => Math.abs(y) > 0.01 && Math.abs(y - 0.45) > 0.01)).toEqual([]);
+  });
+
+  test('the solar system: the street stood again by the map once the AR world has begun afresh, the walk going on', async ({ page }) => {
+    test.setTimeout(150_000);
+    const { problems } = watch(page);
+    await inTheRoom(page, '/solar-system.html?tracking=preview&walk=short', [[0, 0, 0.5], [0, -1.5, -0.6]]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#place-btn');
+    const solarNow = () => page.evaluate(() => window.quarDemo.solarNow());
+    await expect.poll(async () => Boolean((await solarNow()).mapLine), { timeout: 30_000 }).toBe(true);
+    const before = await solarNow();
+    await page.evaluate(() => window.quarDemo.worldBeginsAgain());
+    await expect.poll(async () => {
+      const now = await solarNow();
+      return now.placed && now.sun?.held;
+    }, { timeout: 30_000 }).toBe(true);
+    const after = await solarNow();
+    expect(after.placed).toBe(true);
+    expect(Math.hypot(after.sun.position[0] - before.sun.position[0], after.sun.position[2] - before.sun.position[2])).toBeLessThan(0.3);
+    expect(after.stamped).toEqual(before.stamped);
+    expect(problems).toEqual([]);
+  });
+
+  test('a model of your own: one with a "%" in its name read, one naming a picture elsewhere shown without it and nothing asked of that server', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    await inTheRoom(page, '/model-demo.html?tracking=preview', AT_THE_FLOOR);
+    await page.setInputFiles('#file', { name: '50% scale.glb', mimeType: 'model/gltf-binary', buffer: risingBox() });
+    await expect(page.locator('#model-card')).toContainText('50% scale', { timeout: 30_000 });
+    // A triangle whose picture is on another server.
+    const points = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+    const model = {
+      asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+      textures: [{ source: 0 }], images: [{ uri: 'https://somewhere-else.example/who-opened-this.png' }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+      bufferViews: [{ buffer: 0, byteLength: points.length }],
+      buffers: [{ byteLength: points.length, uri: `data:application/octet-stream;base64,${points.toString('base64')}` }],
+    };
+    await page.setInputFiles('#file', { name: 'elsewhere.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from(JSON.stringify(model)) });
+    await expect(page.locator('#model-card')).toContainText('elsewhere', { timeout: 30_000 });
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems.filter((problem) => !/texture|data:,/i.test(problem))).toEqual([]);
+  });
+
+  test('each file the pages name carries a tag of its own, one everywhere; the downloads\' lists come only when a zip is asked for, and the starter holds no React project; what the React pages hold is named with its licences', async ({ page }) => {
+    const tags = new Map();
+    for (const folder of ['docs', 'docs/tutorials', 'docs/tutorials/try', 'docs/assets', 'docs/assets/quar-engine']) {
+      for (const name of fs.readdirSync(path.join(repo, folder))) {
+        if (!/\.(html|js|css)$/.test(name) || name === 'quar-starter-files.js') continue;
+        for (const [, file, tag] of fs.readFileSync(path.join(repo, folder, name), 'utf8').matchAll(/([\w.-]+\.(?:js|css|wasm))\?v=([0-9a-f]+)/g)) {
+          if (!tags.has(file)) tags.set(file, new Set());
+          tags.get(file).add(tag);
+        }
+      }
+    }
+    expect([...tags].filter(([, each]) => each.size > 1).map(([file]) => file)).toEqual([]);
+    expect(new Set([...tags.values()].map(([tag]) => tag)).size).toBeGreaterThan(20);
+    const { requests } = watch(page);
+    await page.goto('/tutorials/');
+    await page.waitForTimeout(1000);
+    expect(requests.filter((url) => url.includes('quar-starter-files'))).toEqual([]);
+    const held = await page.evaluate(async () => (await import('../assets/quar-starter-files.js')).STARTER_FILES.map((file) => file.path));
+    expect(held.filter((name) => /^(sticky-notes|table-game)\//.test(name))).toEqual([]);
+    expect(held).toContain('quar/quar-sdk.js');
+    const licences = fs.readFileSync(path.join(repo, 'docs', 'assets', 'vendor', 'LICENSE-react.txt'), 'utf8');
+    for (const name of ['react 1', 'react-dom 1', '@react-three/fiber ', 'zustand ', 'scheduler ']) expect(licences).toContain(`\n${name}`);
+    for (const name of ['quar-sticky-notes.js', 'quar-room-planner.js', 'quar-glasswell.js']) {
+      expect(fs.readFileSync(path.join(repo, 'docs', 'assets', name), 'utf8').slice(0, 400)).toContain('vendor/LICENSE-react.txt');
+    }
   });
 });

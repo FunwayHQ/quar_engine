@@ -390,10 +390,11 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, waitsFor,
+      landingOn, GuessedFloor, Growth, waitsFor, restSounds,
+      deviceStore,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
     import {
       Course, GolfSounds, holeOutline, Golf, Scorecard, HOLES, PAR, MOST_STROKES, scoreWords, toPar, strengthFor,
       VIEW_DISTANCE,
@@ -430,15 +431,10 @@ three: yes
       return Number.isInteger(asked) && asked >= 1 && asked <= HOLES.length ? asked - 1 : 0;
     })();
 
-    let storage = null;
-    try {
-      storage = window.localStorage;
-    } catch {
-      // No store: the scorecard lasts this visit.
-    }
+    const storage = deviceStore();
 
     let THREE, session, camera, renderer, scene, course, reticle, outlines, coaching, raycaster, floor, up;
-    let guesses, growth, light;
+    let guesses, growth, light, shadows;
     let hit = null;
     let assumed = false;
     let placed = false;
@@ -452,6 +448,8 @@ three: yes
     const sounds = new GolfSounds();
     let round = HOLES.map(() => null);   // this round's score on each hole
     let roundDone = false;
+    let holeIsDone = false;               // the ball is in, or picked up: the next hole is next
+    let aimSpent = false;                 // putted since the aim was set
     let news = null;                      // { words, until }
     let paused = false;
     let lastPutt = null;
@@ -568,6 +566,7 @@ three: yes
 
     function takeUp() {
       placed = false;
+      sounds.update(null);
       pull = null;
       if (guesses) guesses.clear();
       if (course) {
@@ -575,6 +574,8 @@ three: yes
         session.release(course.root);
         course.root.visible = false;
       }
+      // A hole that is done is not put down again: the next one is.
+      if (holeIsDone) goOn();
       game = new Golf({ hole: holeIndex });
       closeScorecard();
       hideCard();
@@ -681,10 +682,11 @@ three: yes
       const hole = HOLES[index];
       const last = index === HOLES.length - 1;
       let roundNews = null;
+      holeIsDone = true;
       if (last) {
         roundDone = true;
-        const result = card.noteRound(round);
-        roundNews = result;
+        // Kept as a round only where all nine were played.
+        if (round.every(Number.isInteger)) roundNews = card.noteRound(round);
         sounds.play('round', 0.8, sounds.context ? sounds.context.currentTime + 1.4 : null);
       }
       const strokes = event.score === 1 ? '1 stroke' : `${event.score} strokes`;
@@ -711,10 +713,8 @@ three: yes
       return off > 0 ? `${off} over par` : `${-off} under par`;
     }
 
-    /** The next hole rises where this one stood; after the ninth, the round begins again. */
-    function nextHole() {
-      if (!placed) return;
-      hideCard();
+    /** On to the hole after the one that is done, or after the ninth to a new round. */
+    function goOn() {
       if (roundDone) {
         roundDone = false;
         round = HOLES.map(() => null);
@@ -722,6 +722,14 @@ three: yes
       } else {
         holeIndex = (holeIndex + 1) % HOLES.length;
       }
+      holeIsDone = false;
+    }
+
+    /** The next hole rises where this one stood; after the ninth, the round begins again. */
+    function nextHole() {
+      if (!placed) return;
+      hideCard();
+      goOn();
       game = new Golf({ hole: holeIndex });
       resetAim();
       surroundingsAt = 0;
@@ -814,12 +822,18 @@ three: yes
       sounds.hear(events);
       for (const event of events) {
         switch (event.type) {
+          case 'putt':
+            aimSpent = true;
+            break;
           case 'rest':
-            resetAim();
+            // (A gate that nudges the ball as it lies leaves the aim you have set.)
+            if (aimSpent) resetAim();
+            aimSpent = false;
             showAim();
             break;
           case 'again':
             resetAim();
+            aimSpent = false;
             if (event.why === 'water') tell('In the stream: a stroke added. Play again from where you putted.');
             else tell('Off the course: a stroke added. Play again from where you putted.');
             say(event.why === 'water' ? 'In the stream.' : 'Off the course.');
@@ -1025,6 +1039,7 @@ three: yes
         hear(game.take());
         course.fitShadow();
         course.update(paused ? 0 : delta, { game, aim: !paused && !course.changing && $('hole-card').hidden ? shownAim() : null });
+        shadows();
         sounds.update(paused ? null : game.state());
         showGame();
       }
@@ -1062,6 +1077,7 @@ three: yes
       course.root.visible = false;
       course.show(holeIndex, { rise: false });
       scene.add(course.root);
+      shadows = stillShadows(renderer, course.root);
       guesses = new GuessedFloor(THREE, session, camera);
       growth = new Growth(session);
 
@@ -1077,6 +1093,7 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(course.root) || session.scaleFrom === 'scene') return;
@@ -1155,6 +1172,8 @@ three: yes
         playHole: (number) => {
           holeIndex = Math.max(0, Math.min(HOLES.length - 1, number - 1));
           hideCard();
+          holeIsDone = false;
+          roundDone = false;
           game = new Golf({ hole: holeIndex });
           resetAim();
           surroundingsAt = 0;
@@ -1226,13 +1245,14 @@ three: yes
         act();
         stop();
         const again = () => {
+          if (button.disabled) return;
           act();
           timer = setTimeout(again, REPEAT_EVERY_MS);
         };
         timer = setTimeout(again, REPEAT_AFTER_MS);
       });
       for (const end of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) button.addEventListener(end, stop);
-      button.addEventListener('click', (event) => {
+      button.addEventListener('click', () => {
         if (pressed) {
           pressed = false;
           return;

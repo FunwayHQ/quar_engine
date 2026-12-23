@@ -165,12 +165,14 @@ export async function packRecording(session, frames, onProgress = () => {}) {
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 /**
- * Keeps the last half minute of raw sensor events, exactly as the browser
+ * Keeps the last forty seconds of raw sensor events (a recording lasts thirty
+ * at most, and wants the half second before it), exactly as the browser
  * reports them (device axes, the browser's own units and signs). Making sense
  * of them is left to whoever replays the recording.
  */
 export class SensorLog {
   constructor() {
+    this.started = false;
     this.motion = [];
     this.orientation = [];
     this.screen = [];
@@ -224,7 +226,7 @@ export class SensorLog {
     list.push(sample);
     // Receipt time is the second field for sensor events, the first for screen turns.
     const receivedAt = (s) => (list === this.screen ? s[0] : s[1]);
-    const cutoff = receivedAt(sample) - 30000;
+    const cutoff = receivedAt(sample) - 40000;
     while (list.length > 1 && receivedAt(list[0]) < cutoff) list.shift();
   }
 
@@ -236,6 +238,8 @@ export class SensorLog {
    * logged on their own.
    */
   start(motion = null, orientation = null) {
+    if (this.started) return; // a second try, after a camera refused
+    this.started = true;
     if (motion) motion.onEvent(this.onMotion);
     else window.addEventListener('devicemotion', (event) => this.onMotion(event));
     if (orientation) orientation.onEvent(this.onOrientation);

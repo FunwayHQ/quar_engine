@@ -6,8 +6,8 @@
  * or fetched. Begun from a tap (`begin()`), which a browser needs first.
  */
 
-import { KartSounds } from './quar-kart.js?v=7d02315182';
-import { ROBOTS } from './quar-gyrolane-race.js?v=7d02315182';
+import { KartSounds } from './quar-kart.js?v=8d5d755eec';
+import { ROBOTS } from './quar-gyrolane-race.js?v=8c7a42111c';
 
 /** What a robot says: notes in semitones above its own, each `[from, to, seconds]`. */
 const WORDS = {
@@ -55,6 +55,11 @@ export class GyroSounds extends KartSounds {
     if (!this.engine || this.context.state !== 'running') return;
     const now = this.context.currentTime;
     const { whine, over, hum, sway, filter, level } = this.engine;
+    if (!running) {
+      level.gain.setTargetAtTime(0, now, 0.08);
+      hum.level.gain.setTargetAtTime(0, now, 0.2);
+      return;
+    }
     const standing = state.mode === 'ride' || state.mode === 'air';
     const speed = Math.abs(state.speed) * (state.mode === 'air' ? 1.25 : 1);
     const pitch = 130 + speed * 460 + (state.boost > 0 ? 90 : 0);
@@ -62,9 +67,9 @@ export class GyroSounds extends KartSounds {
     over.osc.frequency.setTargetAtTime(pitch * 3.01, now, 0.05);
     sway.level.gain.setTargetAtTime((1 - state.balance) * 60 + (state.shaken > 0 ? 45 : 0), now, 0.05);
     filter.frequency.setTargetAtTime(700 + speed * 2100, now, 0.08);
-    level.gain.setTargetAtTime(running && standing ? 0.012 + speed * 0.05 : 0, now, 0.08);
+    level.gain.setTargetAtTime(standing ? 0.012 + speed * 0.05 : 0, now, 0.08);
     hum.osc.frequency.setTargetAtTime(standing ? 294 : 120, now, 0.25);
-    hum.level.gain.setTargetAtTime(running ? 0.007 : 0, now, 0.2);
+    hum.level.gain.setTargetAtTime(0.007, now, 0.2);
   }
 
   /** Robot `n` says a word, quieter where it is not yours. */

@@ -508,10 +508,11 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, heldKeys,
+      deviceStore, readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { prepareRenderer } from './assets/quar-room.js?v=0';
     import {
       CRAFT, CRAFT_ORDER, Craft, FEELS, HELPS, HELP_ORDER, HoverleaSounds, HoverleaView, LESSONS, Lesson, MODES, Pilot, Progress, WHY, WINDS,
       drawCraft, lessonWords, padMark, sticksIn,
@@ -531,20 +532,6 @@ three: yes
     };
 
     const params = new URLSearchParams(location.search);
-    const read = (key) => {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    };
-    const keep = (key, value) => {
-      try {
-        window.localStorage.setItem(key, value);
-      } catch {
-        // Kept for this visit only.
-      }
-    };
     const setup = { craft: 'whoop', help: 'full', feel: 'gentle', wind: 'calm', mode: '2', damage: true, battery: true, failures: false };
     const CHOICES = {
       craft: CRAFT_ORDER.map((id) => [id, CRAFT[id].short]),
@@ -554,7 +541,7 @@ three: yes
       mode: ['1', '2', '3', '4'].map((id) => [id, `Mode ${id}`]),
     };
     try {
-      const kept = JSON.parse(read(SETUP_KEY) || '{}');
+      const kept = JSON.parse(readKept(SETUP_KEY) || '{}');
       for (const [name, options] of Object.entries(CHOICES)) if (options.some(([id]) => id === kept?.[name])) setup[name] = kept[name];
       for (const name of ['damage', 'battery', 'failures']) if (typeof kept?.[name] === 'boolean') setup[name] = kept[name];
       // Soft was where everyone began, before there was gentle: kept from then, it was not chosen.
@@ -567,13 +554,7 @@ three: yes
     const seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6);
     const craft = new Craft(setup.craft, { seed, help: setup.help, feel: setup.feel, wind: setup.wind, damage: setup.damage, battery: setup.battery });
     const pilot = new Pilot(craft);
-    const progress = new Progress((() => {
-      try {
-        return window.localStorage;
-      } catch {
-        return null;
-      }
-    })());
+    const progress = new Progress(deviceStore());
     const sounds = new HoverleaSounds();
 
     let THREE, session, camera, renderer, scene, view, reticle, solid, dashed, coaching, raycaster, floor, up;
@@ -892,7 +873,7 @@ three: yes
 
     /** What each way of flying it asks for now, as two sticks: [right, up], -1 to 1. */
     const thumbs = { left: [0, 0], right: [0, 0] };
-    const keys = { held: new Set(), left: [0, 0], right: [0, 0] };
+    const keys = { want: { climb: 0, turn: 0, ahead: 0, side: 0 }, left: [0, 0], right: [0, 0] };
     let from = 'screen';       // which of them flies it: 'screen', 'keys', 'pad', 'headset'
     let padHeld = true;        // a springy throttle does nothing until it is first moved
     let padWas = null;
@@ -965,41 +946,33 @@ three: yes
     /** Both let go, the throttle at its foot or its middle: on the pad, before the motors start. */
     function letGoOfSticks() {
       for (const side of ['left', 'right']) gimbals[side]?.set(0, throttleOn() === side && !springs() ? -1 : 0);
-      keys.held.clear();
+      keyboard.letGo();
       keys.left = [...thumbs.left];
       keys.right = [...thumbs.right];
       padHeld = true;
     }
 
     const KEYS = {
-      KeyW: ['climb', 1], KeyS: ['climb', -1], KeyA: ['turn', -1], KeyD: ['turn', 1],
-      ArrowUp: ['ahead', 1], ArrowDown: ['ahead', -1], ArrowLeft: ['side', -1], ArrowRight: ['side', 1],
+      KeyW: 'climb', KeyS: 'sink', KeyA: 'turnLeft', KeyD: 'turnRight',
+      ArrowUp: 'ahead', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right',
+      Enter: 'main', KeyR: 'setBack',
     };
 
     /** The keyboard flies it once the pad is down; it is taken before the made-up room walks with it. */
-    function keyboard(event, down) {
-      if (!placed || !session?.running || sheetOpen()) return;
-      const { target } = event;
-      if (target?.closest?.('input, textarea, select, .stick')) return;
-      if (event.code === 'Enter' && !target?.closest?.('button, a')) {
-        if (down && !event.repeat) mainPress();
-      } else if (event.code === 'KeyR') {
-        if (down && !event.repeat) setBack();
-      } else if (KEYS[event.code]) {
-        if (down) {
-          keys.held.add(event.code);
-          from = 'keys';
-          sounds.wake();
-        } else keys.held.delete(event.code);
-      } else return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
+    const keyboard = heldKeys({
+      keys: KEYS,
+      once: { main: () => mainPress(), setBack: () => setBack() },
+      active: () => placed && Boolean(session?.running) && !sheetOpen(),
+      begun: () => sounds.wake(),
+      changed: (on) => {
+        keys.want = { climb: on('climb') - on('sink'), turn: on('turnRight') - on('turnLeft'), ahead: on('ahead') - on('back'), side: on('right') - on('left') };
+        if (Object.values(keys.want).some(Boolean)) from = 'keys';
+      },
+    });
 
     /** Keys press all or nothing: eased, so that they fly like a gentle thumb. */
     function readKeys(dt) {
-      const want = { climb: 0, turn: 0, ahead: 0, side: 0 };
-      for (const code of keys.held) want[KEYS[code][0]] += KEYS[code][1] * 0.6;
+      const want = Object.fromEntries(Object.entries(keys.want).map(([way, on]) => [way, on * 0.6]));
       const now = keys.now || (keys.now = { throttle: 0, yaw: 0, pitch: 0, roll: 0 });
       const ease = 1 - Math.exp(-dt / 0.09);
       now.yaw += (want.turn - now.yaw) * ease;
@@ -1017,8 +990,9 @@ three: yes
 
     const pads = (() => {
       try {
-        const kept = JSON.parse(read(PADS_KEY) || '{}');
-        return kept && typeof kept === 'object' ? kept : {};
+        // Only those with all four sticks as they are learned: a set-up from another day, or damaged, is let go.
+        const whole = (own) => ['throttle', 'yaw', 'pitch', 'roll'].every((stick) => ['axis', 'low', 'middle', 'high', 'way'].every((part) => Number.isFinite(own?.[stick]?.[part])));
+        return Object.fromEntries(Object.entries(JSON.parse(readKept(PADS_KEY) || '{}') ?? {}).filter(([, own]) => whole(own)));
       } catch {
         return {};
       }
@@ -1139,7 +1113,7 @@ three: yes
         calibrating.step += 1;
         if (calibrating.step >= ASK.length) {
           pads[calibrating.id] = calibrating.got;
-          keep(PADS_KEY, JSON.stringify(pads));
+          keepOnDevice(PADS_KEY, JSON.stringify(pads));
           calibrating = null;
           from = 'pad';
           showPad('Its sticks are set up.');
@@ -1256,7 +1230,7 @@ three: yes
 
     function change(name, value) {
       setup[name] = value;
-      keep(SETUP_KEY, JSON.stringify({ version: 2, ...setup }));
+      keepOnDevice(SETUP_KEY, JSON.stringify({ version: 2, ...setup }));
       if (name === 'craft') {
         craft.choose(value);
         view?.choose(value);
@@ -1516,6 +1490,7 @@ three: yes
       scene.add(reticle);
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(view.root) || session.scaleFrom === 'scene') return;
@@ -1613,9 +1588,6 @@ three: yes
     letGoOfSticks();
     showSetup();
     wireSessionStart(ready, { started: forget, ended: forget });
-    window.addEventListener('keydown', (event) => keyboard(event, true), true);
-    window.addEventListener('keyup', (event) => keyboard(event, false), true);
-    window.addEventListener('blur', () => keys.held.clear());
     window.addEventListener('gamepadconnected', () => showPad());
     window.addEventListener('gamepaddisconnected', () => {
       if (from === 'pad') from = 'screen';
@@ -1655,7 +1627,6 @@ three: yes
       sounds.setOn(!sounds.on);
       $('sound-btn').setAttribute('aria-checked', String(sounds.on));
     });
-    document.addEventListener('visibilitychange', () => sounds.rest(document.hidden));
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') closeSheets();
     });

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Slowpour, liquids on your table", "description": "Slowpour puts real liquids on your table in AR in the phone's browser: pour honey, water and oil at their true densities, build layers, match cards, add ice, and spill.", "url": "https://engine.quar.pro/slowpour.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .start-glass {
       display: block;
@@ -266,19 +266,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
+      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail,
+      deviceStore,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
+    import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import {
       SlowpourBench, PourSounds, Lab, Best, LIQUIDS, INDEX, RECIPES, GLASS, benchOutline, drawGlass, layerWords, scoreOf, VIEW_DISTANCE,
-    } from './assets/quar-slowpour.js?v=7d02315182';
+    } from './assets/quar-slowpour.js?v=1822b76cfa';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;
@@ -300,21 +301,8 @@
 
     const params = new URLSearchParams(location.search);
     const seed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : 1;
-    const asked = params.get('detail');
-    const read = (key) => {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    };
-    let detail = asked === 'lite' || asked === 'full' ? asked : read(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-    let store = null;
-    try {
-      store = window.localStorage;
-    } catch {
-      // Best scores then last for this visit.
-    }
+    let detail = chosenDetail(DETAIL_KEY);
+    const store = deviceStore();
 
     let THREE, session, camera, renderer, scene, bench, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses, growth, light;
@@ -416,7 +404,7 @@
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = asked ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
       sounds.wake();
       sounds.play('bench', 0.7);
       say('Three glasses and six bottles stand on the table. The middle glass is chosen.');
@@ -819,6 +807,7 @@
       scene.add(reticle);
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       session.onRescale(() => {
         if (!placed || guesses.waits(bench.root) || session.scaleFrom === 'scene') return;

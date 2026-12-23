@@ -103,8 +103,9 @@ three: yes
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth,
+      keepOnDevice, chosenDetail,
     } from './assets/quar-demo.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
     import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=0';
 
     /**
@@ -144,19 +145,14 @@ three: yes
 
     /** How much of the sea to draw: as the address asks, else as this device was found to manage. */
     function chooseDetail() {
-      try {
-        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
-        if (askedDetail) return askedDetail;
-        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
-      } catch {
-        return askedDetail || 'full';
-      }
+      return chosenDetail(DETAIL_KEY);
     }
 
     let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses;            // a door put down on the floor taken to be there, until the floor under it is found
     let growth;             // the door growing into its real size after the world changed size
     let light;              // lights the door with its soft room, the first time it is placed
+    let shadows;          // draws its shadows again only when something has moved
     let hit = null;         // where the outline is: { position, distance }
     let assumed = false;    // on a floor taken to be there, not found
     let placed = false;     // the door is in the room
@@ -252,7 +248,6 @@ three: yes
       portal.root.position.copy(hit.position);
       portal.root.quaternion.copy(facing(hit.position));
       portal.root.scale.setScalar(sizeFor(hit.distance));
-      light();
       portal.reset();
       portal.root.visible = true;
       sizedBy = session.scaleFrom;
@@ -369,11 +364,7 @@ three: yes
       detail = 'lite';
       lighter = 'slow';
       portal.setDetail('lite');
-      try {
-        localStorage.setItem(DETAIL_KEY, 'lite');
-      } catch {
-        // Not kept: the next visit finds out again.
-      }
+      keepOnDevice(DETAIL_KEY, 'lite');
       showWords();
     }
 
@@ -413,6 +404,7 @@ three: yes
       if (placed) {
         const inside = portal.inside;
         portal.update(delta, camera, renderer);
+        shadows();
         if (portal.inside !== inside) showWords();
         watchDrawing(delta);
       }
@@ -429,13 +421,12 @@ three: yes
     // A stencil buffer for the canvas: the sea is drawn only where the
     // doorway has been drawn into it. A far plane far enough for the sea's
     // distance at any size the door is drawn at.
-    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT, room: false }).then((prepared) => {
+    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT, room: false }).then(async (prepared) => {
       ({ THREE, session, camera, renderer } = prepared);
       const { scene } = prepared;
       wireCapture(session, { dock: $('dock') });
       // The door throws soft shadows on itself and on the floor, and its
-      // lacquer and brass reflect a soft room of the demo's own, made when it
-      // is first placed. (This also lets materials be cut off by a plane,
+      // lacquer and brass reflect a soft room of the demo's own. (This also lets materials be cut off by a plane,
       // which the sea is, at the door.)
       light = prepareRenderer(THREE, renderer, scene);
       raycaster = new THREE.Raycaster();
@@ -445,6 +436,7 @@ three: yes
       portal = new Portal(THREE, { detail });
       portal.root.visible = false;
       scene.add(portal.root);
+      shadows = stillShadows(renderer, portal.root);
       guesses = new GuessedFloor(THREE, session, camera);
       growth = new Growth(session);
 
@@ -504,6 +496,9 @@ three: yes
           };
         },
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [portal.root, reticle], { light, waits: () => !placed });
       return prepared;
     });
 

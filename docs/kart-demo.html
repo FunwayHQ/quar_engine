@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Skidway", "description": "Skidway, a toy kart race on your floor in AR in the phone's browser: drive a closed toy kart with two sticks like a remote-control car, race three rivals, drift, boost and use pick-ups.", "url": "https://engine.quar.pro/kart-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -395,16 +395,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=7d02315182';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
-    import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=7d02315182';
+      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor, restSounds, heldKeys,
+      readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=1c8b40e114';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
+    import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=8d5d755eec';
 
     /** On the engine, where no level ground has been found under the outline: the floor is taken to be this far below the start. */
     const ASSUMED_FLOOR = 1.2;
@@ -438,7 +439,6 @@
     let placedFrom = null;
     let waiting = null;    // why the race waits: 'hidden', 'lost', or null
     let backFor = 0;       // how long it has been back in view after waiting
-    let frames = 0;
     let drawn = 0;
     let since = performance.now();
     let bannerUntil = 0;
@@ -446,13 +446,14 @@
     let lastPhase = null;
     const sounds = new KartSounds();
     const bests = loadBests();
+    let bestedNow = false;   // a best lap was driven in the race under way
     const ghosts = loadGhosts();
 
     // ---------------------------------------------------------------- input
 
     /** What each way of driving asks for now; the first that asks anything drives. */
     const sticks = { throttle: 0, steer: 0 };
-    const keys = { throttle: 0, steer: 0, held: new Set() };
+    const keys = { throttle: 0, steer: 0, drift: false };
     let driftHeld = false;
     let gamepad = { throttle: 0, steer: 0, drift: false };
     /** When the pinch held now began (a headset aimed by looking), or null. */
@@ -464,7 +465,7 @@
       const from = [sticks, keys, gamepad];
       const throttle = from.map((f) => f.throttle).find((v) => Math.abs(v) > 0.02) ?? 0;
       const steer = from.map((f) => f.steer).find((v) => Math.abs(v) > 0.02) ?? 0;
-      return { throttle, steer, drift: driftHeld || keys.held.has('drift') || gamepad.drift };
+      return { throttle, steer, drift: driftHeld || keys.drift || gamepad.drift };
     }
 
     /**
@@ -543,35 +544,17 @@
       Space: 'drift', Enter: 'use', NumpadEnter: 'use',
     };
 
-    function keyboard(event, down) {
-      if (!placed || !session || !session.running) return;
-      const what = KEYS[event.code];
-      if (!what) return;
-      const target = event.target;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      // Space and Enter on a button press it, as ever.
-      if ((what === 'drift' || what === 'use') && target && target.closest && target.closest('button, a, [role="switch"]')) return;
-      if (target && target.closest && target.closest('.stick')) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (down) sounds.begin();
-      if (what === 'use') {
-        if (down && !event.repeat) race.input.use = true;
-        return;
-      }
-      if (down) keys.held.add(what);
-      else keys.held.delete(what);
-      keys.throttle = (keys.held.has('go') ? 1 : 0) - (keys.held.has('back') ? 1 : 0);
-      // The race steers left for a positive value, as a turn anticlockwise seen from above.
-      keys.steer = (keys.held.has('left') ? 1 : 0) - (keys.held.has('right') ? 1 : 0);
-    }
-
-    window.addEventListener('keydown', (event) => keyboard(event, true), true);
-    window.addEventListener('keyup', (event) => keyboard(event, false), true);
-    window.addEventListener('blur', () => {
-      keys.held.clear();
-      keys.throttle = 0;
-      keys.steer = 0;
+    const keyboard = heldKeys({
+      keys: KEYS,
+      once: { use: () => { race.input.use = true; } },
+      active: () => placed && Boolean(session?.running),
+      begun: () => sounds.begin(),
+      changed: (on) => {
+        keys.throttle = on('go') - on('back');
+        // The race steers left for a positive value, as a turn anticlockwise seen from above.
+        keys.steer = on('left') - on('right');
+        keys.drift = Boolean(on('drift'));
+      },
     });
 
     /**
@@ -683,7 +666,6 @@
       set.root.position.copy(hit.position);
       set.root.quaternion.copy(facing(hit.position));
       set.root.scale.setScalar(sizeFor(hit.distance));
-      light();
       race.reset(seed());
       race.practise();
       set.root.visible = true;
@@ -714,12 +696,8 @@
     function chosenTrack() {
       const asked = new URLSearchParams(location.search).get('track');
       if (asked && TRACKS[asked]) return asked;
-      try {
-        const kept = localStorage.getItem(TRACK_KEY);
-        if (kept && TRACKS[kept]) return kept;
-      } catch {
-        // None kept.
-      }
+      const kept = readKept(TRACK_KEY);
+      if (kept && TRACKS[kept]) return kept;
       return 'circuit';
     }
 
@@ -751,16 +729,14 @@
       if (!solid.parent) reticle.add(solid, dashed);
       set.setGhost(ghosts[id] || null);
       Object.assign(window.quarDemo, { set, race });
-      try {
-        localStorage.setItem(TRACK_KEY, id);
-      } catch {
-        // Chosen for this visit only.
-      }
+      keepOnDevice(TRACK_KEY, id);
       showWords();
     }
 
     function takeUp() {
       placed = false;
+      keyboard.letGo();
+      sounds.drive(null, false);
       if (guesses) guesses.clear();
       if (growth && set) growth.stop(set.root);
       if (set) {
@@ -788,6 +764,7 @@
       $('race-card').hidden = true;
       // Started again mid-race: everyone back to the grid.
       race.practise();
+      bestedNow = false;
       race.start(seed());
       say('Lights. The race starts on green.');
       showPlaced();
@@ -797,7 +774,7 @@
     function loadBests() {
       let kept = {};
       try {
-        kept = JSON.parse(localStorage.getItem(BEST_KEY) || '{}') || {};
+        kept = JSON.parse(readKept(BEST_KEY) || '{}') || {};
       } catch {
         // None kept.
       }
@@ -813,7 +790,7 @@
     function loadGhosts() {
       const ghosts = {};
       try {
-        const kept = JSON.parse(localStorage.getItem(GHOST_KEY) || '{}') || {};
+        const kept = JSON.parse(readKept(GHOST_KEY) || '{}') || {};
         for (const id of Object.keys(TRACKS)) ghosts[id] = Ghost.from(kept[id]);
       } catch {
         // None kept.
@@ -822,13 +799,9 @@
     }
 
     function keepGhosts() {
-      try {
-        const kept = {};
-        for (const [id, ghost] of Object.entries(ghosts)) if (ghost) kept[id] = ghost.toJSON();
-        localStorage.setItem(GHOST_KEY, JSON.stringify(kept));
-      } catch {
-        // Kept for this visit only.
-      }
+      const kept = {};
+      for (const [id, ghost] of Object.entries(ghosts)) if (ghost) kept[id] = ghost.toJSON();
+      keepOnDevice(GHOST_KEY, JSON.stringify(kept));
     }
 
     /** A lap of yours faster than the ghost's becomes the ghost, from your next lap on. */
@@ -838,7 +811,8 @@
       ghosts[trackId] = new Ghost(event.trace, event.time);
       set.setGhost(ghosts[trackId]);
       keepGhosts();
-      say(`Your ghost now drives your best lap, ${seconds(event.time)}.`);
+      const best = bests[trackId].lap;
+      say(`Your ghost now drives ${best === null || event.time <= best ? 'your best lap' : 'that lap'}, ${seconds(event.time)}.`);
       showWords();
     }
 
@@ -862,11 +836,7 @@
         better = true;
       }
       if (better) {
-        try {
-          localStorage.setItem(BEST_KEY, JSON.stringify(bests));
-        } catch {
-          // Kept for this visit only.
-        }
+        keepOnDevice(BEST_KEY, JSON.stringify(bests));
       }
       return better;
     }
@@ -906,13 +876,15 @@
         } else if (event.kart === 0 && event.type === 'item') {
           say(`Pick-up: ${ITEMS[event.item].name}.`);
         } else if (event.kart === 0 && event.type === 'lapTrace') {
+          // Kept as it is done, whether or not the race is seen through.
+          bestedNow = keepBest({ bestLap: event.time, finishTime: null }) || bestedNow;
           offerGhost(event);
         }
       }
     }
 
     function showCard(state) {
-      const better = keepBest(state);
+      const better = keepBest(state) || bestedNow;
       const place = PLACES[(state.finishPlace ?? 4) - 1];
       setText('card-title', `You came ${place}`);
       const laps = state.lapTimes.map(seconds).join(', ');
@@ -996,7 +968,6 @@
     // ---------------------------------------------------------------- the frame
 
     function forget() {
-      frames = 0;
       hit = null;
       if (reticle) reticle.visible = false;
       waiting = null;
@@ -1014,7 +985,6 @@
       drawn += 1;
       if (tracked) {
         showTracking(session);
-        frames += 1;
         if (!placed) aim();
         else guesses.update();
         coaching.options = placed
@@ -1083,7 +1053,7 @@
 
     // ---------------------------------------------------------------- made
 
-    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       light = prepareRenderer(THREE, renderer, scene);
@@ -1101,6 +1071,7 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
       session.onReset(forget);
       // Sizes become known (the floor found, or distances measured): a track
       // on ground the engine found grows into its real size.
@@ -1152,6 +1123,9 @@
           ...race.state(),
         }),
       });
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, () => [set.root, reticle], { light, waits: () => !placed });
       return prepared;
     });
 
@@ -1206,7 +1180,6 @@
       $('sound-btn').setAttribute('aria-checked', String(on));
       setText('sound-btn', on ? 'On' : 'Off');
     });
-    document.addEventListener('visibilitychange', () => sounds.rest(document.hidden));
     setInterval(() => {
       if (!sounds.context) return;
       setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');

@@ -69,8 +69,10 @@ const FABRIC_LIGHT = 0.33;
  * Read a model. `from` is an address, or the files the visitor chose: a
  * GLB, or a glTF with the files it names (its binary file and pictures),
  * all chosen together. Each file is read through an object URL on this
- * device; nothing is sent anywhere. `progress(share)` is told how far it
- * has come where the length is known. Resolves to `{ gltf, name }`, or
+ * device; nothing is sent anywhere, and nothing it names is fetched from
+ * anywhere. `progress(share)` is told how far it has come where the length
+ * is known. Resolves to `{ gltf, name, missing }`, `missing` the files it
+ * names that were not chosen with it (pictures it is shown without), or
  * rejects with an error whose message is for people.
  */
 export async function readModel(THREE, GLTFLoader, from, progress = () => {}) {
@@ -83,7 +85,7 @@ export async function readModel(THREE, GLTFLoader, from, progress = () => {}) {
   };
   if (typeof from === 'string') {
     try {
-      return { gltf: await loader.loadAsync(from, onProgress), name: nameOf(from) };
+      return { gltf: await loader.loadAsync(from, onProgress), name: nameOf(readable(from)), missing: [] };
     } catch (err) {
       throw new Error(readableError(err));
     }
@@ -96,21 +98,24 @@ export async function readModel(THREE, GLTFLoader, from, progress = () => {}) {
   // The loader asks for what the glTF names beside it: answered from the
   // files chosen with it, by name (a picture in a folder of its own is
   // chosen without its folder).
+  // What it names elsewhere (`https:` and the like) is never asked for: a
+  // server would learn who opened the model, and the page says it goes
+  // nowhere.
   manager.setURLModifier((url) => {
     if (url.startsWith('data:') || url === addresses.get(main.name)) return url;
-    const name = decodeURIComponent(url.split(/[/\\]/).pop().split(/[?#]/)[0]);
-    const address = addresses.get(name);
+    const last = url.split(/[/\\]/).pop();
+    const address = addresses.get(last) ?? addresses.get(readable(last.split(/[?#]/)[0]));
     if (address) return address;
-    missing.add(name);
-    return url;
+    // (A picture inside the file has an object URL of the loader's own.)
+    if (/^blob:.*[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(url)) return url;
+    missing.add(readable(last.split(/[?#]/)[0]));
+    return 'data:,';
   });
   try {
-    return { gltf: await loader.loadAsync(addresses.get(main.name), onProgress), name: nameOf(main.name) };
+    const gltf = await loader.loadAsync(addresses.get(main.name), onProgress);
+    return { gltf, name: nameOf(main.name), missing: [...missing] };
   } catch (err) {
-    if (missing.size > 0) {
-      const names = [...missing].join(', ');
-      throw new Error(`it names ${names}, which ${missing.size === 1 ? 'was' : 'were'} not chosen with it. Choose the .gltf file together with the files beside it.`);
-    }
+    if (missing.size > 0) throw new Error(`${missingWords([...missing])} Choose the .gltf file together with the files beside it`);
     throw new Error(readableError(err));
   } finally {
     // Everything the model needs has been read by now.
@@ -118,10 +123,24 @@ export async function readModel(THREE, GLTFLoader, from, progress = () => {}) {
   }
 }
 
+/** Which files a model names that were not chosen with it, in words. */
+export function missingWords(names) {
+  const some = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+  return `it names ${some}, which ${names.length === 1 ? 'was' : 'were'} not chosen with it.`;
+}
+
+/** Part of an address as a person would write it; as it is where it was never an address (`50% scale`). */
+function readable(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 /** A file's name without its folder and its extension. */
-function nameOf(address) {
-  const file = decodeURIComponent(address.split(/[/\\]/).pop().split(/[?#]/)[0]);
-  return file.replace(/\.(glb|gltf)$/i, '') || 'Model';
+function nameOf(file) {
+  return file.split(/[/\\]/).pop().replace(/\.(glb|gltf)$/i, '') || 'Model';
 }
 
 /** What went wrong in reading a model, in words. */
@@ -189,7 +208,6 @@ export class Showpiece {
    */
   show(gltf, name, { fabrics = false, keep = false } = {}) {
     const THREE = this.THREE;
-    this.hideModel();
     const model = gltf.scene;
     if (!model.userData.quarBase) {
       // The box round the model's own vertices (true: not round the boxes of
@@ -197,7 +215,10 @@ export class Showpiece {
       // bottom of that box, put at the holder's origin.
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model, true);
-      if (box.isEmpty()) throw new Error('it has nothing to draw');
+      if (box.isEmpty()) {
+        freeModel(model);
+        throw new Error('it has nothing to draw'); // what was shown before stays
+      }
       const base = box.getCenter(new THREE.Vector3());
       base.y = box.min.y;
       model.position.sub(base);
@@ -206,6 +227,7 @@ export class Showpiece {
         if (part.isMesh) part.castShadow = true;
       });
     }
+    this.hideModel();
     this.own.copy(model.userData.quarBase.size);
     this.model = model;
     this.name = name;

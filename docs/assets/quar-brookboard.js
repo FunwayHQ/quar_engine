@@ -4,9 +4,9 @@
  * as it plays. The rules are in quar-brookboard-game.js. The page hands over
  * Three.js.
  */
-import { WIDE, HIGH, GLASS, BUCKET, PIECES, Game, chuteFloor } from './quar-brookboard-game.js?v=7d02315182';
+import { WIDE, HIGH, GLASS, BUCKET, PIECES, Game, chuteFloor } from './quar-brookboard-game.js?v=cc1e65f271';
 
-export * from './quar-brookboard-game.js?v=7d02315182';
+export * from './quar-brookboard-game.js?v=cc1e65f271';
 
 export const CELL = 0.05;
 export const VIEW_DISTANCE = 1.1;
@@ -15,7 +15,6 @@ const FOOT = HIGH + 1.7;
 const BASE = 0.022;
 export const SIZE = { wide: (WIDE + 1.1) * CELL, tall: BASE + (FOOT + 1.15) * CELL, deep: 0.13 };
 const FRONT = 0.027;
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const LINK_COLOUR = 0xff6a5a;
 const HUE_CSS = { blue: '#46a6ff', yellow: '#ffc83d', green: '#4fcf6b' };
 /** Blue water, yellow water, and what they make together. */
@@ -615,6 +614,7 @@ export class BoardDrawing {
       glass.water.visible = all > 0;
       const u = glass.uniforms;
       u.uStir.value += ((all > glass.all ? 1 : 0) - u.uStir.value) * ease(all > glass.all ? 0.05 : 0.5);
+      const first = !glass.all;
       glass.all = all;
       if (!all) {
         u.uTall.value = 0.001;
@@ -622,7 +622,7 @@ export class BoardDrawing {
       }
       // Rising smoothly, a drop being a millimetre or so.
       u.uTall.value += (Math.max(0.001, this.levelIn(all) - 0.0045) - u.uTall.value) * ease(0.09);
-      u.uShare.value += (yellow / all - u.uShare.value) * ease(0.2);
+      u.uShare.value = first ? yellow / all : u.uShare.value + (yellow / all - u.uShare.value) * ease(0.2);
     }
     const lost = game.lost;
     this.puddle.visible = lost > 0.5;

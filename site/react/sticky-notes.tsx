@@ -93,11 +93,17 @@ export class NoteBook {
   /** Told when a note comes off its wall for good (taken down or thrown away): its place is no longer kept. */
   onLetGo: ((note: Note) => void) | null = null;
 
-  /** A new note, stuck where given (or not yet); its number. */
-  add(text: string, colour: number, placed: Omit<Placed, 'layer'> | null): number {
+  /** Whether there is no room for another note. */
+  get full(): boolean {
+    return this.notes.length >= MOST_NOTES;
+  }
+
+  /** A new note, stuck where given (or not yet); its number, or null where there is no room for it. */
+  add(text: string, colour: number, placed: Omit<Placed, 'layer'> | null): number | null {
+    if (this.full) return null;
     const id = this.next++;
     const note: Note = { id, key: newKey(), text: tidy(text), colour, placed: placed && { ...placed, layer: this.layers++ } };
-    this.set([...this.notes, note].slice(-MOST_NOTES));
+    this.set([...this.notes, note]);
     return id;
   }
 
@@ -232,6 +238,9 @@ function curledSheet(): THREE.BufferGeometry {
 const SHEET = curledSheet();
 const SQUARE = new THREE.PlaneGeometry(1, 1);
 
+/** What is painted on a canvas: it outlives the graphics, which a browser may take away and give back with every canvas blank. */
+const pixelsOf = (canvas: HTMLCanvasElement): ImageData => (canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, canvas.width, canvas.height);
+
 /** A soft shadow on the wall under a note. */
 function shadowTexture(): THREE.Texture {
   const canvas = document.createElement('canvas');
@@ -240,7 +249,7 @@ function shadowTexture(): THREE.Texture {
   ctx.filter = 'blur(10px)';
   ctx.fillStyle = 'rgba(0, 0, 0, 1)';
   ctx.fillRect(24, 22, 80, 86);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(pixelsOf(canvas));
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -323,18 +332,19 @@ function wrap(ctx: CanvasRenderingContext2D, words: string[], width: number, bre
   return lines;
 }
 
-function useNoteTexture(text: string, colour: number): THREE.CanvasTexture {
+function useNoteTexture(text: string, colour: number): THREE.CanvasTexture<ImageData> {
   const typeReady = useTypeReady();
   const texture = useMemo(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = TEXTURE;
-    const made = new THREE.CanvasTexture(canvas);
+    const made = new THREE.CanvasTexture(new ImageData(TEXTURE, TEXTURE));
     made.colorSpace = THREE.SRGBColorSpace;
     made.anisotropy = 4;
     return made;
   }, []);
   useLayoutEffect(() => {
-    drawNote(texture.image as HTMLCanvasElement, text, COLOURS[colour].paper);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = TEXTURE;
+    drawNote(canvas, text, COLOURS[colour].paper);
+    texture.image = pixelsOf(canvas);
     texture.needsUpdate = true;
   }, [texture, text, colour, typeReady]);
   useEffect(() => () => texture.dispose(), [texture]);
@@ -490,7 +500,7 @@ function Panel({ store, book, notes, colour, setColour, chosen, setChosen, tappe
 
   const stickNew = () => {
     const words = tidy(text);
-    if (!words) return;
+    if (!words || book.full) return;
     if (stickHere((placed) => book.add(words, colour, placed))) {
       setText('');
       setSaid(`Stuck on the wall: ${words}`);
@@ -527,10 +537,11 @@ function Panel({ store, book, notes, colour, setColour, chosen, setChosen, tappe
               </label>
             ))}
           </fieldset>
-          <button className="btn btn-primary" type="submit" id="stick-btn" disabled={!running || !aiming || !tidy(text)}>
+          <button className="btn btn-primary" type="submit" id="stick-btn" disabled={!running || !aiming || !tidy(text) || book.full}>
             Stick it on the wall
           </button>
         </div>
+        {book.full && <p className="note-full" id="note-full">{MOST_NOTES} notes are the most there is room for. Throw one away to write another.</p>}
         <button
           className="link-btn"
           type="button"

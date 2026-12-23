@@ -68,7 +68,7 @@ three: yes
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
     import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=0';
 
     // Longest side of the painting as registered: it is found from about a
@@ -224,7 +224,6 @@ three: yes
           harbour.root.position.copy(target.position);
           harbour.root.quaternion.copy(target.rotation);
           if (!placed) {
-            light();
             harbour.show();
           }
           placed = true;
@@ -299,14 +298,14 @@ three: yes
       prepareSession({ near: 0.005, far: 1000, stencil: true, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE, capture: true, room: false }),
       loadEngine(),
       loadPainting(),
-    ]).then(([prepared, loaded, image]) => {
+    ]).then(async ([prepared, loaded, image]) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       engine = loaded;
       painting = image;
       target.position = new THREE.Vector3();
       target.rotation = new THREE.Quaternion();
-      // The gilt frame reflects a soft room, made when the painting is first found.
+      // The gilt frame reflects a soft room.
       light = prepareRenderer(THREE, prepared.renderer, prepared.scene);
 
       harbour = new LivingPicture(THREE, { metresPerWidth: paintingWidth() });
@@ -357,6 +356,9 @@ three: yes
       window.quarDemo.harbour = harbour;
       // For the tests: the painting drawn afresh, to hold against the one shown.
       window.quarDemo.paintingPixels = paintingPixels;
+      // All of it made ready behind the start screen: the press that puts it
+      // in the room then waits for nothing.
+      await makeReady(prepared, [harbour.root], { light, waits: () => !placed });
       return prepared;
     });
 

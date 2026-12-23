@@ -208,15 +208,6 @@
     const MOTOR = out(-15, 0, 0.12);
     const BRIGHT = out(-18, 0, 0.4);
 
-    // ---- one voice: an oscillator with a quick start and a dying away
-    function pluck(t, f, vel, decay, bus, pan = 0, type = 'sine', attack = 0.003) {
-      const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
-      const g = gain(0);
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + attack); g.gain.setTargetAtTime(0, t + attack, decay / 4);
-      chain(o, g, panner(pan), bus);
-      o.start(t); o.stop(t + decay + 0.1);
-      return o;
-    }
     // ---- an electric piano: a sine bent by another fourteen times as high (its tine) and by one its own height
     function keys(t, notes, seconds, vel) {
       notes.forEach((note, i) => {
