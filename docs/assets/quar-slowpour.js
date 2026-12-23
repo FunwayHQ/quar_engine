@@ -4,10 +4,12 @@
  * play. The rules are in quar-slowpour-lab.js. The page hands over Three.js.
  */
 import {
-  LIQUIDS, GLASS, BOTTLE, GLASS_HOLDS, PARCEL, ICE_SIDE, SPREAD, MOST_DROPS, radiusAt, seeded,
-} from './quar-slowpour-lab.js?v=8b7272589b';
+  LIQUIDS, GLASS, BOTTLE, GLASS_HOLDS, PARCEL, ICE_SIDE, SPREAD, MOST_DROPS, radiusAt,
+} from './quar-slowpour-lab.js?v=6a91f88b6e';
+import { MadeSounds, toneWith } from './quar-sound.js?v=ab8f74fed0';
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
-export * from './quar-slowpour-lab.js?v=8b7272589b';
+export * from './quar-slowpour-lab.js?v=6a91f88b6e';
 
 /** Guessed sizes: as large as it would look from here. */
 export const VIEW_DISTANCE = 0.9;
@@ -800,21 +802,8 @@ export function drawGlass(canvas, layers, { full = 200 } = {}) {
   g.fillRect(x + gw * 0.13, top + h * 0.03, gw * 0.07, bottom - top - h * 0.1);
 }
 
-function tone(s, from, to, length, level, type = 'sine', at = 0) {
-  const { ctx, out } = s;
-  const t = s.now + at;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, t);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + length);
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(level, t + 0.006);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
-  osc.connect(gain).connect(out);
-  osc.start(t);
-  osc.stop(t + length + 0.02);
-}
+/** A note, from one pitch to another, dying away. */
+const tone = toneWith(0.006);
 
 const SOUNDS = {
   pick: (s) => tone(s, 2300, 2200, 0.16, 0.05),
@@ -834,33 +823,24 @@ const SOUNDS = {
  * whose note rises as the glass fills, a bottle's glugs, fizz, ice, drips
  * on the table. Begun from a tap (`wake`).
  */
-export class PourSounds {
+export class PourSounds extends MadeSounds {
   constructor() {
-    this.on = true;
-    this.context = null;
+    super();
     this.random = seeded(29);
     this.pour = null;
     this.fizz = null;
     this.nextGlug = 0;
   }
 
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      this.context = new Context();
-      const ctx = this.context;
-      this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const data = this.noise.getChannelData(0);
-      for (let i = 0; i < data.length; i += 1) data[i] = this.random() * 2 - 1;
-      this.out = ctx.createDynamicsCompressor();
-      this.out.threshold.value = -16;
-      this.out.connect(ctx.destination);
-    }
-    if (this.context.state === 'suspended') this.context.resume();
+  attach(ctx) {
+    this.context = ctx;
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i += 1) data[i] = this.random() * 2 - 1;
+    this.out = ctx.createDynamicsCompressor();
+    this.out.threshold.value = -16;
+    this.out.connect(ctx.destination);
   }
-
-  get ready() { return Boolean(this.on && this.context && this.context.state === 'running'); }
 
   setOn(on) {
     this.on = Boolean(on);

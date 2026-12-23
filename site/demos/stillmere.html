@@ -14,28 +14,6 @@ three: yes
       border-radius: 12px;
     }
 
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
-    }
-
     .actions .row .btn {
       min-height: 44px;
       touch-action: manipulation;
@@ -47,55 +25,9 @@ three: yes
       color: #fff;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
-      }
-    }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
       }
     }
 </style>
@@ -105,13 +37,7 @@ three: yes
 </start>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Looking</dt><dd id="looking">None</dd></div>
         <div><dt>Rain</dt><dd id="rain">Off</dd></div>
       </dl>
@@ -126,15 +52,7 @@ three: yes
         <div><dt>Taps</dt><dd id="taps">None</dd></div>
         <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
         <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>The pond is this demo's own, made on this phone: a pool about 1.4 m long and 40 cm deep at its middle, sunk into the floor and edged with flat stones, with a shelf round its edge, pebbles on its bed, weed, a few rocks, an iris and grass at its rim. It is seen only through its opening, as a real hole in the floor would be.</p>
       <p>Ten koi live in it, each of a variety of its own: kohaku, sanke, showa, tancho, yamabuki, platinum, asagi, chagoi, kujaku and shusui. They cruise, rest near the bottom and come up now and then to take a gulp at the surface. Tap the water: those near come up to look at where you tapped, and one right under your finger darts away, coming back to look a few seconds later. Draw a finger through the water to leave ripples behind it.</p>
@@ -149,7 +67,7 @@ three: yes
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="row" id="place-row">
         <button class="btn btn-primary" type="button" id="place-btn" disabled>Sink the pond here</button>
       </div>
@@ -162,17 +80,17 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail, drawPixels, keepOnDevice,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail, drawPixels, keepOnDevice, SlowFrames,
+      measureFoot, say,
     } from './assets/quar-demo.js?v=0';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer } from './assets/quar-room.js?v=0';
     import {
       KoiPond, PondSounds, Pond, pondOutline, drawPondPicture, spanWords, koiWords, WATER_Y, VIEW_DISTANCE,
     } from './assets/quar-koi.js?v=0';
 
-    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
     const PHONE_HEIGHT = 1.4;
     /** The demo's own words for what coaching asks. */
@@ -182,10 +100,6 @@ three: yes
     };
     /** How long a piece of news stays over the hint. */
     const NEWS_MS = 3000;
-    /** The frames after sinking the pond that say whether this phone draws it quickly enough. */
-    const JUDGE_FROM_S = 0.6;
-    const JUDGE_TO_S = 3.6;
-    const SLOW_FRAME_MS = 45;
     const DETAIL_KEY = 'quar-koi-detail';
     /** A finger drawn through the water leaves a push at least this far apart (metres, in the pond's axes). */
     const STROKE_STEP = 0.025;
@@ -196,7 +110,7 @@ three: yes
     const askedSeed = Number.isFinite(Number(params.get('seed'))) && params.get('seed') !== null ? Number(params.get('seed')) : null;
     let detail = chosenDetail(DETAIL_KEY);
 
-    let THREE, session, camera, renderer, scene, koi, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, koi, reticle, aimer, solid, dashed, coaching;
     let guesses, growth, light;
     let pond = newPond();
     const sounds = new PondSounds();
@@ -210,7 +124,7 @@ three: yes
     let news = null;            // { words, until }
     let paused = false;
     let fullPixels = 1;
-    let judging = null;         // the frame gaps after sinking: { from, last, gaps }
+    let judging = null;         // whether this phone draws it quickly enough, by the frames after it is placed
     let lastTap = null;         // { x, z, at }: where the water was last tapped, in the pond's axes
 
     function newPond() {
@@ -225,58 +139,11 @@ three: yes
 
     /** How large the pond is drawn: its real size where sizes are known, else by how far the floor looks. */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', landing ? 'A wall' : 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
       $('place-btn').disabled = !canPlace();
     }
 
@@ -285,7 +152,7 @@ three: yes
       if (placed || !canPlace()) return false;
       const root = koi.root;
       root.position.copy(hit.position);
-      root.quaternion.copy(facing(hit.position));
+      root.quaternion.copy(aimer.facing(hit.position));
       root.scale.setScalar(sizeFor(hit.distance));
       root.updateMatrixWorld(true);
       light();
@@ -298,7 +165,7 @@ three: yes
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
       lastTap = null;
-      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = mayJudge(DETAIL_KEY) ? new SlowFrames() : null;
       sounds.wake();
       sounds.play('sunk', 0.7);
       say('The pond is sunk into the floor. Tap the water.');
@@ -387,10 +254,6 @@ three: yes
     function tell(words) {
       news = { words, until: performance.now() + NEWS_MS };
       say(words);
-    }
-
-    function say(words) {
-      setText('said', words);
     }
 
     /** Where a point of the pond stands across the view: -1 at its left edge, 1 at its right. */
@@ -514,18 +377,6 @@ three: yes
       showWords();
     }
 
-    /** Between 0.6 and 3.6 s after sinking it: a typical frame over 45 ms draws the pond lighter from then on. */
-    function judge(now) {
-      if (!judging) return;
-      const age = (now - judging.from) / 1000;
-      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
-      judging.last = now;
-      if (age < JUDGE_TO_S) return;
-      const gaps = judging.gaps.sort((a, b) => a - b);
-      judging = null;
-      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
-    }
-
     // ---------------------------------------------------------------- each frame
 
     function onFrame({ delta, tracked }) {
@@ -538,7 +389,7 @@ three: yes
       }
 
       if (placed) {
-        judge(now);
+        if (judging?.slow(now)) setDetail('lite', true);
         // Nothing moves while the pond is out of its place or the tracking is lost.
         paused = waitsFor(session, koi.root);
         if (!paused) pond.step(delta);
@@ -617,9 +468,6 @@ three: yes
       wireCapture(session, { dock: $('dock') });
       // Soft shadows, and a soft room for the stones and the water to reflect.
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       koi = new KoiPond(THREE, { detail });
       scene.add(koi.root);
@@ -633,6 +481,7 @@ three: yes
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -745,7 +594,5 @@ three: yes
     $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
 </script>

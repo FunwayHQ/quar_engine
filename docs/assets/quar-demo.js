@@ -81,11 +81,11 @@ const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f379c5016a', import.meta.
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
 const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=9953c97a7e', import.meta.url);
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
 export {
-  chosenDetail, deviceStore, drawPixels, keepOnDevice, mayJudge, pictureTexture, readKept, restSounds,
-} from './quar-shared.js?v=bdd4c19e25';
+  chosenDetail, deviceStore, drawPixels, keepOnDevice, mayJudge, pictureTexture, readKept, restSounds, SlowFrames,
+} from './quar-shared.js?v=66e4bd7ac0';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -351,6 +351,16 @@ export function setState(state, label) {
 export function setText(id, text) {
   const el = typeof id === 'string' ? $(id) : id;
   if (el && el.textContent !== text) el.textContent = text;
+}
+
+/** A line of news for `#said`, which a screen reader reads out. */
+export const say = (words) => setText('said', words);
+
+/** Keeps the height of the controls at the foot as `--foot` on the stage, so that the photo and record buttons stand above them. */
+export function measureFoot(foot = $('actions')) {
+  new ResizeObserver(() => {
+    $('stage').style.setProperty('--foot', `${Math.round(foot.offsetHeight)}px`);
+  }).observe(foot);
 }
 
 /** Leave the start screen and show the running chrome. */

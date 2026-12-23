@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* The next piece, drawn small in the readout. */
     .next-piece {
@@ -45,15 +46,6 @@
     .pad,
     .game-card {
       pointer-events: auto;
-    }
-
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
 
     /* The pad: the moves as a cross on the left, the turns and the drop on
@@ -246,7 +238,7 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, landingOn, Coaching,
-    } from './assets/quar-demo.js?v=932b90d81a';
+    } from './assets/quar-demo.js?v=36d3cb435a';
     import { startGlasswell, CELL, WIDE, DEEP, TALL } from './assets/quar-glasswell.js?v=d9b6ccd889';
 
     // The React app: its canvas in the stage, its buttons in the footer,

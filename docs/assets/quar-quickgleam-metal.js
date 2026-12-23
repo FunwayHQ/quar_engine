@@ -7,6 +7,7 @@
  * take a shape, and pieces that have come off it: pulled out until they
  * snap, or cut away. A piece falls, lies a moment, and climbs back.
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 /** Where the core floats, and how large it is as a ball. */
 export const HOME = [0, 0.235, 0];
@@ -44,17 +45,6 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** Volumes as shares of all the metal; a share's radius as a ball. */
 export const radiusOf = (share) => BALL * Math.cbrt(Math.max(0, share));
-
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** How far a point is from a shape, in the shape's own turned axes; the drawing's shader says the same. */
 export function shapeDistance(id, x, y, z) {

@@ -22,10 +22,10 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
-    .readout-values > div:not(:first-child) { flex: none; }
-
-    /* The page's buttons, above the transmitter. */
+    /* The two races (site/demos/kart-demo.html, gyrolane.html): rows of controls,
+       the transmitter, the banner and the card at the end. */
     .actions {
       flex-direction: column;
       align-items: stretch;
@@ -59,21 +59,6 @@
       -webkit-user-select: none;
     }
 
-    .stick {
-      position: relative;
-      flex: none;
-      border: 1.5px solid rgba(238, 240, 255, 0.32);
-      border-radius: 30px;
-      background: rgba(19, 12, 34, 0.72);
-      -webkit-backdrop-filter: blur(8px);
-      backdrop-filter: blur(8px);
-      touch-action: none;
-      cursor: grab;
-    }
-
-    .stick.go { width: 62px; height: 138px; }
-    .stick.steer { width: 138px; height: 62px; }
-
     /* The slot the knob runs in. */
     .stick::before {
       content: '';
@@ -81,46 +66,6 @@
       inset: 28px 28px;
       border-radius: 3px;
       background: rgba(238, 240, 255, 0.22);
-    }
-
-    .stick.go::before { inset: 18px 28px; }
-    .stick.steer::before { inset: 28px 18px; }
-
-    .stick .knob {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 48px;
-      height: 48px;
-      margin: -24px 0 0 -24px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #b99cff, var(--violet) 60%, #4a2a96);
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-      transform: translate(var(--x, 0px), var(--y, 0px));
-      pointer-events: none;
-    }
-
-    .stick.held .knob {
-      background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--lilac) 60%, #6b46c8);
-    }
-
-    .stick:focus-visible {
-      outline: 3px solid var(--lilac);
-      outline-offset: 2px;
-    }
-
-    /* Each stick's name above it, clear of the screen's edge, legible over the camera's picture. */
-    .stick-label {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: -20px;
-      color: var(--frame);
-      font-size: 0.75rem;
-      font-weight: 700;
-      text-align: center;
-      text-shadow: 0 1px 3px rgba(19, 12, 34, 0.9), 0 0 2px rgba(19, 12, 34, 0.9);
-      pointer-events: none;
     }
 
     .middle {
@@ -154,13 +99,6 @@
       border-color: var(--lilac);
     }
 
-    .middle .use[data-item='turbo'],
-    .middle .use[data-item='shield'],
-    .middle .use[data-item='oil'] {
-      background: var(--violet);
-      border-color: var(--violet-hi);
-    }
-
     .middle button:disabled {
       opacity: 0.55;
       cursor: default;
@@ -189,7 +127,9 @@
     }
 
     .banner[data-tone='go'] { color: #5dffa0; }
+
     .banner[data-tone='light'] { color: var(--amber); }
+
     .banner small {
       display: block;
       margin-top: 8px;
@@ -228,43 +168,9 @@
       gap: 8px;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, above the steering
-       stick; on its side at the right edge, the transmitter keeping clear
-       of them. */
-    .dock {
-      display: contents;
-    }
-
     @media (orientation: portrait) {
       .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
         bottom: calc(var(--safe-bottom) + 236px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
       }
     }
 
@@ -272,6 +178,15 @@
       .dock > .capture-rail {
         flex-direction: row;
       }
+    }
+
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    .middle .use[data-item='turbo'],
+    .middle .use[data-item='shield'],
+    .middle .use[data-item='oil'] {
+      background: var(--violet);
+      border-color: var(--violet-hi);
     }
 
     @media (orientation: landscape) {
@@ -400,15 +315,15 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor, restSounds, heldKeys,
-      readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, onAHeadset, aimedByLooking, waitsFor, restSounds, heldKeys, readKept, keepOnDevice, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { placeOf4, Records, restBanner, seconds, showItem, showRaceCard, tellRace } from './assets/quar-race.js?v=a6f3b6da38';
+    import { wireStick } from './assets/quar-stick.js?v=d52918a522';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=bb3bd41dc4';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
-    import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=8d5d755eec';
+    import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=a8191ec9b7';
 
-    /** On the engine, where no level ground has been found under the outline: the floor is taken to be this far below the start. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high the phone is taken to be held, for sizes on the engine before distances are measured. */
     const PHONE_HEIGHT = 1.4;
     /** Where the best lap and race on each track are kept on the device. */
@@ -419,13 +334,12 @@
     const TRACK_KEY = 'quar-kart-track';
     /** Back on the track this long after it was lost from view, the race goes on by itself. */
     const BACK_FOR_S = 1;
-    const PLACES = ['1st', '2nd', '3rd', '4th'];
     const COACHING_WORDS = {
       detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
       lookBack: 'Point the camera back at the track.',
     };
 
-    let THREE, session, camera, renderer, scene, set, race, reticle, solid, dashed, coaching, raycaster, floor, up, growth;
+    let THREE, session, camera, renderer, scene, set, race, reticle, aimer, solid, dashed, coaching, growth;
     /** Each track, made when first chosen: its race, its set and its outlines. */
     const tracks = {};
     let trackId = chosenTrack();
@@ -441,13 +355,15 @@
     let backFor = 0;       // how long it has been back in view after waiting
     let drawn = 0;
     let since = performance.now();
-    let bannerUntil = 0;
     let cardShown = false;
     let lastPhase = null;
     const sounds = new KartSounds();
-    const bests = loadBests();
+    const records = new Records(TRACKS, Ghost, {
+      bestKey: BEST_KEY, ghostKey: GHOST_KEY,
+      // A best kept before there were two tracks is the circuit's.
+      older: (bests, id) => (id === 'circuit' && Number.isFinite(bests?.lap) ? bests : null),
+    });
     let bestedNow = false;   // a best lap was driven in the race under way
-    const ghosts = loadGhosts();
 
     // ---------------------------------------------------------------- input
 
@@ -466,75 +382,6 @@
       const throttle = from.map((f) => f.throttle).find((v) => Math.abs(v) > 0.02) ?? 0;
       const steer = from.map((f) => f.steer).find((v) => Math.abs(v) > 0.02) ?? 0;
       return { throttle, steer, drift: driftHeld || keys.drift || gamepad.drift };
-    }
-
-    /**
-     * A stick: the knob follows the thumb along its one direction, as far
-     * as its slot goes, and springs back to the middle when let go. Each
-     * stick follows its own finger, so both thumbs drive at once.
-     */
-    function wireStick(el, axis, into) {
-      const knob = el.querySelector('.knob');
-      let finger = null;
-      const travel = () => (axis === 'y' ? el.clientHeight : el.clientWidth) / 2 - 26;
-      const show = (value) => {
-        // `value` is -1 to 1: up and to the right are 1.
-        const px = value * travel();
-        knob.style.setProperty(axis === 'y' ? '--y' : '--x', `${axis === 'y' ? -px : px}px`);
-        el.setAttribute('aria-valuenow', String(Math.round(value * 100)));
-        el.setAttribute('aria-valuetext', axis === 'y'
-          ? (value > 0.05 ? `Go, ${Math.round(value * 100)}%` : value < -0.05 ? `Back, ${Math.round(-value * 100)}%` : 'Still')
-          : (value > 0.05 ? `Right, ${Math.round(value * 100)}%` : value < -0.05 ? `Left, ${Math.round(-value * 100)}%` : 'Straight'));
-      };
-      const set = (value) => {
-        into(Math.max(-1, Math.min(1, value)));
-        show(Math.max(-1, Math.min(1, value)));
-      };
-      const follow = (event) => {
-        const box = el.getBoundingClientRect();
-        const value = axis === 'y'
-          ? (box.top + box.height / 2 - event.clientY) / travel()
-          : (event.clientX - box.left - box.width / 2) / travel();
-        set(value);
-      };
-      el.addEventListener('pointerdown', (event) => {
-        if (finger !== null) return;
-        finger = event.pointerId;
-        el.setPointerCapture?.(event.pointerId);
-        el.classList.add('held');
-        sounds.begin();
-        follow(event);
-        event.preventDefault();
-      });
-      el.addEventListener('pointermove', (event) => {
-        if (event.pointerId === finger) follow(event);
-      });
-      const letGo = (event) => {
-        if (event.pointerId !== finger) return;
-        finger = null;
-        el.classList.remove('held');
-        set(0);
-      };
-      el.addEventListener('pointerup', letGo);
-      el.addEventListener('pointercancel', letGo);
-      el.addEventListener('lostpointercapture', letGo);
-      // Focused, the arrow keys hold it over, as a thumb would.
-      const along = axis === 'y' ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
-      el.addEventListener('keydown', (event) => {
-        if (!(event.key in along)) return;
-        sounds.begin();
-        set(along[event.key]);
-        event.preventDefault();
-        event.stopPropagation();
-      });
-      el.addEventListener('keyup', (event) => {
-        if (!(event.key in along)) return;
-        set(0);
-        event.preventDefault();
-        event.stopPropagation();
-      });
-      el.addEventListener('blur', () => set(0));
-      return { set };
     }
 
     /** The keyboard drives once the track is down; it is taken before the made-up room walks with it. */
@@ -607,64 +454,19 @@
 
     /** Its real size where the session's sizes are real; else as large as a track of its size would look from `distance` away. */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** The track's front, the start line, towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
+      ({ hit, assumed } = aimer.look());
       solid.visible = !assumed;
       dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
     }
 
     function place() {
       if (placed || !canPlace()) return;
       set.root.position.copy(hit.position);
-      set.root.quaternion.copy(facing(hit.position));
+      set.root.quaternion.copy(aimer.facing(hit.position));
       set.root.scale.setScalar(sizeFor(hit.distance));
       race.reset(seed());
       race.practise();
@@ -727,7 +529,7 @@
       ({ race, set, solid, dashed } = made);
       if (!set.root.parent) scene.add(set.root);
       if (!solid.parent) reticle.add(solid, dashed);
-      set.setGhost(ghosts[id] || null);
+      set.setGhost(records.ghosts[id] || null);
       Object.assign(window.quarDemo, { set, race });
       keepOnDevice(TRACK_KEY, id);
       showWords();
@@ -770,128 +572,40 @@
       showPlaced();
     }
 
-    /** The best on each track; a best kept before there were two tracks is the circuit's. */
-    function loadBests() {
-      let kept = {};
-      try {
-        kept = JSON.parse(readKept(BEST_KEY) || '{}') || {};
-      } catch {
-        // None kept.
-      }
-      const one = (from) => ({
-        lap: Number.isFinite(from?.lap) ? from.lap : null,
-        race: Number.isFinite(from?.race) ? from.race : null,
-      });
-      const bests = {};
-      for (const id of Object.keys(TRACKS)) bests[id] = one(kept[id] || (id === 'circuit' && Number.isFinite(kept.lap) ? kept : null));
-      return bests;
-    }
-
-    function loadGhosts() {
-      const ghosts = {};
-      try {
-        const kept = JSON.parse(readKept(GHOST_KEY) || '{}') || {};
-        for (const id of Object.keys(TRACKS)) ghosts[id] = Ghost.from(kept[id]);
-      } catch {
-        // None kept.
-      }
-      return ghosts;
-    }
-
-    function keepGhosts() {
-      const kept = {};
-      for (const [id, ghost] of Object.entries(ghosts)) if (ghost) kept[id] = ghost.toJSON();
-      keepOnDevice(GHOST_KEY, JSON.stringify(kept));
-    }
-
     /** A lap of yours faster than the ghost's becomes the ghost, from your next lap on. */
     function offerGhost(event) {
-      const ghost = ghosts[trackId];
-      if (ghost && ghost.time <= event.time) return;
-      ghosts[trackId] = new Ghost(event.trace, event.time);
-      set.setGhost(ghosts[trackId]);
-      keepGhosts();
-      const best = bests[trackId].lap;
-      say(`Your ghost now drives ${best === null || event.time <= best ? 'your best lap' : 'that lap'}, ${seconds(event.time)}.`);
+      const which = records.offerGhost(trackId, event);
+      if (!which) return;
+      set.setGhost(records.ghosts[trackId]);
+      say(`Your ghost now drives ${which}, ${seconds(event.time)}.`);
       showWords();
     }
 
     function forgetGhost() {
-      ghosts[trackId] = null;
+      records.forgetGhost(trackId);
       if (set) set.setGhost(null);
-      keepGhosts();
       say('Ghost forgotten. Your next lap in a race becomes the ghost.');
       showWords();
-    }
-
-    function keepBest(state) {
-      const best = bests[trackId];
-      let better = false;
-      if (state.bestLap !== null && (best.lap === null || state.bestLap < best.lap)) {
-        best.lap = state.bestLap;
-        better = true;
-      }
-      if (state.finishTime !== null && (best.race === null || state.finishTime < best.race)) {
-        best.race = state.finishTime;
-        better = true;
-      }
-      if (better) {
-        keepOnDevice(BEST_KEY, JSON.stringify(bests));
-      }
-      return better;
-    }
-
-    const seconds = (t) => `${t.toFixed(2)} s`;
-
-    function banner(words, tone = '', small = '', lasts = 1.2) {
-      const el = $('banner');
-      el.textContent = words;
-      if (small) {
-        const line = document.createElement('small');
-        line.textContent = small;
-        el.append(line);
-      }
-      el.dataset.tone = tone;
-      el.hidden = false;
-      bannerUntil = performance.now() + lasts * 1000;
-    }
-
-    function say(words) {
-      setText('said', words);
     }
 
     /** What the race said happened, for you to see and hear. */
     function tell(events) {
       for (const event of events) {
-        if (event.type === 'light') banner(String(4 - event.n), 'light', '', 0.95);
-        else if (event.type === 'go') {
-          banner('Go!', 'go', '', 1);
-          say('Go!');
-        } else if (event.kart === 0 && event.type === 'lap') {
-          const final = event.lap === race.laps;
-          banner(final ? 'Final lap' : `Lap ${event.lap}`, '', `Last lap ${seconds(event.time)}`, 1.4);
-          say(`${final ? 'Final lap' : `Lap ${event.lap} of ${race.laps}`}. Last lap ${seconds(event.time)}.`);
-        } else if (event.kart === 0 && event.type === 'finish') {
-          banner(`${PLACES[event.place - 1]}!`, event.place === 1 ? 'go' : '', `${seconds(event.time)}`, 2);
-        } else if (event.kart === 0 && event.type === 'item') {
-          say(`Pick-up: ${ITEMS[event.item].name}.`);
-        } else if (event.kart === 0 && event.type === 'lapTrace') {
+        const yours = event.kart === 0;
+        tellRace(event, { yours, laps: race.laps, items: ITEMS });
+        if (!yours) continue;
+        if (event.type === 'lapTrace') {
           // Kept as it is done, whether or not the race is seen through.
-          bestedNow = keepBest({ bestLap: event.time, finishTime: null }) || bestedNow;
+          bestedNow = records.keepBest(trackId, { bestLap: event.time, finishTime: null }) || bestedNow;
           offerGhost(event);
         }
       }
     }
 
     function showCard(state) {
-      const better = keepBest(state) || bestedNow;
-      const place = PLACES[(state.finishPlace ?? 4) - 1];
-      setText('card-title', `You came ${place}`);
-      const laps = state.lapTimes.map(seconds).join(', ');
-      setText('card-words', `${seconds(state.finishTime)} for ${race.laps} laps (${laps}). Best lap ${seconds(state.bestLap)}.${better ? ' A best on this device.' : ''}`);
-      $('race-card').hidden = false;
+      const better = records.keepBest(trackId, state);
+      showRaceCard(state, race.laps, better || bestedNow);
       cardShown = true;
-      say(`You came ${place}, in ${seconds(state.finishTime)}.`);
     }
 
     // ---------------------------------------------------------------- words
@@ -919,10 +633,10 @@
 
     function placeWords(state) {
       if (!placed) return 'Not placed';
-      const best = bests[trackId];
+      const best = records.bests[trackId];
       if (state.phase === 'practice') return best.lap !== null ? `Best lap ${seconds(best.lap)}` : 'No race yet';
-      if (state.finished) return `${PLACES[state.finishPlace - 1]} of 4`;
-      return `${PLACES[state.place - 1]} of 4`;
+      if (state.finished) return placeOf4(state.finishPlace);
+      return placeOf4(state.place);
     }
 
     function sizeWords() {
@@ -931,12 +645,6 @@
       const { width, depth } = set.footprint;
       if (sizedBy !== 'scene') return `Real size, about ${Math.round(width * 100)} by ${Math.round(depth * 100)} cm`;
       return session.scaleFrom === 'scene' ? 'Guessed from the distance' : 'Guessed. Place it again for its real size';
-    }
-
-    function itemWords(item) {
-      if (!item) return 'None';
-      if (item === 'rolling') return 'Choosing';
-      return ITEMS[item].name;
     }
 
     function showWords() {
@@ -948,20 +656,14 @@
       $('place').parentElement.style.display = placed && state.phase !== 'practice' ? '' : 'none';
       setText('size', sizeWords());
       setText('time', state.phase === 'racing' || state.finished ? seconds(state.finished ? state.finishTime : state.clock) : 'Not racing');
-      const best = bests[trackId];
+      const best = records.bests[trackId];
       setText('track-name', TRACKS[trackId].name);
       setText('best-lap', best.lap !== null ? seconds(best.lap) : 'None yet');
       setText('best-race', best.race !== null ? seconds(best.race) : 'None yet');
-      const ghost = ghosts[trackId];
+      const ghost = records.ghosts[trackId];
       setText('ghost', ghost ? `Your best lap, ${seconds(ghost.time)}` : 'None yet');
       $('ghost-btn').disabled = !ghost;
-      setText('item', itemWords(state.item));
-      const use = $('use-btn');
-      const item = state.item;
-      use.disabled = !item || item === 'rolling';
-      use.dataset.item = item || '';
-      setText('use-btn', item === 'rolling' ? 'Choosing' : item ? ITEMS[item].name : 'No pick-up');
-      use.setAttribute('aria-label', item && item !== 'rolling' ? ITEMS[item].use : 'No pick-up yet');
+      showItem(state.item, ITEMS);
       setText('driving', onAHeadset() ? 'The controllers' : 'The sticks');
     }
 
@@ -1040,7 +742,7 @@
         }
       }
       if (set.root.visible) set.update(delta, camera, renderer);
-      if (!$('banner').hidden && performance.now() > bannerUntil) $('banner').hidden = true;
+      restBanner();
 
       const now = performance.now();
       if (now - since < 250) return;
@@ -1057,9 +759,6 @@
       ({ THREE, session, camera, renderer, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       guesses = new GuessedFloor(THREE, session, camera);
       growth = new Growth(session);
@@ -1067,6 +766,7 @@
       reticle = new THREE.Group();
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, sizeFor });
       useTrack(trackId);
 
       coaching = new Coaching(session);
@@ -1099,7 +799,7 @@
         kartNow: () => ({
           placed,
           ghost: {
-            kept: ghosts[trackId] ? ghosts[trackId].time : null,
+            kept: records.ghosts[trackId] ? records.ghosts[trackId].time : null,
             shown: set.ghostShown,
             at: set.ghostShown ? set.toWorld(set.ghostModel.position.x, set.ghostModel.position.z, set.ghostModel.position.y).toArray() : null,
           },
@@ -1131,8 +831,9 @@
 
     wireSessionStart(ready, { started: forget, ended: forget });
 
-    wireStick($('go-stick'), 'y', (value) => { sticks.throttle = value; });
-    wireStick($('steer-stick'), 'x', (value) => { sticks.steer = -value; });
+    const begun = () => sounds.begin();
+    wireStick($('go-stick'), { axis: 'y', into: (x, y) => { sticks.throttle = y; }, words: ['Still', 'Go', 'Back'], begun });
+    wireStick($('steer-stick'), { axis: 'x', into: (x) => { sticks.steer = -x; }, words: ['Straight', 'Right', 'Left'], begun });
 
     const drift = $('drift-btn');
     const holdDrift = (on) => {

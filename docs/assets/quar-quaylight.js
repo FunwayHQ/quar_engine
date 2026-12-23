@@ -10,25 +10,17 @@
  */
 import { BRIDGES, CITY, SQUARES, groundAt, seeded } from './quar-quaylight-plan.js?v=72950b3129';
 import { Soup, buildArches, buildGround, buildHouses, buildLandmarks, buildLeaf, buildPiers, buildQuays, buildSmall, light, LEAF_TURN } from './quar-quaylight-build.js?v=1787b65722';
-import { compiled } from './quar-compile.js?v=4f7750d627';
 import { SHAPES, loadShape, pigeon, walker } from './quar-quaylight-boats.js?v=16d41ea3df';
 import { DAY, darkAt } from './quar-quaylight-life.js?v=fdce12c36a';
-
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-const smoothstep = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-const mix3 = (a, b, t) => a.map((v, k) => lerp(v, b[k], t));
+import { CityDrawing, clamp, groundMark, lerp, MIRRORED, mix3, smoothstep } from './quar-city.js?v=a87c58a49a';
 
 /** As far away as the city is looked at from where its real size is not known. */
 export const VIEW_DISTANCE = 1.15;
 
-/** What stands in the mirror of the water is on this layer as well. */
-const MIRRORED = 1;
 /** How often the shadows are drawn again, in seconds. */
 const SHADOWS_EVERY_S = 1 / 12;
-/** The shadows' box, from the sun: from and to, for a city a metre wide. */
-const SHADOWS_FROM = 0.2;
-const SHADOWS_TO = 2.4;
+/** How the city is drawn (see `CityDrawing`): the shadows' box is for a city a metre wide. */
+const LOOK = { ahead: [0, -0.5, -1], shadows: { half: 0.66, from: 0.2, to: 2.4, off: 0.0019 }, mirror: [0.5, 0.3] };
 /**
  * A sail or a flag asks for its shade this far (metres of the city) off its
  * cloth, on the side the sun is, and a little towards the sun: it flutters and
@@ -572,22 +564,13 @@ const WATER_PAINT = /* glsl */ `
 
 // ------------------------------------------------------------------- the drawing
 
-export class QuayCity {
+export class QuayCity extends CityDrawing {
   /**
    * `plan` from makePlan(), `city` the life in it. `detail` 'full' or 'lite'.
    */
   constructor(THREE, { plan, city, detail = 'full' }) {
-    this.THREE = THREE;
-    this.plan = plan;
-    this.city = city;
-    this.detail = detail;
-    this.root = new THREE.Group();
-    this.root.name = 'quaylight';
-    this.world = new THREE.Group();
-    this.world.name = 'quaylight-dusk';
-    this.time = 0;
+    super(THREE, { name: 'quaylight', plan, city, detail, look: LOOK });
     this.shaken = 0;
-    this.materials = {};
     this.uniforms = this.makeUniforms();
     this.paintMap();
     this.build();
@@ -596,8 +579,8 @@ export class QuayCity {
     this.makeCrowd();
     this.makeGlows();
     this.makeSigns();
-    this.makeLights();
-    this.makeDusk();
+    this.addLights({ height: CITY.quay, radius: 1.6 });
+    this.addDusk('0.004, 0.006, 0.02', 0.52);
     this.makeShade();
     this.setDetail(detail);
     this.update(0, {});
@@ -699,7 +682,7 @@ export class QuayCity {
             if (extra.x > 1.5 && extra.x < 2.5) {
               // Along the light, a depth of 1 for the whole length of the shadows' box.
               vec3 beam = vec3(directionalShadowMatrix[0][0].z, directionalShadowMatrix[0][1].z, directionalShadowMatrix[0][2].z);
-              float cityWide = 1.0 / (length(beam) * ${f(SHADOWS_TO - SHADOWS_FROM)});
+              float cityWide = 1.0 / (length(beam) * ${f(LOOK.shadows.to - LOOK.shadows.from)});
               shadeOff = cityWide * (shadowWorldNormal * (dot(shadowWorldNormal, beam) > 0.0 ? -${f(CLOTH_CLEAR.off)} : ${f(CLOTH_CLEAR.off)}) - normalize(beam) * ${f(CLOTH_CLEAR.sunward)});
             }
             vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * (uThen * (worldPosition + vec4(shadeOff, 0.0)));
@@ -728,28 +711,6 @@ export class QuayCity {
     material.customProgramCacheKey = () => key;
     this.materials[kept] = material;
     return material;
-  }
-
-  geometry(piece) {
-    const { THREE } = this;
-    const g = new THREE.BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['extra', 4]]) g.setAttribute(name, new THREE.Float32BufferAttribute(piece[name], size));
-    g.setIndex(piece.index);
-    return g;
-  }
-
-  /** A soup's meshes under a parent. */
-  meshes(soup, material, parent, { cast = true, receive = true, mirrored = true, name = '' } = {}) {
-    const { THREE } = this;
-    return soup.done().map((piece) => {
-      const mesh = new THREE.Mesh(this.geometry(piece), material);
-      mesh.name = name;
-      mesh.castShadow = cast;
-      mesh.receiveShadow = receive;
-      if (mirrored) mesh.layers.enable(MIRRORED);
-      parent.add(mesh);
-      return mesh;
-    });
   }
 
   // -------------------------------------------------------------- what stands
@@ -922,11 +883,6 @@ export class QuayCity {
     map.magFilter = THREE.LinearFilter;
     map.needsUpdate = true;
     this.waveMap = map;
-    this.mirrors = [0, 1].map(() => {
-      const target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 0 });
-      target.texture.generateMipmaps = false;
-      return { target, matrix: new THREE.Matrix4(), camera: new THREE.PerspectiveCamera() };
-    });
     this.waterUniforms = {
       uWaves: { value: map }, uMirror: { value: this.mirrors[0].target.texture }, uMirrorMatrix: { value: this.mirrors[0].matrix },
       uSunWay: { value: new THREE.Vector3(0, 1, 0) }, uSunLight: { value: new THREE.Vector3(1, 1, 1) }, uSkyUp: { value: new THREE.Vector3() }, uSkyLow: { value: new THREE.Vector3() }, uAbove: { value: new THREE.Vector3() },
@@ -952,15 +908,7 @@ export class QuayCity {
     this.water.name = 'water';
     this.water.receiveShadow = true;
     this.water.renderOrder = 1;
-    // Each eye of a headset has a mirror of its own.
-    this.water.onBeforeRender = (renderer, scene, camera) => {
-      const eyes = renderer.xr.isPresenting ? renderer.xr.getCamera().cameras : [];
-      const k = Math.max(0, eyes.indexOf(camera));
-      const { target, matrix } = this.mirrors[k] ?? this.mirrors[0];
-      this.waterUniforms.uMirror.value = target.texture;
-      this.waterUniforms.uMirrorMatrix.value = matrix;
-      material.uniformsNeedUpdate = true;
-    };
+    this.showsTheMirror(this.water, this.waterUniforms);
     root.add(this.water);
 
     // Where a canal runs out at the block's edge: its water cut through, as clear as glass.
@@ -993,58 +941,13 @@ export class QuayCity {
     this.cuts = side.done().map((piece) => { const mesh = new THREE.Mesh(this.geometry(piece), cut); mesh.frustumCulled = false; root.add(mesh); return mesh; });
   }
 
-  /** The houses, boats and lamps as the water sees them, drawn for each eye before the view itself. */
+  /** The water's mirror, where the city is in view at all. */
   drawMirror(renderer, scene, camera) {
-    const { THREE, root } = this;
-    const eyes = renderer.xr.isPresenting ? renderer.xr.getCamera().cameras : [camera];
-    root.updateWorldMatrix(true, false);
-    if (!root.visible || !this.inView(eyes)) return;
-    const plane = this.plane ??= { point: new THREE.Vector3(), normal: new THREE.Vector3(), at: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), turn: new THREE.Matrix4(), size: new THREE.Vector2() };
-    plane.point.set(0, this.city.waterY, 0).applyMatrix4(root.matrixWorld);
-    plane.normal.set(0, 1, 0).transformDirection(root.matrixWorld);
-    renderer.getDrawingBufferSize(plane.size);
-    const share = this.detail === 'full' ? 0.5 : 0.3;
-    const kept = { target: renderer.getRenderTarget(), xr: renderer.xr.enabled, shadows: [renderer.shadowMap.autoUpdate, renderer.shadowMap.needsUpdate], alpha: renderer.getClearAlpha(), clear: renderer.autoClear };
-    this.uniforms.uMirroring.value = 1;
-    renderer.xr.enabled = false;
-    // (Its camera sees only what is mirrored: shadows drawn for it would be of that alone.)
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = false;
-    renderer.setClearAlpha(0);
-    renderer.autoClear = true;
-    eyes.slice(0, 2).forEach((eye, k) => {
-      const { target, matrix, camera: seen } = this.mirrors[k];
-      const wide = Math.max(64, Math.round((plane.size.x / eyes.length) * share));
-      const high = Math.max(64, Math.round(plane.size.y * share));
-      if (target.width !== wide || target.height !== high) target.setSize(wide, high);
-      eye.updateWorldMatrix?.(true, false);
-      const over = (v, isPoint) => { if (isPoint) v.sub(plane.point); v.addScaledVector(plane.normal, -2 * v.dot(plane.normal)); if (isPoint) v.add(plane.point); return v; };
-      plane.at.setFromMatrixPosition(eye.matrixWorld);
-      over(plane.at, true);
-      plane.look.set(0, 0, -1).transformDirection(eye.matrixWorld);
-      over(plane.look, false);
-      plane.up.set(0, 1, 0).transformDirection(eye.matrixWorld);
-      over(plane.up, false);
-      seen.position.copy(plane.at);
-      seen.up.copy(plane.up);
-      seen.lookAt(plane.at.clone().add(plane.look));
-      seen.updateMatrixWorld(true);
-      // Upside down and seen from under the water, right and left stand as they do above it.
-      seen.projectionMatrix.copy(eye.projectionMatrix);
-      seen.projectionMatrixInverse.copy(eye.projectionMatrixInverse);
-      seen.layers.set(MIRRORED);
-      matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(seen.projectionMatrix).multiply(seen.matrixWorldInverse);
-      renderer.setRenderTarget(target);
-      renderer.clear();
-      renderer.render(scene, seen);
-    });
-    this.uniforms.uMirroring.value = 0;
-    renderer.setRenderTarget(kept.target);
-    renderer.xr.enabled = kept.xr;
-    [renderer.shadowMap.autoUpdate, renderer.shadowMap.needsUpdate] = kept.shadows;
-    renderer.setClearAlpha(kept.alpha);
-    renderer.autoClear = kept.clear;
+    this.root.updateWorldMatrix(true, false);
+    if (this.root.visible && this.inView(renderer.xr.isPresenting ? renderer.xr.getCamera().cameras : [camera])) super.drawMirror(renderer, scene, camera);
   }
+
+  mirrorAt() { return this.city.waterY; }
 
   /** Whether any of the eyes sees the city at all. */
   inView(eyes) {
@@ -1129,7 +1032,7 @@ export class QuayCity {
   // ------------------------------------------------------------ lamps at night
 
   makeGlows() {
-    const { THREE, root, lamps, uniforms } = this;
+    const { THREE, lamps, uniforms } = this;
     const spots = lamps.map(({ at, tall }) => ({ at: [at[0], at[1] + tall * 0.8, at[2]], size: 0.0165 }));
     const more = this.leaves.reduce((n, { heads }) => n + heads.length, 0) + this.boats.reduce((n, { lamps: list }) => n + list.length, 0);
     const count = spots.length + more;
@@ -1167,12 +1070,7 @@ export class QuayCity {
           gl_FragColor = vec4(c * vPower, 0.0);
         }`,
     });
-    this.glows = new THREE.Mesh(quad, material);
-    this.glows.name = 'glows';
-    this.glows.frustumCulled = false;
-    this.glows.renderOrder = 6;
-    this.glows.layers.enable(MIRRORED);
-    root.add(this.glows);
+    this.addGlows(quad, material);
   }
 
   // ------------------------------------------------- signs for whoever steers
@@ -1203,85 +1101,19 @@ export class QuayCity {
 
   // -------------------------------------------------------------- sun and dusk
 
-  makeLights() {
-    const { THREE, root } = this;
-    this.sky = new THREE.HemisphereLight(0xffffff, 0x888888, 1);
-    this.sun = new THREE.DirectionalLight(0xffffff, 3);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.radius = 1.6;
-    this.sky.layers.enable(MIRRORED);
-    this.sun.layers.enable(MIRRORED);
-    this.sun.target.position.set(0, CITY.quay, 0);
-    root.add(this.sky, this.sun, this.sun.target);
-  }
-
-  /** The shadows' box, as large as the city now is. */
-  fitShadow() {
-    const { sun, root } = this;
-    const s = root.getWorldScale(this.scaleNow ??= new this.THREE.Vector3()).x;
-    if (this.shadowFor === s) return;
-    this.shadowFor = s;
-    const c = sun.shadow.camera;
-    const r = 0.66 * s;
-    Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: SHADOWS_FROM * s, far: SHADOWS_TO * s });
-    c.updateProjectionMatrix();
-    sun.shadow.bias = -0.0008;
-    sun.shadow.normalBias = 0.0019 * s;
-  }
-
-  /**
-   * Night over the camera's picture. Drawn among the solid things and first,
-   * so that the city is drawn over it: a transparent veil comes after them,
-   * and took half the light out of its own lit windows and lamps.
-   */
-  makeDusk() {
-    const { THREE, uniforms } = this;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    this.dusk = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms, transparent: false, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { float edge = smoothstep(0.35, 1.5, length(vAt)); float a = uDark * (0.52 + 0.24 * edge); gl_FragColor = vec4(vec3(0.004, 0.006, 0.02) * a, a); }',
-    }));
-    this.dusk.frustumCulled = false;
-    this.dusk.renderOrder = -1000;
-    this.world.add(this.dusk);
-  }
-
   /** The soft shade the whole block leaves on what it stands on. */
   makeShade() {
-    const { THREE, root, uniforms } = this;
     const more = 0.13;
-    const plane = new THREE.PlaneGeometry(2 * (CITY.x + more), 2 * (CITY.z + more));
-    plane.rotateX(-Math.PI / 2);
-    this.under = new THREE.Mesh(plane, new THREE.ShaderMaterial({
-      uniforms, transparent: true, depthWrite: false,
-      vertexShader: 'varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    this.addShade(2 * (CITY.x + more), 2 * (CITY.z + more), {
       fragmentShader: `uniform float uDark; varying vec2 vAt; void main() { vec2 d = abs(vAt) - vec2(${f(CITY.x - 0.01)}, ${f(CITY.z - 0.01)}); float off = length(max(d, 0.0)); float a = exp(-off * 34.0) * 0.52 + exp(-off * 95.0) * 0.3; a *= smoothstep(${f(more)}, ${f(more * 0.6)}, off); gl_FragColor = vec4(0.0, 0.0, 0.0, a * mix(1.0, 0.7, uDark)); }`,
-    }));
-    this.under.name = 'shade';
-    this.under.position.y = 0.0006;
-    this.under.renderOrder = -2;
-    root.add(this.under);
+    });
   }
 
   // -------------------------------------------------------------------- a frame
 
   setDetail(detail) {
     this.detail = detail;
-    const size = detail === 'full' ? 2048 : 1024;
-    if (this.sun && this.sun.shadow.mapSize.x !== size) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.shaded = null; }
-  }
-
-  toWorld(at) { this.root.updateWorldMatrix(true, false); return new this.THREE.Vector3(...at).applyMatrix4(this.root.matrixWorld); }
-
-  /** A line of sight in the city's axes: `[origin, direction]`. */
-  lineInCity(origin, direction) {
-    const { THREE, root } = this;
-    root.updateWorldMatrix(true, false);
-    const inverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
-    return [new THREE.Vector3(...origin).applyMatrix4(inverse).toArray(), new THREE.Vector3(...direction).transformDirection(inverse).toArray()];
+    this.sizeShadows(detail === 'full' ? 2048 : 1024);
   }
 
   /** What happened that shows: the bell. */
@@ -1431,110 +1263,17 @@ export class QuayCity {
     pinRing.scale.set(r * (1 - 0.45 * full), 1, r * (1 - 0.45 * full));
   }
 
-  /** `run` with the city a metre ahead of the camera and all of it shown; everything as it was afterwards. */
-  ahead(scene, camera, run) {
-    const { root, world } = this;
-    const kept = { parent: root.parent, visible: root.visible, position: root.position.clone(), turn: root.quaternion.clone(), scale: root.scale.clone(), dusk: world.parent };
-    const hidden = [];
-    try {
-      if (!root.parent) scene.add(root);
-      if (!world.parent) scene.add(world);
-      camera.updateMatrixWorld();
-      root.position.set(0, -0.5, -1).applyMatrix4(camera.matrixWorld);
-      root.quaternion.identity();
-      root.scale.setScalar(1);
-      root.visible = true;
-      this.update(0, { camera });
-      root.traverse((object) => { if (!object.visible) { hidden.push(object); object.visible = true; } });
-      this.dusk.visible = true;
-      run();
-    } finally {
-      for (const object of hidden) object.visible = false;
-      root.position.copy(kept.position);
-      root.quaternion.copy(kept.turn);
-      root.scale.copy(kept.scale);
-      root.visible = kept.visible;
-      if (!kept.parent) root.removeFromParent();
-      if (!kept.dusk) world.removeFromParent();
-      this.dusk.visible = false;
-      this.shaded = null;
-    }
-  }
-
-  /** Every program compiled with the page alive, then everything drawn once, before anyone waits for it. `told(done, all)` as they come. */
-  async warmUp(renderer, scene, camera, told) {
-    await compiled(renderer, () => this.ahead(scene, camera, () => {
-      renderer.compile(scene, camera);
-      // What the water mirrors is drawn into a picture of its own, with programs of its own.
-      const seen = new Set();
-      const kept = renderer.getRenderTarget();
-      const { target, camera: mirror } = this.mirrors[0];
-      renderer.setRenderTarget(target);
-      this.root.traverse((object) => {
-        if (!object.material || !object.layers.isEnabled(MIRRORED)) return;
-        const key = `${object.material.uuid}${object.isInstancedMesh ? 'i' : ''}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        renderer.compile(object, mirror, scene);
-      });
-      renderer.setRenderTarget(kept);
-    }), told);
-    this.ahead(scene, camera, () => {
-      for (let k = 0; k < 2; k += 1) {
-        renderer.shadowMap.needsUpdate = true;
-        renderer.render(scene, camera);
-      }
-      this.drawMirror(renderer, scene, camera);
-    });
-    renderer.clear();
-  }
-
   /** The city drawn into a 2D canvas as it looks at `hour`, for the start screen. */
   portrait(canvas, renderer, scene, hour = 19.3) {
-    const { THREE, root, city } = this;
-    const kept = { parent: root.parent, visible: root.visible, position: root.position.clone(), turn: root.quaternion.clone(), scale: root.scale.clone(), hour: city.hour };
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const wide = Math.min(size.x, (size.y * canvas.width) / canvas.height);
-    const high = (wide * canvas.height) / canvas.width;
-    // The view is as wide as the picture wants, whatever the shape of the screen.
-    const across = 2 * Math.atan(Math.tan((29 * Math.PI) / 360) * (canvas.width / canvas.height));
-    const camera = new THREE.PerspectiveCamera((2 * Math.atan((Math.tan(across / 2) * size.y) / wide) * 180) / Math.PI, size.x / size.y, 0.05, 10);
-    camera.position.set(-0.42, 1.12, 1.62);
-    camera.lookAt(0.03, 0, 0.05);
-    camera.updateMatrixWorld();
-    const exposure = renderer.toneMappingExposure;
+    const { city } = this;
+    const kept = city.hour;
+    city.hour = hour;
     try {
-      if (!root.parent) scene.add(root);
-      root.position.set(0, 0, 0);
-      root.quaternion.identity();
-      root.scale.setScalar(1);
-      root.visible = true;
-      city.hour = hour;
-      this.shaded = null;
-      this.update(0, { camera, renderer, scene });
-      this.dusk.visible = false;
-      this.under.visible = false;
-      renderer.toneMappingExposure = 1.9;
-      renderer.shadowMap.needsUpdate = true;
-      renderer.render(scene, camera);
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(renderer.domElement, (size.x - wide) / 2, (size.y - high) / 2, wide, high, 0, 0, canvas.width, canvas.height);
+      this.picture(canvas, renderer, scene, { from: [-0.42, 1.12, 1.62], to: [0.03, 0, 0.05], across: 29, exposure: 1.9 });
     } finally {
-      renderer.toneMappingExposure = exposure;
-      this.under.visible = true;
-      city.hour = kept.hour;
-      root.position.copy(kept.position);
-      root.quaternion.copy(kept.turn);
-      root.scale.copy(kept.scale);
-      root.visible = kept.visible;
-      if (!kept.parent) root.removeFromParent();
-      renderer.clear();
+      city.hour = kept;
     }
   }
-
-  /** After a lost graphics context has come back: the pictures come back by themselves, the shadows are drawn again. */
-  repaint() { this.shaded = null; }
 
   state() {
     return {
@@ -1662,33 +1401,6 @@ export function drawChart(canvas, plan) {
 }
 
 /** Where the city will stand: its block's edge and the lines of its canals, dashed where the ground is only taken to be there. */
-export function cityMark(THREE, plan, { dashed = false, colour = 0xeef0ff } = {}) {
-  const position = [];
-  const index = [];
-  const ribbon = (line, wide, gaps) => {
-    let far = 0;
-    for (let i = 0; i < line.length - 1; i += 1) {
-      const [a, b] = [line[i], line[i + 1]];
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      far += l;
-      if (gaps && far % 0.05 > 0.03) continue;
-      const n = [(-(b[1] - a[1]) / l) * wide, ((b[0] - a[0]) / l) * wide];
-      const at = position.length / 3;
-      position.push(a[0] - n[0], 0, a[1] - n[1], b[0] - n[0], 0, b[1] - n[1], b[0] + n[0], 0, b[1] + n[1], a[0] + n[0], 0, a[1] + n[1]);
-      index.push(at, at + 2, at + 1, at, at + 3, at + 2);
-    }
-  };
-  const { x, z } = CITY;
-  const edge = [];
-  const push = (a, b) => { for (let k = 0; k < 40; k += 1) edge.push([lerp(a[0], b[0], k / 40), lerp(a[1], b[1], k / 40)]); };
-  push([-x, z], [x, z]); push([x, z], [x, -z]); push([x, -z], [-x, -z]); push([-x, -z], [-x, z]);
-  edge.push([-x, z]);
-  ribbon(edge, 0.0036, dashed);
-  for (const line of plan.lines) ribbon([...line, line[0]], 0.0016, dashed);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  g.setIndex(index);
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
-  mesh.renderOrder = 3;
-  return mesh;
+export function cityMark(THREE, plan, { dashed = false, colour } = {}) {
+  return groundMark(THREE, CITY, plan.lines.map((line) => [[...line, line[0]], 0.0016, dashed]), { dashed, colour });
 }

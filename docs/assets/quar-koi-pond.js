@@ -17,6 +17,7 @@
  * waves, water striders skate on the surface, bubbles rise from the bed,
  * pollen and a leaf drift, and rain, when it is on, falls only on the pond.
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 // ------------------------------------------------------------------ the pond
 
@@ -50,18 +51,6 @@ const smoothstep = (a, b, x) => {
 };
 /** The smaller turn from angle a to angle b, -pi to pi. */
 const turnBetween = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-
-/** A small, quick random source that gives the same numbers from the same seed. */
-export function seeded(seed) {
-  let s = (Math.floor(seed) >>> 0) || 0x9e3779b9;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function hash2(x, z) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263);
@@ -513,7 +502,7 @@ export const MOST_DROPS = 80;
 export class Pond {
   constructor({ seed = 1, koi = KOI } = {}) {
     this.seed = seed;
-    this.random = seeded(seed);
+    this.random = seeded(Math.floor(seed) || 0x9e3779b9);
     const random = this.random;
     this.time = 0;
     this.ripples = new Ripples();

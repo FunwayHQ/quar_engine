@@ -17,7 +17,7 @@
  * Handed the page's Three.js and Spark's SplatMesh; imports neither.
  */
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
 /**
  * The plant: "Potted Plant 02" by Rico Cilliers, from Poly Haven (CC0),

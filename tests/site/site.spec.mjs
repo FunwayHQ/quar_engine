@@ -5474,7 +5474,7 @@ test('toy railway on the browser\'s own AR: at its real size on the table, its t
   // Ahead of the start is a wall, which is no place for a railway.
   await holdPhone(page, { x: 0, z: 0, down: 0 });
   await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.upright ?? null), { timeout: 10_000 }).toBe(true);
-  await expect(page.locator('#aim')).toHaveText('Nothing level yet');
+  await expect(page.locator('#aim')).toHaveText('A wall');
   await expect(page.locator('#place-btn')).toBeDisabled();
 
   // Over the table, looking straight down: the outline on its top, 0.85 m

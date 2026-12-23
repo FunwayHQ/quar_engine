@@ -29,8 +29,8 @@
  * (`bringHere`).
  */
 
-import { LoadingDots } from './quar-demo.js?v=932b90d81a';
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { LoadingDots } from './quar-demo.js?v=36d3cb435a';
+import { pictureTexture, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The groups and their parts, in the order the page offers them. */
 export const SKY_GROUPS = {
@@ -148,18 +148,6 @@ function canvasTexture(THREE, width, height, paint) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
-}
-
-/**
- * Light added to the picture: its colour, already multiplied by its alpha,
- * is added, and the canvas's alpha is left as it is (an additive blend that
- * added to the alpha too would darken the camera's picture under it).
- */
-function asLight(THREE) {
-  return {
-    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-  };
 }
 
 // ------------------------------------------------------------------ the skies

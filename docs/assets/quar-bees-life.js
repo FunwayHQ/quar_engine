@@ -12,18 +12,7 @@
  * from in front of the wall, +y up (plumb), +z out of the wall into the
  * room. The cavity lies behind, at z < 0.
  */
-
-/** A seeded random number from 0 to 1 (mulberry32). */
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 // ------------------------------------------------------------ the wall
 

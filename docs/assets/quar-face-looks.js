@@ -14,8 +14,8 @@
  */
 
 import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=4acd87fdc3';
-import { LoadingDots } from './quar-demo.js?v=932b90d81a';
-import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
+import { LoadingDots } from './quar-demo.js?v=36d3cb435a';
+import { pictureTexture, repainted } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['glasses', 'mask', 'makeup'];

@@ -11,7 +11,8 @@
  * nothing. Nothing is downloaded.
  */
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
+import { SmallSounds } from './quar-sound.js?v=ab8f74fed0';
 
 /** The site's colours, from the logo. */
 export const COLOURS = {
@@ -760,38 +761,7 @@ export class Chest {
  * a creak and a shower of coins when it opens, and a fanfare when the last
  * is found. Woken from a tap (`wake()`); `on` switches them.
  */
-export class PlacesSounds {
-  constructor() {
-    this.context = null;
-    this.on = true;
-  }
-
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      this.context = new Context();
-      this.out = this.context.createDynamicsCompressor();
-      this.out.connect(this.context.destination);
-    }
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  tone(frequency, start, length, { type = 'sine', volume = 0.2, bend = 0, attack = 0.005 } = {}) {
-    const c = this.context;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(frequency, start);
-    if (bend) osc.frequency.exponentialRampToValueAtTime(frequency * bend, start + length);
-    gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(volume, start + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(this.out);
-    osc.start(start);
-    osc.stop(start + length + 0.05);
-  }
-
+export class PlacesSounds extends SmallSounds {
   noise(start, length, { volume = 0.2, from = 800, to = 800, q = 4 } = {}) {
     const c = this.context;
     const samples = Math.ceil(length * c.sampleRate);
@@ -813,7 +783,7 @@ export class PlacesSounds {
   }
 
   play(name) {
-    if (!this.on || !this.context || this.context.state !== 'running') return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     if (name === 'knock') {
       this.tone(180, t, 0.18, { type: 'triangle', volume: 0.35, bend: 0.6 });

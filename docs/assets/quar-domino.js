@@ -17,6 +17,7 @@
 import {
   DOMINO, BALL, PADDLE, STAIRS, MOST, FINALES, seeded,
 } from './quar-domino-game.js?v=1365a0fb61';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
 
 export {
   DOMINO, SPACING, MOST, CONNECT, STAIRS, FORK, FINALES, BALL, PADDLE, STEP_S, Run, seeded,
@@ -810,11 +811,9 @@ export function aimMark(THREE) {
  * the ball's tock and roll, the flag's rise, and a chime when every one has
  * fallen. In slow motion each is lower and longer.
  */
-export class DominoSounds {
+export class DominoSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.roll = null;
     this.rate = 1;
     this.lastStood = 0;
@@ -823,39 +822,8 @@ export class DominoSounds {
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(11);
-    let low = 0;
-    for (let i = 0; i < length; i += 1) {
-      const white = random() * 2 - 1;
-      low = 0.96 * low + 0.04 * white;
-      data[i] = 0.6 * white + 2 * low;
-    }
-    this.out = context.createGain();
-    this.out.gain.value = 0.8;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -16;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.002;
-    squeeze.release.value = 0.15;
-    this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(11), soft: [0.96, 0.6, 2], volume: 0.8, attack: 0.002, release: 0.15 });
     this.random = seeded(29);
-  }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get ready() {
-    return Boolean(this.on && this.context && (!this.live || this.context.state === 'running'));
   }
 
   /** A sound for `kind`, as loud as `strength` (0 to 1), at `when` on the context's clock. */
@@ -940,38 +908,9 @@ export class DominoSounds {
   }
 }
 
-function tone({ ctx, now, out }, frequency, to, length, level, type = 'sine', at = 0) {
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, start);
-  if (to !== frequency) osc.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.002);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-function hiss({ ctx, now, out, noise, random }, low, high, length, level, { rise = 0.002, q = 0.8, at = 0 } = {}) {
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  const band = ctx.createBiquadFilter();
-  band.type = 'bandpass';
-  band.frequency.setValueAtTime(low, start);
-  if (high !== low) band.frequency.exponentialRampToValueAtTime(high, start + length);
-  band.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.2);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.002);
+const hiss = hissWith({ rise: 0.002 });
 
 /** A struck bell: partials at their own ratios, each dying at its own rate. */
 function bell(sound, frequency, level, at = 0, length = 1.6) {

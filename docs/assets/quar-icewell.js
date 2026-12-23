@@ -22,14 +22,15 @@
  */
 
 import {
-  SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, bedAt, LIFT_S, LINE_PER_TURN, seeded,
-} from './quar-icewell-game.js?v=6d1ed7b0db';
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+  SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, bedAt, LIFT_S, LINE_PER_TURN,
+} from './quar-icewell-game.js?v=0324eb39dd';
+import { pictureTexture, seeded, asLight } from './quar-shared.js?v=66e4bd7ac0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
 
 export {
   SPECIES, SPECIES_BY_ID, DEPTHS, Fishing, CatchLog, LOG_KEY, REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK,
   weightWords, lengthWords, weightOf, LIFT_S, HOLE,
-} from './quar-icewell-game.js?v=6d1ed7b0db';
+} from './quar-icewell-game.js?v=0324eb39dd';
 
 /** How far the sheet of ice reaches from the hole's middle, typically: about 1.1 m across. */
 export const PATCH = 0.55;
@@ -930,24 +931,6 @@ const SOLID_END = /* glsl */ `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 `;
-
-/**
- * Additive light, over the camera's picture as well: it adds its colour,
- * already multiplied by its strength, and leaves the canvas's alpha alone.
- */
-function asLight(THREE, material) {
-  Object.assign(material, {
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneFactor,
-  });
-  return material;
-}
 
 /** Most of the lake's shapes stand in the hole's metres as made: their position is their place. */
 const PLAIN_VERTEX = /* glsl */ `
@@ -2689,11 +2672,9 @@ export function iceOutline(THREE, { dashed = false, colour = 0xeef0ff } = {}) {
  * context is made and resumed from a tap (`wake`); `new IcewellSounds(context)`
  * plays into another, such as an `OfflineAudioContext`.
  */
-export class IcewellSounds {
+export class IcewellSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.reelPhase = 0;
     this.dragPhase = 0;
     this.nextBoom = 18;
@@ -2702,40 +2683,8 @@ export class IcewellSounds {
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(5);
-    let low = 0;
-    for (let i = 0; i < length; i += 1) {
-      const white = random() * 2 - 1;
-      low = 0.97 * low + 0.03 * white;
-      data[i] = 0.55 * white + 2.2 * low;
-    }
-    this.out = context.createGain();
-    this.out.gain.value = 0.8;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -14;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.004;
-    squeeze.release.value = 0.2;
-    this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(5), soft: [0.97, 0.55, 2.2], volume: 0.8, threshold: -14 });
     this.random = seeded(13);
-  }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  /** Whether a sound played now would be heard. */
-  get ready() {
-    return Boolean(this.on && this.context && (!this.live || this.context.state === 'running'));
   }
 
   /** A sound for `kind`, as loud as `strength` (0 to 1), at `when` on the context's clock. */
@@ -2845,45 +2794,9 @@ export class IcewellSounds {
   }
 }
 
-/** A tone from `frequency` gliding to `to` over `length` seconds, starting at `level` and dying away. */
-function tone({ ctx, now, out }, frequency, to, length, level, type = 'sine', at = 0) {
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, start);
-  if (to !== frequency) osc.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.004);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-/** Noise through a band from `low` to `high` Hz, rising in `rise` seconds and dying by `length`. */
-function hiss({ ctx, now, out, noise, random }, low, high, length, level, { rise = 0.005, q = 0.8, at = 0, peak = null } = {}) {
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  const band = ctx.createBiquadFilter();
-  band.type = 'bandpass';
-  band.frequency.setValueAtTime(low, start);
-  if (peak) {
-    band.frequency.exponentialRampToValueAtTime(peak, start + length * 0.45);
-    band.frequency.exponentialRampToValueAtTime(high, start + length);
-  } else if (high !== low) {
-    band.frequency.exponentialRampToValueAtTime(high, start + length);
-  }
-  band.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.2);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.004);
+const hiss = hissWith({ rise: 0.005 });
 
 /** A struck bell of glass or steel: partials at their own ratios, each dying at its own rate. */
 function bell(sound, frequency, level, at = 0, length = 1.6) {

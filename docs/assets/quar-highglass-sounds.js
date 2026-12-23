@@ -5,46 +5,13 @@
  * somewhere high up, playing a piece of the city's own.
  */
 import { seeded } from './quar-highglass-plan.js?v=29e0ad88fe';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
-/** A note: from one pitch to another over `length` seconds, dying away. */
-function tone(s, from, to, length, level, type = 'sine', at = 0, rise = 0.004) {
-  const { ctx, out, now } = s;
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, start);
-  if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), start + length);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-/** Noise through a band that moves from one pitch to another. */
-function hiss(s, from, to, length, level, { at = 0, rise = 0.004, q = 1, type = 'bandpass' } = {}) {
-  const { ctx, out, now, noise, random } = s;
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  source.loop = true;
-  const band = ctx.createBiquadFilter();
-  band.type = type;
-  band.Q.value = q;
-  band.frequency.setValueAtTime(from, start);
-  band.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.5);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.004);
+const hiss = hissWith({ q: 1, loop: true });
 
 /** Glass struck lightly: partials that are not in tune with one another. */
 const glass = (s, f, level, long, at = 0) => { for (const [ratio, l, t] of [[1, 1, 1], [2.32, 0.42, 0.6], [4.25, 0.2, 0.34], [6.6, 0.09, 0.2]]) tone(s, f * ratio, f * ratio, long * t, level * l, 'sine', at, 0.003); };
@@ -91,11 +58,9 @@ const PIECE = [
 const EIGHTH = 60 / 84 / 2;
 const pitch = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
-export class HighglassSounds {
+export class HighglassSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.loops = {};
     this.random = seeded(31);
     this.piece = { step: 0, at: 0 };
@@ -103,20 +68,7 @@ export class HighglassSounds {
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(5);
-    for (let i = 0; i < length; i += 1) data[i] = random() * 2 - 1;
-    this.out = context.createGain();
-    this.out.gain.value = 0.85;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -16;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.004;
-    squeeze.release.value = 0.2;
-    this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(5), volume: 0.85 });
     // The synthesizer's own way out: soft, with an echo between the towers.
     this.far = context.createBiquadFilter();
     this.far.type = 'lowpass';
@@ -132,17 +84,6 @@ export class HighglassSounds {
     this.far.connect(echo);
     echo.connect(this.band);
   }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get ready() { return Boolean(this.on && this.context && (!this.live || this.context.state === 'running')); }
 
   setOn(on) { this.on = Boolean(on); if (!this.on) this.quiet(); }
 

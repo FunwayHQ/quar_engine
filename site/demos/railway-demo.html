@@ -9,35 +9,13 @@ three: yes
        word that gives way: the brackets say the same thing in colour. */
     .readout-values > div:not(:first-child) { flex: none; }
 
-    /* The photo and record buttons. Held upright, they stand at the foot of
-       the view on the right, above the buttons, where they keep off the
-       railway; on its side they keep to the right edge as on every demo. */
-    .dock {
-      display: contents;
-    }
-
     @media (orientation: portrait) {
       .dock {
-        position: absolute;
         left: calc(var(--safe-left) + 10px);
-        right: calc(var(--safe-right) + 10px);
         bottom: calc(var(--safe-bottom) + 74px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        /* A tap beside the buttons still reaches the view. */
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
       }
 
       .dock > .capture-rail {
-        position: static;
-        transform: none;
         margin-right: 12px;
       }
     }
@@ -52,13 +30,7 @@ three: yes
 </style>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Railway</dt><dd id="railway">Not placed</dd></div>
         <div><dt>Trains</dt><dd id="trains">Not placed</dd></div>
       </dl>
@@ -101,18 +73,12 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
     } from './assets/quar-demo.js?v=0';
+    import { GroundAim } from './assets/quar-place.js?v=0';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
     import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=0';
 
-    /**
-     * On the engine, where no level ground has been found under the
-     * outline: the floor is taken to be this far below where the phone was
-     * at the start, in the session's units.
-     */
-    const ASSUMED_FLOOR = 1.2;
     /** The demo's own words for what coaching asks. */
     const COACHING_WORDS = {
       detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
@@ -121,7 +87,7 @@ three: yes
     /** What the whistle did, in "More". */
     const WHISTLE_WORDS = { blown: 'Made on this phone', none: 'Not in this browser' };
 
-    let THREE, session, camera, railway, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, railway, reticle, aimer, solid, dashed, coaching;
     let guesses;          // a railway put down on the floor taken to be there, until the floor under it is found
     let light;            // lights the railway with its soft room, the first time it is placed
     let hit = null;       // where the outline is: { position, distance }
@@ -145,61 +111,9 @@ three: yes
       return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
     }
 
-    /**
-     * Which way the railway faces where it stands, at `at`: its front, the
-     * level crossing, towards the phone; seen from straight above, towards
-     * the bottom of the screen, where the person holding the phone stands.
-     */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
-    }
-
     /** Where the outline is: on level ground under the middle of the screen, or on the engine a floor taken to be there. */
     function aim() {
-      // The session's world is levelled by gravity once the motion sensor
-      // has been heard from (on WebXR, from the start).
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
     }
 
     // The railway where the outline is, its front towards the phone, held
@@ -208,7 +122,7 @@ three: yes
     function place() {
       if (placed || !canPlace()) return;
       railway.root.position.copy(hit.position);
-      railway.root.quaternion.copy(facing(hit.position));
+      railway.root.quaternion.copy(aimer.facing(hit.position));
       railway.root.scale.setScalar(sizeFor(hit.distance));
       railway.reset();
       setRunning(true);
@@ -330,9 +244,6 @@ three: yes
       // The railway throws soft shadows on itself and on the floor, and its
       // lacquer reflects a soft room of the demo's own.
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       railway = new Railway(THREE);
       railway.root.visible = false;
@@ -348,6 +259,7 @@ three: yes
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);

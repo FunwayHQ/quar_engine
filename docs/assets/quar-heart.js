@@ -1,4 +1,5 @@
-import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
+import { Organ, OrganDisplay } from './quar-organ.js?v=6930d35493';
 
 // The heart demo's model (heart-demo.html): a beating heart drawn from
 // shapes, its chambers, valves and vessels, what smoking does to one of its
@@ -27,18 +28,6 @@ const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-
-/** A repeatable stream of numbers from 0 to 1 (mulberry32). */
-function numbers(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // ---------------------------------------------------------------------------
 // The two frames.
@@ -1702,29 +1691,6 @@ function mergeGeometries(THREE, geometries) {
   return merged;
 }
 
-/** A soft dark ring on the table round the stand's foot, where little light reaches. */
-function contactShadow(THREE) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  const glow = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  glow.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
-  glow.addColorStop(0.5, 'rgba(0, 0, 0, 0.5)');
-  glow.addColorStop(0.62, 'rgba(0, 0, 0, 0.22)');
-  glow.addColorStop(0.8, 'rgba(0, 0, 0, 0.05)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, 128, 128);
-  const texture = pictureTexture(THREE, canvas);
-  const blob = new THREE.Mesh(
-    new THREE.PlaneGeometry(FOOT_RADIUS * 3.2, FOOT_RADIUS * 3.2).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
-  );
-  blob.position.y = 0.0006;
-  blob.renderOrder = -1;
-  return blob;
-}
-
 // ---------------------------------------------------------------------------
 // The beat, in the shaders: every point of the heart is moved from where it
 // is at rest, in the heart's own frame. Below the base, the ventricles: the
@@ -2343,7 +2309,7 @@ class Blood {
   constructor(THREE, kit, { lite = false, uniforms }) {
     this.paths = kit.paths;
     const perSide = BLOOD_DROPS[lite ? 'lite' : 'full'];
-    const random = numbers(97);
+    const random = seeded(97);
     this.drops = [];
     for (const side of ['right', 'left']) {
       const ways = this.paths.map((p, i) => ({ p, i })).filter(({ p }) => p.side === side);
@@ -2449,15 +2415,12 @@ const CUT_TURN = -Math.atan2(H_Z[0], H_Z[2]);
  * beating as `update` is called. `group` is what to place; the stand's
  * foot is its origin.
  */
-export class Heart {
+export class Heart extends Organ {
   constructor(THREE, kit, { label = null, clean = false } = {}) {
-    this.THREE = THREE;
-    this.kit = kit;
+    super(THREE, kit);
     this.clean = clean;
-    this.group = new THREE.Group();
     // The heart turns on the ball at the top of the rod; `body` holds it
     // in its own frame, its support on the ball.
-    this.model = new THREE.Group();
     this.model.position.set(0, ROD_TOP, 0);
     this.turn = new THREE.Group();
     this.body = new THREE.Group();
@@ -2486,16 +2449,14 @@ export class Heart {
       uSeeThrough: { value: 0 },
       uModelScale: { value: 1 },
     };
+    this.modelScale = this.storyUniforms.uModelScale;
     const uniforms = { ...this.beatUniforms, ...this.storyUniforms };
 
     // The cut: a plane that keeps what lies behind the four-chamber plane
     // (in the heart's frame, z less than the cut's), in the world's frame
-    // for the renderer; and the plane that rises as the heart is placed.
+    // for the renderer. (Every organ has the plane that rises as it is placed.)
     this.cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 10);
     this.bodyPlane = new THREE.Plane();
-    this.revealPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
-    this.groupPlane = new THREE.Plane();
-    this.revealAt = 1;
     const clipping = [this.cutPlane, this.revealPlane];
 
     // The heart: a wet film over the tissue (the clearcoat) and light
@@ -2654,39 +2615,8 @@ export class Heart {
     this.blood.material.clippingPlanes = [this.revealPlane];
     this.body.add(this.blood.points);
 
-    // The stand: black lacquer, and steel (a metal shows little but the
-    // room it reflects, at the scene's strength: its colour carries the 1.3
-    // times as much it is meant to reflect).
-    const lacquer = new THREE.MeshPhysicalMaterial({
-      color: 0x16131b, roughness: 0.38, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08,
-    });
-    const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0xc4c6ce).multiplyScalar(1.3), roughness: 0.3, metalness: 1 });
-    for (const m of [lacquer, steel]) {
-      m.clippingPlanes = [this.revealPlane];
-      m.clipShadows = true;
-    }
-    this.stand = new THREE.Group();
-    const foot = new THREE.Mesh(kit.foot, lacquer);
-    const rod = new THREE.Mesh(kit.steel, steel);
-    foot.castShadow = rod.castShadow = true;
-    foot.receiveShadow = true;
-    this.contact = contactShadow(THREE);
-    this.foot = foot;
-    this.stand.add(foot, rod, this.contact);
-    this.group.add(this.stand);
-
-    this.label = label ? makeLabel(THREE, label) : null;
-    if (this.label) {
-      this.label.position.set(0, ROD_TOP + kit.above + 0.03, 0);
-      this.group.add(this.label);
-    }
-
-    this.view = 'outside';
-    this.seeThrough = 0;
-    this.seeThroughWanted = 0;
-    this.cutWanted = 0;
-    this.cutAmount = 0;
-    this.phase = 0;
+    this.makeStand(FOOT_RADIUS * 3.2);
+    this.makeLabel(label, ROD_TOP + kit.above + 0.03, 0.16);
     this.state = heartState(0);
     this.setState(this.state);
   }
@@ -2710,39 +2640,16 @@ export class Heart {
     return this.clean ? 68 : this.state.rate;
   }
 
-  /**
-   * How the heart is shown: 'outside'; 'through', see-through, with its
-   * valves and the blood going through it; or 'cut', turned on its rod and
-   * cut open along its four chambers.
-   */
-  setView(view) {
-    this.view = view === 'through' || view === 'cut' ? view : 'outside';
-    this.seeThroughWanted = this.view === 'through' ? 1 : 0;
-    this.cutWanted = this.view === 'cut' ? 1 : 0;
+  /** From where to where it grows up, in the group's frame. */
+  heights() {
+    const at = this.model.position.y;
+    return [this.stand.visible ? 0 : at - this.kit.below - 0.01, at + this.kit.above + 0.01];
   }
 
   /** Whether the stand is shown; without it the heart's support is at the group's origin. */
   setStand(on) {
     this.stand.visible = on;
     this.model.position.y = on ? ROD_TOP : 0;
-  }
-
-  /** Grow up from the stand (or from the heart's lowest point, without it), from now on. */
-  reveal() {
-    this.revealAt = 0;
-    this.drawReveal();
-  }
-
-  drawReveal() {
-    const t = this.revealAt;
-    const bottom = this.stand.visible ? 0 : this.model.position.y - this.kit.below - 0.01;
-    const top = this.model.position.y + this.kit.above + 0.01;
-    const height = t >= 1 ? 100 : bottom + (top - bottom) * (1 - (1 - t) ** 3);
-    this.group.updateWorldMatrix(true, false);
-    this.groupPlane.set(this.groupPlane.normal.set(0, -1, 0), height);
-    this.revealPlane.copy(this.groupPlane).applyMatrix4(this.group.matrixWorld);
-    this.contact.material.opacity = smooth(0, 0.35, t);
-    if (this.label) this.label.material.opacity = smooth(0.75, 1, t);
   }
 
   /** Less detail, for a slow phone: no relief, no finest grain, no sheen. Nothing moves or changes size. */
@@ -2757,15 +2664,9 @@ export class Heart {
     for (const piece of this.surface.children) piece.castShadow = !lite;
   }
 
-  /** A new title on the label, where there is one. */
-  setLabel(text) {
-    if (this.label) this.label.userData.write(text);
-  }
-
   /** Beat, and move towards the view asked for, `delta` seconds on; `period` is how long one beat takes. */
   update(delta, period) {
-    this.revealAt = Math.min(1, this.revealAt + delta / 1.1);
-    this.drawReveal();
+    this.growUp(delta);
     this.phase = (this.phase + delta / period) % 1;
     const beat = beatAt(this.phase);
     this.beat = beat;
@@ -2775,12 +2676,7 @@ export class Heart {
     this.av.morphTargetInfluences[0] = beat.av;
     this.sl.morphTargetInfluences[0] = beat.sl;
 
-    // Faster out of see-through on the way to the cut, which waits for it.
-    const step = Math.min(1, delta * (this.cutWanted ? 8 : 4));
-    const before = this.seeThrough;
-    this.seeThrough += (this.seeThroughWanted - this.seeThrough) * step;
-    if (Math.abs(this.seeThroughWanted - this.seeThrough) < 0.01) this.seeThrough = this.seeThroughWanted;
-    if (this.seeThrough !== before || this.seeThrough !== this.drawnSeeThrough) this.drawSeeThrough();
+    this.fade(delta);
     if (this.seeThrough > 0) {
       // The blood moves at the beat's own pace, slowed with it.
       this.blood.step(delta * (0.88 / period), beat);
@@ -2789,9 +2685,7 @@ export class Heart {
 
     // The heart turns on its rod and the cut sweeps down to its four
     // chambers in a second or so, and back.
-    const cutting = this.cutWanted && this.seeThrough === 0;
-    this.cutAmount = Math.min(1, Math.max(0, this.cutAmount + (cutting ? delta / 1.3 : -delta / 0.8)));
-    this.drawCut();
+    this.sweep(delta, 1.3, 0.8);
   }
 
   drawCut() {
@@ -2842,39 +2736,6 @@ function patch(source, replacements) {
   return out;
 }
 
-/** A small sign that faces the viewer, for a heart shown beside another. */
-function makeLabel(THREE, text) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1280;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  const texture = pictureTexture(THREE, canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
-  sprite.scale.set(0.16, 0.032, 1);
-  sprite.renderOrder = 3;
-  sprite.userData.write = (words) => {
-    if (sprite.userData.text === words) return;
-    sprite.userData.text = words;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.font = '600 108px system-ui, -apple-system, "Segoe UI", sans-serif';
-    const width = Math.min(canvas.width - 16, ctx.measureText(words).width + 128);
-    ctx.fillStyle = 'rgba(19, 12, 34, 0.78)';
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect((canvas.width - width) / 2, 28, width, 200, 100);
-    else ctx.rect((canvas.width - width) / 2, 28, width, 200);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(words, canvas.width / 2, 132, canvas.width - 144);
-    repainted(texture, canvas);
-  };
-  sprite.userData.write(text);
-  return sprite;
-}
-
 /** How long one beat takes in slow motion, in seconds. */
 export const SLOW_BEAT = 4;
 
@@ -2884,54 +2745,17 @@ export const SLOW_BEAT = 4;
  * table. `root` is what to hold in place; its origin is the stands' foot
  * (or, without the stands, where the heart rests on the rod).
  */
-export class HeartDisplay {
+export class HeartDisplay extends OrganDisplay {
   constructor(THREE, kit) {
-    this.THREE = THREE;
-    this.kit = kit;
-    this.root = new THREE.Group();
-    this.story = new Heart(THREE, kit, { label: 'Never smoked' });
-    this.healthy = new Heart(THREE, kit, { label: 'Never smoked', clean: true });
-    this.healthy.group.visible = false;
-    this.story.label.visible = false;
-    this.root.add(this.story.group, this.healthy.group);
-
-    // Its own light, as the lungs have it: a warm key light from above and
-    // in front that throws a shadow on the table, a cooler one from behind
-    // that draws the outline, and light from all round.
-    this.root.add(new THREE.HemisphereLight(0xffffff, 0x9a7468, 0.6));
-    this.light = new THREE.DirectionalLight(0xfff3e8, 1.7);
-    this.light.position.set(0.25, 0.9, 0.55);
-    this.light.castShadow = true;
-    this.light.shadow.mapSize.set(1024, 1024);
-    this.light.shadow.bias = -0.0005;
-    this.light.shadow.normalBias = 0.01;
-    this.rim = new THREE.DirectionalLight(0xe6ecff, 1.1);
-    this.rim.position.set(-0.5, 0.55, -0.75);
-    this.root.add(this.light, this.light.target, this.rim, this.rim.target);
-    this.shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.2, 0.8).rotateX(-Math.PI / 2),
-      new THREE.ShadowMaterial({ opacity: 0.28 }),
+    super(
+      THREE,
+      new Heart(THREE, kit, { label: 'Never smoked' }),
+      new Heart(THREE, kit, { label: 'Never smoked', clean: true }),
+      { apart: SIDE_BY_SIDE, shade: [1.2, 0.8], reach: 0.4 },
     );
-    this.shadow.position.y = 0.001;
-    this.shadow.receiveShadow = true;
-    this.root.add(this.shadow);
-    this.comparing = false;
-    this.detail = 'full';
+    this.kit = kit;
     this.slow = false;
     this.sound = null;
-    this.setStand(true);
-  }
-
-  /**
-   * How much is drawn: 'full', or 'lite' for a slow phone (less detail in
-   * the tissue, no shadow cast by the light). Nothing moves or changes size.
-   */
-  setDetail(detail) {
-    this.detail = detail === 'lite' ? 'lite' : 'full';
-    const lite = this.detail === 'lite';
-    this.story.setLite(lite);
-    this.healthy.setLite(lite);
-    this.showShadow();
   }
 
   setState(state) {
@@ -2939,60 +2763,6 @@ export class HeartDisplay {
     this.story.setState(state);
     this.story.setLabel(stageWords(state).short);
     if (this.sound) this.sound.setState(state);
-  }
-
-  /** 'outside', 'through' (see-through) or 'cut' (cut open), for both hearts. */
-  setView(view) {
-    this.story.setView(view);
-    this.healthy.setView(view);
-  }
-
-  setStand(on) {
-    this.onStand = on;
-    this.story.setStand(on);
-    this.healthy.setStand(on);
-    this.showShadow();
-  }
-
-  /**
-   * The shadow drawn or not. The light goes on counting as one that casts:
-   * without that, every material here would be compiled again.
-   */
-  showShadow() {
-    const drawn = this.detail === 'full';
-    this.shadow.visible = this.onStand && drawn;
-    this.light.shadow.autoUpdate = drawn;
-    this.story.foot.receiveShadow = this.healthy.foot.receiveShadow = drawn;
-  }
-
-  /**
-   * The other ways the hearts may come to be drawn, for `makeReady`: see-through,
-   * and with less detail, as a slow phone has them from a few seconds on.
-   */
-  ways() {
-    const hearts = [this.story, this.healthy];
-    const through = () => {
-      const were = hearts.map((heart) => heart.seeThrough);
-      const see = (amounts) => hearts.forEach((heart, i) => {
-        heart.seeThrough = amounts[i];
-        heart.drawSeeThrough();
-      });
-      see([1, 1]);
-      return () => see(were);
-    };
-    const lighter = () => {
-      const was = this.detail;
-      this.setDetail('lite');
-      return () => this.setDetail(was);
-    };
-    const both = () => {
-      const [fuller, solid] = [lighter(), through()];
-      return () => {
-        solid();
-        fuller();
-      };
-    };
-    return this.detail === 'lite' ? [through] : [through, lighter, both];
   }
 
   /** One beat over `SLOW_BEAT` seconds, or at the hearts' own rates. */
@@ -3007,62 +2777,22 @@ export class HeartDisplay {
     if (sound && this.state) sound.setState(this.state);
   }
 
-  /**
-   * A healthy heart to the left of the story's, each with its label: the
-   * story's heart moves aside and the healthy one grows up beside it.
-   */
-  setCompare(on) {
-    if (on === this.comparing) return;
-    this.comparing = on;
-    this.healthy.group.visible = on;
-    this.story.label.visible = on;
-    this.healthy.group.position.x = -SIDE_BY_SIDE / 2;
-    if (on) {
-      this.healthy.cutAmount = this.story.cutAmount;
-      this.healthy.phase = this.story.phase;
-      this.healthy.reveal();
-    }
-  }
-
-  /** The heart (or hearts) grow up from the stand, from now on. */
-  reveal() {
-    this.story.group.position.x = this.comparing ? SIDE_BY_SIDE / 2 : 0;
-    this.story.reveal();
-    if (this.comparing) this.healthy.reveal();
+  keepAlike() {
+    super.keepAlike();
+    this.healthy.phase = this.story.phase;
   }
 
   /** A frame: `delta` seconds since the last, drawn at `time` (`performance.now()`'s clock). */
   update(delta, time) {
-    const x = this.story.group.position;
-    const wanted = this.comparing ? SIDE_BY_SIDE / 2 : 0;
-    x.x += (wanted - x.x) * Math.min(1, delta * 7);
-    if (Math.abs(wanted - x.x) < 0.0005) x.x = wanted;
+    this.moveAside(delta);
     const period = (heart) => (this.slow ? SLOW_BEAT : 60 / heart.rate);
     this.story.update(delta, period(this.story));
     // The sounds are played on the audio thread, by a clock of its own: it
     // is told where the beat drawn is.
     if (this.sound) this.sound.follow(this.story.phase, period(this.story), time);
     if (this.comparing) this.healthy.update(delta, period(this.healthy));
-    else {
-      this.healthy.cutAmount = this.story.cutAmount;
-      this.healthy.phase = this.story.phase;
-    }
-    // The shadow's reach, and the relief drawn on the tissue, follow the
-    // size the model is drawn at.
-    const scale = this.root.getWorldScale(new this.THREE.Vector3()).x;
-    this.story.storyUniforms.uModelScale.value = scale;
-    this.healthy.storyUniforms.uModelScale.value = scale;
-    const camera = this.light.shadow.camera;
-    const reach = 0.4 * scale;
-    if (camera.right !== reach) {
-      camera.left = -reach;
-      camera.right = reach;
-      camera.top = reach;
-      camera.bottom = -reach;
-      camera.near = 0.01 * scale;
-      camera.far = 3 * scale;
-      camera.updateProjectionMatrix();
-    }
+    else this.keepAlike();
+    this.followSize();
   }
 }
 

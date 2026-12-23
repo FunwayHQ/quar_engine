@@ -29,15 +29,7 @@ aframe: yes
     <section class="details" id="details" hidden>
       <dl>
         <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>The tank, the island and the ship are A-Frame entities built from simple shapes: nothing is downloaded. The ring lands on level surfaces only (<code>quar-reticle="on: level"</code>), and the tank is kept where you put it (<code>quar-hold</code>) while the ship sails inside it. "Make waves" starts a ring of waves where the middle of the view meets the water; on a headset, the trigger starts one where the controller points.</p>
       <p data-backend="engine">The engine finds a floor or a table once the phone has travelled a step or so while looking at it. Until it has measured distances from the phone's motion, the tank is sized by how far away you put it; afterwards it is 50 cm long.</p>

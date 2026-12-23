@@ -12,6 +12,8 @@
  */
 
 import { BODIES, WalkScale, MOONS_FASTER, lengthWords } from './quar-solar-walk.js?v=deecd66c01';
+import { SmallSounds } from './quar-sound.js?v=ab8f74fed0';
+import { asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 const FONT = '"Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -30,14 +32,6 @@ const BEACON_FROM = 6;
 /** Where the line is by the tracking alone, near the Sun, and where by the map, further off (metres from the Sun). */
 export const MAP_FROM = 12;
 export const MAP_FULL = 60;
-
-/** Added light, leaving the canvas's alpha as it is: the camera's picture under it is lit, never darkened. */
-function asLight(THREE) {
-  return {
-    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-  };
-}
 
 /** A picture painted on a canvas, painted again whenever the graphics context comes back. */
 function texture(THREE, width, height, paint, { colour = true } = {}) {
@@ -1075,42 +1069,7 @@ export function drawStamp(canvas, body, day) {
 // --------------------------------------------------------------- sounds
 
 /** The walk's sounds, made by the browser as they play (Web Audio), once woken by a tap. */
-export class SolarSounds {
-  constructor() {
-    this.context = null;
-    this.on = true;
-  }
-
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      this.context = new Context();
-      this.out = this.context.createDynamicsCompressor();
-      this.out.connect(this.context.destination);
-    }
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get running() {
-    return this.on && this.context && this.context.state === 'running';
-  }
-
-  tone(frequency, start, length, { type = 'sine', volume = 0.2, bend = 0, attack = 0.005 } = {}) {
-    const c = this.context;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(frequency, start);
-    if (bend) osc.frequency.exponentialRampToValueAtTime(frequency * bend, start + length);
-    gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(volume, start + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(this.out);
-    osc.start(start);
-    osc.stop(start + length + 0.05);
-  }
-
+export class SolarSounds extends SmallSounds {
   noise(start, length, { volume = 0.2, from = 800, to = 800, q = 4 } = {}) {
     const c = this.context;
     const samples = Math.ceil(length * c.sampleRate);
@@ -1134,7 +1093,7 @@ export class SolarSounds {
 
   /** The Sun put down: a low chord swelling. */
   place() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     [65.4, 98, 130.8, 196, 261.6].forEach((f, i) => this.tone(f, t + i * 0.06, 2.6, { type: i < 2 ? 'triangle' : 'sine', volume: 0.09, attack: 0.5 }));
     this.noise(t, 2.2, { volume: 0.06, from: 300, to: 1400, q: 1.5 });
@@ -1142,7 +1101,7 @@ export class SolarSounds {
 
   /** A planet reached: a bell, lower the further out. */
   reach(index) {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     const base = 1568 / 2 ** (index / 4);
     [1, 2.76, 5.4].forEach((m, i) => this.tone(base * m, t, 2.2 / (i + 1), { volume: 0.16 / (i + 1.4) }));
@@ -1151,7 +1110,7 @@ export class SolarSounds {
 
   /** A stamp in the passport: a soft thud. */
   stamp() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.45;
     this.tone(150, t, 0.18, { type: 'triangle', volume: 0.3, bend: 0.5 });
     this.noise(t, 0.08, { volume: 0.18, from: 1800, to: 500, q: 1.5 });
@@ -1159,7 +1118,7 @@ export class SolarSounds {
 
   /** Light sent, or arriving: a shimmer rising. */
   shimmer() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     for (let i = 0; i < 6; i += 1) this.tone(1760 * 1.122 ** i, t + i * 0.05, 0.6, { volume: 0.05 });
     this.noise(t, 0.6, { volume: 0.04, from: 4000, to: 9000, q: 3 });
@@ -1167,14 +1126,14 @@ export class SolarSounds {
 
   /** Beaten the light there: a bright rising triad. */
   beat() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.5;
     [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, t + i * 0.09, 0.7, { type: 'triangle', volume: 0.1 }));
   }
 
   /** Neptune reached: the walk done. */
   done() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.8;
     [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this.tone(f, t + i * 0.14, 0.9, { type: 'triangle', volume: 0.1 }));
   }

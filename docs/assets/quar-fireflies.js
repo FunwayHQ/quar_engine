@@ -9,9 +9,10 @@
  * Made with the page's own Three.js, from simple shapes and pictures drawn
  * here: nothing is downloaded. Lengths are metres.
  */
-import { JAR, KINDS, KIND_BY_ID } from './quar-fireflies-game.js?v=2e32907156';
+import { JAR, KINDS, KIND_BY_ID } from './quar-fireflies-game.js?v=3115327fe6';
+import { asLight } from './quar-shared.js?v=66e4bd7ac0';
 
-export * from './quar-fireflies-game.js?v=2e32907156';
+export * from './quar-fireflies-game.js?v=3115327fe6';
 
 /** At most this many fireflies are drawn at once, each with this many points of its trail. */
 export const MOST_DRAWN = 48;
@@ -20,14 +21,6 @@ export const TRAIL = 7;
 const TRAIL_EVERY_S = 0.035;
 /** Lights the dusk is lifted round, at most. */
 const VEIL_LIGHTS = 20;
-
-/** Added light, leaving the canvas's alpha as it is: the camera's picture under it is lit, never darkened. */
-function asLight(THREE) {
-  return {
-    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-  };
-}
 
 /** A picture drawn on a canvas, painted again whenever the graphics context comes back. */
 function texture(THREE, width, height, paint) {

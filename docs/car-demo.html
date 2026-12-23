@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* Two readings share the bar. */
     .readout-values > div:not(:first-child) { flex: none; }
@@ -221,100 +222,6 @@
       color: var(--amber);
     }
 
-    /* How large the car is, while fingers size it. */
-    .size-badge {
-      position: absolute;
-      top: calc(var(--safe-top) + 140px);
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      min-width: 9rem;
-      margin: 0;
-      padding: 8px 18px 10px;
-      border-radius: 14px;
-      background: rgba(19, 12, 34, 0.82);
-      color: var(--frame);
-      text-align: center;
-      z-index: 19;
-      pointer-events: none;
-    }
-
-    .size-badge b {
-      font-size: 2rem;
-      font-weight: 800;
-      line-height: 1.1;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .size-badge span {
-      color: var(--muted);
-      font-size: 0.875rem;
-    }
-
-    .size-badge[data-caught="yes"] {
-      box-shadow: 0 0 0 2px var(--lilac);
-    }
-
-    .size-badge[data-caught="yes"] span {
-      color: var(--lilac);
-      font-weight: 700;
-    }
-
-    /* Turn and size with a press, for those who cannot twist or pinch. */
-    .adjust-rail {
-      position: absolute;
-      top: 50%;
-      left: calc(var(--safe-left) + 14px);
-      transform: translateY(-50%);
-      display: grid;
-      grid-template-columns: 46px;
-      gap: 8px;
-      z-index: 20;
-      pointer-events: none;
-    }
-
-    .adjust-btn {
-      appearance: none;
-      display: grid;
-      place-items: center;
-      width: 46px;
-      height: 46px;
-      padding: 0;
-      border: 2px solid var(--frame);
-      border-radius: 50%;
-      background: rgba(19, 12, 34, 0.6);
-      color: var(--frame);
-      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
-      cursor: pointer;
-      pointer-events: auto;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    .adjust-btn svg {
-      width: 24px;
-      height: 24px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2.2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .adjust-btn.sizes {
-      margin-top: 8px;
-    }
-
-    .adjust-btn:active {
-      transform: scale(0.94);
-    }
-
-    .adjust-btn:focus-visible {
-      outline: 3px solid var(--lilac);
-      outline-offset: 3px;
-    }
-
     /* On a narrow screen the chosen paint is the ringed swatch; its name
        is under More. */
     @media (max-width: 479px) {
@@ -326,14 +233,14 @@
     /* The photo and record buttons: at the right edge, as on every demo,
        but on a short screen held upright, where the car's card reaches up
        to them. */
-    .dock {
+    .side-dock {
       display: contents;
     }
 
     /* There they stand side by side at the top right, under the hint,
        across from the turn and size buttons. */
     @media (orientation: portrait) and (max-height: 620px) {
-      .dock {
+      .side-dock {
         position: absolute;
         top: calc(var(--safe-top) + 168px);
         right: calc(var(--safe-right) + 12px);
@@ -343,11 +250,11 @@
         z-index: 20;
       }
 
-      .dock > * {
+      .side-dock > * {
         pointer-events: auto;
       }
 
-      .dock > .capture-rail {
+      .side-dock > .capture-rail {
         position: static;
         transform: none;
         flex-direction: row;
@@ -461,7 +368,7 @@
 
     <p class="hint" id="hint" hidden>Point the camera at the floor or the ground.</p>
 
-    <div class="dock" id="dock"></div>
+    <div class="side-dock" id="dock"></div>
 
     <p class="size-badge" id="size-badge" aria-hidden="true" hidden><b id="badge-share">100%</b><span id="badge-of">Real size</span></p>
     <p class="said" id="size-said" role="status"></p>
@@ -522,13 +429,12 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=932b90d81a';
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { PHONE_HEIGHT, SizeControls } from './assets/quar-size.js?v=0014227f69';
     import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=ced4ef2c28';
     import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=a87f08df81';
-    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=b06a6a4568';
+    import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=9dd8574f6a';
 
-    /** How high above the floor the phone is taken to be held, in metres. */
-    const PHONE_HEIGHT = 1.4;
     /**
      * On the engine, before sizes are known: the car is drawn as large as it
      * would be if the outline's near end were this far away, in metres.
@@ -539,10 +445,6 @@
     const MOST = 1.5;
     /** It stands turned this far from facing the phone, so that its front and its side are seen together. */
     const THREE_QUARTER = (35 * Math.PI) / 180;
-    /** How long the size stays shown once the fingers have let go, in milliseconds. */
-    const BADGE_MS = 1500;
-    const TURN_STEP = 15;
-    const SIZE_STEP = 1.25;
     /** A headset's trigger on a door is taken before the fingers' helper would take it to drag the car: met this much nearer. */
     const PRESS_AHEAD_DEG = 3;
     const COACHING_WORDS = {
@@ -554,11 +456,6 @@
       webxr: 'Put the outline where the car should stand, and park it there, or tap the view.',
       preview: 'Put the outline where the car should stand, and park it there, or click the view.',
     };
-    const SIZE_FROM = {
-      metres: 'Metres',
-      height: `The phone held ${PHONE_HEIGHT.toFixed(1)} m above the floor`,
-      guess: 'A guess from how far away it is',
-    };
 
     let THREE, renderer, session, camera, scene, car, gestures, coaching, outline;
     let light;            // makes the soft room the car reflects
@@ -566,8 +463,6 @@
     let hit = null;       // where the outline is: { position, distance, centre, turn }
     let placed = false;
     let kept = 1;         // the share of its real size chosen, kept for placing it again
-    let gestured = 0;     // gestures made, buttons pressed and parts opened since it was placed
-    let badgeUntil = 0;
     let pressed = null;   // a headset's press on something that opens: { id, opening }
     let drawn = 0;
     let since = performance.now();
@@ -575,6 +470,13 @@
     const KEPT_AS = 'car';
     let comingBack = false; // brought back from the last visit, shown once the headset has found where it stood
     let keptData = '';      // what was last kept with it, to keep again when it changes
+
+    /** Its size in words, and the buttons that turn and size it. */
+    const sizes = new SizeControls({
+      gestures: () => gestures,
+      placed: () => placed,
+      shown: (share) => `${lengthWords(car.size[2] * share)} long, ${lengthWords(car.size[0] * share)} wide`,
+    });
 
     function canPlace() {
       return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
@@ -659,7 +561,7 @@
       session.hold(root);
       gestures.take(root, car.box);
       placed = true;
-      gestured = 0;
+      sizes.touched = 0;
       outline.visible = false;
       if (kept !== 1) gestures.setShare(kept);
       showPlaced();
@@ -707,7 +609,7 @@
         return;
       }
       placed = true;
-      gestured = 0;
+      sizes.touched = 0;
       hit = null;
       outline.visible = false;
       gestures.take(car.root, car.box);
@@ -746,7 +648,7 @@
     function toggle(id) {
       if (!placed) return;
       car.toggle(id);
-      gestured += 1;
+      sizes.touched += 1;
       const what = OPENINGS.find((each) => each.id === id);
       setText('open-said', `${what.name} ${car.isOpen(id) ? 'opening' : 'closing'}.`);
       showOpenings();
@@ -760,30 +662,8 @@
       setText('open-now', open.length === 0 ? 'Nothing' : open.length === OPENINGS.length ? 'Everything' : open.join(', ').replace(/^./, (c) => c.toUpperCase()));
     }
 
-    function shareWords() {
-      const percent = `${Math.round(gestures.share * 100)}%`;
-      const from = gestures.sizeFrom;
-      if (from === 'guess') return { share: percent, of: 'of its guessed size', short: `${percent}, guessed` };
-      if (gestures.caught) return { share: '100%', of: from === 'height' ? 'Real size, by the phone\'s height' : 'Real size', short: 'Real size' };
-      return { share: percent, of: from === 'height' ? 'of its real size, by the phone\'s height' : 'of its real size', short: percent };
-    }
-
     function lengthWords(metres) {
       return metres >= 1 ? `${metres.toFixed(2)} m` : `${Math.round(metres * 100)} cm`;
-    }
-
-    function showSize() {
-      if (!placed) {
-        setText('share', 'Not placed');
-        setText('shown', 'Not placed');
-        setText('size-from', 'Not placed');
-      } else {
-        setText('share', shareWords().short);
-        const share = gestures.share;
-        setText('shown', gestures.sizeFrom === 'guess' ? 'Not known yet' : `${lengthWords(car.size[2] * share)} long, ${lengthWords(car.size[0] * share)} wide`);
-        setText('size-from', SIZE_FROM[gestures.sizeFrom]);
-      }
-      $('real-btn').hidden = !placed || gestures.caught;
     }
 
     function showPlaced() {
@@ -791,26 +671,12 @@
       $('move-btn').hidden = !placed;
       $('adjust').hidden = !placed;
       $('openings').hidden = !placed;
-      showSize();
-    }
-
-    function showBadge() {
-      const words = shareWords();
-      setText('badge-share', words.share);
-      setText('badge-of', words.of);
-      $('size-badge').dataset.caught = gestures.caught ? 'yes' : 'no';
-      $('size-badge').hidden = false;
-      badgeUntil = performance.now() + BADGE_MS;
-    }
-
-    function sayShare() {
-      const words = shareWords();
-      setText('size-said', gestures.caught && gestures.sizeFrom !== 'guess' ? words.of : `${words.share} ${words.of}`);
+      sizes.show();
     }
 
     /** The hint while it stands: how to open it and size it, until something has been done. */
     function placedWords() {
-      if (gestured > 0) return '';
+      if (sizes.touched > 0) return '';
       if (session.can.worldSpace) return 'Point a controller at a door and pull the trigger to open it. Hold the trigger on the car to move it.';
       return session.backend === 'preview'
         ? 'Click a door, the bonnet or the boot to open it. Drag the car to move it.'
@@ -844,13 +710,13 @@
       }
       car.update(delta);
       shadows();
-      if (!$('size-badge').hidden && !gestures.active && performance.now() > badgeUntil) $('size-badge').hidden = true;
+      sizes.update();
 
       const now = performance.now();
       if (now - since < 500) return;
       setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
       setText('level', levelLabel(session));
-      showSize();
+      sizes.show();
       keepChanges();
       drawn = 0;
       since = now;
@@ -901,14 +767,7 @@
       scene.add(outline);
 
       gestures = new Gestures(session, { least: LEAST, most: MOST });
-      gestures.onGesture((change) => {
-        if (change.phase === 'start') gestured += 1;
-        if (change.kind === 'pinch' || change.kind === 'size') {
-          showBadge();
-          if (change.phase === 'end' || !gestures.active) sayShare();
-        }
-        showSize();
-      });
+      sizes.follow();
 
       // A tap on the car opens or closes what it lands on: a door (its
       // window too), the bonnet, the boot. A drag or a pinch is never a tap.
@@ -1001,7 +860,7 @@
             visible: car.root.visible,
             sizeFrom: gestures.sizeFrom,
             active: gestures.active,
-            gestured,
+            gestured: sizes.touched,
             open,
             wanted,
             paint: car.paint,
@@ -1029,19 +888,6 @@
       ended: forget,
     });
 
-    for (const [id, act] of [
-      ['left-btn', () => gestures.turnBy(TURN_STEP)],
-      ['right-btn', () => gestures.turnBy(-TURN_STEP)],
-      ['smaller-btn', () => gestures.sizeBy(1 / SIZE_STEP)],
-      ['larger-btn', () => gestures.sizeBy(SIZE_STEP)],
-    ]) {
-      $(id).addEventListener('click', () => {
-        if (!gestures || !placed) return;
-        gestured += 1;
-        act();
-      });
-    }
-
     $('place-btn').addEventListener('click', place);
     $('move-btn').addEventListener('click', () => {
       if (!car) return;
@@ -1049,9 +895,6 @@
       if (placed && session.can.keep) session.forget(KEPT_AS);
       comingBack = false;
       takeUp();
-    });
-    $('real-btn').addEventListener('click', () => {
-      if (gestures) gestures.setShare(1);
     });
     $('paints').addEventListener('change', (event) => {
       if (!car || event.target.name !== 'paint') return;

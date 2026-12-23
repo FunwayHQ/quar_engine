@@ -21,21 +21,8 @@ three: yes
       color: var(--muted);
     }
 
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * { pointer-events: auto; }
-
     .actions .row {
-      display: flex;
       align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
     }
 
     .actions .row[hidden],
@@ -45,13 +32,6 @@ three: yes
     .actions .row .btn {
       min-height: 44px;
       touch-action: manipulation;
-    }
-
-    .actions .size {
-      width: 44px;
-      padding: 0;
-      font-size: 1.35rem;
-      line-height: 1;
     }
 
     #rain-btn[aria-checked="true"],
@@ -121,18 +101,6 @@ three: yes
       -webkit-user-select: none;
     }
 
-    .stick {
-      position: relative;
-      flex: none;
-      border: 1.5px solid rgba(238, 240, 255, 0.32);
-      border-radius: 30px;
-      background: rgba(19, 12, 34, 0.72);
-      -webkit-backdrop-filter: blur(8px);
-      backdrop-filter: blur(8px);
-      touch-action: none;
-      cursor: grab;
-    }
-
     .stick.climb { width: 62px; height: 132px; }
     .stick.fly { width: 132px; height: 132px; border-radius: 50%; }
 
@@ -146,78 +114,8 @@ three: yes
     .stick.climb::before { inset: 18px 28px; }
     .stick.fly::before { inset: 30px; border-radius: 50%; background: none; border: 1.5px solid rgba(238, 240, 255, 0.22); }
 
-    .stick .knob {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 48px;
-      height: 48px;
-      margin: -24px 0 0 -24px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #b99cff, var(--violet) 60%, #4a2a96);
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-      transform: translate(var(--x, 0px), var(--y, 0px));
-      pointer-events: none;
-    }
-
-    .stick.held .knob { background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--lilac) 60%, #6b46c8); }
-
-    .stick:focus-visible {
-      outline: 3px solid var(--lilac);
-      outline-offset: 2px;
-    }
-
-    .stick-label {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: -20px;
-      color: var(--frame);
-      font-size: 0.75rem;
-      font-weight: 700;
-      text-align: center;
-      text-shadow: 0 1px 3px rgba(19, 12, 34, 0.9), 0 0 2px rgba(19, 12, 34, 0.9);
-      pointer-events: none;
-    }
-
     .middle { margin-bottom: 7px; }
     .middle .btn { min-height: 48px; }
-
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge. */
-    .dock { display: contents; }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * { pointer-events: auto; }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
 
     /* On the narrowest phones the city's four buttons keep to one row. */
     @media (max-width: 380px) {
@@ -254,13 +152,7 @@ three: yes
 </start>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Hour</dt><dd id="hour">16:48</dd></div>
         <div><dt id="earned-label">Earned</dt><dd id="earned">0</dd></div>
       </dl>
@@ -279,15 +171,7 @@ three: yes
         <div><dt>Best shift</dt><dd id="best">None yet</dd></div>
         <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
         <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>Highglass is this demo's own city, built on this phone from simple shapes: nothing is downloaded for it. It is 1 m across and 85 cm deep, and its tallest tower stands 65 cm above the street. On a table whose edge the browser knows, it is made as large as fits.</p>
       <p>The towers' glass mirrors your own room: what the camera has seen of it, painted onto a small map of every direction as you look round. Where the camera has not looked yet, and where the browser does not hand over its picture, the glass mirrors a guess. The pictures stay on this device and are not kept. Behind the glass every window has a room of its own, worked out from where you look through it.</p>
@@ -304,7 +188,7 @@ three: yes
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="row" id="place-row">
         <button class="btn size" type="button" id="smaller-btn" aria-label="Smaller">−</button>
         <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the city here</button>
@@ -347,18 +231,17 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, heightWords, restSounds, mayJudge, chosenDetail, heldKeys,
-      deviceStore, keepOnDevice,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, aimedByLooking, waitsFor, heightWords, restSounds, mayJudge, chosenDetail, heldKeys, deviceStore,
+      keepOnDevice, SlowFrames, measureFoot, say,
     } from './assets/quar-demo.js?v=0';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
+    import { wireStick } from './assets/quar-stick.js?v=0';
+    import { GroundAim, onTheTable, sizeByEye, wireTaps } from './assets/quar-place.js?v=0';
     import { GlassCity, RoomMap, RoomLooks, cityMark, drawChart, VIEW_DISTANCE } from './assets/quar-highglass.js?v=0';
     import { City, KINDS, Ledger, Pilot, WISHES, clockWords, peopleIn } from './assets/quar-highglass-life.js?v=0';
     import { CITY, Plan, USES, Ways } from './assets/quar-highglass-plan.js?v=0';
     import { HighglassSounds } from './assets/quar-highglass-sounds.js?v=0';
 
-    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
     const PHONE_HEIGHT = 1.4;
     /** As small and as large as it may be made, against its real size. */
@@ -375,10 +258,6 @@ three: yes
     const FLOWN_S = 1.5;
     /** How long a piece of news stays over the hint. */
     const NEWS_MS = 3400;
-    /** The frames after placing that say whether this phone draws it quickly enough. */
-    const JUDGE_FROM_S = 0.8;
-    const JUDGE_TO_S = 3.8;
-    const SLOW_FRAME_MS = 45;
     const DETAIL_KEY = 'quar-highglass-detail';
     /** A pinch held longer than this flies towards where you look; a quicker one is a press. */
     const QUICK_PINCH_MS = 300;
@@ -387,7 +266,7 @@ three: yes
     const askedSeed = params.get('seed') !== null && Number.isFinite(Number(params.get('seed'))) ? Number(params.get('seed')) : null;
     let detail = chosenDetail(DETAIL_KEY);
 
-    let THREE, session, camera, renderer, scene, glass, city, plan, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, glass, city, plan, reticle, aimer, solid, dashed, coaching;
     let guesses, growth;
     const map = new RoomMap();
     const looks = new RoomLooks(map);   // what the camera sees, painted into it
@@ -405,7 +284,7 @@ three: yes
     let news = null;            // { words, until }
     let paused = false;
     let flown = 0;              // how long a car has been flown on this visit, in seconds
-    let judging = null;
+    let judging = null;         // whether this phone draws it quickly enough, by the frames after it is placed
     let result = null;          // the fare or the shift last done, for its card: { words, how, stars, until }
 
     // ---------------------------------------------------------------- placing
@@ -416,119 +295,17 @@ three: yes
 
     /** How large the city is drawn: its real size where sizes are known, else by how far the ground looks. */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return share;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE)) * share;
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      return turned(towards.normalize());
-    }
-
-    function turned(front) {
-      const right = new THREE.Vector3().crossVectors(up, front);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, front));
-    }
-
-    /**
-     * On a table whose edge the browser knows: squared up with it, moved in
-     * from its edge and made as large as fits, up to the size chosen. (The
-     * engine's outlines end where it stopped seeing points, not at the edge.)
-     * Null where there is no such table.
-     */
-    function onTheTable(landing) {
-      if (session.backend === 'engine' || !landing.surface) return null;
-      const surface = session.surfaces.find((one) => one.id === landing.surface);
-      if (!surface || surface.upright || surface.floor || (surface.label && surface.label === 'floor')) return null;
-      const edge = [];
-      for (let i = 0; i + 2 < surface.outline.length; i += 3) edge.push([surface.outline[i], surface.outline[i + 2]]);
-      if (edge.length < 3) return null;
-      const inside = (x, z) => {
-        let is = false;
-        for (let i = 0, j = edge.length - 1; i < edge.length; j = i, i += 1) {
-          const [ax, az] = edge[i];
-          const [bx, bz] = edge[j];
-          if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) is = !is;
-        }
-        return is;
-      };
-      const at = new THREE.Vector3().fromArray(landing.position);
-      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(facing(at));
-      let way = Math.atan2(front.x, front.z);
-      // Along its longest edge, by the quarter turn nearest to facing the phone.
-      let long = 0;
-      let along = 0;
-      let around = 0;
-      edge.forEach(([ax, az], i) => {
-        const [bx, bz] = edge[(i + 1) % edge.length];
-        const l = Math.hypot(bx - ax, bz - az);
-        around += l;
-        if (l > long) { long = l; along = Math.atan2(bx - ax, bz - az); }
-      });
-      if (long > around * 0.2) way = along + Math.round((way - along) / (Math.PI / 2)) * (Math.PI / 2);
-      const [s, c] = [Math.sin(way), Math.cos(way)];
-      const fits = (x, z, size) => [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].every(([u, v]) => {
-        const [a, b] = [u * CITY.x * size, v * CITY.z * size];
-        return inside(x + a * c + b * s, z - a * s + b * c);
-      });
-      const largest = (x, z) => {
-        if (fits(x, z, share)) return share;
-        let [low, high] = [0, share];
-        for (let k = 0; k < 9; k += 1) { const middle = (low + high) / 2; if (fits(x, z, middle)) low = middle; else high = middle; }
-        return low;
-      };
-      const spots = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => { const x = at.x + (surface.centre[0] - at.x) * t; const z = at.z + (surface.centre[2] - at.z) * t; return { x, z, size: largest(x, z) }; });
-      const best = Math.max(...spots.map((spot) => spot.size));
-      if (best < LEAST) return null;
-      const spot = spots.find((one) => one.size >= best * 0.96);
-      return { position: new THREE.Vector3(spot.x, at.y, spot.z), turn: turned(new THREE.Vector3(s, 0, c)), size: spot.size };
+      return sizeByEye(session, distance, VIEW_DISTANCE) * share;
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      fitted = false;
-      if (ground) {
-        const table = onTheTable(ground);
-        const position = new THREE.Vector3().fromArray(ground.position);
-        hit = table ? { ...table, distance: ground.distance } : { position, turn: facing(position), size: sizeFor(ground.distance), distance: ground.distance };
-        fitted = Boolean(table);
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        const distance = at ? at.distanceTo(raycaster.ray.origin) : Infinity;
-        if (distance < 8) {
-          hit = { position: at, turn: facing(at), size: sizeFor(distance), distance };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', landing ? 'A wall' : 'Nothing level yet');
-      }
-      if (hit) {
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * hit.size);
-        reticle.quaternion.copy(hit.turn);
-        reticle.scale.setScalar(hit.size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      aimer.find();
+      const table = onTheTable(aimer, { half: CITY, share, least: LEAST });
+      if (table) Object.assign(aimer.hit, table);
+      else if (aimer.hit) Object.assign(aimer.hit, { turn: aimer.facing(aimer.hit.position), size: sizeFor(aimer.hit.distance) });
+      aimer.lay();
+      ({ hit, assumed } = aimer);
+      fitted = Boolean(table);
       $('place-btn').disabled = !canPlace();
     }
 
@@ -547,7 +324,7 @@ three: yes
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = mayJudge(DETAIL_KEY) ? new SlowFrames({ from: 0.8, to: 3.8 }) : null;
       sounds.wake();
       sounds.play('placed', 0.8);
       say('The city stands. Fly a taxi, or tap a tower to look inside.');
@@ -674,63 +451,16 @@ three: yes
       city.fly(ask.x, climb, ask.z);
     }
 
-    /** A stick: the knob follows the thumb and springs back when let go. Each follows its own finger. `both` for one that goes every way. */
-    function wireStick(el, both, into, words) {
-      const knob = el.querySelector('.knob');
-      let finger = null;
-      const travel = () => el.clientHeight / 2 - 26;
-      const set = (rawX, rawY) => {
-        const long = Math.max(1, Math.hypot(rawX, rawY));
-        const [x, y] = [both ? rawX / long : 0, both ? rawY / long : Math.max(-1, Math.min(1, rawY))];
-        into(x, y);
-        knob.style.setProperty('--x', `${x * travel()}px`);
-        knob.style.setProperty('--y', `${-y * travel()}px`);
-        const [value, said] = words(x, y);
-        el.setAttribute('aria-valuenow', String(value));
-        el.setAttribute('aria-valuetext', said);
-      };
-      const follow = (event) => {
-        const box = el.getBoundingClientRect();
-        set((event.clientX - box.left - box.width / 2) / travel(), (box.top + box.height / 2 - event.clientY) / travel());
-      };
-      el.addEventListener('pointerdown', (event) => {
-        if (finger !== null) return;
-        finger = event.pointerId;
-        el.setPointerCapture?.(event.pointerId);
-        el.classList.add('held');
-        sounds.wake();
-        follow(event);
-        event.preventDefault();
-      });
-      el.addEventListener('pointermove', (event) => { if (event.pointerId === finger) follow(event); });
-      const letGo = (event) => {
-        if (event.pointerId !== finger) return;
-        finger = null;
-        el.classList.remove('held');
-        set(0, 0);
-      };
-      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(name, letGo);
-      // Focused, the arrow keys hold it over, as a thumb would.
-      const held = new Set();
-      const key = (down) => (event) => {
-        if (!/^Arrow(Up|Down|Left|Right)$/.test(event.key) || (!both && /Left|Right/.test(event.key))) return;
-        if (down) held.add(event.key);
-        else held.delete(event.key);
-        set((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0), (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0));
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      el.addEventListener('keydown', key(true));
-      el.addEventListener('keyup', key(false));
-      el.addEventListener('blur', () => { held.clear(); set(0, 0); });
-      return { set };
-    }
-
     const percent = (v) => Math.round(Math.abs(v) * 100);
     const wayWords = (x, y) => [Math.abs(y) > 0.35 ? (y > 0 ? 'away' : 'towards you') : '', Math.abs(x) > 0.35 ? (x > 0 ? 'right' : 'left') : ''].filter(Boolean).join(' and ');
     const wired = {
-      climb: wireStick($('climb-stick'), false, (x, y) => { sticks.up = y; }, (x, y) => [Math.round(y * 100), Math.abs(y) < 0.05 ? 'Level' : `${y > 0 ? 'Climbing' : 'Sinking'}, ${percent(y)}%`]),
-      fly: wireStick($('fly-stick'), true, (x, y) => { sticks.x = x; sticks.y = y; }, (x, y) => { const v = Math.hypot(x, y); return [percent(v), v < 0.05 ? 'Hovering' : `Flying ${wayWords(x, y)}, ${percent(v)}%`]; }),
+      climb: wireStick($('climb-stick'), { axis: 'y', into: (x, y) => { sticks.up = y; }, words: ['Level', 'Climbing', 'Sinking'], begun: () => sounds.wake() }),
+      fly: wireStick($('fly-stick'), {
+        axis: 'both',
+        into: (x, y) => { sticks.x = x; sticks.y = y; },
+        words: (x, y) => { const v = Math.hypot(x, y); return v < 0.05 ? 'Hovering' : `Flying ${wayWords(x, y)}, ${percent(v)}%`; },
+        begun: () => sounds.wake(),
+      }),
     };
 
     /** The keyboard flies while you have a car; it is taken before the made-up room walks with it. */
@@ -809,31 +539,7 @@ three: yes
       showControls();
     }
 
-    function wireTaps() {
-      const { stage } = session;
-      let press = null;
-      stage.addEventListener('pointerdown', (event) => {
-        if (isThePages(event.target) || !event.isPrimary) return;
-        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY };
-      }, true);
-      stage.addEventListener('pointerup', (event) => {
-        if (!press || event.pointerId !== press.id) return;
-        const done = press;
-        press = null;
-        if (!session.running || !isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
-        if (!placed) {
-          if (session.backend === 'engine' || session.backend === 'preview') place();
-          return;
-        }
-        const rect = stage.getBoundingClientRect();
-        tapAlong(session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height));
-      }, true);
-      stage.addEventListener('pointercancel', () => { press = null; }, true);
-    }
-
     // ---------------------------------------------------------------- what the city says
-
-    function say(words) { setText('said', words); }
 
     function tell(words) {
       news = { words, until: performance.now() + NEWS_MS };
@@ -1030,18 +736,6 @@ three: yes
       showWords();
     }
 
-    /** Between 0.8 and 3.8 s after placing it: a typical frame over 45 ms draws the city lighter from then on. */
-    function judge(now) {
-      if (!judging) return;
-      const age = (now - judging.from) / 1000;
-      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
-      judging.last = now;
-      if (age < JUDGE_TO_S) return;
-      const gaps = judging.gaps.sort((a, b) => a - b);
-      judging = null;
-      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
-    }
-
     // ---------------------------------------------------------------- each frame
 
     function onFrame({ delta, tracked }) {
@@ -1056,7 +750,7 @@ three: yes
       if (placed && session.tracking === 'tracking') looks.look(now, { THREE, session, camera });
 
       if (placed) {
-        judge(now);
+        if (judging?.slow(now)) setDetail('lite', true);
         readGamepads();
         // Nothing moves while the city is out of its place or the tracking is lost.
         paused = waitsFor(session, glass.root, [0, 0.3, 0]);
@@ -1099,9 +793,6 @@ three: yes
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.toneMapping = THREE.NeutralToneMapping;
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       await step('Laying out the streets');
       plan = new Plan();
@@ -1128,6 +819,7 @@ three: yes
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -1151,7 +843,7 @@ three: yes
         if (pinchSince !== null && performance.now() - pinchSince > QUICK_PINCH_MS) return;
         tapAlong(session.pointer() || session.lineOfSight(0.5, 0.5));
       });
-      wireTaps();
+      wireTaps(session, { placed: () => placed, place, tap: tapAlong });
 
       Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
         get city() { return city; },
@@ -1278,7 +970,5 @@ three: yes
     $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
 </script>

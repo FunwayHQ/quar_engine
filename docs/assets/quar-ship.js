@@ -18,7 +18,7 @@
  *   <a-entity water-tank><a-entity toy-ship></a-entity></a-entity>
  */
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
 const FRAME = 0x2b2140;
 const PURPLE = 0x7b3fe4;

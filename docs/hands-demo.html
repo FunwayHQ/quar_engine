@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
@@ -38,67 +39,9 @@
       background: rgba(19, 12, 34, 0.78);
     }
 
-    .looks legend {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    .looks label {
-      position: relative;
-      display: block;
-    }
-
-    .looks input {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      opacity: 0;
-      cursor: pointer;
-    }
-
-    .looks span {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: 0 6px;
-      border-radius: 9px;
-      color: var(--frame);
-      font-size: 0.875rem;
-      font-weight: 600;
-      line-height: 1.15;
-      text-align: center;
-      transition: background-color 0.2s, color 0.2s;
-    }
-
-    .looks input:checked + span {
-      background: var(--frame);
-      color: #130c22;
-    }
-
-    .looks input:focus-visible + span {
-      outline: 3px solid var(--lilac);
-      outline-offset: 2px;
-    }
-
     .actions {
       flex-direction: column;
       align-items: center;
-    }
-
-    /* While the hand model loads: an open hand in dots, lit from the wrist
-       up as the files come, beside how far they have come. */
-    .start-loading {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      width: min(100%, 24rem);
     }
 
     .loading-hand {
@@ -107,60 +50,10 @@
       height: 112px;
     }
 
-    .loading-words {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .loading-words p {
-      margin: 0 0 10px;
-      font-size: 1rem;
-      line-height: 1.35;
-    }
-
-    .loading-bar {
-      position: relative;
-      height: 4px;
-      overflow: hidden;
-      border-radius: 2px;
-      background: var(--ink-line);
-    }
-
-    .loading-bar > i {
-      position: absolute;
-      inset: 0;
-      border-radius: 2px;
-      background: var(--lilac);
-      transform: scaleX(var(--progress, 0));
-      transform-origin: left;
-      transition: transform 0.2s linear;
-    }
-
-    /* How much is to come is not known: a short piece runs along instead. */
-    .loading-bar[data-known="no"] > i {
-      right: auto;
-      width: 30%;
-      transform: none;
-      animation: loading-runs 1.4s ease-in-out infinite;
-    }
-
-    @keyframes loading-runs {
-      from { left: -30%; }
-      to { left: 100%; }
-    }
-
     /* The same over the camera's view, if it was started before the model
        came: the hand where a hand should be held, and the hint's foot filling. */
     #loading-view {
       z-index: 2;
-    }
-
-    .hint[data-loading] {
-      padding-bottom: 11px;
-      background-image: linear-gradient(var(--lilac), var(--lilac));
-      background-repeat: no-repeat;
-      background-position: 14px calc(100% - 5px);
-      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
     }
   </style>
 </head>
@@ -208,7 +101,7 @@
 
     <footer class="actions" id="actions" hidden>
       <button class="btn" type="button" id="camera-btn">Use the front camera</button>
-      <fieldset class="looks" id="looks">
+      <fieldset class="looks choices" id="looks">
         <legend>Which look</legend>
         <label><input type="radio" name="look" id="look-watch" value="watch" checked><span>Watch</span></label>
         <label><input type="radio" name="look" id="look-flame" value="flame"><span>Flame</span></label>
@@ -242,9 +135,10 @@
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=932b90d81a';
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { modelHint, modelWords, showModel } from './assets/quar-loading.js?v=b08d4a0eb7';
     import { makeReady } from './assets/quar-room.js?v=ced4ef2c28';
-    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=4e43c1d8bc';
+    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=81cdf3a87c';
 
     let prepared = null;
 
@@ -277,42 +171,14 @@
       tipUntil = performance.now() + 4000;
     }
 
-    function hint(text, progress = null) {
-      const box = $('hint');
-      delete box.dataset.coaching;
-      box.hidden = !text;
-      if (text) setText(box, text);
-      // A line along its foot, while the model's files come.
-      if (progress === null) {
-        delete box.dataset.loading;
-      } else {
-        box.dataset.loading = '';
-        box.style.setProperty('--progress', String(progress));
-      }
-    }
-
     // How far the hand model has come: on the start screen, beside a hand
     // in dots that lights up as it comes, and over the camera's view if the
     // camera was started first.
     const waitingHand = new LoadingHand($('loading-hand'));
     const viewHand = new LoadingHand($('loading-view'), { fade: true, halo: true, turn: false, height: 0.44, middle: 0.5, dots: 0.0075 });
 
-    function loadingWords({ stage, share, received }) {
-      if (stage === 'starting') return 'Starting the hand model';
-      if (stage === 'ready') return 'The hand model is ready';
-      if (stage === 'failed') return 'The hand model could not be loaded';
-      if (share !== null) return `Getting the hand model ready: ${Math.floor(share * 100)}%`;
-      return `Getting the hand model ready: ${(received / 1e6).toFixed(1)} MB`;
-    }
-
     function showLoading(loading) {
-      $('loading').hidden = loading.stage === 'failed';
-      setText('loading-words', loadingWords(loading));
-      const bar = $('loading-bar');
-      if (loading.share === null) bar.removeAttribute('aria-valuenow');
-      else bar.setAttribute('aria-valuenow', String(Math.floor(loading.share * 100)));
-      bar.dataset.known = loading.share === null ? 'no' : 'yes';
-      bar.style.setProperty('--progress', String(loading.share ?? 0));
+      showModel(loading, 'hand');
       waitingHand.show(loading);
       viewHand.show(loading);
     }
@@ -329,7 +195,7 @@
     function advice(found) {
       const { session, front, hands } = prepared;
       if (hands.error) return [hands.error.name === 'ARSessionError' ? hands.error.message : 'The hand model stopped. Reload the page to try again.'];
-      if (!hands.ready) return [loadingWords(hands.loading), hands.loading.share ?? 0];
+      if (!hands.ready) return [modelWords(hands.loading, 'hand'), hands.loading.share ?? 0];
       if (session.running && session.backend === 'webxr') {
         // The browser's AR hands its camera picture over; until the page
         // knows which way up it comes, hands are not looked for in it.
@@ -403,7 +269,7 @@
         delete $('hint').dataset.loading;
         showHint(slow);
       } else {
-        hint(words, progress ?? null);
+        modelHint(words, progress ?? null);
       }
 
       const now = performance.now();

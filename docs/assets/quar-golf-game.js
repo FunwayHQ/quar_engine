@@ -74,18 +74,6 @@ const DONE_AFTER = 1.1;
 
 // ------------------------------------------------------------------ small helpers
 
-/** A seeded random number generator (mulberry32). */
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** A rectangle from (x0, z0) to (x1, z1). */
 export function rect(x0, z0, x1, z1) {
   return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];

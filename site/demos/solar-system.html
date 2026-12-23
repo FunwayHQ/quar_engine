@@ -5,29 +5,6 @@ note: Not yet tried on a phone. Uses the camera, the motion sensor and, out of d
 three: yes
 
 <style>
-    /* The page's buttons in rows; the facts card above them. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
-    }
-
     .actions .row .btn {
       min-height: 44px;
       touch-action: manipulation;
@@ -238,55 +215,9 @@ three: yes
 
     .stamps li.not-yet h3 { color: var(--muted); }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
-      }
-    }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
       }
     }
 </style>
@@ -349,7 +280,7 @@ three: yes
       <ol class="stamps" id="stamps" tabindex="0" aria-labelledby="passport-title"></ol>
     </section>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <section class="facts-card" id="card" hidden aria-labelledby="card-title">
         <div class="facts-head">
           <canvas id="card-picture" width="240" height="160" aria-hidden="true"></canvas>
@@ -384,9 +315,9 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel, Growth,
-      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords,
-      deviceStore, readKept, keepOnDevice, restSounds,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel,
+      Growth, prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, deviceStore, readKept, keepOnDevice,
+      restSounds, measureFoot, say,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import { WayArrow, fontsReady } from './assets/quar-places.js?v=0';
@@ -673,10 +604,6 @@ three: yes
     function tell(words) {
       news = { words, until: performance.now() + NEWS_MS };
       say(words);
-    }
-
-    function say(words) {
-      setText('said', words);
     }
 
     function placingHint() {
@@ -1014,7 +941,5 @@ three: yes
     });
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
 </script>

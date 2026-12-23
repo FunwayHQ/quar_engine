@@ -1,7 +1,7 @@
 /**
  * Small things many of the demos need, kept in one place: painted pictures
  * that outlive the graphics they were drawn on, a store that may be refused,
- * and the sounds' rest. No imports: a page hands its Three.js in.
+ * the sounds' rest, seeded numbers. No imports: a page hands its Three.js in.
  * (`quar-demo.js` passes them on.)
  */
 
@@ -90,6 +90,36 @@ export function mayJudge(key) {
   return !askedDetail() && readKept(key) !== 'full';
 }
 
+/**
+ * How fast this device draws, judged once from the first seconds of a thing
+ * being there: from `from` to `to` seconds after it was made, by the middle
+ * one of the gaps between frames. (The first moments, when pictures and
+ * programs may still be on their way, do not count.)
+ *
+ * `slow(now)`, asked in every frame, is true once, if the middle gap is
+ * longer than `gap` milliseconds; with fewer than `fewest` frames to judge
+ * by, nothing is said.
+ */
+export class SlowFrames {
+  constructor({ from = 0.6, to = 3.6, gap = 45, fewest = 1 } = {}) {
+    Object.assign(this, { from, to, gap, fewest });
+    this.start = performance.now();
+    this.last = null;
+    this.gaps = [];
+  }
+
+  slow(now) {
+    if (!this.gaps) return false;
+    const age = (now - this.start) / 1000;
+    if (this.last !== null && age > this.from) this.gaps.push(now - this.last);
+    this.last = now;
+    if (age < this.to) return false;
+    const gaps = this.gaps.sort((a, b) => a - b);
+    this.gaps = null;
+    return gaps.length >= this.fewest && gaps[Math.floor(gaps.length / 2)] > this.gap;
+  }
+}
+
 function askedDetail() {
   const asked = new URLSearchParams(location.search).get('detail');
   return asked === 'lite' || asked === 'full' ? asked : null;
@@ -148,4 +178,50 @@ export function restSounds(sounds, session) {
   session.onEnd(settle);
   // Once a session has begun again, or the phone gives the sound back.
   session.onFrame(settle);
+}
+
+// --------------------------------------------------- numbers and materials
+
+/** Random numbers from 0 up to 1, the same each time from the same seed (mulberry32). */
+export function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * What makes a material light added to the picture: its colours are added,
+ * and the canvas's alpha, which says where the camera shows, stays as it is.
+ */
+export function asLight(THREE, material = {}) {
+  return Object.assign(material, {
+    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  });
+}
+
+/** A box with rounded edges and corners of radius `r`, in `segments` steps to an edge's half. */
+export function roundedBox(THREE, w, h, d, r, segments = 2) {
+  const n = segments * 2 + 1;
+  const geometry = new THREE.BoxGeometry(1, 1, 1, n, n, n);
+  const radius = Math.min(r, w / 2, h / 2, d / 2);
+  const half = 0.5 / n;
+  const inner = [w / 2 - radius, h / 2 - radius, d / 2 - radius];
+  const p = geometry.attributes.position;
+  const normal = geometry.attributes.normal;
+  const v = new THREE.Vector3();
+  const out = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 1) {
+    v.fromBufferAttribute(p, i);
+    const sign = [Math.sign(v.x), Math.sign(v.y), Math.sign(v.z)];
+    out.set(v.x - sign[0] * half, v.y - sign[1] * half, v.z - sign[2] * half).normalize();
+    p.setXYZ(i, inner[0] * sign[0] + out.x * radius, inner[1] * sign[1] + out.y * radius, inner[2] * sign[2] + out.z * radius);
+    normal.setXYZ(i, out.x, out.y, out.z);
+  }
+  return geometry;
 }

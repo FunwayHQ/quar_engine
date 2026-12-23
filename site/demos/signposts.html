@@ -9,13 +9,7 @@ three: yes
 </style>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Facing</dt><dd id="facing">Not known</dd></div>
         <div id="home-reading" hidden><dt>Home</dt><dd id="home-far">Here</dd></div>
       </dl>
@@ -59,11 +53,10 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, levelLabel,
-      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
-      readKept, keepOnDevice,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, GuessedFloor, Growth,
+      levelLabel, prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords, readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=0';
     import { Signpost, SunMark, POST, fontsReady, PlacesSounds } from './assets/quar-places.js?v=0';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
 
@@ -87,13 +80,11 @@ three: yes
     const PHONE_HEIGHT = 1.4;
     /** Where sizes are not known, the post is as large as it would look from this far. */
     const VIEW_DISTANCE = 3;
-    /** On the engine, where nothing level is found, a floor this far below where the phone started. */
-    const ASSUMED_FLOOR = 1.2;
     /** How far off the Sun is drawn, in metres: well beyond the post, well within the camera's reach. */
     const SUN_AT = 40;
 
     let THREE, session, camera, scene, renderer, geo, places, coaching, guesses, growth, light, sounds;
-    let post, sun, reticle, solid, dashed, raycaster, up, floor;
+    let post, sun, reticle, aimer, solid, dashed;
     let hit = null;
     let assumed = false;
     let placed = false;
@@ -115,58 +106,12 @@ three: yes
 
     /** The post's size in the session's units: a real post where sizes are real, else by how far off it is. */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** A turn about up that has a thing's front (+Z) face the phone. */
-    function facing(at) {
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     /** Where the ring is: on level ground, by whatever the session knows of it. */
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.003 * size);
-        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
     }
 
     /** The post where the ring is, held there. */
@@ -174,7 +119,7 @@ three: yes
       if (placed || !hit) return;
       const size = sizeFor(hit.distance);
       post.object.position.copy(hit.position);
-      post.object.quaternion.copy(facing(hit.position));
+      post.object.quaternion.copy(aimer.facing(hit.position));
       post.object.scale.setScalar(size);
       post.object.visible = true;
       session.hold(post.object);
@@ -265,8 +210,8 @@ three: yes
       const level = geo.directionOf(sunNow.azimuth);
       const rise = (sunNow.elevation * Math.PI) / 180;
       const size = post.object.scale.x;
-      const top = post.object.position.clone().addScaledVector(up, POST.height * size);
-      const way = new THREE.Vector3(level[0], 0, level[2]).multiplyScalar(Math.cos(rise)).addScaledVector(up, Math.sin(rise));
+      const top = post.object.position.clone().addScaledVector(aimer.up, POST.height * size);
+      const way = new THREE.Vector3(level[0], 0, level[2]).multiplyScalar(Math.cos(rise)).addScaledVector(aimer.up, Math.sin(rise));
       sun.object.position.copy(top).addScaledVector(way, SUN_AT * size);
       // Its glow about six times as wide as the Sun itself, half a degree.
       const across = 2 * Math.tan((3 * 0.53 * Math.PI) / 180 / 2) * SUN_AT * size;
@@ -330,9 +275,6 @@ three: yes
       await fontsReady();
       wireCapture(session);
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
       sounds = new PlacesSounds();
 
       scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x3a2d40, 1.4));
@@ -361,6 +303,7 @@ three: yes
       reticle.add(solid, dashed, dot);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor, flat: true });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);

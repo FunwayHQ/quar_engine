@@ -18,11 +18,12 @@
  * hole, in front of it in the room.
  */
 import {
-  BAY, CASTES, CELL_DEPTH, COMB_THICK, HOLE, POLLEN, SKIN, TEX,
-  combOutline, holeOutline, insideHole, seeded,
-} from './quar-bees-life.js?v=f4123774ae';
+  BAY, CASTES, CELL_DEPTH, COMB_THICK, HOLE, POLLEN, SKIN, TEX, combOutline, holeOutline, insideHole,
+} from './quar-bees-life.js?v=81e0ecc276';
+import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
+import { seeded, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
-export * from './quar-bees-life.js?v=f4123774ae';
+export * from './quar-bees-life.js?v=81e0ecc276';
 
 /** The stencil's mark for the hole. */
 const HOLE_MARK = 1;
@@ -998,14 +999,6 @@ const RING_FRAGMENT = /* glsl */ `
 
 // ------------------------------------------------------------ the hive drawn
 
-/** Added light: over the camera's picture as well, it adds its colour and leaves the canvas's alpha alone. */
-function asLight(THREE) {
-  return {
-    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-  };
-}
-
 /** Drawn only where the hole has marked the stencil. */
 function throughTheHole(THREE) {
   return {
@@ -1709,44 +1702,16 @@ function drawBee(ctx, x, y, caste, mm) {
 // ------------------------------------------------------------ sounds
 
 /** The colony's hum, the foragers' buzz as they pass, the queen's piping and a few chimes, all made as they play. */
-export class BeeSounds {
+export class BeeSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.hum = null;
     this.voices = [];
     if (context) this.attach(context);
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(17);
-    for (let i = 0; i < length; i += 1) data[i] = random() * 2 - 1;
-    this.out = context.createGain();
-    this.out.gain.value = 0.9;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -16;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.005;
-    squeeze.release.value = 0.25;
-    this.out.connect(squeeze).connect(context.destination);
-  }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get ready() {
-    return Boolean(this.on && this.context && (!this.live || this.context.state === 'running'));
+    this.begin(context, { random: seeded(17), volume: 0.9, attack: 0.005, release: 0.25 });
   }
 
   setOn(on) {

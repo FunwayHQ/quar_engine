@@ -5,6 +5,7 @@
  * Three.js.
  */
 import { WIDE, HIGH, GLASS, BUCKET, PIECES, Game, chuteFloor } from './quar-brookboard-game.js?v=cc1e65f271';
+import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
 
 export * from './quar-brookboard-game.js?v=cc1e65f271';
 
@@ -811,43 +812,35 @@ export function drawBoard(canvas) {
 }
 
 /** The water's sounds and the board's, made as they play. */
-export class BrookSounds {
+export class BrookSounds extends MadeSounds {
   constructor() {
-    this.on = true;
-    this.context = null;
+    super();
     this.turned = new Map();
   }
 
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      const ctx = new Context();
-      this.context = ctx;
-      this.out = ctx.createGain();
-      this.out.gain.value = 0.8;
-      const squeeze = ctx.createDynamicsCompressor();
-      squeeze.threshold.value = -16;
-      this.out.connect(squeeze).connect(ctx.destination);
-      const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-      const source = ctx.createBufferSource();
-      source.buffer = noise;
-      source.loop = true;
-      const band = ctx.createBiquadFilter();
-      band.type = 'bandpass';
-      band.frequency.value = 1500;
-      band.Q.value = 0.6;
-      this.trickle = ctx.createGain();
-      this.trickle.gain.value = 0;
-      source.connect(band).connect(this.trickle).connect(this.out);
-      source.start();
-    }
-    if (this.context.state === 'suspended') this.context.resume();
+  attach(ctx) {
+    this.context = ctx;
+    this.out = ctx.createGain();
+    this.out.gain.value = 0.8;
+    const squeeze = ctx.createDynamicsCompressor();
+    squeeze.threshold.value = -16;
+    this.out.connect(squeeze).connect(ctx.destination);
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+    const source = ctx.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1500;
+    band.Q.value = 0.6;
+    this.trickle = ctx.createGain();
+    this.trickle.gain.value = 0;
+    source.connect(band).connect(this.trickle).connect(this.out);
+    source.start();
   }
 
-  get ready() { return Boolean(this.on && this.context && this.context.state === 'running'); }
   setOn(on) {
     this.on = Boolean(on);
     if (this.context) this.out.gain.setTargetAtTime(on ? 0.8 : 0, this.context.currentTime, 0.03);

@@ -22,27 +22,9 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
-
-    /* The page's buttons in rows, the aim's above them. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
 
     /* The aim: turn it, make it softer or harder, and putt. */
     .aim-pad {
@@ -224,46 +206,6 @@
     .scorecard .under { color: #8fe08b; }
     .scorecard .over { color: var(--coral); }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
@@ -284,12 +226,6 @@
       #softer-btn { grid-area: softer; }
       #harder-btn { grid-area: harder; }
       .putt-side { grid-area: putt; }
-    }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
-      }
     }
 
     @media (orientation: landscape) and (max-height: 500px) {
@@ -386,7 +322,7 @@
       </div>
     </section>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="hole-card" id="hole-card" hidden>
         <h2 id="card-title">Par.</h2>
         <p id="card-words"></p>
@@ -433,19 +369,17 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, waitsFor, restSounds,
-      deviceStore,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, waitsFor, restSounds, deviceStore, measureFoot, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=bb3bd41dc4';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { prepareRenderer, stillShadows } from './assets/quar-room.js?v=ced4ef2c28';
     import {
       Course, GolfSounds, holeOutline, Golf, Scorecard, HOLES, PAR, MOST_STROKES, scoreWords, toPar, strengthFor,
       VIEW_DISTANCE,
-    } from './assets/quar-golf.js?v=aeaeecdb85';
+    } from './assets/quar-golf.js?v=beab37e48c';
 
-    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
     /** The demo's own words for what coaching asks. */
@@ -477,7 +411,7 @@
 
     const storage = deviceStore();
 
-    let THREE, session, camera, renderer, scene, course, reticle, outlines, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, course, reticle, aimer, outlines, coaching;
     let guesses, growth, light, shadows;
     let hit = null;
     let assumed = false;
@@ -512,23 +446,7 @@
     }
 
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function showOutline() {
@@ -539,44 +457,15 @@
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
+      ({ hit, assumed } = aimer.look());
       showOutline();
-      reticle.visible = Boolean(hit);
     }
 
     /** The course with the hole's footprint where the outline is, its front towards the phone, held there. */
     function place() {
       if (placed || !canPlace()) return;
       const root = course.root;
-      const turn = facing(hit.position);
+      const turn = aimer.facing(hit.position);
       const size = sizeFor(hit.distance);
       const [mx, mz] = course.middleOf(holeIndex);
       root.position.copy(hit.position).sub(new THREE.Vector3(mx, 0, mz).multiplyScalar(size).applyQuaternion(turn));
@@ -858,10 +747,6 @@
       news = { words, until: performance.now() + NEWS_MS };
     }
 
-    function say(words) {
-      setText('said', words);
-    }
-
     function hear(events) {
       sounds.hear(events);
       for (const event of events) {
@@ -1113,9 +998,6 @@
       ({ THREE, session, camera, renderer, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       course = new Course(THREE);
       course.root.visible = false;
@@ -1134,6 +1016,7 @@
       showOutline();
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -1371,9 +1254,7 @@
     }, true);
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
     showScorecard();
   </script>
 </body>

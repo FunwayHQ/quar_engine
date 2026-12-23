@@ -9,6 +9,7 @@
  * Everything goes faster than in a real lamp, which takes an hour or more
  * to warm.
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The inside of the glass: a column with a round dome. */
 export const LAMP = { radius: 0.05, floor: 0.095, dome: 0.318, top: 0.368, height: 0.398, foot: 0.066 };
@@ -38,17 +39,6 @@ export const COLOURS = [
   { id: 'sunset', name: 'Sunset', wax: [1.0, 0.74, 0.12], liquid: [0.62, 0.10, 0.24] },
   { id: 'moon', name: 'Moon', wax: [0.94, 0.90, 0.78], liquid: [0.08, 0.14, 0.40] },
 ];
-
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** How far from the axis the glass's inside is at a height. */
 export function insideAt(y) {

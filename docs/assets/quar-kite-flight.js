@@ -18,6 +18,7 @@
  * Every length is in metres, every time in seconds, every direction a
  * plain array [x, y, z] in the session's world (Y up).
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The kites to choose from: how each flies. */
 export const KITES = {
@@ -116,18 +117,6 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 export const vectors = { add, sub, scale, dot, cross, length, unit, across, turnAbout };
 
 // ------------------------------------------------------------------ chance
-
-/** A seeded run of numbers from 0 to 1 (mulberry32). */
-export function seeded(seed) {
-  let a = (seed >>> 0) || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** A normal number from a run of uniform ones. */
 function normal(random) {

@@ -14,28 +14,6 @@ three: yes
       border-radius: 12px;
     }
 
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
-    }
-
     .actions .row .btn {
       min-height: 44px;
       touch-action: manipulation;
@@ -149,46 +127,6 @@ three: yes
       display: none;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
@@ -196,10 +134,6 @@ three: yes
     }
 
     @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
-      }
-
       .card {
         max-height: 58vh;
       }
@@ -211,13 +145,7 @@ three: yes
 </start>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Flying</dt><dd id="bees">0</dd></div>
         <div><dt>Queen</dt><dd id="queen">Not yet</dd></div>
       </dl>
@@ -233,15 +161,7 @@ three: yes
         <div><dt>Quickest find</dt><dd id="best">None yet</dd></div>
         <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
         <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>The colony is this demo's own, made on this phone from simple shapes: three combs of wax hanging between two studs behind the plaster, with brood in the middle (eggs, larvae and capped cells), pollen round it and honey above, and drone cells at the edges. About 420 bees live on them: one queen, workers and a few drones, each kind its true size. The hole is 40 cm wide, opened at its real size.</p>
       <p>The workers do what workers of their age do: nursing larvae, building comb, capping honey, fanning, grooming, tending the queen. A forager back with food dances on the front comb: the angle of her waggle run from straight up is the food's angle from the sun, and its length the distance. Foragers fly out through the hole past you, and come home later, some with pollen in the baskets on their hind legs.</p>
@@ -256,7 +176,7 @@ three: yes
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <p class="clock" id="clock" hidden aria-hidden="true">0:00</p>
       <section class="card" id="card" hidden aria-labelledby="card-title" data-xr-panel>
         <div class="card-head">
@@ -290,9 +210,9 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      wallAxes, Growth, waitsFor,
-      deviceStore, keepOnDevice, restSounds, mayJudge, chosenDetail, drawPixels,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, wallAxes,
+      Growth, waitsFor, deviceStore, keepOnDevice, restSounds, mayJudge, chosenDetail, drawPixels, SlowFrames, measureFoot,
+      say,
     } from './assets/quar-demo.js?v=0';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import {
@@ -310,10 +230,6 @@ three: yes
     };
     /** How long a piece of news stays over the hint. */
     const NEWS_MS = 3400;
-    /** The frames after opening that say whether this phone draws the colony quickly enough. */
-    const JUDGE_FROM_S = 0.6;
-    const JUDGE_TO_S = 3.6;
-    const SLOW_FRAME_MS = 45;
     const DETAIL_KEY = 'quar-bees-detail';
 
     let THREE, session, camera, renderer, scene, hive, reticle, guessMark, coaching, growth;
@@ -332,7 +248,7 @@ three: yes
     let paused = false;
     let showing = null;                   // the card: { kind: 'bee', id } or { kind: 'cell' }
     let fullPixels = 1;
-    let judging = null;                   // the frame gaps after opening: { from, last, gaps }
+    let judging = null;         // whether this phone draws it quickly enough, by the frames after it is placed
 
     // ---------------------------------------------------------------- placing
 
@@ -393,7 +309,7 @@ three: yes
       placed = true;
       reticle.visible = false;
       guessMark.visible = false;
-      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = mayJudge(DETAIL_KEY) ? new SlowFrames() : null;
       sounds.wake();
       say('The wall is open. The colony is behind it.');
       showControls();
@@ -558,10 +474,6 @@ three: yes
       say(words);
     }
 
-    function say(words) {
-      setText('said', words);
-    }
-
     function hear(events) {
       for (const event of events) {
         switch (event.type) {
@@ -706,18 +618,6 @@ three: yes
       showWords();
     }
 
-    /** Between 0.6 and 3.6 s after opening: a typical frame over 45 ms draws the colony lighter from then on. */
-    function judge(now) {
-      if (!judging) return;
-      const age = (now - judging.from) / 1000;
-      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
-      judging.last = now;
-      if (age < JUDGE_TO_S) return;
-      const gaps = judging.gaps.sort((a, b) => a - b);
-      judging = null;
-      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) lighten(true);
-    }
-
     // ---------------------------------------------------------------- each frame
 
     const eyeForward = () => new THREE.Vector3();
@@ -731,7 +631,7 @@ three: yes
       }
 
       if (placed) {
-        judge(now);
+        if (judging?.slow(now)) lighten(true);
         // Nothing moves while the hole is out of its place or the tracking is lost.
         paused = waitsFor(session, hive.root);
         const eye = hive.eyeIn(camera);
@@ -928,7 +828,5 @@ three: yes
     });
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
 </script>

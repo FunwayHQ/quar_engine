@@ -22,30 +22,8 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
-    /* The page's buttons in rows; the facts card above them. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
-    }
-
     .actions .row .btn {
       min-height: 44px;
       touch-action: manipulation;
@@ -256,55 +234,9 @@
 
     .stamps li.not-yet h3 { color: var(--muted); }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
-      }
-    }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
       }
     }
   </style>
@@ -379,7 +311,7 @@
       <ol class="stamps" id="stamps" tabindex="0" aria-labelledby="passport-title"></ol>
     </section>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <section class="facts-card" id="card" hidden aria-labelledby="card-title">
         <div class="facts-head">
           <canvas id="card-picture" width="240" height="160" aria-hidden="true"></canvas>
@@ -428,13 +360,13 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel, Growth,
-      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords,
-      deviceStore, readKept, keepOnDevice, restSounds,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, landingOn, levelLabel,
+      Growth, prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, deviceStore, readKept, keepOnDevice,
+      restSounds, measureFoot, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
     import { isTap, isThePages } from './assets/quar-sdk.js?v=a87f08df81';
-    import { WayArrow, fontsReady } from './assets/quar-places.js?v=5ec2a76bca';
-    import { SolarLine, SolarSounds, sunMark, drawBody, drawStamp, POST } from './assets/quar-solar.js?v=a0546f1315';
+    import { WayArrow, fontsReady } from './assets/quar-places.js?v=fe26b7dfe9';
+    import { SolarLine, SolarSounds, sunMark, drawBody, drawStamp, POST } from './assets/quar-solar.js?v=0d1b3a171c';
     import {
       BODIES, BODY_BY_ID, WALK_BY_ID, Walk, Passport, factsOf, lengthWords, timeWords,
     } from './assets/quar-solar-walk.js?v=deecd66c01';
@@ -717,10 +649,6 @@
     function tell(words) {
       news = { words, until: performance.now() + NEWS_MS };
       say(words);
-    }
-
-    function say(words) {
-      setText('said', words);
     }
 
     function placingHint() {
@@ -1058,9 +986,7 @@
     });
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
   </script>
 </body>
 </html>

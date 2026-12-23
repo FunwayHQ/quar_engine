@@ -22,27 +22,9 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
-
-    /* The page's buttons in rows, the fight's controls above them. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
 
     .depth-choice .btn[aria-pressed='true'] {
       background: var(--violet);
@@ -312,46 +294,6 @@
 
     .log-list li.not-yet h3 { color: var(--muted); }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
@@ -391,10 +333,6 @@
     }
 
     @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
-      }
-
       .fight {
         padding: 8px 12px;
       }
@@ -477,7 +415,7 @@
       <ol class="log-list" id="log-list" tabindex="0" aria-labelledby="log-title"></ol>
     </section>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="catch-card" id="catch-card" hidden>
         <canvas id="catch-picture" width="480" height="200" aria-hidden="true"></canvas>
         <h2 id="catch-name">A fish</h2>
@@ -529,19 +467,17 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds,
-      deviceStore, keepOnDevice, chosenDetail,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, aimedByLooking, waitsFor, restSounds, deviceStore, keepOnDevice, chosenDetail, measureFoot, say, SlowFrames,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=bb3bd41dc4';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import {
       Icewell, IcewellSounds, iceOutline, drawFish, Fishing, CatchLog, SPECIES, SPECIES_BY_ID, DEPTHS,
       REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK, weightWords, lengthWords, VIEW_DISTANCE,
-    } from './assets/quar-icewell.js?v=c1cbb0b21d';
+    } from './assets/quar-icewell.js?v=105e286fe8';
 
-    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
     /** The demo's own words for what coaching asks. */
@@ -550,7 +486,6 @@
       lookBack: 'Point the camera back at the hole.',
     };
     const DETAIL_KEY = 'quar-icewell-detail';
-    const SLOW_FRAME = 0.045;
     /** How long a piece of news stays over the hint. */
     const NEWS_MS = 2600;
     /** A swipe down drops the line: at least this share of the view's height, more down than aside. */
@@ -577,18 +512,16 @@
 
     const storage = deviceStore();
 
-    let THREE, session, camera, renderer, scene, icewell, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, icewell, reticle, aimer, solid, dashed, coaching;
     let guesses, growth, light;
     let hit = null;
     let assumed = false;
     let placed = false;
     let fromGuess = false;
     let sizedBy = null;
-    let placedAt = 0;
     let detail = chooseDetail();
     let lighter = detail === 'lite' ? (askedDetail === 'lite' ? 'address' : 'slow') : null;
-    let watchingFrames = false;
-    let frameTimes = [];
+    let judging = null; // whether this device draws the ice quickly enough, by the frames after it is placed
     let drawn = 0;
     let since = performance.now();
     let depth = 'middle';
@@ -617,58 +550,11 @@
     }
 
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
     }
 
     // The ice where the outline is, its hole at the outline's middle, held there.
@@ -676,7 +562,7 @@
       if (placed || !canPlace()) return;
       const root = icewell.root;
       root.position.copy(hit.position);
-      root.quaternion.copy(facing(hit.position));
+      root.quaternion.copy(aimer.facing(hit.position));
       root.scale.setScalar(sizeFor(hit.distance));
       light();
       game = newGame();
@@ -685,14 +571,12 @@
       caughtNow = 0;
       root.visible = true;
       sizedBy = session.scaleFrom;
-      placedAt = performance.now();
       session.hold(root);
       placed = true;
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      frameTimes = [];
-      watchingFrames = detail === 'full' && !askedDetail;
+      judging = detail === 'full' && !askedDetail ? new SlowFrames({ fewest: 8 }) : null;
       sounds.wake();
       sounds.play('plop', 0.4);
       showPlaced();
@@ -776,10 +660,6 @@
 
     function tell(words) {
       news = { words, until: performance.now() + NEWS_MS };
-    }
-
-    function say(words) {
-      setText('said', words);
     }
 
     function hear(events) {
@@ -1060,18 +940,8 @@
       setText('found', `${log.found} of ${SPECIES.length}`);
     }
 
-    function watchDrawing(delta) {
-      if (!watchingFrames || !placed) return;
-      const age = (performance.now() - placedAt) / 1000;
-      if (age < 0.6) return;
-      if (age < 3.6) {
-        frameTimes.push(delta);
-        return;
-      }
-      watchingFrames = false;
-      if (frameTimes.length < 8) return;
-      const sorted = [...frameTimes].sort((a, b) => a - b);
-      if (sorted[Math.floor(sorted.length / 2)] <= SLOW_FRAME) return;
+    /** This device draws slowly: the lighter drawing from now on, and on later visits. */
+    function drawLighter() {
       detail = 'lite';
       lighter = 'slow';
       icewell.setDetail('lite');
@@ -1150,7 +1020,7 @@
         // The reel's handle, as wound.
         $('reel-arm').style.setProperty('--turn', `${wind.arm.toFixed(3)}rad`);
         showGame();
-        watchDrawing(delta);
+        if (judging?.slow(performance.now())) drawLighter();
       }
 
       if (tracked) {
@@ -1180,9 +1050,6 @@
       // Soft shadows, a soft room for the ice to reflect, and planes that
       // cut the lake off at the hole's mouth.
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       icewell = new Icewell(THREE, { detail });
       icewell.root.visible = false;
@@ -1198,6 +1065,7 @@
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -1450,9 +1318,7 @@
     });
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
     showLog();
   </script>
 </body>

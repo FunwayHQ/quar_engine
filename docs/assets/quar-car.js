@@ -13,7 +13,7 @@
  * your right).
  */
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
 /** Its size, in metres. */
 export const CAR = {

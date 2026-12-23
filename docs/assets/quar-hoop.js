@@ -25,6 +25,8 @@
  *   registerHoop(AFRAME);
  *   <a-entity hoop-game="balls: .ball"> ... </a-entity>
  */
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The hoop's measures, in metres, in its own axes: its origin on the wall, +Z out of it, +Y up. */
 export const HOOP = Object.freeze({
@@ -93,18 +95,6 @@ const SWIPE_MOST_TURN = (25 * Math.PI) / 180;
 export const ASSUMED_PHONE_HEIGHT = 1.4;
 /** The hoop's wall, as far as balls bounce off it either side and below its middle (metres). */
 const WALL_REACH = 2;
-
-/** A small seeded generator (mulberry32). */
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // ------------------------------------------------------------------ pictures
 
@@ -351,52 +341,15 @@ export function cheerFor(streak) {
  * (`wake`); `new HoopSounds(context)` plays into another, such as an
  * `OfflineAudioContext` to record them. `play(kind, strength, when)`.
  */
-export class HoopSounds {
+export class HoopSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     if (context) this.attach(context);
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(5);
-    // Pinkish: white noise through a gentle one-pole low-pass, mixed with itself.
-    let low = 0;
-    for (let i = 0; i < length; i += 1) {
-      const white = random() * 2 - 1;
-      low = 0.97 * low + 0.03 * white;
-      data[i] = 0.55 * white + 2.2 * low;
-    }
-    // Everything goes through one gentle compressor, so that a cheer over a
-    // bounce over a chime never clips.
-    this.out = context.createGain();
-    this.out.gain.value = 0.8;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -14;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.004;
-    squeeze.release.value = 0.2;
-    this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(5), soft: [0.97, 0.55, 2.2], volume: 0.8, threshold: -14 });
     this.random = seeded(11);
-  }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  /** Whether a sound played now would be heard. */
-  get ready() {
-    return Boolean(this.on && this.context && (!this.live || this.context.state === 'running'));
   }
 
   /**
@@ -417,45 +370,9 @@ export class HoopSounds {
   }
 }
 
-/** A tone from `frequency` gliding to `to` over `length` seconds, starting at `level` and dying away. */
-function tone({ ctx, now, out }, frequency, to, length, level, type = 'sine', at = 0) {
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, start);
-  if (to !== frequency) osc.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.004);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-/** Noise through a band from `low` to `high` Hz, rising in `rise` seconds and dying by `length`. */
-function hiss({ ctx, now, out, noise, random }, low, high, length, level, { rise = 0.005, q = 0.8, at = 0, peak = null } = {}) {
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  const band = ctx.createBiquadFilter();
-  band.type = 'bandpass';
-  band.frequency.setValueAtTime(low, start);
-  if (peak) {
-    band.frequency.exponentialRampToValueAtTime(peak, start + length * 0.45);
-    band.frequency.exponentialRampToValueAtTime(high, start + length);
-  } else {
-    band.frequency.exponentialRampToValueAtTime(high, start + length);
-  }
-  band.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.2);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.004);
+const hiss = hissWith({ rise: 0.005 });
 
 /** A run of square-wave notes, as an arcade machine plays them. */
 function arcade(sound, notes, step, level) {

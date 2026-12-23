@@ -1,0 +1,155 @@
+/* The two races (site/demos/kart-demo.html, gyrolane.html): rows of controls,
+   the transmitter, the banner and the card at the end. */
+.actions {
+  flex-direction: column;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.race-row,
+.transmitter,
+.race-card {
+  pointer-events: auto;
+}
+
+.race-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The transmitter: a stick for each thumb, as on a remote control. The
+   left one goes up and down (go, and brake then back), the right one
+   side to side (steer); each springs back to the middle when let go.
+   Between them, the drift and the pick-up. */
+.transmitter {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The slot the knob runs in. */
+.stick::before {
+  content: '';
+  position: absolute;
+  inset: 28px 28px;
+  border-radius: 3px;
+  background: rgba(238, 240, 255, 0.22);
+}
+
+.middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.middle button {
+  appearance: none;
+  min-width: 92px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border: 1.5px solid rgba(238, 240, 255, 0.32);
+  border-radius: 23px;
+  background: rgba(19, 12, 34, 0.78);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--frame);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.middle button.held,
+.middle button:active {
+  background: rgba(154, 79, 216, 0.55);
+  border-color: var(--lilac);
+}
+
+.middle button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.middle button:focus-visible {
+  outline: 3px solid var(--lilac);
+  outline-offset: 2px;
+}
+
+/* The lights and the laps, large over the view. */
+.banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 34%;
+  margin: 0;
+  text-align: center;
+  color: var(--frame);
+  font-size: clamp(2.4rem, 12vw, 4.5rem);
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 3px 18px rgba(10, 6, 20, 0.75);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.banner[data-tone='go'] { color: #5dffa0; }
+
+.banner[data-tone='light'] { color: var(--amber); }
+
+.banner small {
+  display: block;
+  margin-top: 8px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--frame);
+}
+
+.race-card {
+  align-self: center;
+  width: min(100%, 360px);
+  padding: 12px 16px 14px;
+  border-radius: 14px;
+  background: rgba(19, 12, 34, 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--frame);
+  text-align: center;
+}
+
+.race-card h2 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.race-card p {
+  margin: 0 0 10px;
+  color: var(--text);
+}
+
+.race-card .card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (orientation: portrait) {
+  .dock {
+    bottom: calc(var(--safe-bottom) + 236px);
+  }
+}
+
+@media (orientation: portrait) and (max-height: 620px) {
+  .dock > .capture-rail {
+    flex-direction: row;
+  }
+}

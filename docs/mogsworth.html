@@ -22,61 +22,16 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
-    /* While he is made and the hand model comes: his paw prints, one after
-       another, beside how far it has got. */
-    .start-loading {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      width: min(100%, 24rem);
-    }
-
     .loading-paws {
       flex: none;
       width: 92px;
       height: 104px;
     }
 
-    .loading-words {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .loading-words p {
-      margin: 0 0 10px;
-      font-size: 1rem;
-      line-height: 1.35;
-    }
-
-    .loading-bar {
-      position: relative;
-      height: 4px;
-      overflow: hidden;
-      border-radius: 2px;
-      background: var(--ink-line);
-    }
-
     .loading-bar > i {
-      position: absolute;
-      inset: 0;
-      border-radius: 2px;
       background: var(--amber);
-      transform: scaleX(var(--progress, 0));
-      transform-origin: left;
-      transition: transform 0.2s linear;
-    }
-
-    .loading-bar[data-known="no"] > i {
-      right: auto;
-      width: 30%;
-      transform: none;
-      animation: loading-runs 1.4s ease-in-out infinite;
-    }
-
-    @keyframes loading-runs {
-      from { left: -30%; }
-      to { left: 100%; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -84,34 +39,7 @@
     }
 
     .hint[data-loading] {
-      padding-bottom: 11px;
       background-image: linear-gradient(var(--amber), var(--amber));
-      background-repeat: no-repeat;
-      background-position: 14px calc(100% - 5px);
-      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
-    }
-
-    /* The page's buttons in rows, wrapping. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
     }
 
     .actions .row .btn {
@@ -119,55 +47,9 @@
       touch-action: manipulation;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
-      }
-    }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
       }
     }
 
@@ -297,7 +179,7 @@
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="row" id="coat-row">
         <fieldset class="coats" id="coats" aria-label="His coat"></fieldset>
       </div>
@@ -337,10 +219,10 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth, handsOptions, DemoError, waitsFor, restSounds,
-      readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, Growth,
+      handsOptions, DemoError, waitsFor, restSounds, readKept, keepOnDevice, measureFoot, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { GroundAim } from './assets/quar-place.js?v=bb3bd41dc4';
     import { isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import { maker } from './assets/quar-mogsworth-coats.js?v=deb4793477';
@@ -375,7 +257,7 @@
     let life = null;
     let moves = null;
 
-    let THREE, light, session, camera, renderer, scene, set, reticle, coaching, up, hands, handsModule, growth;
+    let THREE, light, session, camera, renderer, scene, set, reticle, aimer, coaching, hands, handsModule, growth;
     const occluders = [];
     let hit = null;
     let placed = false;
@@ -457,40 +339,15 @@
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      hit = null;
-      const above = landing ? session.aboveFloor?.(landing.position) ?? null : null;
-      if (landing && !landing.upright && !(above > 0.12)) {
-        hit = { position: new THREE.Vector3().fromArray(landing.position), distance: landing.distance };
-        setText('aim', landingOn(session, landing).words);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
-        reticle.quaternion.copy(facing(hit.position));
-      } else setText('aim', landing ? landingOn(session, landing).words : 'Nothing level yet');
-      reticle.visible = Boolean(hit);
+      ({ hit } = aimer.look());
       $('place-btn').disabled = !canPlace();
-    }
-
-    /** Its +z towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const from = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = from.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * from.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
     }
 
     function letIn() {
       if (placed || !canPlace()) return false;
       const { root } = set;
       root.position.copy(hit.position);
-      root.quaternion.copy(facing(hit.position));
+      root.quaternion.copy(aimer.facing(hit.position));
       root.scale.setScalar(1);
       root.updateMatrixWorld(true);
       root.visible = true;
@@ -787,7 +644,6 @@
 
     // ---------------------------------------------------------------- what is said
 
-    function say(words) { setText('said', words); }
     function tell(words) { news = { words, until: performance.now() + NEWS_MS }; say(words); }
 
     function hear(events) {
@@ -970,7 +826,6 @@
       hands.onLoading((loading) => { model = loading; showLoading(); });
       hands.onError((err) => console.error(err));
       wireCapture(session, { dock: $('dock') });
-      up = new THREE.Vector3(0, 1, 0);
       sounds.give(made.sounds);
       light = prepareRenderer(THREE, renderer, scene);
       life = new Life({ seed });
@@ -989,6 +844,7 @@
       reticle = catMark(THREE);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, below: null, accepts: (landing) => !(session.aboveFloor?.(landing.position) > 0.12) });
       if (lite) setLite(true);
 
       coaching = new Coaching(session);
@@ -1084,9 +940,7 @@
       setText('sound-btn', sounds.on ? 'On' : 'Off');
     });
     // The photo buttons stand above the page's own.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
     window.addEventListener('pagehide', () => { if (placed) keepHim(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && placed) keepHim(); });
   </script>

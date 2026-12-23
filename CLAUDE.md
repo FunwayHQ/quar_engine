@@ -177,6 +177,10 @@ its failures can be read as annotations without signing in
   page, in the README's table and `site/llms.md`, gets an entry in `DEMOS.md`
   and a check in `PHONE-CHECKS.md`; and one line in the headset's words if it
   places things.
+- **What demos have in common is written once** (`SITE.md`, "What the demos
+  share"): `docs/assets/quar-{shared,place,size,sound,stick,race,loading,organ,
+  city}.js`, `quar-controls.css`, and `site/parts/` by `{{part: name}}`. Look
+  there before writing a helper in a page.
 - **Everything is made ready on the start screen**: models loaded, textures
   painted, the soft room made, every shader compiled (`warmUp`), again after
   `webglcontextrestored`. A tap that places something compiles nothing.

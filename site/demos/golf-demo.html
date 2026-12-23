@@ -7,25 +7,6 @@ three: yes
 <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
-    /* The page's buttons in rows, the aim's above them. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
     /* The aim: turn it, make it softer or harder, and putt. */
     .aim-pad {
       align-self: center;
@@ -206,46 +187,6 @@ three: yes
     .scorecard .under { color: #8fe08b; }
     .scorecard .over { color: var(--coral); }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
@@ -268,12 +209,6 @@ three: yes
       .putt-side { grid-area: putt; }
     }
 
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
-      }
-    }
-
     @media (orientation: landscape) and (max-height: 500px) {
       .hole-card {
         width: min(100%, 470px);
@@ -292,13 +227,7 @@ three: yes
 </style>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Hole</dt><dd id="hole">1 of 9</dd></div>
         <div><dt>Strokes</dt><dd id="strokes">0, par 2</dd></div>
         <div><dt>Round</dt><dd id="round">Even</dd></div>
@@ -315,15 +244,7 @@ three: yes
         <div><dt>Real walls and furniture</dt><dd id="surroundings">None found yet</dd></div>
         <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
         <div><dt>Scorecard</dt><dd><button class="btn" type="button" id="forget-btn">Forget it</button></dd></div>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>Feltway is a mini golf course of this demo's own, nine holes of green felt on painted boards with wooden rails, drawn on this phone from simple shapes: nothing is downloaded for it. One hole is put down at a time; once it is played, the next rises where it stood, or press Move to put it somewhere else.</p>
       <p>To putt, press anywhere on the view and pull back, away from where the ball should go, then let go: the further you pull, the harder the putt. Or turn the aim and set its strength with the buttons, and press Putt. A ball that leaves the felt rolls on your real floor, and bounces off the walls and furniture the tracking has found; once it stops, or rolls into the stream, it is played again from where it was putted, with a stroke added. After six strokes the ball is picked up.</p>
@@ -356,7 +277,7 @@ three: yes
       </div>
     </section>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="hole-card" id="hole-card" hidden>
         <h2 id="card-title">Par.</h2>
         <p id="card-words"></p>
@@ -389,10 +310,10 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, waitsFor, restSounds,
-      deviceStore,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, waitsFor, restSounds, deviceStore, measureFoot, say,
     } from './assets/quar-demo.js?v=0';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
     import {
@@ -400,8 +321,6 @@ three: yes
       VIEW_DISTANCE,
     } from './assets/quar-golf.js?v=0';
 
-    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high above the floor the phone is taken to be held, in metres, once the floor is found. */
     const PHONE_HEIGHT = 1.4;
     /** The demo's own words for what coaching asks. */
@@ -433,7 +352,7 @@ three: yes
 
     const storage = deviceStore();
 
-    let THREE, session, camera, renderer, scene, course, reticle, outlines, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, course, reticle, aimer, outlines, coaching;
     let guesses, growth, light, shadows;
     let hit = null;
     let assumed = false;
@@ -468,23 +387,7 @@ three: yes
     }
 
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function showOutline() {
@@ -495,44 +398,15 @@ three: yes
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
+      ({ hit, assumed } = aimer.look());
       showOutline();
-      reticle.visible = Boolean(hit);
     }
 
     /** The course with the hole's footprint where the outline is, its front towards the phone, held there. */
     function place() {
       if (placed || !canPlace()) return;
       const root = course.root;
-      const turn = facing(hit.position);
+      const turn = aimer.facing(hit.position);
       const size = sizeFor(hit.distance);
       const [mx, mz] = course.middleOf(holeIndex);
       root.position.copy(hit.position).sub(new THREE.Vector3(mx, 0, mz).multiplyScalar(size).applyQuaternion(turn));
@@ -814,10 +688,6 @@ three: yes
       news = { words, until: performance.now() + NEWS_MS };
     }
 
-    function say(words) {
-      setText('said', words);
-    }
-
     function hear(events) {
       sounds.hear(events);
       for (const event of events) {
@@ -1069,9 +939,6 @@ three: yes
       ({ THREE, session, camera, renderer, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       course = new Course(THREE);
       course.root.visible = false;
@@ -1090,6 +957,7 @@ three: yes
       showOutline();
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -1327,8 +1195,6 @@ three: yes
     }, true);
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
     showScorecard();
 </script>

@@ -7,46 +7,13 @@
  * waltz of the city's own.
  */
 import { seeded } from './quar-quaylight-plan.js?v=72950b3129';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
-/** A note: from one pitch to another over `length` seconds, dying away. */
-function tone(s, from, to, length, level, type = 'sine', at = 0, rise = 0.004) {
-  const { ctx, out, now } = s;
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, start);
-  if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), start + length);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-/** Noise through a band that moves from one pitch to another. */
-function hiss(s, from, to, length, level, { at = 0, rise = 0.004, q = 1, type = 'bandpass' } = {}) {
-  const { ctx, out, now, noise, random } = s;
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  source.loop = true;
-  const band = ctx.createBiquadFilter();
-  band.type = type;
-  band.Q.value = q;
-  band.frequency.setValueAtTime(from, start);
-  band.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.5);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.004);
+const hiss = hissWith({ q: 1, loop: true });
 
 /** A bell's partials against its strike note, how loud and how long each rings. */
 const BELL = [[0.5, 0.5, 1.6], [1, 1, 1.1], [1.19, 0.62, 0.9], [1.5, 0.42, 0.7], [2, 0.6, 0.6], [2.52, 0.26, 0.4], [3.01, 0.18, 0.28], [4.1, 0.1, 0.18]];
@@ -107,11 +74,9 @@ const BEAT = 60 / 138;
 const STEPS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const pitch = (name) => 440 * 2 ** ((STEPS[name[0]] + (name[1] === '#' ? 1 : 0) + (Number(name.at(-1)) - 4) * 12 - 9) / 12);
 
-export class CitySounds {
+export class CitySounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.loops = {};
     this.random = seeded(29);
     this.nextGull = 5;
@@ -121,20 +86,7 @@ export class CitySounds {
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(5);
-    for (let i = 0; i < length; i += 1) data[i] = random() * 2 - 1;
-    this.out = context.createGain();
-    this.out.gain.value = 0.85;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -16;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.004;
-    squeeze.release.value = 0.2;
-    this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(5), volume: 0.85 });
     // The accordion's reeds: strong odd partials, softened by the streets between.
     const partials = [0, 1, 0.62, 0.74, 0.34, 0.42, 0.18, 0.22, 0.1, 0.1, 0.05];
     this.reed = context.createPeriodicWave(new Float32Array(partials.length), Float32Array.from(partials));
@@ -145,17 +97,6 @@ export class CitySounds {
     this.band.gain.value = 0.0001;
     this.far.connect(this.band).connect(this.out);
   }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get ready() { return Boolean(this.on && this.context && (!this.live || this.context.state === 'running')); }
 
   setOn(on) { this.on = Boolean(on); if (!this.on) this.quiet(); }
 

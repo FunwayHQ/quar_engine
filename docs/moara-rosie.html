@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -145,21 +146,8 @@
 
     .cross[hidden] { display: none; }
 
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * { pointer-events: auto; }
-
     .actions .row {
-      display: flex;
       align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
     }
 
     .actions .row[hidden],
@@ -167,7 +155,6 @@
 
     .actions .btn { min-height: 44px; touch-action: manipulation; }
     #mill-row .btn { padding-inline: 15px; }
-    .actions .size { width: 44px; padding: 0; font-size: 1.35rem; line-height: 1; }
 
     #look-btn[aria-pressed="true"] { background: var(--violet); color: #fff; }
 
@@ -230,49 +217,14 @@
     .lay-card .what { margin: 0; color: var(--frame); font-weight: 700; }
     .lay-card .fingers { margin: 6px 0 0; font-size: 0.92rem; }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
     .details .developers { margin-top: 1rem; }
     .details .developers h2 { margin: 0 0 6px; font-size: 1rem; }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge. */
-    .dock { display: contents; }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * { pointer-events: auto; }
-      .dock > .capture-rail { position: static; transform: none; margin-right: 2px; }
-    }
 
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail { flex-direction: row; }
       .card { max-height: 44vh; padding: 10px 14px; }
       .lay-card svg { width: 84px; }
       .lay-card .fingers { display: none; }
-    }
-
-    @media (orientation: landscape) {
-      .actions { margin-right: 70px; }
     }
 
     @media (orientation: landscape) and (max-height: 500px) {
@@ -360,7 +312,7 @@
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="row" id="place-row">
         <button class="btn size" type="button" id="smaller-btn" data-t-label="smaller" aria-label="Smaller">−</button>
         <button class="btn btn-primary" type="button" id="place-btn" data-t="place" disabled>Put the mill here</button>
@@ -451,18 +403,17 @@
 
   <script type="module">
     import {
-      $, setText, setState, prepareSession, wireSessionStart, wireCapture, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, prepareGeo, startWithGeo, showGeoDetails, restSounds, mayJudge, drawPixels,
-      readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=932b90d81a';
-    import { Gestures, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
+      $, setText, setState, prepareSession, wireSessionStart, wireCapture, levelLabel, showHint, Coaching, landingOn,
+      GuessedFloor, Growth, aimedByLooking, waitsFor, prepareGeo, startWithGeo, showGeoDetails, restSounds, mayJudge,
+      drawPixels, readKept, keepOnDevice, SlowFrames, measureFoot, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { GroundAim, sizeByEye, towardsThePhone, turnedTo, wireTaps } from './assets/quar-place.js?v=bb3bd41dc4';
+    import { Gestures, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { MillShow, millMark, MILL } from './assets/quar-mill.js?v=c7e61821a0';
     import { MILL_AT, NEAR_M, MARKS, sideSeen, placeFrom, nudged, between, placeByMap, inWorld, dayOf, clockAt } from './assets/quar-mill-place.js?v=18b23cf100';
     import { WORDS, CARDS, OUTSIDE, WITHIN, sharedWords, firstLanguage } from './assets/quar-mill-words.js?v=b21b2f9156';
-    import { MillSounds } from './assets/quar-mill-sounds.js?v=cbe30b9d0b';
+    import { MillSounds } from './assets/quar-mill-sounds.js?v=f0964224c3';
 
-    /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
-    const ASSUMED_FLOOR = 1.2;
     /** How high above the floor the phone is taken to be held, in metres, until distances are measured. */
     const PHONE_HEIGHT = 1.4;
     /** On a table: one to forty, so that the mill is 54 cm long. */
@@ -481,9 +432,6 @@
     const TOLD_MS = 11000;
     const INTRO_S = 3.2;
     const OPENS_S = 1.7;
-    const JUDGE_FROM_S = 0.8;
-    const JUDGE_TO_S = 3.8;
-    const SLOW_FRAME_MS = 45;
     const KEYS = { language: 'quar-mill-language', detail: 'quar-mill-detail' };
 
     const params = new URLSearchParams(location.search);
@@ -493,7 +441,7 @@
     let language = firstLanguage(params.get('lang'), readKept(KEYS.language), navigator.languages ?? [navigator.language]);
     let w = WORDS[language];
 
-    let THREE, session, camera, renderer, scene, geo, places, show, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, geo, places, show, reticle, aimer, solid, dashed, coaching;
     let guesses, growth, gestures;
     const sounds = new MillSounds();
     let where = params.get('where') === 'site' ? 'site' : 'table';
@@ -520,7 +468,7 @@
     let toldAt = -1e9;          // since when it has stood (or been open): what to do with it is said for a while
     let news = null;
     let paused = false;
-    let judging = null;
+    let judging = null;         // whether this phone draws it quickly enough, by the frames after it is placed
     let drawn = 0;
     let since = performance.now();
 
@@ -595,66 +543,20 @@
 
     /** One to forty where sizes are known, else by how far off the ground looks. */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return real();
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE)) * real();
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      // A little from its right, as it is seen best.
-      towards.applyAxisAngle(up, -0.42);
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE) * real();
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        const position = new THREE.Vector3().fromArray(ground.position);
-        hit = { position, distance: ground.distance };
-        setText('aim', landingOn(session, ground).what === 'floor' ? w.onFloor : w.onTable);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        const distance = at ? at.distanceTo(raycaster.ray.origin) : Infinity;
-        if (distance < 8) {
-          hit = { position: at, distance };
-          assumed = true;
-          setText('aim', w.guessedFloor);
-        } else {
-          setText('aim', w.nothing);
-        }
-      } else {
-        setText('aim', landing ? w.wall : w.nothing);
-      }
-      if (hit) {
-        hit.turn = facing(hit.position);
-        hit.size = sizeFor(hit.distance);
+      const { hit: at } = aimer.find();
+      if (at) {
+        // Its front towards the phone, a little from its right, as it is seen best.
+        at.turn = turnedTo(THREE, aimer.up, towardsThePhone(THREE, camera, at.position, aimer.up).applyAxisAngle(aimer.up, -0.42));
+        at.size = sizeFor(at.distance);
         // The middle of the whole length where the view lands, the wing counted in.
-        const middle = new THREE.Vector3(MILL.wing / 2, 0, 0).multiplyScalar(hit.size).applyQuaternion(hit.turn);
-        hit.position.add(middle);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
-        reticle.quaternion.copy(hit.turn);
-        reticle.scale.setScalar(hit.size);
+        at.position.add(new THREE.Vector3(MILL.wing / 2, 0, 0).multiplyScalar(at.size).applyQuaternion(at.turn));
       }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      aimer.lay();
+      ({ hit, assumed } = aimer);
       $('place-btn').disabled = !canPlace();
     }
 
@@ -679,7 +581,7 @@
     /** It stands, on a table or at the mill: the years slide back to 1902 by themselves the first time. */
     function stands() {
       toldAt = performance.now();
-      judging = !mayJudge(KEYS.detail) ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = mayJudge(KEYS.detail) ? new SlowFrames({ from: 0.8, to: 3.8 }) : null;
       share = calm.matches ? 1 : 0;
       intro = calm.matches ? null : 0;
       opening = 0;
@@ -1009,31 +911,7 @@
       return spot ? spot.id : null;
     }
 
-    function wireTaps() {
-      const { stage } = session;
-      let press = null;
-      stage.addEventListener('pointerdown', (event) => {
-        if (isThePages(event.target) || $('actions').contains(event.target) || !event.isPrimary || mode === 'lining') return;
-        press = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY };
-      }, true);
-      stage.addEventListener('pointerup', (event) => {
-        if (!press || event.pointerId !== press.id) return;
-        const done = press;
-        press = null;
-        if (!session.running || !isTap(Math.hypot(event.clientX - done.x, event.clientY - done.y), performance.now() - done.at)) return;
-        if (!placed) {
-          if (session.backend === 'engine' || session.backend === 'preview') putDown();
-          return;
-        }
-        const rect = stage.getBoundingClientRect();
-        tapAlong(session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height));
-      }, true);
-      stage.addEventListener('pointercancel', () => { press = null; }, true);
-    }
-
     // ------------------------------------------------------- what the page says
-
-    function say(words) { setText('said', words); }
 
     function tell(words, long = NEWS_MS) {
       news = { words, until: performance.now() + long };
@@ -1142,18 +1020,6 @@
 
     const fitPixels = () => drawPixels(renderer, detail === 'lite', Math.min(window.devicePixelRatio || 1, 2));
 
-    /** Between 0.8 and 3.8 s after it stands: a typical frame over 45 ms draws it lighter from then on. */
-    function judge(now) {
-      if (!judging) return;
-      const age = (now - judging.from) / 1000;
-      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
-      judging.last = now;
-      if (age < JUDGE_TO_S) return;
-      const gaps = judging.gaps.sort((a, b) => a - b);
-      judging = null;
-      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
-    }
-
     // ------------------------------------------------------------- each frame
 
     const STATES = { tracking: 'tracking', lost: 'lost' };
@@ -1170,7 +1036,7 @@
       }
       if (mode === 'lining') layTheLines(delta);
       if (placed) {
-        judge(now);
+        if (judging?.slow(now)) setDetail('lite', true);
         paused = waitsFor(session, show.root, [0, 8, 0]);
         if (intro !== null) {
           intro += Math.min(delta, 0.1);
@@ -1233,9 +1099,6 @@
         lost = false;
         return true;
       };
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
       fitPixels();
 
       const made = await MillShow.make(THREE, renderer, { detail, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()), scale: detail === 'lite' ? 0.5 : 1 }, step);
@@ -1259,6 +1122,10 @@
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { 
+        session, camera, ring: reticle, solid, dashed,
+        tell: (_, landing, guessed) => setText('aim', guessed ? w.guessedFloor : !landing ? w.nothing : landing.upright ? w.wall : landingOn(session, landing).what === 'floor' ? w.onFloor : w.onTable),
+      });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -1279,7 +1146,12 @@
         else if (!placed) putDown();
         else tapAlong(sight);
       });
-      wireTaps();
+      wireTaps(session, {
+        placed: () => placed,
+        place: putDown,
+        tap: tapAlong,
+        leave: (event) => $('actions').contains(event.target) || mode === 'lining',
+      });
       wireFingers();
 
       Object.defineProperties(window.quarDemo, Object.getOwnPropertyDescriptors({
@@ -1419,9 +1291,7 @@
     $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
     showWhere();
     speak();
   </script>

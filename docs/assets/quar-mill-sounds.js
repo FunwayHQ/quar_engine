@@ -4,21 +4,14 @@
  * the belts' slap and the reels' rustle while the front is open, crickets and
  * a dog far off of an evening, and what the page's own doings sound like.
  */
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
+
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
-function seeded(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-
-/** A note: from one pitch to another over `length` seconds, dying away. */
-function tone(s, from, to, length, level, type = 'sine', at = 0, rise = 0.004) {
-  const start = s.now + at; const osc = s.ctx.createOscillator(); const gain = s.ctx.createGain(); osc.type = type; osc.frequency.setValueAtTime(from, start); if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), start + length);
-  gain.gain.setValueAtTime(0.0001, start); gain.gain.exponentialRampToValueAtTime(level, start + rise); gain.gain.exponentialRampToValueAtTime(0.0001, start + length); osc.connect(gain).connect(s.out); osc.start(start); osc.stop(start + length + 0.02);
-}
-
-/** Noise through a band that moves from one pitch to another. */
-function hiss(s, from, to, length, level, { at = 0, rise = 0.004, q = 1, type = 'bandpass' } = {}) {
-  const start = s.now + at; const source = s.ctx.createBufferSource(); source.buffer = s.noise; source.loop = true; const band = s.ctx.createBiquadFilter(); band.type = type; band.Q.value = q; band.frequency.setValueAtTime(from, start); band.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = s.ctx.createGain(); gain.gain.setValueAtTime(0.0001, start); gain.gain.exponentialRampToValueAtTime(level, start + rise); gain.gain.exponentialRampToValueAtTime(0.0001, start + length); source.connect(band).connect(gain).connect(s.out); source.start(start, s.random() * 1.5); source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another, dying away; and noise through a band that moves. */
+const tone = toneWith(0.004);
+const hiss = hissWith({ q: 1, loop: true });
 
 const SOUNDS = {
   // Set down: stone on stone, dust running after.
@@ -38,12 +31,11 @@ const SOUNDS = {
   dog: (s) => { for (const at of s.random() > 0.5 ? [0, 0.36] : [0]) { tone(s, 420, 250, 0.14, 0.016, 'sawtooth', at, 0.012); hiss(s, 900, 500, 0.12, 0.012, { at }); } },
 };
 
-export class MillSounds {
-  constructor(context = null) { this.on = true; this.context = null; this.live = !context; this.random = seeded(31); this.beat = 0; this.next = { slap: 0, cricket: 0.6, dog: 6 }; if (context) this.attach(context); }
+export class MillSounds extends MadeSounds {
+  constructor(context = null) { super(context); this.random = seeded(31); this.beat = 0; this.next = { slap: 0, cricket: 0.6, dog: 6 }; if (context) this.attach(context); }
 
   attach(context) {
-    this.context = context; const length = context.sampleRate * 2; this.noise = context.createBuffer(1, length, context.sampleRate); const data = this.noise.getChannelData(0); const random = seeded(5); for (let i = 0; i < length; i += 1) data[i] = random() * 2 - 1;
-    this.out = context.createGain(); this.out.gain.value = 0.85; const squeeze = context.createDynamicsCompressor(); squeeze.threshold.value = -16; squeeze.ratio.value = 4; squeeze.attack.value = 0.004; squeeze.release.value = 0.2; this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(5), volume: 0.85 });
     // The stones: a low, uneven grinding that never stops while they turn; the sliding edge: a dry whisper.
     const loop = (type, frequency, q) => { const source = context.createBufferSource(); source.buffer = this.noise; source.loop = true; const band = context.createBiquadFilter(); band.type = type; band.frequency.value = frequency; band.Q.value = q; const gain = context.createGain(); gain.gain.value = 0; source.connect(band).connect(gain).connect(this.out); source.start(); return { band, gain }; };
     this.loops = { stones: loop('bandpass', 105, 1.1), silk: loop('bandpass', 2300, 0.5), slide: loop('bandpass', 900, 0.8) };

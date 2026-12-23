@@ -169,13 +169,7 @@ three: yes
 </style>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Notes</dt><dd id="count">None near</dd></div>
         <div id="way-reading" hidden><dt>To go</dt><dd id="to-go"></dd></div>
       </dl>
@@ -233,11 +227,10 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, levelLabel,
-      prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords,
-      readKept, keepOnDevice,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, GuessedFloor, Growth,
+      levelLabel, prepareGeo, startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords, readKept, keepOnDevice,
     } from './assets/quar-demo.js?v=0';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=0';
     import { NoteCard, NOTE_COLOURS, WayArrow, agoWords, fontsReady, PlacesSounds } from './assets/quar-places.js?v=0';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
 
@@ -252,10 +245,9 @@ three: yes
     const LEFT_SAID_MS = 5000;
     const PHONE_HEIGHT = 1.4;
     const VIEW_DISTANCE = 2;
-    const ASSUMED_FLOOR = 1.2;
 
     let THREE, session, camera, scene, renderer, geo, coaching, guesses, growth, light, sounds, arrow;
-    let reticle, solid, dashed, raycaster, up, floor;
+    let reticle, aimer, solid, dashed;
     let hit = null;
     let assumed = false;
     let kept = keptNotes();
@@ -282,52 +274,11 @@ three: yes
     }
 
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    function facing(at) {
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 6) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else setText('aim', 'Nothing level yet');
-      } else setText('aim', 'Nothing level yet');
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.003 * size);
-        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
     }
 
     const full = () => kept.length >= MOST_KEPT;
@@ -345,7 +296,7 @@ three: yes
       keep();
       const card = new NoteCard(THREE, note);
       card.object.position.copy(hit.position);
-      card.object.quaternion.copy(facing(hit.position));
+      card.object.quaternion.copy(aimer.facing(hit.position));
       card.object.scale.setScalar(sizeFor(hit.distance));
       scene.add(card.object);
       session.hold(card.object);
@@ -557,9 +508,6 @@ three: yes
       await fontsReady();
       wireCapture(session);
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
       sounds = new PlacesSounds();
       guesses = new GuessedFloor(THREE, session, camera);
       arrow = new WayArrow(THREE);
@@ -587,6 +535,7 @@ three: yes
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor, flat: true, reach: 6 });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);

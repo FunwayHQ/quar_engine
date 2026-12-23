@@ -1,0 +1,165 @@
+/* The two organs (site/demos/heart-demo.html, lungs-demo.html): the panel with
+   the story, its fold, and how it stands with the photo and record buttons. */
+/* The story: where it is, in words, and the years on a slider, above
+   the buttons once the heart is placed. It and the photo and record
+   buttons share the view without meeting. Held upright, they stand in
+   one column (the dock, below): the buttons on the story's top right
+   corner, rising and falling with it as it folds. On its side, the dock
+   is no box at all, the buttons keep to the right edge as on every
+   demo, and the story is kept narrow enough to stay off them. */
+.story {
+  position: absolute;
+  left: calc(var(--safe-left) + 10px);
+  right: calc(var(--safe-right) + 10px);
+  bottom: calc(var(--safe-bottom) + 74px);
+  max-width: min(34rem, calc(100% - 2 * (var(--safe-right) + 96px)));
+  margin: 0 auto;
+  padding: 10px 14px 8px;
+  border-radius: 14px;
+  background: rgba(19, 12, 34, 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  z-index: 20;
+}
+
+.story-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.story h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.25;
+}
+
+.story-play {
+  min-height: 40px;
+  min-width: 6.5rem;
+  padding: 0 1rem;
+}
+
+/* The fold: the panel down to its first line, the stage of the story
+   and Play, so that it leaves the heart in view; and open again. Open,
+   its chevron points down, the way the panel folds; folded, up. */
+.story-fold {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -2px -4px -2px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--frame);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.story-fold:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.story-fold svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+
+.story-fold[aria-expanded="false"] svg {
+  transform: rotate(180deg);
+}
+
+.story.folded {
+  padding-bottom: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-fold svg {
+    transition: none;
+  }
+}
+
+/* Three lines' room, so the panel does not jump as the words change. */
+.story p {
+  min-height: calc(3 * 1.4em);
+  margin: 6px 0 4px;
+  color: var(--frame);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.story input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 8px 0 2px;
+  accent-color: var(--violet);
+}
+
+.story-phases span {
+  padding-top: 5px;
+  border-top: 3px solid var(--amber);
+  text-align: center;
+}
+
+/* How the heart is shown: three choices in a row, one chosen. Each
+   is a radio button laid over its own words, so that it is pressed
+   wherever the words are. */
+.views {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  min-width: 0;
+  margin: 10px 0 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.views span {
+  min-height: 40px;
+}
+
+@media (orientation: portrait) {
+  .dock {
+    left: calc(var(--safe-left) + 10px);
+    bottom: calc(var(--safe-bottom) + 74px);
+  }
+
+  .dock > .story {
+    position: static;
+    align-self: center;
+    width: 100%;
+    max-width: 34rem;
+  }
+
+  .dock > .capture-rail {
+    margin-right: 12px;
+  }
+}
+
+/* Upright but short (a small phone, the browser's bars shown): the
+   buttons side by side, so that they and the story fit under the
+   readout. */
+@media (orientation: portrait) and (max-height: 620px) {
+  .dock > .capture-rail {
+    flex-direction: row;
+  }
+}
+
+/* A short screen (a phone on its side): the words give way to the heart. */
+@media (max-height: 520px) {
+  .story p {
+    display: none;
+  }
+}

@@ -6,29 +6,6 @@ button: Start
 three: yes
 
 <style>
-    /* The page's buttons in rows; the end of a flight above them. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
-    }
-
     .actions .row .btn {
       min-height: 44px;
       touch-action: manipulation;
@@ -302,68 +279,10 @@ three: yes
       font-size: 0.875rem;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* While the sky model loads: a kite that fills in as the files come. */
-    .start-loading {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      width: min(100%, 24rem);
-    }
-
     .loading-kite {
       flex: none;
       width: 80px;
       height: 96px;
-    }
-
-    .loading-words {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .loading-words p {
-      margin: 0 0 10px;
-      font-size: 1rem;
-      line-height: 1.35;
-    }
-
-    .loading-bar {
-      position: relative;
-      height: 4px;
-      overflow: hidden;
-      border-radius: 2px;
-      background: var(--ink-line);
-    }
-
-    .loading-bar > i {
-      position: absolute;
-      inset: 0;
-      border-radius: 2px;
-      background: var(--lilac);
-      transform: scaleX(var(--progress, 0));
-      transform-origin: left;
-      transition: transform 0.2s linear;
-    }
-
-    .loading-bar[data-known="no"] > i {
-      right: auto;
-      width: 30%;
-      transform: none;
-      animation: loading-runs 1.4s ease-in-out infinite;
-    }
-
-    @keyframes loading-runs {
-      from { left: -30%; }
-      to { left: 100%; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -374,54 +293,9 @@ three: yes
       }
     }
 
-    .hint[data-loading] {
-      padding-bottom: 11px;
-      background-image: linear-gradient(var(--lilac), var(--lilac));
-      background-repeat: no-repeat;
-      background-position: 14px calc(100% - 5px);
-      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
-      }
-    }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
       }
     }
 
@@ -511,7 +385,7 @@ three: yes
       </div>
     </section>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <section class="end-card" id="card" hidden aria-labelledby="card-title">
         <div class="end-head">
           <canvas id="card-picture" width="112" height="112" aria-hidden="true"></canvas>
@@ -551,9 +425,10 @@ three: yes
 
 <script>
     import {
-      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom, runsInVR, restSounds,
-      deviceStore,
+      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach, levelLabel, inTheMadeUpRoom,
+      runsInVR, restSounds, deviceStore, measureFoot,
     } from './assets/quar-demo.js?v=0';
+    import { modelHint, modelWords, showModel } from './assets/quar-loading.js?v=0';
     import { isThePages } from './assets/quar-sdk.js?v=0';
     import { KiteView, KiteSounds, drawKite } from './assets/quar-kite.js?v=0';
     import {
@@ -652,22 +527,9 @@ three: yes
       else loadingFrame = 0;
     }
 
-    function loadingWords({ stage, share, received }) {
-      if (stage === 'starting') return 'Starting the sky model';
-      if (stage === 'ready') return 'The sky model is ready';
-      if (stage === 'failed') return 'The sky model could not be loaded';
-      if (share !== null) return `Getting the sky model ready: ${Math.floor(share * 100)}%`;
-      return `Getting the sky model ready: ${(received / 1e6).toFixed(1)} MB`;
-    }
-
     function showLoading(loading) {
-      $('loading').hidden = loading.stage === 'failed' || inThePreview || Boolean(prepared && inTheMadeUpRoom(prepared.session));
-      setText('loading-words', loadingWords(loading));
-      const bar = $('loading-bar');
-      if (loading.share === null) bar.removeAttribute('aria-valuenow');
-      else bar.setAttribute('aria-valuenow', String(Math.floor(loading.share * 100)));
-      bar.dataset.known = loading.share === null ? 'no' : 'yes';
-      bar.style.setProperty('--progress', String(loading.share ?? 0));
+      showModel(loading, 'sky');
+      if (inThePreview || Boolean(prepared && inTheMadeUpRoom(prepared.session))) $('loading').hidden = true;
       loadingKnown = loading.share !== null || loading.stage === 'ready';
       loadingShare = loading.stage === 'ready' ? 1 : loading.share ?? 0;
       if (!loadingFrame) loadingFrame = requestAnimationFrame(loadingLoop);
@@ -688,19 +550,6 @@ three: yes
       newsUntil = performance.now() + NEWS_MS;
     }
 
-    function hint(text, progress = null) {
-      const box = $('hint');
-      delete box.dataset.coaching;
-      box.hidden = !text;
-      if (text) setText(box, text);
-      if (progress === null) {
-        delete box.dataset.loading;
-      } else {
-        box.dataset.loading = '';
-        box.style.setProperty('--progress', String(progress));
-      }
-    }
-
     /** How the kite is steered here, in words. */
     function howToSteer() {
       if (prepared && inTheMadeUpRoom(prepared.session)) return 'Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.';
@@ -715,7 +564,7 @@ three: yes
         if (!session.levelled) return ['Hold the phone upright a moment, so that it can tell which way is up.'];
         if (inTheMadeUpRoom(session)) return ['There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.'];
         if (sky.error) return ['The sky model did not load, so nothing in the sky can catch the kite. Choose a kite and launch it.'];
-        if (!sky.ready) return [loadingWords(sky.loading), sky.loading.share ?? 0];
+        if (!sky.ready) return [modelWords(sky.loading, 'sky'), sky.loading.share ?? 0];
         if (session.backend === 'webxr') {
           const picture = session.cameraPicture();
           if (!picture) return ['Waiting for the camera\'s picture from the browser\'s AR.'];
@@ -1035,7 +884,7 @@ three: yes
         showHint(slow);
       } else {
         const [words, progress] = advice(now);
-        hint(words, progress ?? null);
+        modelHint(words, progress ?? null);
       }
 
       if (now - since < 500) return;
@@ -1238,7 +1087,5 @@ three: yes
     window.addEventListener('blur', letGo);
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
 </script>

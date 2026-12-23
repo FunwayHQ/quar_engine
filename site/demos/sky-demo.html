@@ -132,76 +132,16 @@ three: yes
       align-items: center;
     }
 
-    /* While the sky model loads: a skyline under the Moon and stars, in
-       dots, lit from the top down as the files come, beside how far they
-       have come. */
-    .start-loading {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      width: min(100%, 24rem);
-    }
-
     .loading-sky {
       flex: none;
       width: 112px;
       height: 96px;
     }
 
-    .loading-words {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .loading-words p {
-      margin: 0 0 10px;
-      font-size: 1rem;
-      line-height: 1.35;
-    }
-
-    .loading-bar {
-      position: relative;
-      height: 4px;
-      overflow: hidden;
-      border-radius: 2px;
-      background: var(--ink-line);
-    }
-
-    .loading-bar > i {
-      position: absolute;
-      inset: 0;
-      border-radius: 2px;
-      background: var(--lilac);
-      transform: scaleX(var(--progress, 0));
-      transform-origin: left;
-      transition: transform 0.2s linear;
-    }
-
-    /* How much is to come is not known: a short piece runs along instead. */
-    .loading-bar[data-known="no"] > i {
-      right: auto;
-      width: 30%;
-      transform: none;
-      animation: loading-runs 1.4s ease-in-out infinite;
-    }
-
-    @keyframes loading-runs {
-      from { left: -30%; }
-      to { left: 100%; }
-    }
-
     /* The same over the camera's view, if it was started before the model
        came, and the hint's foot filling. */
     #loading-view {
       z-index: 2;
-    }
-
-    .hint[data-loading] {
-      padding-bottom: 11px;
-      background-image: linear-gradient(var(--lilac), var(--lilac));
-      background-repeat: no-repeat;
-      background-position: 14px calc(100% - 5px);
-      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
     }
 </style>
 
@@ -262,6 +202,7 @@ three: yes
     import {
       $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
+    import { modelHint, modelWords, showModel } from './assets/quar-loading.js?v=0';
     import { makeReady } from './assets/quar-room.js?v=0';
     import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=0';
 
@@ -300,42 +241,14 @@ three: yes
       tipUntil = performance.now() + 5000;
     }
 
-    function hint(text, progress = null) {
-      const box = $('hint');
-      delete box.dataset.coaching;
-      box.hidden = !text;
-      if (text) setText(box, text);
-      // A line along its foot, while the model's files come.
-      if (progress === null) {
-        delete box.dataset.loading;
-      } else {
-        box.dataset.loading = '';
-        box.style.setProperty('--progress', String(progress));
-      }
-    }
-
     // How far the sky model has come: on the start screen, beside a skyline
     // in dots that lights up as it comes, and over the camera's view if the
     // camera was started first.
     const waitingSky = new LoadingSky($('loading-sky'));
     const viewSky = new LoadingSky($('loading-view'), { fade: true, halo: true, height: 0.3, middle: 0.4, dots: 0.009 });
 
-    function loadingWords({ stage, share, received }) {
-      if (stage === 'starting') return 'Starting the sky model';
-      if (stage === 'ready') return 'The sky model is ready';
-      if (stage === 'failed') return 'The sky model could not be loaded';
-      if (share !== null) return `Getting the sky model ready: ${Math.floor(share * 100)}%`;
-      return `Getting the sky model ready: ${(received / 1e6).toFixed(1)} MB`;
-    }
-
     function showLoading(loading) {
-      $('loading').hidden = loading.stage === 'failed';
-      setText('loading-words', loadingWords(loading));
-      const bar = $('loading-bar');
-      if (loading.share === null) bar.removeAttribute('aria-valuenow');
-      else bar.setAttribute('aria-valuenow', String(Math.floor(loading.share * 100)));
-      bar.dataset.known = loading.share === null ? 'no' : 'yes';
-      bar.style.setProperty('--progress', String(loading.share ?? 0));
+      showModel(loading, 'sky');
       waitingSky.show(loading);
       viewSky.show(loading);
     }
@@ -344,7 +257,7 @@ three: yes
     function advice() {
       const { session, sky } = prepared;
       if (sky.error) return [sky.error.name === 'ARSessionError' ? sky.error.message : 'The sky model stopped. Reload the page to try again.'];
-      if (!sky.ready) return [loadingWords(sky.loading), sky.loading.share ?? 0];
+      if (!sky.ready) return [modelWords(sky.loading, 'sky'), sky.loading.share ?? 0];
       if (session.backend === 'webxr') {
         // The browser's AR hands its camera picture over; until the page
         // knows which way up it comes, the sky is not looked for in it.
@@ -380,7 +293,7 @@ three: yes
         delete $('hint').dataset.loading;
         showHint(slow);
       } else {
-        hint(words, progress ?? null);
+        modelHint(words, progress ?? null);
       }
 
       const now = performance.now();

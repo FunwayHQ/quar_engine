@@ -36,6 +36,7 @@
  * noise drawn when the page opens, every random choice seeded, so that it is
  * the same harbour as the painting on every device.
  */
+import { seeded, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The picture: its height over its width, and how far in front of its middle it was painted from, in widths. */
 export const PICTURE = Object.freeze({ aspect: 0.75, eye: 1.2 });
@@ -65,18 +66,6 @@ const BEAM_TURN_S = 11;
 const BEAM_LENGTH = 7;
 
 // ------------------------------------------------------------------ small helpers
-
-/** A small seeded generator (mulberry32): the same harbour every time. */
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const smooth = (a, b, x) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -1324,24 +1313,6 @@ const BEAM_FRAGMENT = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
-
-/**
- * Additive light, over the camera's picture as well: it adds its colour,
- * already multiplied by its strength, and leaves the canvas's alpha alone.
- */
-function asLight(THREE, material) {
-  Object.assign(material, {
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneFactor,
-  });
-  return material;
-}
 
 /** Drawn only where the opening was drawn first. */
 const THROUGH_THE_OPENING = (THREE) => ({

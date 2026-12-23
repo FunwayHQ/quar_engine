@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     .start-glass {
       display: block;
@@ -30,22 +31,8 @@
       margin: 0 auto;
     }
 
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
     .actions .row {
-      display: flex;
-      justify-content: center;
       align-items: center;
-      flex-wrap: wrap;
       gap: 6px;
     }
 
@@ -114,46 +101,6 @@
       justify-content: flex-start;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
@@ -161,10 +108,6 @@
     }
 
     @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
-      }
-
       .match {
         align-self: flex-start;
       }
@@ -227,7 +170,7 @@
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="row" id="place-row">
         <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the glasses here</button>
       </div>
@@ -271,23 +214,18 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail,
-      deviceStore,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, aimedByLooking, waitsFor, restSounds, mayJudge, chosenDetail, deviceStore, SlowFrames, measureFoot, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=bb3bd41dc4';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
     import {
       SlowpourBench, PourSounds, Lab, Best, LIQUIDS, INDEX, RECIPES, GLASS, benchOutline, drawGlass, layerWords, scoreOf, VIEW_DISTANCE,
-    } from './assets/quar-slowpour.js?v=1822b76cfa';
+    } from './assets/quar-slowpour.js?v=56b3bd8057';
 
-    /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
-    const ASSUMED_FLOOR = 1.2;
     const PHONE_HEIGHT = 1.4;
     const NEWS_MS = 5000;
-    const JUDGE_FROM_S = 0.6;
-    const JUDGE_TO_S = 3.6;
-    const SLOW_FRAME_MS = 45;
     const DETAIL_KEY = 'quar-slowpour-detail';
     /** The Pour button and a headset's trigger pour this fast, in millilitres a second. */
     const GENTLY = 8;
@@ -304,7 +242,7 @@
     let detail = chosenDetail(DETAIL_KEY);
     const store = deviceStore();
 
-    let THREE, session, camera, renderer, scene, bench, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, scene, bench, reticle, aimer, solid, dashed, coaching;
     let guesses, growth, light;
     let lab = new Lab({ seed });
     let chosen = 1;
@@ -320,7 +258,7 @@
     let since = performance.now();
     let news = null;
     let paused = false;
-    let judging = null;
+    let judging = null;         // whether this phone draws it quickly enough, by the frames after it is placed
     let drag = null;             // a bottle in the finger: { id, vessel, offset, overAt }
     let pouring = null;          // the button's or the trigger's pour: { tip, id }
     let card = 0;
@@ -334,54 +272,11 @@
     }
 
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /** Its front (+z) towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance, surface: ground.surface };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin), surface: null };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else setText('aim', 'Nothing level yet');
-      } else setText('aim', landing ? 'A wall' : 'Nothing level yet');
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
       $('place-btn').disabled = !canPlace();
     }
 
@@ -389,7 +284,7 @@
       if (placed || !canPlace()) return false;
       const { root } = bench;
       root.position.copy(hit.position);
-      root.quaternion.copy(facing(hit.position));
+      root.quaternion.copy(aimer.facing(hit.position));
       root.scale.setScalar(sizeFor(hit.distance));
       root.updateMatrixWorld(true);
       light();
@@ -404,7 +299,7 @@
       fromGuess = assumed;
       if (assumed) guesses.watch(root, { set: setOnGround });
       reticle.visible = false;
-      judging = !mayJudge(DETAIL_KEY) ? null : { from: performance.now(), last: null, gaps: [] };
+      judging = mayJudge(DETAIL_KEY) ? new SlowFrames() : null;
       sounds.wake();
       sounds.play('bench', 0.7);
       say('Three glasses and six bottles stand on the table. The middle glass is chosen.');
@@ -564,10 +459,6 @@
 
     // ---------------------------------------------------------------- words
 
-    function say(words) {
-      setText('said', words);
-    }
-
     function tell(words, ms = NEWS_MS) {
       news = { words, until: performance.now() + ms };
       say(words);
@@ -660,17 +551,6 @@
       showWords();
     }
 
-    function judge(now) {
-      if (!judging) return;
-      const age = (now - judging.from) / 1000;
-      if (judging.last !== null && age > JUDGE_FROM_S) judging.gaps.push(now - judging.last);
-      judging.last = now;
-      if (age < JUDGE_TO_S) return;
-      const gaps = judging.gaps.sort((a, b) => a - b);
-      judging = null;
-      if (gaps.length && gaps[Math.floor(gaps.length / 2)] > SLOW_FRAME_MS) setDetail('lite', true);
-    }
-
     function onFrame({ delta, tracked }) {
       drawn += 1;
       const now = performance.now();
@@ -680,7 +560,7 @@
         else guesses.update();
       }
       if (placed) {
-        judge(now);
+        if (judging?.slow(now)) setDetail('lite', true);
         paused = waitsFor(session, bench.root, [0, 0.07, 0]);
         if (!paused) {
           if (pouring) {
@@ -790,9 +670,6 @@
       ({ THREE, session, camera, renderer, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
       bench = new SlowpourBench(THREE, { detail });
       bench.setDetail(detail);
       scene.add(bench.root);
@@ -805,6 +682,7 @@
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor });
       coaching = new Coaching(session);
       session.onFrame(onFrame);
       restSounds(sounds, session);
@@ -936,9 +814,7 @@
     });
     $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
 
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
   </script>
 </body>
 </html>

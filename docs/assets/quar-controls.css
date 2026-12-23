@@ -1,0 +1,352 @@
+/* What the demos' controls have in common: docks, sticks, rails, rows of choices.
+   Every demo loads it after quar.css; the landing page and the tutorials do not.
+   A rule here reaches every demo: one that only some want goes in site/parts/. */
+
+/* Written for a screen reader: news of what happens in the view. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The page's own buttons beside the photo and record buttons: a column down
+   the right edge in portrait, above the controls at the foot (`measureFoot`
+   says how high those are). In landscape each keeps its own place. */
+.dock {
+  display: contents;
+}
+
+@media (orientation: portrait) {
+  .dock {
+    position: absolute;
+    right: calc(var(--safe-right) + 10px);
+    bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 14px;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  .dock > * {
+    pointer-events: auto;
+  }
+
+  .dock > .capture-rail {
+    position: static;
+    transform: none;
+    margin-right: 2px;
+  }
+}
+
+/* Rows of controls at the foot, one over another. Between them, and beside
+   them, a touch goes to the view. */
+.actions:where(.stack) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.actions:where(.stack) > * {
+  pointer-events: auto;
+}
+
+.actions:where(.stack) .row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions .row[hidden] {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  .actions:where(.stack) {
+    margin-right: 70px;
+  }
+}
+
+/* A row of choices, one of them chosen: each a radio button laid over its own
+   words, so that it is pressed wherever the words are. */
+.choices legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.choices label {
+  position: relative;
+  display: block;
+}
+
+.choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choices span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: 9px;
+  color: var(--frame);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.choices input:checked + span {
+  background: var(--frame);
+  color: #130c22;
+}
+
+.choices input:focus-visible + span {
+  outline: 3px solid var(--lilac);
+  outline-offset: 2px;
+}
+
+/* Smaller and larger, before a thing is put down. */
+.actions .size {
+  width: 44px;
+  padding: 0;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+/* A stick under a thumb, as on a transmitter: `--x` and `--y` move its knob. */
+.stick {
+  position: relative;
+  flex: none;
+  border: 1.5px solid rgba(238, 240, 255, 0.32);
+  border-radius: 30px;
+  background: rgba(19, 12, 34, 0.72);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  touch-action: none;
+  cursor: grab;
+}
+
+.stick:focus-visible {
+  outline: 3px solid var(--lilac);
+  outline-offset: 2px;
+}
+
+.stick.go {
+  width: 62px;
+  height: 138px;
+}
+
+.stick.steer {
+  width: 138px;
+  height: 62px;
+}
+
+.stick.go::before {
+  inset: 18px 28px;
+}
+
+.stick.steer::before {
+  inset: 28px 18px;
+}
+
+.stick .knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #b99cff, var(--violet) 60%, #4a2a96);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  transform: translate(var(--x, 0px), var(--y, 0px));
+  pointer-events: none;
+}
+
+.stick.held .knob {
+  background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--lilac) 60%, #6b46c8);
+}
+
+.stick-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -20px;
+  color: var(--frame);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(19, 12, 34, 0.9), 0 0 2px rgba(19, 12, 34, 0.9);
+  pointer-events: none;
+}
+
+/* How large a thing is while two fingers change it, and the buttons that turn
+   it and size it, down the left edge. */
+.size-badge {
+  position: absolute;
+  top: calc(var(--safe-top) + 140px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 9rem;
+  margin: 0;
+  padding: 8px 18px 10px;
+  border-radius: 14px;
+  background: rgba(19, 12, 34, 0.82);
+  color: var(--frame);
+  text-align: center;
+  z-index: 19;
+  pointer-events: none;
+}
+
+.size-badge b {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.size-badge span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.size-badge[data-caught="yes"] {
+  box-shadow: 0 0 0 2px var(--lilac);
+}
+
+.size-badge[data-caught="yes"] span {
+  color: var(--lilac);
+  font-weight: 700;
+}
+
+.adjust-rail {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--safe-left) + 14px);
+  transform: translateY(-50%);
+  display: grid;
+  grid-template-columns: 46px;
+  gap: 8px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.adjust-btn {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid var(--frame);
+  border-radius: 50%;
+  background: rgba(19, 12, 34, 0.6);
+  color: var(--frame);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.adjust-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.adjust-btn.sizes {
+  margin-top: 8px;
+}
+
+.adjust-btn:active {
+  transform: scale(0.94);
+}
+
+.adjust-btn:focus-visible {
+  outline: 3px solid var(--lilac);
+  outline-offset: 3px;
+}
+
+/* What is still being fetched, on the start screen and under the hint:
+   `--progress` from 0 to 1; one that is not known runs back and forth. */
+.start-loading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: min(100%, 24rem);
+}
+
+.loading-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.loading-words p {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.loading-bar {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ink-line);
+}
+
+.loading-bar > i {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--lilac);
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+  transition: transform 0.2s linear;
+}
+
+.loading-bar[data-known="no"] > i {
+  right: auto;
+  width: 30%;
+  transform: none;
+  animation: loading-runs 1.4s ease-in-out infinite;
+}
+
+@keyframes loading-runs {
+  from { left: -30%; }
+  to { left: 100%; }
+}
+
+.hint[data-loading] {
+  padding-bottom: 11px;
+  background-image: linear-gradient(var(--lilac), var(--lilac));
+  background-repeat: no-repeat;
+  background-position: 14px calc(100% - 5px);
+  background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
+}

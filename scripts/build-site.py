@@ -12,7 +12,8 @@ Five things are kept in step here, in this order.
    demo's own (its readout, its settings panel, its script) is one file in
    site/demos/. docs/<name>.html is written from the two. Edit the source,
    not the page in docs/. (The landing page, docs/index.html, is written by
-   hand.)
+   hand.) What several demos have word for word is one file in site/parts/,
+   put in where a line of a source says `{{part: engine.html}}`.
 
 2. The pages under examples/: copies of three of the demos with paths that
    work from that folder.
@@ -155,6 +156,21 @@ class SourceError(Exception):
     pass
 
 
+PART = re.compile(r"( *)\{\{part: ([\w.-]+)\}\}")
+
+
+def with_parts(line, where):
+    """The lines a source's line stands for: a part's, as far in as the line is, or itself."""
+    match = PART.fullmatch(line)
+    if not match:
+        return [line]
+    part = SITE / "parts" / match.group(2)
+    if not part.exists():
+        raise SourceError(f"{where}: there is no site/parts/{match.group(2)}")
+    lines = part.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    return [match.group(1) + one if one else one for one in lines]
+
+
 def read_demo(path):
     """A demo's source: its fields, and its blocks of markup as they stand.
 
@@ -172,7 +188,7 @@ def read_demo(path):
             if line == f"</{block}>":
                 block = None
             else:
-                blocks[block].append(line)
+                blocks[block].extend(with_parts(line, f"{path.name}:{number}"))
             continue
         opening = re.fullmatch(r"<(\w+)>", line)
         if opening and opening.group(1) in BLOCKS:

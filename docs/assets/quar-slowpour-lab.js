@@ -13,6 +13,7 @@
  * mixes with none of the others. What is in the air is drops, each with
  * its volume; what misses a glass is a film on the table that spreads.
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The liquids: grams a millilitre, and how thick each is against water (typical figures at room temperature). */
 export const LIQUIDS = [
@@ -64,17 +65,6 @@ const leaves = (rate) => 0.04 + rate * 0.003;
 export const SPREAD = { cell: 0.01, halfX: 0.5, halfZ: 0.4, thin: 0.0022 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** The inside radius of a vessel at a height above its inside floor. */
 export function radiusAt(shape, y) {

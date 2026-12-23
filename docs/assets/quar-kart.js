@@ -10,11 +10,11 @@
  * (where the start line is) towards +z.
  */
 
-import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=75ee0973ab';
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=4e48144c3a';
+import { pictureTexture, roundedBox } from './quar-shared.js?v=66e4bd7ac0';
 
 export { Circuit, Race };
-export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=75ee0973ab';
+export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=4e48144c3a';
 
 /** Its drawing tools, which Gyrolane builds with too. */
 export { Parts, place, roundedBox, Sparks, asLight };
@@ -153,27 +153,6 @@ function place(THREE, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx)
     new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
     new THREE.Vector3(sx, sy, sz),
   );
-}
-
-/** A box with its edges and corners rounded to `r`. */
-function roundedBox(THREE, w, h, d, r, segments = 2) {
-  const n = segments * 2 + 1;
-  const geometry = new THREE.BoxGeometry(1, 1, 1, n, n, n);
-  const radius = Math.min(r, w / 2, h / 2, d / 2);
-  const half = 0.5 / n;
-  const inner = [w / 2 - radius, h / 2 - radius, d / 2 - radius];
-  const p = geometry.attributes.position;
-  const normal = geometry.attributes.normal;
-  const v = new THREE.Vector3();
-  const out = new THREE.Vector3();
-  for (let i = 0; i < p.count; i += 1) {
-    v.fromBufferAttribute(p, i);
-    const sign = [Math.sign(v.x), Math.sign(v.y), Math.sign(v.z)];
-    out.set(v.x - sign[0] * half, v.y - sign[1] * half, v.z - sign[2] * half).normalize();
-    p.setXYZ(i, inner[0] * sign[0] + out.x * radius, inner[1] * sign[1] + out.y * radius, inner[2] * sign[2] + out.z * radius);
-    normal.setXYZ(i, out.x, out.y, out.z);
-  }
-  return geometry;
 }
 
 /** A place on the track as a matrix: along it +x, up +y, its right +z (its left is -z). */

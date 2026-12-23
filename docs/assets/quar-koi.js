@@ -19,11 +19,12 @@
  */
 
 import {
-  WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, seeded, noise2,
-  Ripples, Pond, VARIETIES, VARIETY_BY_ID, KOI, PADS, FLOWERS, MOST_BUBBLES, MOST_DROPS, POLLEN, STRIDERS,
-  RAIN_FROM, spanWords, koiWords,
-} from './quar-koi-pond.js?v=b4bb8fb13a';
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+  WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, noise2, Ripples, Pond,
+  VARIETIES, VARIETY_BY_ID, KOI, PADS, FLOWERS, MOST_BUBBLES, MOST_DROPS, POLLEN, STRIDERS, RAIN_FROM, spanWords,
+  koiWords,
+} from './quar-koi-pond.js?v=91ea0c0946';
+import { pictureTexture, seeded, asLight } from './quar-shared.js?v=66e4bd7ac0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
 
 export {
   WATER_Y, DEEPEST, SHELF, FIELD, POND_SPAN, edgeAt, shareAcross, insidePond, depthAt, bedAt, Ripples, Pond,
@@ -1190,21 +1191,6 @@ function inPond(THREE, material, planes) {
     stencilWrite: true,
     stencilRef: MOUTH,
     stencilFunc: THREE.EqualStencilFunc,
-  });
-  return material;
-}
-
-/** Additive light, over the camera's picture as well. */
-function asLight(THREE, material) {
-  Object.assign(material, {
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneFactor,
   });
   return material;
 }
@@ -2660,38 +2646,9 @@ export class KoiPond {
 
 // ------------------------------------------------------------------ the sounds
 
-function tone({ ctx, now, out }, frequency, to, length, level, type = 'sine', at = 0) {
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, start);
-  if (to !== frequency) osc.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.003);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-function hiss({ ctx, now, out, noise, random }, low, high, length, level, { rise = 0.004, q = 0.8, at = 0, type = 'bandpass' } = {}) {
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  const band = ctx.createBiquadFilter();
-  band.type = type;
-  band.frequency.setValueAtTime(low, start);
-  if (high !== low) band.frequency.exponentialRampToValueAtTime(high, start + length);
-  band.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.2);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.003);
+const hiss = hissWith({});
 
 const SOUNDS = {
   // A finger in the water: the drop's rising bloop and a little splash.
@@ -2751,11 +2708,9 @@ const SOUNDS = {
  * thunder far off when it begins. The live context is made and resumed from
  * a tap (`wake`).
  */
-export class PondSounds {
+export class PondSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.air = null;
     this.rain = null;
     this.nextBird = 6;
@@ -2764,33 +2719,7 @@ export class PondSounds {
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(5);
-    for (let i = 0; i < length; i += 1) data[i] = random() * 2 - 1;
-    this.out = context.createGain();
-    this.out.gain.value = 0.85;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -16;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.004;
-    squeeze.release.value = 0.2;
-    this.out.connect(squeeze).connect(context.destination);
-  }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get ready() {
-    return Boolean(this.on && this.context && (!this.live || this.context.state === 'running'));
+    this.begin(context, { random: seeded(5), volume: 0.85 });
   }
 
   setOn(on) {

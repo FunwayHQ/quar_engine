@@ -22,40 +22,19 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
     .readout-values > div:not(:first-child) { flex: none; }
 
-    /* The photo and record buttons. Held upright, they stand at the foot of
-       the view on the right, above the buttons, where they keep off the
-       doorway; on its side they keep to the right edge as on every demo. */
-    .dock {
-      display: contents;
-    }
-
     @media (orientation: portrait) {
       .dock {
-        position: absolute;
         left: calc(var(--safe-left) + 10px);
-        right: calc(var(--safe-right) + 10px);
         bottom: calc(var(--safe-bottom) + 74px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        /* A tap beside the buttons still reaches the view. */
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
       }
 
       .dock > .capture-rail {
-        position: static;
-        transform: none;
         margin-right: 12px;
       }
     }
@@ -145,19 +124,13 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor, Growth,
-      keepOnDevice, chosenDetail,
-    } from './assets/quar-demo.js?v=932b90d81a';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, keepOnDevice, chosenDetail, SlowFrames,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=bb3bd41dc4';
     import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=ced4ef2c28';
-    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=0a51a79fb5';
+    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=6c2b08e82d';
 
-    /**
-     * On the engine, where no level ground has been found under the
-     * outline: the floor is taken to be this far below where the phone was
-     * at the start, in the session's units.
-     */
-    const ASSUMED_FLOOR = 1.2;
     /**
      * How high above the floor the phone is taken to be held, in metres: by
      * someone standing, looking at a door. Once the engine has found the
@@ -172,8 +145,6 @@
     };
     /** Where the lighter drawing is kept on the device, once this device has proved slow. */
     const DETAIL_KEY = 'quar-portal-detail';
-    /** A frame that takes longer than this, typically, in the seconds after the door is placed: the lighter drawing from then on. */
-    const SLOW_FRAME = 0.045;
     /** Where the phone is, in words: for the readout, and in full for "More". */
     const WHERE = {
       room: ['In the room', 'In the room, in front of the door'],
@@ -192,7 +163,7 @@
       return chosenDetail(DETAIL_KEY);
     }
 
-    let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let THREE, session, camera, renderer, portal, reticle, aimer, solid, dashed, coaching;
     let guesses;            // a door put down on the floor taken to be there, until the floor under it is found
     let growth;             // the door growing into its real size after the world changed size
     let light;              // lights the door with its soft room, the first time it is placed
@@ -203,11 +174,9 @@
     let fromGuess = false;  // and was put down on a floor taken to be there
     let sizedBy = null;     // what its size went by when it was placed: the session's `scaleFrom`
     let placedFrom = null;  // how far away it was placed, in the session's units
-    let placedAt = 0;       // when, by the page's clock
     let detail = chooseDetail();
     let lighter = null;     // why the lighter drawing is used: 'address' or 'slow'
-    let watchingFrames = false;
-    let frameTimes = [];
+    let judging = null;     // whether this device draws the sea quickly enough, by the frames after the door is placed
     let drawn = 0;
     let since = performance.now();
     if (detail === 'lite') lighter = askedDetail === 'lite' ? 'address' : 'slow';
@@ -224,65 +193,12 @@
      * away.
      */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /**
-     * Which way the door faces where it stands, at `at`: its front towards
-     * the phone; seen from straight above, towards the bottom of the
-     * screen, where the person holding the phone stands.
-     */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     /** Where the outline is: on level ground under the middle of the screen, or on the engine a floor taken to be there. */
     function aim() {
-      // The session's world is levelled by gravity once the motion sensor
-      // has been heard from (on WebXR, from the start).
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      assumed = false;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-      } else if (session.backend === 'engine') {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        floor.normal.copy(up);
-        floor.constant = ASSUMED_FLOOR;
-        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
-          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
-          assumed = true;
-          setText('aim', 'A floor taken to be there');
-        } else {
-          setText('aim', 'Nothing level yet');
-        }
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      if (hit) {
-        const size = sizeFor(hit.distance);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
-        reticle.quaternion.copy(facing(hit.position));
-        reticle.scale.setScalar(size);
-      }
-      solid.visible = !assumed;
-      dashed.visible = assumed;
-      reticle.visible = Boolean(hit);
+      ({ hit, assumed } = aimer.look());
     }
 
     // The door where the outline is, its front towards the phone, shut,
@@ -290,13 +206,12 @@
     function place() {
       if (placed || !canPlace()) return;
       portal.root.position.copy(hit.position);
-      portal.root.quaternion.copy(facing(hit.position));
+      portal.root.quaternion.copy(aimer.facing(hit.position));
       portal.root.scale.setScalar(sizeFor(hit.distance));
       portal.reset();
       portal.root.visible = true;
       sizedBy = session.scaleFrom;
       placedFrom = hit.distance;
-      placedAt = performance.now();
       session.hold(portal.root);
       placed = true;
       // On a floor only taken to be there: moved onto the floor once the
@@ -304,8 +219,7 @@
       fromGuess = assumed;
       if (assumed) guesses.watch(portal.root, { set: setOnGround });
       reticle.visible = false;
-      frameTimes = [];
-      watchingFrames = detail === 'full' && !askedDetail;
+      judging = detail === 'full' && !askedDetail ? new SlowFrames({ fewest: 8 }) : null;
       showPlaced();
     }
 
@@ -387,24 +301,8 @@
       return portal.opened > 0.5 ? 'Walk through the doorway into the sea.' : '';
     }
 
-    /**
-     * The first seconds after the door is placed tell whether this device
-     * draws the sea in full quickly enough. If not, the lighter drawing from
-     * then on, and on later visits.
-     */
-    function watchDrawing(delta) {
-      if (!watchingFrames || !placed) return;
-      const age = (performance.now() - placedAt) / 1000;
-      if (age < 0.6) return;
-      if (age < 3.6) {
-        frameTimes.push(delta);
-        return;
-      }
-      watchingFrames = false;
-      if (frameTimes.length < 8) return;
-      const sorted = [...frameTimes].sort((a, b) => a - b);
-      const typical = sorted[Math.floor(sorted.length / 2)];
-      if (typical <= SLOW_FRAME) return;
+    /** This device draws slowly: the lighter drawing from now on, and on later visits. */
+    function drawLighter() {
       detail = 'lite';
       lighter = 'slow';
       portal.setDetail('lite');
@@ -450,7 +348,7 @@
         portal.update(delta, camera, renderer);
         shadows();
         if (portal.inside !== inside) showWords();
-        watchDrawing(delta);
+        if (judging?.slow(performance.now())) drawLighter();
       }
 
       const now = performance.now();
@@ -473,9 +371,6 @@
       // lacquer and brass reflect a soft room of the demo's own. (This also lets materials be cut off by a plane,
       // which the sea is, at the door.)
       light = prepareRenderer(THREE, renderer, scene);
-      raycaster = new THREE.Raycaster();
-      up = new THREE.Vector3(0, 1, 0);
-      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
 
       portal = new Portal(THREE, { detail });
       portal.root.visible = false;
@@ -493,6 +388,7 @@
       reticle.add(solid, dashed);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, solid, dashed, sizeFor });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);

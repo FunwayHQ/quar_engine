@@ -7,6 +7,7 @@
  * a heading θ points along (cos θ, -sin θ), so that a kart's mesh turned
  * by θ about up faces it, and a larger θ is a turn to the left.
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 // ------------------------------------------------------------------ sizes
 
@@ -457,18 +458,6 @@ export class Circuit {
 }
 
 // ------------------------------------------------------------------ chance
-
-/** A small seeded random number source (mulberry32), so a race can be played again. */
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // ------------------------------------------------------------------ the race
 

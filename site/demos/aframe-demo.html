@@ -28,15 +28,7 @@ aframe: yes
 
     <section class="details" id="details" hidden>
       <dl>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>Everything here is an A-Frame entity: the shapes, the lights, the ring and the outlines of the surfaces found. The QUAR session moves A-Frame's camera from where the phone is (<code>quar-ar</code>), puts the ring where the middle of the view lands (<code>quar-reticle</code>), and keeps each shape on an anchor so that it stays put (<code>quar-hold</code>).</p>
       <p data-backend="engine">The engine finds a surface once the phone has travelled a step or so while looking at it, and only where there is something on it to see. Sizes are in the tracker's own units, roughly metres, until the engine has measured distances from the phone's motion.</p>

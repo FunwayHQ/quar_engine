@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     .actions {
       flex-direction: column;
@@ -129,15 +130,6 @@
     .note-colours input:focus-visible + .swatch {
       outline: 3px solid var(--lilac);
       outline-offset: 4px;
-    }
-
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
 
     .link-btn {
@@ -361,7 +353,7 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, inTheMadeUpRoom, Growth,
-    } from './assets/quar-demo.js?v=932b90d81a';
+    } from './assets/quar-demo.js?v=36d3cb435a';
     import { startStickyNotes, onTheWall, keptName } from './assets/quar-sticky-notes.js?v=21e7c3ec33';
 
     // The React app: its canvas in the stage, its form and list in the

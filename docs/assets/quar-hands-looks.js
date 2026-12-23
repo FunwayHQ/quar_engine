@@ -22,8 +22,8 @@
  */
 
 import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=041c3749f9';
-import { LoadingDots } from './quar-demo.js?v=932b90d81a';
-import { pictureTexture, repainted } from './quar-shared.js?v=bdd4c19e25';
+import { LoadingDots } from './quar-demo.js?v=36d3cb435a';
+import { pictureTexture, repainted, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -1184,20 +1184,6 @@ const FLAME_FRAGMENT = `
  * A little flame, drawn on an upright card that keeps facing the camera,
  * with a glow about it and a warm light on the palm under it.
  */
-/**
- * How a light is drawn (the flame, its glow, sparks): its colour, already
- * multiplied by its alpha, added to what is behind it, and the canvas's
- * alpha left as it is. The camera's picture shows through the page's
- * transparent canvas, and Three's additive blending adds to the canvas's
- * alpha as well, which darkened the picture under every spark by more than
- * the spark lit it.
- */
-function asLight(THREE) {
-  return {
-    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-  };
-}
 
 function makeFlame(THREE, glow) {
   const object = new THREE.Group();

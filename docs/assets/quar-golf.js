@@ -14,14 +14,15 @@
  */
 
 import {
-  HOLES, BALL, CUP, CUP_DEPTH, FELT, RAIL_HEIGHT, RAIL_WIDTH, groundAt, insidePolygon, seeded,
-} from './quar-golf-game.js?v=2cdc81ab75';
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+  HOLES, BALL, CUP, CUP_DEPTH, FELT, RAIL_HEIGHT, RAIL_WIDTH, groundAt, insidePolygon,
+} from './quar-golf-game.js?v=06d1ca9166';
+import { pictureTexture, seeded } from './quar-shared.js?v=66e4bd7ac0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
 
 export {
   HOLES, PAR, BALL, CUP, FELT, MOST_STROKES, MAX_PUTT, MIN_PUTT, Golf, Scorecard, CARD_KEY, scoreWords, toPar,
   strengthFor, groundAt,
-} from './quar-golf-game.js?v=2cdc81ab75';
+} from './quar-golf-game.js?v=06d1ca9166';
 
 /** How far off a hole of its real size is typically seen when it is put down: sizes it by distance where nothing else can. */
 export const VIEW_DISTANCE = 2.4;
@@ -1259,49 +1260,16 @@ export function holeOutline(THREE, index, { dashed = false, colour = 0xf4f0ff } 
  * (`wake`); `new GolfSounds(context)` plays into another, such as an
  * `OfflineAudioContext`.
  */
-export class GolfSounds {
+export class GolfSounds extends MadeSounds {
   constructor(context = null) {
-    this.on = true;
-    this.context = null;
-    this.live = !context;
+    super(context);
     this.roll = null;
     if (context) this.attach(context);
   }
 
   attach(context) {
-    this.context = context;
-    const length = context.sampleRate * 2;
-    this.noise = context.createBuffer(1, length, context.sampleRate);
-    const data = this.noise.getChannelData(0);
-    const random = seeded(7);
-    let low = 0;
-    for (let i = 0; i < length; i += 1) {
-      const white = random() * 2 - 1;
-      low = 0.96 * low + 0.04 * white;
-      data[i] = 0.6 * white + 2 * low;
-    }
-    this.out = context.createGain();
-    this.out.gain.value = 0.8;
-    const squeeze = context.createDynamicsCompressor();
-    squeeze.threshold.value = -14;
-    squeeze.ratio.value = 4;
-    squeeze.attack.value = 0.003;
-    squeeze.release.value = 0.2;
-    this.out.connect(squeeze).connect(context.destination);
+    this.begin(context, { random: seeded(7), soft: [0.96, 0.6, 2], volume: 0.8, threshold: -14, attack: 0.003 });
     this.random = seeded(19);
-  }
-
-  /** From a tap: browsers let sound begin only then. */
-  wake() {
-    if (!this.live) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) this.attach(new Context());
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get ready() {
-    return Boolean(this.on && this.context && (!this.live || this.context.state === 'running'));
   }
 
   /** A sound for `kind`, as loud as `strength` (0 to 1), at `when` on the context's clock. */
@@ -1399,38 +1367,9 @@ export class GolfSounds {
   }
 }
 
-function tone({ ctx, now, out }, frequency, to, length, level, type = 'sine', at = 0) {
-  const start = now + at;
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, start);
-  if (to !== frequency) osc.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.003);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(out);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
-}
-
-function hiss({ ctx, now, out, noise, random }, low, high, length, level, { rise = 0.003, q = 0.8, at = 0 } = {}) {
-  const start = now + at;
-  const source = ctx.createBufferSource();
-  source.buffer = noise;
-  const band = ctx.createBiquadFilter();
-  band.type = 'bandpass';
-  band.frequency.setValueAtTime(low, start);
-  if (high !== low) band.frequency.exponentialRampToValueAtTime(high, start + length);
-  band.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + rise);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  source.connect(band).connect(gain).connect(out);
-  source.start(start, random() * 1.2);
-  source.stop(start + length + 0.02);
-}
+/** A note, from one pitch to another; and noise through a band that moves. */
+const tone = toneWith(0.003);
+const hiss = hissWith({ rise: 0.003 });
 
 /** A struck bell: partials at their own ratios, each dying at its own rate. */
 function bell(sound, frequency, level, at = 0, length = 1.2) {

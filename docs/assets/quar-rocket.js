@@ -15,7 +15,7 @@
  * (`renderer.shadowMap.enabled = true`).
  */
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The site's colours: the demos' palette, taken from the logo. */
 const COLOURS = {

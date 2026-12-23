@@ -176,7 +176,8 @@ size; say so in the pull request if your change moves it noticeably.
   and add it to `DEMOS` in `tests/site/site.spec.mjs` (a test compares the
   two).
 - Build on the shared pieces in `docs/assets/`: `quar.css` for the look,
-  `quar-demo.js` for the camera, frame grabbing and the readout. A demo that
+  `quar-demo.js` for the camera, frame grabbing and the readout, and what else
+  the demos share (`documentation/SITE.md`, "What the demos share"). A demo that
   places things is built on the SDK's AR session (`prepareSession` and
   `wireSessionStart` in `quar-demo.js`), so that it runs on the browser's own
   AR on Android as well as on the engine.

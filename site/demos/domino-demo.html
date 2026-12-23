@@ -7,29 +7,6 @@ three: yes
 <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
-    /* The page's buttons in rows: the pieces above, the run's below. */
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .actions .row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .actions .row[hidden] {
-      display: none;
-    }
-
     /* The pieces that go on at the arrow. */
     .pieces {
       align-self: center;
@@ -62,46 +39,6 @@ three: yes
       touch-action: manipulation;
     }
 
-    .said {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    /* The photo and record buttons: held upright, low on the right above
-       the page's controls (their height is --foot); on its side at the
-       right edge, the controls keeping clear of them. */
-    .dock {
-      display: contents;
-    }
-
-    @media (orientation: portrait) {
-      .dock {
-        position: absolute;
-        right: calc(var(--safe-right) + 10px);
-        bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 14px;
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .dock > * {
-        pointer-events: auto;
-      }
-
-      .dock > .capture-rail {
-        position: static;
-        transform: none;
-        margin-right: 2px;
-      }
-    }
-
     @media (orientation: portrait) and (max-height: 700px) {
       .dock > .capture-rail {
         flex-direction: row;
@@ -115,22 +52,10 @@ three: yes
         text-align: center;
       }
     }
-
-    @media (orientation: landscape) {
-      .actions {
-        margin-right: 70px;
-      }
-    }
 </style>
 
 <stage>
-    <canvas class="stage-layer passive" id="scene"></canvas>
-    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-    <header class="readout" id="readout" hidden>
-      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
-      <dl class="readout-values">
-        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+    {{part: top.html}}
         <div><dt>Dominoes</dt><dd id="count">0</dd></div>
         <div><dt>Fallen</dt><dd id="fallen">None</dd></div>
         <div><dt>Time</dt><dd id="time">0.0 s</dd></div>
@@ -145,15 +70,7 @@ three: yes
         <div><dt>The run</dt><dd id="run-words">Nothing yet</dd></div>
         <div><dt>The last fall</dt><dd id="last-fall">None yet</dd></div>
         <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
-        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
-        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
-        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
-        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
-        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
-        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
-        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+        {{part: engine.html}}
       </dl>
       <p>The dominoes are this demo's own, lacquered in the site's colours, drawn on this phone from simple shapes: nothing is downloaded for them. Each is 6.4 cm tall, and they stand 4 cm apart, the way a line is drawn; a turn sharper than a domino can pass on is cut inside. Up to 500 stand at once.</p>
       <p>A line drawn from near the end with the arrow carries the run on from there. Fork splits it in two, Stairs carries it up four steps of wood and down again, and a bell, a ball on a ramp or a flag ends it. Undo takes the last line or piece away. Tip it over pushes the first domino of every line, or tap one to push that one alone. Once everything has fallen, Replay slowly stands them up and plays the same fall again at a quarter of the speed.</p>
@@ -167,7 +84,7 @@ three: yes
 
     <div class="dock" id="dock"></div>
 
-    <footer class="actions" id="actions" hidden>
+    <footer class="actions stack" id="actions" hidden>
       <div class="pieces" id="pieces" role="group" aria-labelledby="pieces-label" hidden>
         <span class="label" id="pieces-label">Add at the arrow</span>
         <button class="btn" type="button" id="fork-btn">Fork</button>
@@ -188,9 +105,10 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, Growth, waitsFor, restSounds,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, Growth,
+      waitsFor, restSounds, measureFoot, say,
     } from './assets/quar-demo.js?v=0';
+    import { GroundAim } from './assets/quar-place.js?v=0';
     import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=0';
     import { prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
     import { DominoSet, DominoSounds, Run, aimMark, MOST, STEP_S } from './assets/quar-domino.js?v=0';
@@ -213,7 +131,7 @@ three: yes
       fork: 'Fork', stairs: 'Stairs', bell: 'Bell', ball: 'Ball', flag: 'Flag',
     };
 
-    let THREE, session, camera, renderer, scene, set, reticle, coaching, up;
+    let THREE, session, camera, renderer, scene, set, reticle, aimer, coaching;
     let growth, light, shadows;
     const run = new Run();
     const sounds = new DominoSounds();
@@ -235,41 +153,14 @@ three: yes
     // ---------------------------------------------------------------- placing
 
     function aim() {
-      up.fromArray(session.up);
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = null;
-      if (ground) {
-        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
-        setText('aim', landingOn(session, ground).words);
-        reticle.position.copy(hit.position).addScaledVector(up, 0.002);
-        reticle.quaternion.copy(facing(hit.position));
-      } else {
-        setText('aim', 'Nothing level yet');
-      }
-      reticle.visible = Boolean(hit);
-    }
-
-    /** Its +z towards the phone; seen from straight above, towards the bottom of the screen. */
-    function facing(at) {
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      ({ hit } = aimer.look());
     }
 
     /** The run put down where its first line begins (a point of the world), facing the phone, held there. */
     function placeAt(point) {
       const root = set.root;
       root.position.copy(point);
-      root.quaternion.copy(facing(point));
+      root.quaternion.copy(aimer.facing(point));
       root.scale.setScalar(1);
       root.updateMatrixWorld(true);
       light();
@@ -313,10 +204,10 @@ three: yes
       const way = new THREE.Vector3().fromArray(directionArray).normalize();
       if (!placed) {
         if (!hit) return null;
-        const level = hit.position.dot(up);
-        const rate = way.dot(up);
+        const level = hit.position.dot(aimer.up);
+        const rate = way.dot(aimer.up);
         if (rate > -1e-3) return null;
-        const t = (level - origin.dot(up)) / rate;
+        const t = (level - origin.dot(aimer.up)) / rate;
         if (!(t > 0) || t > REACH_M) return null;
         return { world: origin.addScaledVector(way, t), at: null, distance: t };
       }
@@ -473,10 +364,6 @@ three: yes
     function tell(words) {
       news = { words, until: performance.now() + NEWS_MS };
       say(words);
-    }
-
-    function say(words) {
-      setText('said', words);
     }
 
     function hear(events) {
@@ -643,7 +530,6 @@ three: yes
       ({ THREE, session, camera, renderer, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
       light = prepareRenderer(THREE, renderer, scene);
-      up = new THREE.Vector3(0, 1, 0);
 
       set = new DominoSet(THREE);
       set.root.visible = false;
@@ -654,6 +540,7 @@ three: yes
       reticle = aimMark(THREE);
       reticle.visible = false;
       scene.add(reticle);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, below: null });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -802,7 +689,5 @@ three: yes
     }, true);
 
     // The controls' height, so that the photo and record buttons stand above them.
-    new ResizeObserver(() => {
-      $('stage').style.setProperty('--foot', `${Math.round($('actions').offsetHeight)}px`);
-    }).observe($('actions'));
+    measureFoot();
 </script>

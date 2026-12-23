@@ -22,6 +22,7 @@
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* Two readings share the bar (the model's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -176,106 +177,8 @@
       outline-offset: 2px;
     }
 
-    /* How large the model is, while fingers size it: large, under the hint,
-       lit as the pinch passes its real size. */
-    .size-badge {
-      position: absolute;
-      top: calc(var(--safe-top) + 140px);
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      min-width: 9rem;
-      margin: 0;
-      padding: 8px 18px 10px;
-      border-radius: 14px;
-      background: rgba(19, 12, 34, 0.82);
-      color: var(--frame);
-      text-align: center;
-      z-index: 19;
-      pointer-events: none;
-    }
-
-    .size-badge b {
-      font-size: 2rem;
-      font-weight: 800;
-      line-height: 1.1;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .size-badge span {
-      color: var(--muted);
-      font-size: 0.875rem;
-    }
-
-    .size-badge[data-caught="yes"] {
-      box-shadow: 0 0 0 2px var(--lilac);
-    }
-
-    .size-badge[data-caught="yes"] span {
-      color: var(--lilac);
-      font-weight: 700;
-    }
-
     .details select {
       max-width: 12rem;
-    }
-
-    /* Turn and size with a press, for those who cannot twist or pinch: down
-       the left edge, as photo and record go down the right. The gaps
-       between the buttons are the view's. */
-    .adjust-rail {
-      position: absolute;
-      top: 50%;
-      left: calc(var(--safe-left) + 14px);
-      transform: translateY(-50%);
-      display: grid;
-      grid-template-columns: 46px;
-      gap: 8px;
-      z-index: 20;
-      pointer-events: none;
-    }
-
-    .adjust-btn {
-      appearance: none;
-      display: grid;
-      place-items: center;
-      width: 46px;
-      height: 46px;
-      padding: 0;
-      border: 2px solid var(--frame);
-      border-radius: 50%;
-      background: rgba(19, 12, 34, 0.6);
-      color: var(--frame);
-      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
-      cursor: pointer;
-      pointer-events: auto;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    .adjust-btn svg {
-      width: 24px;
-      height: 24px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2.2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    /* The turns, then the sizes. */
-    .adjust-btn.sizes {
-      margin-top: 8px;
-    }
-
-    .adjust-btn:active {
-      transform: scale(0.94);
-    }
-
-    .adjust-btn:focus-visible {
-      outline: 3px solid var(--lilac);
-      outline-offset: 3px;
     }
 
     /* Held upright on a short screen, two by two: half as tall, between the
@@ -407,8 +310,9 @@
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn,
-    } from './assets/quar-demo.js?v=932b90d81a';
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { PHONE_HEIGHT, SizeControls } from './assets/quar-size.js?v=0014227f69';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=bb3bd41dc4';
     import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=ced4ef2c28';
     import { Gestures } from './assets/quar-sdk.js?v=a87f08df81';
     import {
@@ -417,23 +321,11 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     /**
-     * How high above the floor the phone is taken to be held, in metres: by
-     * someone standing, looking down at a chair. Once the engine has found
-     * the floor, its world is sized by it, until it has measured distances
-     * from the phone's motion.
-     */
-    const PHONE_HEIGHT = 1.4;
-    /**
-     * On the engine, before either: the model is drawn as large as it would
+     * On the engine, before sizes are known: the model is drawn as large as it would
      * look from this far away, in metres, where it is placed (a chair is
      * looked at from about two metres).
      */
     const VIEW_DISTANCE = 2;
-    /** How long the size stays shown once the fingers have let go, in milliseconds. */
-    const BADGE_MS = 1500;
-    /** What a press on Turn left or Turn right does, in degrees; and on Larger, as many times larger (Smaller, as many times smaller). */
-    const TURN_STEP = 15;
-    const SIZE_STEP = 1.25;
     /** The demo's own words for what coaching asks. */
     const COACHING_WORDS = {
       detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
@@ -445,14 +337,8 @@
       webxr: 'Put the ring where it should stand, and place it there, or tap the view.',
       preview: 'Put the ring where it should stand, and place it there, or click the view.',
     };
-    /** What sizes go by, in words. */
-    const SIZE_FROM = {
-      metres: 'Metres',
-      height: `The phone held ${PHONE_HEIGHT.toFixed(1)} m above the floor`,
-      guess: 'A guess from how far away it is',
-    };
 
-    let THREE, session, camera, scene, piece, gestures, coaching, ring;
+    let THREE, session, camera, scene, piece, gestures, coaching, ring, aimer;
     let light;            // makes the soft room the model reflects
     let shadows;          // draws its shadows again only when something has moved
     let prepared = null;  // the page's renderer, scene and camera
@@ -462,10 +348,15 @@
     let kept = 1;         // the share of its real size chosen: kept when it is taken up, for placing it again
     let reading = 'Loading the armchair.'; // what is being read, or why it could not be: said in the hint
     let asked = 0; // models asked for: only the latest is shown, whichever comes first
-    let gestured = 0;     // gestures made, and buttons pressed, since it was placed
-    let badgeUntil = 0;   // the size is shown until then
     let drawn = 0;
     let since = performance.now();
+
+    /** Its size in words, and the buttons that turn and size it. */
+    const sizes = new SizeControls({
+      gestures: () => gestures,
+      placed: () => placed,
+      shown: (share) => sizeWords(piece.size.clone().multiplyScalar(share)),
+    });
 
     /** Whether the session knows where the phone is well enough to put something in the room. */
     function canPlace() {
@@ -474,43 +365,13 @@
 
     /** How large to draw it, where it is placed: its real size where sizes are known, else a guess from its distance. */
     function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
-    }
-
-    /**
-     * Which way the model faces where it stands, at `at`: its front (+z, as
-     * glTF has it) towards the phone; seen from straight above, towards the
-     * bottom of the screen, where the person holding the phone stands.
-     */
-    function facing(at) {
-      const up = new THREE.Vector3().fromArray(session.up);
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      towards.normalize();
-      const right = new THREE.Vector3().crossVectors(up, towards);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      return sizeByEye(session, distance, VIEW_DISTANCE);
     }
 
     /** Where the ring is: on level ground under the middle of the view, as large as the model's footprint. */
     function aim() {
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      hit = ground ? { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance } : null;
-      setText('aim', ground ? landingOn(session, ground).words : landing ? 'A wall' : 'Nothing level yet');
-      ring.visible = Boolean(hit) && piece.model !== null;
-      if (!ring.visible) return;
-      const up = new THREE.Vector3().fromArray(session.up);
-      const across = 0.5 * Math.hypot(piece.size.x, piece.size.z) * sizeFor(hit.distance);
-      ring.position.copy(hit.position).addScaledVector(up, 0.002 * across);
-      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-      ring.scale.setScalar(across);
+      ({ hit } = aimer.look());
+      if (piece.model === null) ring.visible = false;
     }
 
     // The model where the ring is, its front towards the phone, held there
@@ -520,13 +381,13 @@
       if (placed || !canPlace()) return;
       const root = piece.root;
       root.position.copy(hit.position);
-      root.quaternion.copy(facing(hit.position));
+      root.quaternion.copy(aimer.facing(hit.position));
       root.scale.setScalar(sizeFor(hit.distance));
       root.visible = true;
       session.hold(root);
       gestures.take(root);
       placed = true;
-      gestured = 0;
+      sizes.touched = 0;
       ring.visible = false;
       if (kept !== 1) gestures.setShare(kept);
       showPlaced();
@@ -618,15 +479,6 @@
       }
     }
 
-    /** Its size as a share of its real size, in words: { share, of } for the badge, and short for the readout. */
-    function shareWords() {
-      const percent = `${Math.round(gestures.share * 100)}%`;
-      const from = gestures.sizeFrom;
-      if (from === 'guess') return { share: percent, of: 'of its guessed size', short: `${percent}, guessed` };
-      if (gestures.caught) return { share: '100%', of: from === 'height' ? 'Real size, by the phone\'s height' : 'Real size', short: 'Real size' };
-      return { share: percent, of: from === 'height' ? 'of its real size, by the phone\'s height' : 'of its real size', short: percent };
-    }
-
     /** What it is called, its size, and what can be changed about it. */
     function showModel() {
       const ready = piece.model !== null;
@@ -638,44 +490,14 @@
       $('fabrics').hidden = !piece.dyeable;
       $('made-in-row').hidden = !ready || piece.dyeable;
       $('armchair-btn').hidden = !ready || piece.dyeable;
-      showSize();
-    }
-
-    function showSize() {
-      if (!placed) {
-        setText('share', 'Not placed');
-        setText('shown', 'Not placed');
-        setText('size-from', 'Not placed');
-      } else {
-        setText('share', shareWords().short);
-        const shown = piece.size.clone().multiplyScalar(gestures.share);
-        setText('shown', gestures.sizeFrom === 'guess' ? 'Not known yet' : sizeWords(shown));
-        setText('size-from', SIZE_FROM[gestures.sizeFrom]);
-      }
-      $('real-btn').hidden = !placed || gestures.caught;
+      sizes.show();
     }
 
     function showPlaced() {
       $('place-btn').hidden = placed;
       $('move-btn').hidden = !placed;
       $('adjust').hidden = !placed;
-      showSize();
-    }
-
-    /** The size, large, while fingers size it, and a moment after. */
-    function showBadge() {
-      const words = shareWords();
-      setText('badge-share', words.share);
-      setText('badge-of', words.of);
-      $('size-badge').dataset.caught = gestures.caught ? 'yes' : 'no';
-      $('size-badge').hidden = false;
-      badgeUntil = performance.now() + BADGE_MS;
-    }
-
-    /** The size, said to a screen reader once it has settled: after a pinch or the wheel, or a press. */
-    function sayShare() {
-      const words = shareWords();
-      setText('size-said', gestures.caught && gestures.sizeFrom !== 'guess' ? words.of : `${words.share} ${words.of}`);
+      sizes.show();
     }
 
     /** The hint while it stands: how to move it, until it has been; a size that looks like a mistake of units. */
@@ -687,7 +509,7 @@
       if (!piece.dyeable && piece.made === 1 && longest < TOO_SMALL) {
         return `This model is ${lengthWords(longest)} across. If it was made at another scale, say so under Made in.`;
       }
-      if (gestured > 0) return '';
+      if (sizes.touched > 0) return '';
       return session.backend === 'preview'
         ? 'Drag it to move it. Hold Shift and drag to turn it; turn the wheel over it to size it. Or use the turn and size buttons.'
         : 'Drag it with one finger. Turn it and pinch it smaller or larger with two, or use the turn and size buttons.';
@@ -719,13 +541,13 @@
       // Its animations, and its shadow kept to its size.
       piece.update(delta);
       shadows(Boolean(piece.mixer));
-      if (!$('size-badge').hidden && !gestures.active && performance.now() > badgeUntil) $('size-badge').hidden = true;
+      sizes.update();
 
       const now = performance.now();
       if (now - since < 500) return;
       setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
       setText('level', levelLabel(session));
-      showSize();
+      sizes.show();
       drawn = 0;
       since = now;
     }
@@ -765,19 +587,12 @@
       );
       ring.visible = false;
       scene.add(ring);
+      aimer = new GroundAim(THREE, { session, camera, ring, sizeFor: (distance) => 0.5 * Math.hypot(piece.size.x, piece.size.z) * sizeFor(distance), below: null, flat: true });
 
       // The fingers: one moves it along what it stands on, two turn it and
       // size it about its base.
       gestures = new Gestures(session);
-      gestures.onGesture((change) => {
-        if (change.phase === 'start') gestured += 1;
-        if (change.kind === 'pinch' || change.kind === 'size') {
-          showBadge();
-          // Said once it settles: at the end of a pinch, or at once for a press.
-          if (change.phase === 'end' || !gestures.active) sayShare();
-        }
-        showSize();
-      });
+      sizes.follow();
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
@@ -811,7 +626,7 @@
             kept,
             sizeFrom: gestures.sizeFrom,
             active: gestures.active,
-            gestured,
+            gestured: sizes.touched,
             size: piece.size.toArray(),
             made: piece.made,
             lowest: box ? box.min.y : null,
@@ -835,27 +650,9 @@
       ended: forget,
     });
 
-    // A press for what two fingers do: turn it a step, or size it a step,
-    // stopping at its real size on the way as a pinch does.
-    for (const [id, act] of [
-      ['left-btn', () => gestures.turnBy(TURN_STEP)],
-      ['right-btn', () => gestures.turnBy(-TURN_STEP)],
-      ['smaller-btn', () => gestures.sizeBy(1 / SIZE_STEP)],
-      ['larger-btn', () => gestures.sizeBy(SIZE_STEP)],
-    ]) {
-      $(id).addEventListener('click', () => {
-        if (!gestures || !placed) return;
-        gestured += 1;
-        act();
-      });
-    }
-
     $('place-btn').addEventListener('click', place);
     $('move-btn').addEventListener('click', () => {
       if (piece) takeUp();
-    });
-    $('real-btn').addEventListener('click', () => {
-      if (gestures) gestures.setShare(1);
     });
     $('fabrics').addEventListener('change', (event) => {
       if (!piece || event.target.name !== 'fabric') return;

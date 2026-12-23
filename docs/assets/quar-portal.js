@@ -25,7 +25,7 @@
  * frame's depth) is the portal, and the sea lies beyond it, at -Z.
  */
 
-import { pictureTexture } from './quar-shared.js?v=bdd4c19e25';
+import { pictureTexture, asLight, roundedBox } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The doorway, in metres: the clear opening and the step it stands on. */
 export const DOOR = Object.freeze({ width: 0.9, height: 2.05, step: 0.025 });
@@ -119,27 +119,6 @@ function place(THREE, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx)
     new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
     new THREE.Vector3(sx, sy, sz),
   );
-}
-
-/** A box `w` by `h` by `d` with its edges and corners rounded to `r`. */
-function roundedBox(THREE, w, h, d, r, segments = 2) {
-  const n = segments * 2 + 1;
-  const geometry = new THREE.BoxGeometry(1, 1, 1, n, n, n);
-  const radius = Math.min(r, w / 2, h / 2, d / 2);
-  const half = 0.5 / n;
-  const inner = [w / 2 - radius, h / 2 - radius, d / 2 - radius];
-  const p = geometry.attributes.position;
-  const normal = geometry.attributes.normal;
-  const v = new THREE.Vector3();
-  const out = new THREE.Vector3();
-  for (let i = 0; i < p.count; i += 1) {
-    v.fromBufferAttribute(p, i);
-    const sign = [Math.sign(v.x), Math.sign(v.y), Math.sign(v.z)];
-    out.set(v.x - sign[0] * half, v.y - sign[1] * half, v.z - sign[2] * half).normalize();
-    p.setXYZ(i, inner[0] * sign[0] + out.x * radius, inner[1] * sign[1] + out.y * radius, inner[2] * sign[2] + out.z * radius);
-    normal.setXYZ(i, out.x, out.y, out.z);
-  }
-  return geometry;
 }
 
 /** A box between two corners, its edges rounded to `r`. */
@@ -827,25 +806,6 @@ const SOLID_END = /* glsl */ `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 `;
-
-/**
- * Additive light, over the camera's picture as well: it adds its colour,
- * already multiplied by its strength, and leaves the canvas's alpha alone
- * (adding to the alpha would darken the camera's picture under it).
- */
-function asLight(THREE, material) {
-  Object.assign(material, {
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneFactor,
-  });
-  return material;
-}
 
 /** The deep water all round, and the bright window of the surface overhead. */
 const BACKDROP_VERTEX = /* glsl */ `

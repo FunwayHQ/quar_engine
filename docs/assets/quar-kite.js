@@ -15,7 +15,8 @@
  * beyond the first few metres, which are always in front.
  */
 
-import { KITES, vectors } from './quar-kite-flight.js?v=c16f27a109';
+import { KITES, vectors } from './quar-kite-flight.js?v=57827feda9';
+import { SmallSounds } from './quar-sound.js?v=ab8f74fed0';
 
 const { add, sub, scale, cross, unit, length } = vectors;
 
@@ -786,27 +787,15 @@ export class KiteView {
  * pulls; the reel's ratchet; a launch, a snag in the branches, a fall, a
  * record. Begun from the first tap.
  */
-export class KiteSounds {
+export class KiteSounds extends SmallSounds {
   constructor() {
-    this.context = null;
-    this.on = true;
+    super();
     this.lastTick = 0;
   }
 
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      this.context = new Context();
-      this.out = this.context.createDynamicsCompressor();
-      this.out.connect(this.context.destination);
-      this.makeBeds();
-    }
-    if (this.context.state === 'suspended') this.context.resume();
-  }
-
-  get running() {
-    return this.on && this.context && this.context.state === 'running';
+  attach(context) {
+    super.attach(context);
+    this.makeBeds();
   }
 
   noiseBuffer(seconds = 2) {
@@ -887,21 +876,6 @@ export class KiteSounds {
     this.humFilter.frequency.setTargetAtTime(this.hum.frequency.value * 3, t, 0.25);
   }
 
-  tone(frequency, start, length, { type = 'sine', volume = 0.2, bend = 0, attack = 0.005 } = {}) {
-    const c = this.context;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(frequency, start);
-    if (bend) osc.frequency.exponentialRampToValueAtTime(frequency * bend, start + length);
-    gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(volume, start + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(this.out);
-    osc.start(start);
-    osc.stop(start + length + 0.05);
-  }
-
   burst(start, length, { volume = 0.2, from = 800, to = 800, q = 4, type = 'bandpass' } = {}) {
     const c = this.context;
     const source = c.createBufferSource();
@@ -921,7 +895,7 @@ export class KiteSounds {
 
   /** The kite let go into the wind: a rising whoosh and the sail filling. */
   launch() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     this.burst(t, 1.1, { volume: 0.22, from: 300, to: 2400, q: 1.2 });
     this.burst(t + 0.35, 0.12, { volume: 0.25, from: 1400, to: 600, q: 2 });
@@ -929,7 +903,7 @@ export class KiteSounds {
 
   /** The reel's ratchet: a click, no more often than every 70 ms. */
   tick(reelingIn) {
-    if (!this.running) return;
+    if (!this.ready) return;
     const now = this.context.currentTime;
     if (now - this.lastTick < 0.07) return;
     this.lastTick = now;
@@ -938,14 +912,14 @@ export class KiteSounds {
 
   /** A gust coming: the wind swells (the bed follows), with a rush on top. */
   gust() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     this.burst(t, 1.6, { volume: 0.12, from: 500, to: 1600, q: 0.8 });
   }
 
   /** Caught in the branches: twigs cracking and leaves rattling, the sail thrashing. */
   snag() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     for (let i = 0; i < 6; i += 1) this.burst(t + i * 0.06 + Math.random() * 0.03, 0.05, { volume: 0.22, from: 2600, to: 1200, q: 3 });
     this.burst(t, 1.2, { volume: 0.16, from: 3000, to: 5000, q: 0.7 });
@@ -954,7 +928,7 @@ export class KiteSounds {
 
   /** On the ground: a soft thud and a rustle. */
   down() {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.01;
     this.tone(90, t, 0.35, { type: 'triangle', volume: 0.3, bend: 0.5 });
     this.burst(t, 0.4, { volume: 0.15, from: 1500, to: 400, q: 1 });
@@ -962,7 +936,7 @@ export class KiteSounds {
 
   /** Brought in, or a record: notes rising. */
   chime(record = false) {
-    if (!this.running) return;
+    if (!this.ready) return;
     const t = this.context.currentTime + 0.05;
     const notes = record ? [523, 659, 784, 1047, 1319] : [659, 784, 988];
     notes.forEach((f, i) => this.tone(f, t + i * 0.1, 0.8, { type: 'triangle', volume: 0.1 }));

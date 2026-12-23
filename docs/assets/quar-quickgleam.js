@@ -4,9 +4,10 @@
  * and the music (or the microphone) it dances to. The rules are in
  * quar-quickgleam-metal.js. The page hands over Three.js.
  */
-import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=bb8a58af4c';
+import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=a0ec8fd3e0';
+import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
 
-export * from './quar-quickgleam-metal.js?v=bb8a58af4c';
+export * from './quar-quickgleam-metal.js?v=a0ec8fd3e0';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -368,10 +369,9 @@ const BEAT_S = 60 / 96;
  * and what the metal dances to, the music or the microphone, as three
  * levels. The microphone is only measured here: never played, kept or sent.
  */
-export class MetalSounds {
+export class MetalSounds extends MadeSounds {
   constructor() {
-    this.on = true;
-    this.context = null;
+    super();
     this.playing = false;
     this.mic = null;
     this.levels = [0, 0, 0];
@@ -380,32 +380,26 @@ export class MetalSounds {
     this.stepNumber = 0;
   }
 
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      const ctx = new Context();
-      this.context = ctx;
-      const squeeze = ctx.createDynamicsCompressor();
-      squeeze.threshold.value = -16;
-      squeeze.connect(ctx.destination);
-      this.effects = ctx.createGain();
-      this.effects.gain.value = 0.8;
-      this.effects.connect(squeeze);
-      this.music = ctx.createGain();
-      this.music.gain.value = 0;
-      this.music.connect(squeeze);
-      this.ears = ctx.createAnalyser();
-      this.ears.fftSize = 1024;
-      this.ears.smoothingTimeConstant = 0.55;
-      this.bins = new Uint8Array(this.ears.frequencyBinCount);
-      this.music.connect(this.ears);
-      const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-      this.noise = noise;
-    }
-    if (this.context.state === 'suspended') this.context.resume();
+  attach(ctx) {
+    this.context = ctx;
+    const squeeze = ctx.createDynamicsCompressor();
+    squeeze.threshold.value = -16;
+    squeeze.connect(ctx.destination);
+    this.effects = ctx.createGain();
+    this.effects.gain.value = 0.8;
+    this.effects.connect(squeeze);
+    this.music = ctx.createGain();
+    this.music.gain.value = 0;
+    this.music.connect(squeeze);
+    this.ears = ctx.createAnalyser();
+    this.ears.fftSize = 1024;
+    this.ears.smoothingTimeConstant = 0.55;
+    this.bins = new Uint8Array(this.ears.frequencyBinCount);
+    this.music.connect(this.ears);
+    const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+    this.noise = noise;
   }
 
   get ready() { return Boolean(this.context && this.context.state === 'running'); }

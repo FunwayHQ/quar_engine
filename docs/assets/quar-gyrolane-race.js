@@ -23,6 +23,7 @@
  * Gravity is a quarter of the Earth's (`G`), as film models are slowed: with
  * the real one a robot 14 cm high would be over the jump before you saw it.
  */
+import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 // ------------------------------------------------------------------ sizes
 
@@ -121,18 +122,6 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const plus = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const times = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 const unit = (a) => times(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
-
-/** A small seeded random number source (mulberry32), so a race can be played again. */
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // ------------------------------------------------------------------ the ribbon
 

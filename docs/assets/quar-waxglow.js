@@ -4,9 +4,10 @@
  * made as it plays. The rules are in quar-waxglow-wax.js. The page hands
  * over Three.js.
  */
-import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=4985d6b158';
+import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=bf92c6450f';
+import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
 
-export * from './quar-waxglow-wax.js?v=4985d6b158';
+export * from './quar-waxglow-wax.js?v=bf92c6450f';
 
 export const VIEW_DISTANCE = 1.0;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -428,56 +429,48 @@ const CHORDS = [[98, 146.83, 246.94], [82.41, 123.47, 196], [65.41, 130.81, 196]
  * its note by how high it is, and a bell as one rises, melts into another
  * or reaches the top. Begun from a tap (`wake`).
  */
-export class WaxMusic {
+export class WaxMusic extends MadeSounds {
   constructor() {
-    this.on = true;
-    this.context = null;
+    super();
     this.voices = [];
     this.pad = null;
     this.chord = 0;
     this.nextChord = 0;
   }
 
-  wake() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    if (!this.context) {
-      const ctx = new Context();
-      this.context = ctx;
-      this.out = ctx.createGain();
-      this.out.gain.value = 0;
-      const soft = ctx.createBiquadFilter();
-      soft.type = 'lowpass';
-      soft.frequency.value = 2600;
-      // An echo, for room.
-      const echo = ctx.createDelay(1);
-      echo.delayTime.value = 0.43;
-      const back = ctx.createGain();
-      back.gain.value = 0.42;
-      const squeeze = ctx.createDynamicsCompressor();
-      squeeze.threshold.value = -18;
-      this.out.connect(soft);
-      soft.connect(squeeze);
-      soft.connect(echo);
-      echo.connect(back).connect(echo);
-      back.connect(squeeze);
-      squeeze.connect(ctx.destination);
-      const voice = (type) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        gain.gain.value = 0;
-        osc.connect(gain).connect(this.out);
-        osc.start();
-        return { osc, gain };
-      };
-      this.pad = CHORDS[0].map(() => voice('triangle'));
-      this.voices = Array.from({ length: 4 }, () => voice('sine'));
-    }
-    if (this.context.state === 'suspended') this.context.resume();
+  attach(ctx) {
+    this.context = ctx;
+    this.out = ctx.createGain();
+    this.out.gain.value = 0;
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 2600;
+    // An echo, for room.
+    const echo = ctx.createDelay(1);
+    echo.delayTime.value = 0.43;
+    const back = ctx.createGain();
+    back.gain.value = 0.42;
+    const squeeze = ctx.createDynamicsCompressor();
+    squeeze.threshold.value = -18;
+    this.out.connect(soft);
+    soft.connect(squeeze);
+    soft.connect(echo);
+    echo.connect(back).connect(echo);
+    back.connect(squeeze);
+    squeeze.connect(ctx.destination);
+    const voice = (type) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      gain.gain.value = 0;
+      osc.connect(gain).connect(this.out);
+      osc.start();
+      return { osc, gain };
+    };
+    this.pad = CHORDS[0].map(() => voice('triangle'));
+    this.voices = Array.from({ length: 4 }, () => voice('sine'));
   }
 
-  get ready() { return Boolean(this.on && this.context && this.context.state === 'running'); }
   setOn(on) { this.on = Boolean(on); }
 
   bell(frequency, level) {

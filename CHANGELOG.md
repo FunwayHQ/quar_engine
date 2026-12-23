@@ -43,6 +43,10 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Highglass's trees threw no shadow while its streets were wet**
+  (2026-12-23, found while the two cities' drawing was made one). The streets'
+  mirror took the turn to draw the shadows, and the trees do not stand in the
+  mirror. They have their shadows in the rain now as in the sun.
 - **The mill's sack went through the boards of its floors** (Moara Roșie,
   2026-12-23, seen by the user on an iPhone). Each floor has a trap now, with
   a kerb, its two leaves folded back and the joist under it cut, and the
@@ -2503,6 +2507,15 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **The demos share what they have in common** (2026-12-23). Placing, sizes,
+  sounds, sticks, records, loading lines, the heart's and the lungs' display,
+  the two cities' drawing, and the styles and markup of their controls are
+  written once, in `docs/assets/` and `site/parts/`, where up to 36
+  pages each had a copy: about 5,400 lines fewer. Nothing changes for a
+  visitor but two things: the trees' shadows above, and that ten demos which
+  want level ground say "A wall" under "More" when aimed at one, as others
+  did (they said "Nothing level yet"). Styles, sounds and what the heart, the lungs and the
+  cities draw were compared with the pages as they were published.
 - **What is placed no longer jumps when the engine corrects itself**
   (2026-12-23). When the tracker finds its way back onto its map, or takes
   the drift of a walk back out, what stood on an anchor used to step to its
