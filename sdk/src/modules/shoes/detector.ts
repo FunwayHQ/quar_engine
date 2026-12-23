@@ -14,7 +14,7 @@ import { ARSessionError } from '../../session/errors';
 import { fetchBytes, fromThePage, hasWasmSimd, hasWebGL2, type ModelLoading } from '../mediapipe';
 import { Callbacks } from '../util';
 import { Eye, type RawShoe, type ShoeLens } from './eye';
-import type { LegMask, PictureRect, ShoeInView } from './leg';
+import type { LegMask, LegMemory, PictureRect, ShoeInView } from './leg';
 import type { FromShoesWorker, ToShoesWorker } from './messages';
 import type { ObjectronFiles } from './types';
 
@@ -27,7 +27,7 @@ export interface ShoeDetector {
   /** The shoes in a part of a picture, at most four: a shoe may be among them twice. */
   look(picture: HTMLCanvasElement, lens: ShoeLens, cut: PictureRect): Promise<RawShoe[]>;
   /** The leg over a shoe in the picture last looked at: a part of it, looked at in the size given. */
-  leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, lean: number): Promise<LegMask>;
+  leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, memory: LegMemory | null): Promise<LegMask>;
   /** Forget what was followed from picture to picture. */
   reset(): void;
   close(): void;
@@ -141,8 +141,8 @@ class EyeAside implements ShoeDetector {
     return this.ask<RawShoe[]>((id) => [{ type: 'look', id, picture, lens, cut }, [picture]]);
   }
 
-  leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, lean: number): Promise<LegMask> {
-    return this.ask<LegMask>((id) => [{ type: 'leg', id, rect, size, shoe, lean }]);
+  leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, memory: LegMemory | null): Promise<LegMask> {
+    return this.ask<LegMask>((id) => [{ type: 'leg', id, rect, size, shoe, memory }]);
   }
 
   reset(): void {
@@ -174,7 +174,7 @@ export const loadObjectron: ShoeDetectorFactory = async ({ folder, bytes, confid
     return {
       aside: false,
       look: (picture, lens, cut) => eye.look(picture, lens, cut),
-      leg: async (rect, size, shoe, lean) => eye.leg(rect, size, shoe, lean),
+      leg: async (rect, size, shoe, memory) => eye.leg(rect, size, shoe, memory),
       reset: () => eye.reset(),
       close: () => eye.close(),
     };

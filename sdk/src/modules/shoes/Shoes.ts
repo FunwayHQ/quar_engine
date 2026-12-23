@@ -390,14 +390,14 @@ export class Shoes {
     const [w, h] = [Math.max(8, Math.round(rect.width * k)), Math.max(8, Math.round(rect.height * k))];
     let found: LegMask;
     try {
-      found = await detector.leg(rect, [w, h], shoe, foot.lean);
+      found = await detector.leg(rect, [w, h], shoe, foot.memory);
     } catch (err) {
       // The shoe is drawn with the leg as it was: no reason to stop.
       if (!this.closed) console.warn('QUAR: a leg could not be looked for:', err);
       return;
     }
     if (this.closed || world !== this.world || level !== this.level || !foot.place) return;
-    const { width: across, height: down, leg, told, lean } = found;
+    const { width: across, height: down, leg, told, memory } = found;
     // The rectangle stands where the ankle is, so that it goes with the leg as the phone moves on.
     const far = -shoe.position[2] - 0.2 * drawn * Math.max(0, turned(shoe.turn, [0, 1, 0])[2]);
     const own = undone(shoe.turn);
@@ -406,7 +406,7 @@ export class Shoes {
       (-(rect.y + y * rect.height - lens.cy) / lens.fy) * far - shoe.position[1],
       -far - shoe.position[2],
     ]);
-    foot.lean = lean;
+    foot.memory = memory;
     foot.leg = { width: across, height: down, mask: leg, corners: [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)], told };
   }
 

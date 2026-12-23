@@ -1874,6 +1874,10 @@ and a floor with something on it to see.
   shoe come? Does it jump?
 - Do the trousers lie over the heel and the ankle as they should, from in front
   and from the side? With the boots, "Trousers over" on and off?
+- New since the first try of this page (2026-12-23): in dark shoes and dark
+  trousers, does the front of the new shoe stay whole? Beside the trousers, does
+  its heel go in under them, with no strip of it over the floor? With a hand
+  held in front of the ankle, is no heel drawn over the hand?
 - **More**: does the shoe model run in a worker or on the page, how long does a
   look take, how many a second? Does the phone get warm after two minutes?
 - Step aside and back until "Your shoes" gives a length: what does it say, and

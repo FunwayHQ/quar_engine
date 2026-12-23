@@ -102,7 +102,7 @@ scope.onmessage = async ({ data }) => {
       before?.close();
       scope.postMessage({ type: 'answer', id, value: found.map(({ rotation, translation, scale }) => ({ rotation: Array.from(rotation), translation: Array.from(translation), scale: Array.from(scale) })) });
     } else {
-      const mask = eye.leg(data.rect, data.size, data.shoe, data.lean);
+      const mask = eye.leg(data.rect, data.size, data.shoe, data.memory);
       scope.postMessage({ type: 'answer', id, value: mask }, [mask.leg.buffer]);
     }
   } catch (err) {

@@ -13,7 +13,7 @@ import { after, undone, turned, type Turn } from '../../modules/hands/fit';
 import { ShoeLoad, type RawShoe, type ShoeDetectorFactory, type ShoeLens } from '../../modules/shoes/detector';
 import { cutSize, Eye, placeBox } from '../../modules/shoes/eye';
 import { Feet } from '../../modules/shoes/feet';
-import { findLeg, legRect, type PictureRect, type ShoeInView } from '../../modules/shoes/leg';
+import { findLeg, legRect, type LegMemory, type PictureRect, type ShoeInView } from '../../modules/shoes/leg';
 import { placeShoe, rotationFrom, turnOf, type PlacedShoe } from '../../modules/shoes/place';
 import { Shoes } from '../../modules/shoes/Shoes';
 import type { ShoesCamera, ShoeStep } from '../../modules/shoes/types';
@@ -399,8 +399,8 @@ describe('the leg over a shoe', () => {
     return { position: turned(back, [0, 1, 2].map((i) => stood.at[i] - view.position[i]) as Vec3), turn: after(back, turnOf(rotationFrom(up, toe))), length: LONG, width: 0.105 };
   };
 
-  /** A picture of a floor, a shoe on it and a trouser leg rising from its heel, and where the leg is. */
-  function picture(leg: Vec3, shoe: Vec3, floor: Vec3, width: number, height: number, rect: PictureRect, view: typeof own) {
+  /** A picture of a floor, a shoe on it and a trouser leg rising from its heel, and where the leg is. `round`: the leg's radius; `heel`: false where the shoe ends under the trousers; `middle`: how far behind the shoe's middle the leg stands. */
+  function picture(leg: Vec3, shoe: Vec3, floor: Vec3, width: number, height: number, rect: PictureRect, view: typeof own, { round = 0.055, heel = true, middle = 0.078 } = {}) {
     const data = new Uint8ClampedArray(width * height * 4);
     const truth = new Uint8Array(width * height);
     const turn = turnOf(view.rotation);
@@ -415,10 +415,10 @@ describe('the leg over a shoe', () => {
       // The shoe: its outline at its top. The leg: rings up from the heel, at (0, 0.078) behind the middle, 5.5 cm round.
       const top = down(0.05);
       const [sx, sz] = [view.position[0] + way[0] * top, view.position[2] + way[2] * top];
-      if (Math.abs(sx) < 0.05 && Math.abs(sz) < LONG / 2) colour = shoe;
+      if (Math.abs(sx) < 0.05 && Math.abs(sz) < LONG / 2 && (heel || sz < 0.03)) colour = shoe;
       for (let h = 0.08; h < 0.5; h += 0.01) {
         const t = down(h);
-        if (Math.hypot(view.position[0] + way[0] * t, view.position[2] + way[2] * t - 0.078) < 0.055) { colour = leg; truth[j * width + i] = 1; break; }
+        if (Math.hypot(view.position[0] + way[0] * t, view.position[2] + way[2] * t - middle) < round) { colour = leg; truth[j * width + i] = 1; break; }
       }
       const shade = grain();
       for (let k = 0; k < 3; k += 1) data[(j * width + i) * 4 + k] = colour[k] + shade;
@@ -462,22 +462,64 @@ describe('the leg over a shoe', () => {
     for (const look of LOOKS) expect(right(look, behind).overlap).toBeGreaterThan(0.8);
   });
 
-  it('hides what lies behind it, seen from above: a boot has a back that slippers under trousers have not', () => {
-    const shoeInView = inView(own);
+  /** A look at a picture of these colours, and what it says of a place 3.5 cm over the floor, `x` to the right of the shoe's middle and `z` behind it. */
+  const lookAt = ([leg, shoe, floor]: readonly Vec3[], how = {}, before: LegMemory | null = null, view = own) => {
+    const shoeInView = inView(view);
     const rect = legRect(shoeInView, lens) as PictureRect;
     const k = 104 / Math.max(rect.width, rect.height);
     const [w, h] = [Math.round(rect.width * k), Math.round(rect.height * k)];
-    const [leg, shoe, floor] = LOOKS[0];
-    const found = findLeg({ width: w, height: h, data: picture(leg, shoe, floor, w, h, rect, own).data }, rect, lens, shoeInView);
-    const turnBack = undone(turnOf(own.rotation));
-    // Along the shoe's middle, 17 to 23 cm behind its own; and beside its toe, where nothing is hidden.
+    const found = findLeg({ width: w, height: h, data: picture(leg, shoe, floor, w, h, rect, view, how).data }, rect, lens, shoeInView, before);
+    const turnBack = undone(turnOf(view.rotation));
     const at = (x: number, z: number) => {
-      const p = turned(turnBack, [x - own.position[0], FLOOR + 0.035 - own.position[1], z - own.position[2]]);
+      const p = turned(turnBack, [x - view.position[0], FLOOR + 0.035 - view.position[1], z - view.position[2]]);
       const [u, v] = [lens.cx + (lens.fx * p[0]) / -p[2], lens.cy - (lens.fy * p[1]) / -p[2]];
       return found.leg[Math.floor(((v - rect.y) / rect.height) * h) * w + Math.floor(((u - rect.x) / rect.width) * w)];
     };
+    return { ...found, at };
+  };
+
+  it('hides what lies behind it, seen from above: a boot has a back that slippers under trousers have not', () => {
+    const { at } = lookAt(LOOKS[0]);
+    // Along the shoe's middle, 17 to 23 cm behind its own; and beside its toe, where nothing is hidden.
     for (const z of [0.17, 0.2, 0.23]) expect(at(0, z)).toBeGreaterThan(0.8);
     for (const x of [-0.07, 0, 0.07]) expect(at(x, -0.1)).toBeLessThan(0.1);
+  });
+
+  it('hides the heel beside it as well where the floor goes on up to the trousers, and not where a heel is to be seen', () => {
+    for (const look of LOOKS) {
+      const under = lookAt(look, { round: 0.035, heel: false });
+      const seenThere = lookAt(look, { round: 0.035 });
+      for (const x of [-0.052, 0.052]) {
+        expect(under.at(x, 0.1)).toBeGreaterThan(0.7);
+        expect(seenThere.at(x, 0.1)).toBeLessThan(0.3);
+        // Further out the other foot may stand, and in front of the hem the shoe shows.
+        expect(under.at(x * 1.8, 0.1)).toBeLessThan(0.1);
+        expect(under.at(x, -0.06)).toBeLessThan(0.1);
+      }
+    }
+  });
+
+  it('does not spread over the front of a shoe as dark as the trousers, seen from over the ankle', () => {
+    const above = camera([0, 0, 0.1], 85);
+    for (const shoe of [[44, 48, 48], [48, 50, 54]] as Vec3[]) {
+      const { at } = lookAt([[30, 34, 44], shoe, [150, 130, 100]], {}, null, above);
+      const front = [-0.12, -0.1, -0.08, -0.06, -0.04].flatMap((z) => [-0.025, 0, 0.025].map((x) => at(x, z)));
+      expect(front.reduce((sum, v) => sum + v, 0) / front.length).toBeLessThan(0.05);
+      expect(at(0, 0.1)).toBeGreaterThan(0.8);
+    }
+  });
+
+  it('is found where it leans further over the shoe than before, within a few looks', () => {
+    for (const look of LOOKS) {
+      let { memory } = lookAt(look);
+      let reached = 0;
+      for (let n = 0; n < 6; n += 1) {
+        const next = lookAt(look, { middle: 0.02 }, memory);
+        memory = next.memory;
+        reached = next.at(0, 0.0);
+      }
+      expect(reached).toBeGreaterThan(0.8);
+    }
   });
 
   it('is an average leg where trousers and shoes look alike', () => {
@@ -521,7 +563,7 @@ describe('on a session', () => {
       onReset: (callback) => { listeners.reset.push(callback); return () => undefined; },
       onRescale: (callback) => { listeners.rescale.push(callback); return () => undefined; },
     };
-    const mask = { width: 4, height: 6, leg: new Float32Array(24).fill(1), told: 0.8, lean: 0 };
+    const mask = { width: 4, height: 6, leg: new Float32Array(24).fill(1), told: 0.8, memory: { lean: 0, scores: [0], told: 0.8, hidden: [0, 0] as [number, number] } };
     const detector = {
       aside: true,
       look: jest.fn(async (_picture: unknown, _lens: ShoeLens, _cut: PictureRect) => world.shoes.map((shoe) => seen(shoe, world.view, 0.7))),

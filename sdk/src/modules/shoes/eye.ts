@@ -12,7 +12,7 @@
 
 import type { Vec3 } from '../../session/types';
 import { after, placeOnSight, turned, turnFromAhead, type Sight, type Turn } from '../hands/fit';
-import { findLeg, type LegMask, type PictureRect, type ShoeInView } from './leg';
+import { findLeg, type LegMask, type LegMemory, type PictureRect, type ShoeInView } from './leg';
 
 /**
  * A shoe as the model gives it, in the camera's space (X right, Y up, the
@@ -205,12 +205,12 @@ export class Eye {
   }
 
   /** The leg over a shoe, in the picture last looked at. */
-  leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, lean: number): LegMask {
+  leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, memory: LegMemory | null): LegMask {
     if (!this.last) throw new Error('no picture yet');
     const [w, h] = size;
     this.part = resized(this.part, w, h, true);
     this.part.drawImage(this.last.picture, rect.x, rect.y, rect.width, rect.height, 0, 0, w, h);
-    return findLeg({ width: w, height: h, data: this.part.getImageData(0, 0, w, h).data }, rect, this.last.lens, shoe, lean);
+    return findLeg({ width: w, height: h, data: this.part.getImageData(0, 0, w, h).data }, rect, this.last.lens, shoe, memory);
   }
 
   reset(): void {

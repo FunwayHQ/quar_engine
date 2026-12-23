@@ -38,6 +38,8 @@ const HEIGHTS = [0.22, 0.28, 0.35, 0.43, 0.52, 0.64, 0.8, 1.0, 1.25] as const;
 const LEANS: ReadonlyArray<readonly [number, number]> = [[0, 0], [0.4, 0], [-0.4, 0], [0, -0.4], [0, 0.35], [0.45, -0.45], [-0.45, -0.45]];
 /** How much better than the way it leant before (or than upright) another must do to be taken. */
 const STEADY = 0.35;
+/** How much of what the looks before made of each way of leaning, and of the colours, is kept at the next: one odd look changes nothing. */
+const KEPT = 0.6;
 /** Half the leg's width and depth, and how far behind the shoe's middle it stands, in lengths of the shoe. */
 const HALF = [0.15, 0.19] as const;
 const BEHIND = 0.265;
@@ -165,34 +167,115 @@ function guided(values: Float32Array, guide: Float32Array, width: number, height
 const fromAbove = ({ eye }: Sights): number =>
   eye[1] > 0 ? (1 - smooth(0.45, 0.8, Math.abs(eye[0]) / eye[1])) * smooth(-0.15, 0, (eye[2] + BEHIND) / eye[1]) : 0;
 
+/** Where each line of sight passes at the height of a hem, in the shoe's lengths: across it and along it. NaN where it looks up. */
+function atTheHem({ eye, ways }: Sights, count: number): { across: Float32Array; along: Float32Array } {
+  const [across, along] = [new Float32Array(count), new Float32Array(count)];
+  for (let i = 0; i < count; i += 1) {
+    const t = ways[i * 3 + 1] < 0 ? (HEM - eye[1]) / ways[i * 3 + 1] : NaN;
+    across[i] = eye[0] + ways[i * 3] * t;
+    along[i] = eye[2] + ways[i * 3 + 2] * t;
+  }
+  return { across, along };
+}
+
+/** The height of a hem, in lengths of the shoe. */
+const HEM = 0.12;
 /** Strips along the shoe, across this much of its length either way, for `behindTheLeg`. */
 const STRIPS = 32;
 const ACROSS = 0.45;
+/** A shoe's half width, and how far out from its middle its surroundings are asked for, for `beside`. */
+const EDGE = 0.17;
+const AROUND = [0.21, 0.36] as const;
+/** So far from every colour of its surroundings, in squares of their spread over two, a place is not one of them. */
+const APART = 5;
+/** Over so much of the shoe's length, behind the hem, does it go in under the trousers; and a new shoe's half width at the most. */
+const UNDER = 0.16;
+const OUTMOST = 0.25;
+
+/** How far towards the toe the leg reaches, strip by strip along the shoe; -9 where there is none. */
+function frontOf(leg: Float32Array, across: Float32Array, along: Float32Array): Float32Array {
+  const front = new Float32Array(STRIPS).fill(-9);
+  for (let i = 0; i < leg.length; i += 1) {
+    if (!(leg[i] > 0.6)) continue;
+    const strip = Math.round((across[i] / ACROSS + 1) * 0.5 * (STRIPS - 1));
+    if (strip >= 0 && strip < STRIPS) front[strip] = Math.max(front[strip], along[i]);
+  }
+  return front;
+}
 
 /**
  * Strip by strip along the shoe, what lies behind the front of the leg goes
  * with it. (A new shoe with a tall shaft would show its back between the
  * wearer's trousers and their lap otherwise.)
  */
-function behindTheLeg(leg: Float32Array, { eye, ways }: Sights, facing: number): void {
-  /** Where a line of sight passes at the height of a hem: which strip, and how far towards the toe. */
-  const at = (i: number): [number, number] | null => {
-    const t = (0.12 - eye[1]) / ways[i * 3 + 1];
-    return ways[i * 3 + 1] < 0 ? [((eye[0] + ways[i * 3] * t) / ACROSS + 1) * 0.5 * (STRIPS - 1), eye[2] + ways[i * 3 + 2] * t] : null;
-  };
-  const front = new Float32Array(STRIPS).fill(-9);
+function behindTheLeg(leg: Float32Array, across: Float32Array, along: Float32Array, front: Float32Array, facing: number): void {
   for (let i = 0; i < leg.length; i += 1) {
-    const place = leg[i] > 0.6 ? at(i) : null;
-    const strip = place ? Math.round(place[0]) : -1;
-    if (place && strip >= 0 && strip < STRIPS) front[strip] = Math.max(front[strip], place[1]);
+    const place = (across[i] / ACROSS + 1) * 0.5 * (STRIPS - 1);
+    if (!(leg[i] < 1) || !(place >= 0 && place <= STRIPS - 1)) continue;
+    const strip = Math.min(STRIPS - 2, Math.floor(place));
+    const edge = front[strip] + (front[strip + 1] - front[strip]) * (place - strip);
+    leg[i] = Math.max(leg[i], facing * smooth(0, 0.06, edge - along[i]) * smooth(0.1, 0.2, -along[i]));
   }
+}
+
+/**
+ * Beside the leg, on the shoe's one side (-1) or the other (1): how much of
+ * what is seen where its heel should show is only more of what lies round
+ * it, 0 to 1. A carpet that goes on up to the trousers, or a hand that lies
+ * over both, shows that there is no heel to be seen there; so does a leg
+ * that covers all of it. Null where too little of it is in the picture.
+ */
+function beside(leg: Float32Array, across: Float32Array, along: Float32Array, colours: Float32Array, side: number): number | null {
+  const [within, around]: [number[], number[]] = [[], []];
+  let covered = 0;
   for (let i = 0; i < leg.length; i += 1) {
-    const place = leg[i] < 1 ? at(i) : null;
-    if (!place || place[0] < 0 || place[0] > STRIPS - 1) continue;
-    const strip = Math.min(STRIPS - 2, Math.floor(place[0]));
-    const edge = front[strip] + (front[strip + 1] - front[strip]) * (place[0] - strip);
-    leg[i] = Math.max(leg[i], facing * smooth(0, 0.06, edge - place[1]) * smooth(0.1, 0.2, -place[1]));
+    const [x, z] = [across[i] * side, along[i]];
+    if (!(z < -0.1 && z > -0.46)) continue;
+    const [its, near] = [x > 0.02 && x < EDGE - 0.02, x > AROUND[0] && x < AROUND[1]];
+    if (leg[i] > 0.3) covered += its ? 1 : 0;
+    else if (its) within.push(i);
+    else if (near) around.push(i);
   }
+  if (covered + within.length < 40) return null;
+  if (within.length < 0.12 * (covered + within.length)) return 1;
+  if (around.length < 30) return null;
+  const its = palette(colours, around, 6);
+  let n = 0;
+  for (const i of within) if (its.some(({ mean, sharp }) => ((colours[i * 3] - mean[0]) ** 2 + (colours[i * 3 + 1] - mean[1]) ** 2 + (colours[i * 3 + 2] - mean[2]) ** 2) * sharp < APART)) n += 1;
+  return n / within.length;
+}
+
+/**
+ * Where no heel is to be seen beside the leg, the new one goes in under the
+ * trousers as well: narrower and narrower behind the hem. No further out
+ * than a new shoe goes: the other foot's may stand there.
+ */
+function underTheLeg(leg: Float32Array, across: Float32Array, along: Float32Array, front: Float32Array, side: number, share: number): void {
+  const stripAt = (x: number) => Math.round((x / ACROSS + 1) * 0.5 * (STRIPS - 1));
+  // The hem, a little to this side of the shoe's middle. No trousers over the middle: a bare ankle, whose shoe shows round it.
+  const hem = Math.min(0.1, Math.max(front[stripAt(0.03 * side)], front[stripAt(0.07 * side)]));
+  if (hem < -0.2) return;
+  for (let i = 0; i < leg.length; i += 1) {
+    const x = across[i] * side;
+    if (!(x > 0 && x < OUTMOST && along[i] < hem) || leg[i] >= 1) continue;
+    // How far out the leg goes there, on this side.
+    let out = 0;
+    for (let strip = stripAt(0); strip >= 0 && strip < STRIPS && front[strip] > along[i]; strip += side) out = Math.abs((strip / (STRIPS - 1)) * 2 - 1) * ACROSS;
+    const shows = 0.22 * (1 - smooth(0, UNDER, hem - along[i]));
+    leg[i] = Math.max(leg[i], share * smooth(-0.012, 0.012, x - out - shows));
+  }
+}
+
+/** What is kept of a foot's leg from one look to the next. */
+export interface LegMemory {
+  /** Which way it leans, of `LEANS`. */
+  lean: number;
+  /** How well each way of leaning has explained the pictures. */
+  scores: number[];
+  /** How well the colours have told the leg from the rest. */
+  told: number;
+  /** How surely no heel shows beside it, on the one side and the other. */
+  hidden: [number, number];
 }
 
 export interface LegMask {
@@ -202,8 +285,8 @@ export interface LegMask {
   leg: Float32Array;
   /** How far the leg's colours lie from the others', 0 (alike: the place alone decided) to 1. */
   told: number;
-  /** Which way it leans: hand it to the next look at the same foot. */
-  lean: number;
+  /** Hand it to the next look at the same foot. */
+  memory: LegMemory;
 }
 
 /** The lines of sight through the pixels of a part of the picture, as the shoe has them: the camera, then three numbers a pixel. */
@@ -232,7 +315,7 @@ function sightsOf(width: number, height: number, rect: PictureRect, lens: ShoeLe
 type Seeds = [number[], number[], number[]];
 
 /** How near each line of sight passes to a leg's middle, in its own half widths, and the pixels that surely show leg, shoe or floor. */
-function placeLeg({ eye, ways }: Sights, count: number, step: number, [across, along]: readonly [number, number], wide: number): { place: Float32Array; seeds: Seeds } {
+function placeLeg({ eye, ways }: Sights, count: number, step: number, [across, along]: readonly [number, number], wide: number, facing: number): { place: Float32Array; seeds: Seeds } {
   const place = new Float32Array(count).fill(9);
   const seeds: Seeds = [[], [], []];
   const planes = HEIGHTS.filter((h) => h <= eye[1] * 0.92).map((h) => {
@@ -254,7 +337,8 @@ function placeLeg({ eye, ways }: Sights, count: number, step: number, [across, a
     }
     near = Math.sqrt(near);
     place[k] = near;
-    if (high < 0.36) seeds[LEG].push(k);
+    // (Ahead of the ankle a shoe may show as well: nothing there is surely the leg.)
+    if (high < 0.36) { if (facing < 0.5 || eye[2] + (wz * (HEM - eye[1])) / wy < 0) seeds[LEG].push(k); }
     else if (near > 1.55) {
       const top = (0.2 - eye[1]) / wy;
       const [tx, tz] = [eye[0] + wx * top, eye[2] + wz * top];
@@ -296,36 +380,42 @@ const legLike = (colours: Float32Array, palettes: Palettes, i: number): number =
  *
  * @param picture the part, at any size (110 pixels along its longer side do)
  * @param rect which part of the picture it is
- * @param before which way the leg leant at the last look (`LegMask.lean`)
+ * @param before what the last look at the same foot kept (`LegMask.memory`)
  */
-export function findLeg(picture: { width: number; height: number; data: ArrayLike<number> }, rect: PictureRect, lens: ShoeLens, shoe: ShoeInView, before = 0): LegMask {
+export function findLeg(picture: { width: number; height: number; data: ArrayLike<number> }, rect: PictureRect, lens: ShoeLens, shoe: ShoeInView, before: LegMemory | null = null): LegMask {
   const { width, height } = picture;
   const count = width * height;
   const sights = sightsOf(width, height, rect, lens, shoe);
   const wide = Math.max(0.3, shoe.width / shoe.length) / 2;
   const colours = opponent(picture.data, count);
+  const facing = fromAbove(sights);
 
   // Which way it leans: tried on few pixels.
-  let lean = before;
+  const last = before?.lean ?? 0;
+  let lean = last;
   let best = -Infinity;
   let shows = false;
-  LEANS.forEach((slopes, n) => {
-    const { seeds } = placeLeg(sights, count, 7, slopes, wide);
+  const scores = LEANS.map((slopes, n) => {
+    /** What the looks before made of it counts too; a look that cannot judge it counts against it a little. */
+    const withBefore = (score: number) => (before ? before.scores[n] * KEPT + score * (1 - KEPT) : score);
+    const { seeds } = placeLeg(sights, count, 7, slopes, wide, facing);
     if (n === 0) shows = seeds[SHOE].length >= 12;
     // Seen from behind, even an upright leg hides the whole shoe: then only the floor is not it. Where the shoe should
     // show, a way of leaning that hides it all is not believed.
     const others = [SHOE, FLOOR].filter((kind) => seeds[kind].length >= 12);
-    if (seeds[LEG].length < 12 || !others.length || (shows && seeds[SHOE].length < 12)) return;
+    if (seeds[LEG].length < 12 || !others.length || (shows && seeds[SHOE].length < 12)) return withBefore(-2);
     const palettes = seeds.map((at, i) => palette(colours, at, COLOURS[i]));
     const mean = (kind: number, sign: number) => {
       const at = seeds[kind];
       return at.reduce((sum, i) => sum + Math.max(-3, Math.min(3, sign * legLike(colours, palettes, i))), 0) / at.length;
     };
-    const score = mean(LEG, 1) + (others.reduce((sum, kind) => sum + mean(kind, -1), 0) / others.length) * 2 + (n === before ? STEADY : 0) + (n === 0 ? STEADY / 2 : 0);
-    if (score > best) [best, lean] = [score, n];
+    const score = withBefore(mean(LEG, 1) + (others.reduce((sum, kind) => sum + mean(kind, -1), 0) / others.length) * 2);
+    const steady = score + (n === last ? STEADY : 0) + (n === 0 ? STEADY / 2 : 0);
+    if (steady > best) [best, lean] = [steady, n];
+    return score;
   });
 
-  const { place, seeds } = placeLeg(sights, count, 1, LEANS[lean] ?? LEANS[0], wide);
+  const { place, seeds } = placeLeg(sights, count, 1, LEANS[lean] ?? LEANS[0], wide, facing);
   const palettes = seeds.map((at, i) => palette(colours, at, COLOURS[i]));
   const known = palettes[LEG].length > 0 && palettes[SHOE].length + palettes[FLOOR].length > 0;
   // Asked of the seeds themselves: how well do the colours tell the leg from the shoe (from the floor, where no shoe shows)?
@@ -339,20 +429,19 @@ export function findLeg(picture: { width: number; height: number; data: ArrayLik
       return at.length ? n / at.length : 1;
     };
     told = smooth(0.62, 0.9, Math.min(right(LEG, true), right(other, false)));
+    if (before && told < before.told) told = before.told * KEPT + told * (1 - KEPT);
   }
+  const { across, along } = atTheHem(sights, count);
   // How far behind the shoe's middle a line of sight passes it, at the height of a hem.
-  const behind = new Float32Array(count);
-  for (let i = 0; i < count; i += 1) {
-    const [wy, t] = [sights.ways[i * 3 + 1], (0.12 - sights.eye[1]) / sights.ways[i * 3 + 1]];
-    behind[i] = wy < 0 ? smooth(-0.02, 0.2, -(sights.eye[2] + sights.ways[i * 3 + 2] * t)) : 0;
-  }
-  const facing = fromAbove(sights);
+  const behind = along.map((z) => (z === z ? smooth(-0.02, 0.2, -z) : 0));
   const says = new Float32Array(count);
   const guide = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
     const near = place[i];
     // By the place alone: surely the leg in its middle, surely not two widths out.
     const byPlace = 3.2 - 3.2 * (near / 1.02) ** 2;
+    // Seen from above, the shoe's front is ahead of any leg: only cloth that is plainly not the shoe hides it.
+    const ahead = along[i] === along[i] ? facing * smooth(0, 0.14, along[i]) : 0;
     // The colours may move the edge, out to loose trousers and in to a thin ankle.
     const loose = Math.max(-6, 1.9 - 1.7 * Math.max(0, near - 1) ** 1.2 * 2.4);
     let value = byPlace;
@@ -362,8 +451,8 @@ export function findLeg(picture: { width: number; height: number; data: ArrayLik
       if (facing * behind[i] > 0.5 && colour < 3 && strange(colours, palettes, i)) colour = 3;
       // Over the heel, trousers may spread as wide as they like; over the toe, a dark shoe is no trouser leg.
       const wide = Math.max(Math.min(loose, byPlace + 2.6), -7 + 5.5 * behind[i] * facing);
-      value = byPlace * (1 - told) + (colour * 1.1 + wide) * told;
-    }
+      value = (byPlace - 6 * ahead) * (1 - told) + (colour * 1.1 + wide - (1.5 + 8 * (1 - told)) * ahead) * told;
+    } else value -= 6 * ahead;
     says[i] = Math.max(-6, Math.min(6, near > 3.2 + 1.5 * behind[i] * facing ? -6 : value));
     guide[i] = colours[i * 3];
   }
@@ -402,6 +491,16 @@ export function findLeg(picture: { width: number; height: number; data: ArrayLik
   for (let i = 0; i < count; i += 1) {
     leg[i] = Math.max(smooth(0.25, 0.75, soft[i]), behind[i] * smooth(0.08, 0.34, round[i]));
   }
-  if (told > 0.3 && facing > 0) behindTheLeg(leg, sights, facing);
-  return { width, height, leg, told, lean };
+  const hidden: [number, number] = [0, 0];
+  if (told > 0.3 && facing > 0) {
+    const front = frontOf(leg, across, along);
+    behindTheLeg(leg, across, along, front, facing);
+    [-1, 1].forEach((side, n) => {
+      const share = beside(leg, across, along, colours, side);
+      const now = share === null ? before?.hidden[n] ?? 0 : smooth(0.5, 0.75, share);
+      hidden[n] = before ? before.hidden[n] * KEPT + now * (1 - KEPT) : now;
+      underTheLeg(leg, across, along, front, side, facing * smooth(0.35, 0.65, hidden[n]));
+    });
+  }
+  return { width, height, leg, told, memory: { lean, scores, told, hidden } };
 }

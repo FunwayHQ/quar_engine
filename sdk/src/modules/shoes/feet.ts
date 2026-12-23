@@ -6,6 +6,7 @@
 
 import type { Vec3 } from '../../session/types';
 import { rotationFrom, type PlacedShoe } from './place';
+import type { LegMemory } from './leg';
 import type { Shoe, ShoeLeg, ShoeSide, ShoeStep } from './types';
 
 const apart = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -81,9 +82,9 @@ class Foot {
   drawn = 0;
   width = 0;
   height = 0;
-  /** The leg over it, and which way it leant (see `findLeg`). */
+  /** The leg over it, and what is kept of it for the next look (see `findLeg`). */
   leg: ShoeLeg | null = null;
-  lean = 0;
+  memory: LegMemory | null = null;
   seen = -Infinity;
   /** How many looks have not found it since. */
   missed = 0;
@@ -103,7 +104,7 @@ class Foot {
   forget(): void {
     this.place = null;
     this.leg = null;
-    this.lean = 0;
+    this.memory = null;
     this.lastPlace = null;
     this.moving = false;
     this.lifted = false;

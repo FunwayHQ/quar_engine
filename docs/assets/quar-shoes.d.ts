@@ -133,6 +133,17 @@ interface PictureRect {
     width: number;
     height: number;
 }
+/** What is kept of a foot's leg from one look to the next. */
+interface LegMemory {
+    /** Which way it leans, of `LEANS`. */
+    lean: number;
+    /** How well each way of leaning has explained the pictures. */
+    scores: number[];
+    /** How well the colours have told the leg from the rest. */
+    told: number;
+    /** How surely no heel shows beside it, on the one side and the other. */
+    hidden: [number, number];
+}
 interface LegMask {
     width: number;
     height: number;
@@ -140,8 +151,8 @@ interface LegMask {
     leg: Float32Array;
     /** How far the leg's colours lie from the others', 0 (alike: the place alone decided) to 1. */
     told: number;
-    /** Which way it leans: hand it to the next look at the same foot. */
-    lean: number;
+    /** Hand it to the next look at the same foot. */
+    memory: LegMemory;
 }
 
 /**
@@ -198,7 +209,7 @@ interface ShoeDetector {
     /** The shoes in a part of a picture, at most four: a shoe may be among them twice. */
     look(picture: HTMLCanvasElement, lens: ShoeLens, cut: PictureRect): Promise<RawShoe[]>;
     /** The leg over a shoe in the picture last looked at: a part of it, looked at in the size given. */
-    leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, lean: number): Promise<LegMask>;
+    leg(rect: PictureRect, size: readonly [number, number], shoe: ShoeInView, memory: LegMemory | null): Promise<LegMask>;
     /** Forget what was followed from picture to picture. */
     reset(): void;
     close(): void;
