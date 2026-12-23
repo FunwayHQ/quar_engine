@@ -1703,8 +1703,9 @@ says more than anything else (`documentation/RECORDING.md` says how).
 ### 56. Quaylight, a canal city (either phone, then a Quest)
 
 Seen working on the iPhone (2026-12-22: "working good so far"; the questions
-below one by one, and the frames a second, not said). Not yet tried on Android
-or a headset.
+below one by one, and the frames a second, not said). The ship's sails
+flickered in a video from the phone (2026-12-23): put right the same day, not
+yet seen there since. Not yet tried on Android or a headset.
 
 <https://engine.quar.pro/quaylight.html>
 
@@ -1718,6 +1719,8 @@ a rug. The outline is the city's edge with its canals.
   stay where it stands as you walk round it and bend down to it?
 - The water: do the houses stand upside down in it, and do they stay in place
   in it as you move? Any flicker, stripes or black spots?
+- The sailing ship, by day and in the evening, from the side and from astern:
+  does any light or shade jump about on its sails?
 - Tap a bridge, then a boat, then the pigeons on the large square: does each
   do what you meant? How near do you have to be to hit a boat?
 - **Take the helm**: do both thumbs reach the sticks while you hold the phone,
@@ -1740,7 +1743,11 @@ in both eyes?
 
 ### 57. Moara Roșie, the Red Mill (either phone, on a table, then at the mill)
 
-Not yet tried on a phone, at the mill or on a headset.
+On an iPhone it works on a table (2026-12-23, the user's word: "works fine");
+which of the questions below were looked at, and the frame rate, were not
+said. The sack on its rope went through the boards of the floors: since then
+it goes up through a trap in each, not yet seen there. Not yet tried at the
+mill, on Android or on a headset.
 
 <https://engine.quar.pro/moara-rosie.html>
 
@@ -1756,7 +1763,8 @@ On a table first, with something on it to see:
 - It slides from today to 1902 by itself. Then slide it by hand: is it clear
   which side is which?
 - **Look inside**: do the engine, the belts and the stones turn smoothly? Tap
-  some of them, and some walls: does the card fit what you tapped?
+  some of them, and some walls: does the card fit what you tapped? Does the
+  sack go up through the holes in the floors, touching nothing?
 - The evening: are the lit windows easy to see? Is it too dark?
 - The frames a second under **More**, closed, half and half, and open; the
   drawing it chose; does the phone get warm?

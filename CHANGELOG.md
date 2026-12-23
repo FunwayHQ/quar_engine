@@ -26,6 +26,9 @@ All notable changes to QUAR Engine are documented in this file.
 - **Quaylight works on an iPhone** (2026-12-22, the user's word: "working good
   so far"). What was tried in it was not said. Not yet tried on Android or a
   headset.
+- **Moara Roșie works on an iPhone, on a table** (2026-12-23, the user's word:
+  "works fine, except the sack on a rope goes through the ceiling/floor": put
+  right, below). Not yet tried at the mill, on Android or on a headset.
 
 ### Tried on a headset
 
@@ -40,6 +43,17 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **The mill's sack went through the boards of its floors** (Moara Roșie,
+  2026-12-23, seen by the user on an iPhone). Each floor has a trap now, with
+  a kerb, its two leaves folded back and the joist under it cut, and the
+  belts have holes of their own through the three floors they cross.
+- **Quaylight's sails flickered** (2026-12-23, seen by the user on a phone).
+  The cloth moves in the wind and its shadow does not, and the shadows are
+  drawn twelve times a second while the ship sails on: a sail lay in its own
+  shadow by turns. It looks for its shade off its cloth now, and where the
+  ship was when the shadows were drawn. On this Mac, of the sails' points up
+  to 67 in 100 changed from one frame to the next, now 2.4 at most (six hours
+  of the day, from three sides).
 - **The AR session, looked through line by line** (2026-12-23, the start of
   a review of the whole project). Each of these has a test that fails on the
   code before it, unless it says otherwise.
@@ -610,8 +624,7 @@ All notable changes to QUAR Engine are documented in this file.
   English, changed on the start screen or from the bar while the camera runs
   (the user: "We better put a language switch here"). Its stone, brick and lime wash are painted by the graphics chip
   while the start screen shows, and every program is compiled there at once.
-  Not tried on a phone, nor at the mill (`documentation/PHONE-CHECKS.md`,
-  check 57). Since it was first published the same day, the evening dims the
+  Not tried at the mill (`documentation/PHONE-CHECKS.md`, check 57). Since it was first published the same day, the evening dims the
   room and not the mill, whose lit windows it had halved, and the front opens
   from left to right as soon as it is asked, where nothing was seen for almost
   a second. Its marketing video (30 s, upright) is made by

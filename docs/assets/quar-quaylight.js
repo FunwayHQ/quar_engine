@@ -26,6 +26,18 @@ export const VIEW_DISTANCE = 1.15;
 const MIRRORED = 1;
 /** How often the shadows are drawn again, in seconds. */
 const SHADOWS_EVERY_S = 1 / 12;
+/** The shadows' box, from the sun: from and to, for a city a metre wide. */
+const SHADOWS_FROM = 0.2;
+const SHADOWS_TO = 2.4;
+/**
+ * A sail or a flag asks for its shade this far (metres of the city) off its
+ * cloth, on the side the sun is, and a little towards the sun: it flutters and
+ * its shadow does not, so that it lay in its own shadow by turns, and
+ * flickered. The next sail is 40 mm off, a house further: those shade it as
+ * before. (And the ship goes 2 mm on between two drawings of the shadows: see
+ * `uThen`.)
+ */
+const CLOTH_CLEAR = { off: 0.0055, sunward: 0.003 };
 
 // --------------------------------------------------------------------- the light
 
@@ -607,7 +619,7 @@ export class QuayCity {
       uTime: { value: 0 }, uDark: { value: 0 }, uLit: { value: 0 }, uWaterY: { value: CITY.water }, uMirroring: { value: 0 },
       uEye: { value: new THREE.Vector3(0, 1, 1) }, uWarm: { value: new THREE.Vector3(1, 0.62, 0.27) },
       uShore: { value: shoreMap }, uShoreBox: { value: new THREE.Vector4(x0 - cell / 2, z0 - cell / 2, 1 / (nx * cell), 1 / (nz * cell)) },
-      uMap: { value: null }, uNoise: { value: noiseMap(THREE) }, uToCity: { value: new THREE.Matrix4() }, uFlutter: { value: 0.00055 },
+      uMap: { value: null }, uNoise: { value: noiseMap(THREE) }, uToCity: { value: new THREE.Matrix4() }, uFlutter: { value: 0.00055 }, uThen: { value: new THREE.Matrix4() },
       uHour: { value: 12 }, uSeek: { value: new THREE.Vector4(0, 0, 0, 0) },
     };
   }
@@ -653,14 +665,16 @@ export class QuayCity {
   }
 
   /** A paint: one of Three.js's own materials, lit and shadowed as it does, with the city's colours worked out in it. */
-  paint(name, { motion = null, side = null, instanced = false, steps = false } = {}) {
+  paint(name, { motion = null, side = null, instanced = false, steps = false, own = null } = {}) {
     const key = `${name}${motion ?? ''}${instanced ? 'i' : ''}${side ?? ''}${steps ? 's' : ''}`;
-    if (this.materials[key]) return this.materials[key];
+    // (`own`: the same program for one thing alone, with numbers of its own.)
+    const kept = own ? `${key}-${own.name}` : key;
+    if (this.materials[kept]) return this.materials[kept];
     const { THREE, uniforms } = this;
     const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: side ?? THREE.FrontSide });
     material.name = `quaylight-${key}`;
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms);
+      Object.assign(shader.uniforms, uniforms, own?.uniforms);
       if (OPENS.has(name)) shader.fragmentShader = `#define QUAR_OPENS\n${shader.fragmentShader}`;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n uniform float uTime; uniform float uFlutter;\n${VERTEX_HEAD}${steps ? 'attribute vec2 aStep; attribute vec3 aCoat;' : ''}`)
@@ -678,6 +692,19 @@ export class QuayCity {
           vFace = normalize(mat3(quarTo) * quarFace);
           vExtra = extra;
           vMetres = uv;`);
+      if (name === 'boat') {
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uThen;').replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>
+          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+            vec3 shadeOff = shadowWorldNormal * directionalLightShadows[0].shadowNormalBias;
+            if (extra.x > 1.5 && extra.x < 2.5) {
+              // Along the light, a depth of 1 for the whole length of the shadows' box.
+              vec3 beam = vec3(directionalShadowMatrix[0][0].z, directionalShadowMatrix[0][1].z, directionalShadowMatrix[0][2].z);
+              float cityWide = 1.0 / (length(beam) * ${f(SHADOWS_TO - SHADOWS_FROM)});
+              shadeOff = cityWide * (shadowWorldNormal * (dot(shadowWorldNormal, beam) > 0.0 ? -${f(CLOTH_CLEAR.off)} : ${f(CLOTH_CLEAR.off)}) - normalize(beam) * ${f(CLOTH_CLEAR.sunward)});
+            }
+            vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * (uThen * (worldPosition + vec4(shadeOff, 0.0)));
+          #endif`);
+      }
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${CITY_GLSL}\nvarying vec3 vCity;\nvarying vec3 vFace;\nvarying vec4 vExtra;\nvarying vec2 vMetres;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -699,7 +726,7 @@ export class QuayCity {
         .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= open;');
     };
     material.customProgramCacheKey = () => key;
-    this.materials[key] = material;
+    this.materials[kept] = material;
     return material;
   }
 
@@ -1048,7 +1075,9 @@ export class QuayCity {
 
   makeBoats() {
     const { THREE, root, city } = this;
-    const material = this.paint('boat', { motion: 'boat', side: THREE.DoubleSide });
+    const paint = { motion: 'boat', side: THREE.DoubleSide };
+    // The ship looks for its shade where it was when the shadows were drawn: its tall sails show every step of them.
+    this.shipThen = { value: new THREE.Matrix4() };
     const shapes = {};
     const geometries = (soup) => soup.done().map((piece) => this.geometry(piece));
     for (const [kind, make] of Object.entries(SHAPES)) { const { body, parts, lamps, load } = make(); shapes[kind] = { body: geometries(body), parts: parts.map(({ name, soup, at }) => ({ name, at, geometries: geometries(soup) })), lamps, load }; }
@@ -1058,6 +1087,7 @@ export class QuayCity {
     this.boats = city.boats.map((boat) => {
       const shape = shapes[boat.kind];
       const group = new THREE.Group();
+      const material = this.paint('boat', boat.kind === 'ship' ? { ...paint, own: { name: 'ship', uniforms: { uThen: this.shipThen } } } : paint);
       group.name = `boat-${boat.id}`;
       group.rotation.order = 'YXZ';
       const add = (geometry, parent) => { const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; mesh.layers.enable(MIRRORED); parent.add(mesh); return mesh; };
@@ -1194,7 +1224,7 @@ export class QuayCity {
     this.shadowFor = s;
     const c = sun.shadow.camera;
     const r = 0.66 * s;
-    Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 0.2 * s, far: 2.4 * s });
+    Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: SHADOWS_FROM * s, far: SHADOWS_TO * s });
     c.updateProjectionMatrix();
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.0019 * s;
@@ -1305,6 +1335,10 @@ export class QuayCity {
       this.drawMirror(renderer, scene, camera);
       this.drawShadows(renderer);
     }
+    const ship = this.ship ??= this.boats.find(({ boat }) => boat.kind === 'ship').group;
+    ship.updateMatrixWorld();
+    if (!renderer || renderer.shadowMap.needsUpdate) this.shipShaded = ship.matrixWorld.clone();
+    this.shipThen.value.copy(ship.matrixWorld).invert().premultiply(this.shipShaded ?? ship.matrixWorld);
   }
 
   placeBoats(m) {
@@ -1476,6 +1510,7 @@ export class QuayCity {
       root.scale.setScalar(1);
       root.visible = true;
       city.hour = hour;
+      this.shaded = null;
       this.update(0, { camera, renderer, scene });
       this.dusk.visible = false;
       this.under.visible = false;

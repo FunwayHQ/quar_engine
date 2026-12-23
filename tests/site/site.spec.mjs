@@ -13778,7 +13778,7 @@ test.describe('Moara Roșie, the Red Mill', () => {
     }, [picture, seen]);
   };
 
-  test('the rules in the page: the shapes whole and in pieces small enough for every graphics chip, laid over the real one by three points, moved as it is seen, the sun of its day, and every word in three languages', async ({ page }) => {
+  test('the rules in the page: the shapes whole and in pieces small enough for every graphics chip, the way of the sacks and the belts through the floors open, laid over the real one by three points, moved as it is seen, the sun of its day, and every word in three languages', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/index.html');
     const found = await page.evaluate(async () => {
@@ -13788,6 +13788,16 @@ test.describe('Moara Roșie, the Red Mill', () => {
       const whole = (soups) => Object.values(soups).every(({ position, normal, uv, color, index }) => index.length % 3 === 0 && normal.length === position.length && color.length === position.length && uv.length === (position.length / 3) * 2 && [position, normal, uv, color].every((list) => list.every(Number.isFinite)) && index.every((i) => i < position.length / 3));
       const box = (soups) => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const { position } of Object.values(soups)) for (let i = 0; i < position.length; i += 3) { b[0] = Math.min(b[0], position[i]); b[1] = Math.max(b[1], position[i]); b[2] = Math.min(b[2], position[i + 1]); b[3] = Math.max(b[3], position[i + 1]); } return b; };
       const then = build.buildMill(cut); const now = build.buildMill(cut, { ruin: true }); const machines = inside.buildInside(cut);
+      // What stands in the way of the sack on its rope, from the ground to under the ridge; and each place a belt goes through a floor's boards.
+      const sack = machines.moving.find((one) => one.lift); const [x0, x1, y0, y1] = box({ sack: sack.soups.sack }); const deep = sack.soups.sack.position.filter((_, i) => i % 3 === 2);
+      const way = [[sack.at[0] + x0, sack.at[0] + x1], [y0 + sack.lift.from, y1 + sack.lift.to], [sack.at[2] + Math.min(...deep), sack.at[2] + Math.max(...deep)]];
+      const blocked = []; const boards = [];
+      for (const [id, { position, index }] of Object.entries(machines.still)) for (let i = 0; i < index.length; i += 3) {
+        const corners = [0, 1, 2].map((k) => [0, 1, 2].map((a) => position[index[i + k] * 3 + a])); if (way.every(([from, to], a) => Math.min(...corners.map((p) => p[a])) < to - 0.001 && Math.max(...corners.map((p) => p[a])) > from + 0.001)) blocked.push(id);
+        if (id === 'boards' && inside.FLOORS.slice(1).some((y) => corners.every((p) => Math.abs(p[1] - y) < 1e-6))) boards.push(corners);
+      }
+      const onBoards = (x, y, z) => boards.some(([a, b, c]) => { if (Math.abs(a[1] - y) > 1e-6) return false; const side = (p, q) => Math.sign((q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0])); const s = [side(a, b), side(b, c), side(c, a)]; return s.every((one) => one >= 0) || s.every((one) => one <= 0); });
+      const through = machines.belts.flatMap(({ soups: { belt: { position } } }) => inside.FLOORS.slice(1).flatMap((y) => { const at = []; for (let i = 0; i < position.length; i += 12) { const [a, b] = [i, i + 3].map((k) => [position[k], position[k + 1], position[k + 2]]); if ((a[1] - y) * (b[1] - y) < 0) at.push(onBoards(a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y, a[2] + 0.02)); } return at; }));
       // Laid over it by three points, seen from the street and from the yard, each aimed a fifth of a degree off.
       let seed = 5; const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       const errors = { front: [], back: [] };
@@ -13806,7 +13816,7 @@ test.describe('Moara Roșie, the Red Mill', () => {
       const keys = (o, p = '') => Object.entries(o).flatMap(([k, one]) => (typeof one === 'object' && !Array.isArray(one) ? keys(one, `${p}${k}.`) : [`${p}${k}${Array.isArray(one) ? one.length : typeof one}`]));
       const empty = Object.values(words.WORDS).flatMap((one) => Object.values(one)).filter((one) => one === '');
       return {
-        whole: [then, now, machines.still, ...machines.moving.map((one) => one.soups), ...machines.belts.map((one) => one.soups)].every(whole), then: box(then), now: box(now), parts: machines.moving.length,
+        whole: [then, now, machines.still, ...machines.moving.map((one) => one.soups), ...machines.belts.map((one) => one.soups)].every(whole), then: box(then), now: box(now), parts: machines.moving.length, blocked: [...new Set(blocked)], through: [through.length, through.filter(Boolean).length],
         front: [worst(errors.front, 0), worst(errors.front, 1)], back: [worst(errors.back, 0), worst(errors.back, 1)], nonsense: nonsense && nonsense.off,
         right: right.position, rightYaw: right.yaw, near: near.position, spun: [spun.position, spun.yaw],
         winter: [winter.at(0).time.toISOString(), winter.at(0).azimuth, winter.at(1).elevation, place.clockAt(winter.at(0).time, 'en')], night: [night.at(0).elevation > 6, night.at(1).elevation], summer: [summer.at(0).azimuth, summer.at(0).elevation, summer.at(1).elevation, place.clockAt(summer.at(0).time, 'ro')],
@@ -13820,6 +13830,9 @@ test.describe('Moara Roșie, the Red Mill', () => {
     expect(found.then[1] - found.then[0]).toBeLessThan(23.2);
     expect(Math.abs(found.then[3] - 18.1)).toBeLessThan(0.6);
     expect(found.parts).toBeGreaterThan(25);
+    // The sack goes up through the traps, touching nothing, and three belts (up and down, both faces) through holes of their own.
+    expect(found.blocked).toEqual([]);
+    expect(found.through).toEqual([12, 0]);
     for (const side of ['front', 'back']) {
       expect(found[side][0], side).toBeLessThan(1.6);
       expect(found[side][1], side).toBeLessThan(5);
@@ -14306,6 +14319,37 @@ test.describe('Quaylight, a canal city', () => {
     if (on) city.step = () => {};
     else delete city.step;
   }, still);
+
+  test("the ship's sails do not flicker: from one frame to the next, under way, hardly a point of them turns from lit to shaded", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/quaylight.html?tracking=preview');
+    const changed = await page.evaluate(async () => {
+      const [THREE, { QuayCity }, { makePlan }, { City }] = await Promise.all(['vendor/three.module.min', 'quar-quaylight', 'quar-quaylight-plan', 'quar-quaylight-life'].map((name) => import(`./assets/${name}.js`)));
+      const N = 220; const renderer = new THREE.WebGLRenderer(); renderer.setPixelRatio(1); renderer.setSize(N, N); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NeutralToneMapping;
+      const scene = new THREE.Scene(); const plan = makePlan(7); const city = new City(plan, { seed: 5 }); const quay = new QuayCity(THREE, { plan, city, detail: 'full' }); scene.add(quay.root, quay.world);
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 10); const { boat, group, parts } = quay.boats.find((one) => one.boat.kind === 'ship'); const gl = renderer.getContext(); const flat = new THREE.MeshBasicMaterial({ color: 0xff00ff, side: THREE.DoubleSide, toneMapped: false });
+      const shot = () => { renderer.render(scene, camera); const px = new Uint8Array(4 * N * N); gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      const out = [];
+      for (const [hour, from] of [[9, [-0.12, 0.2, 0.02]], [12, [0.05, 0.13, -0.14]]]) {
+        for (let k = 0; k < 9000 && !(k > 300 && !['gone', 'moored'].includes(boat.state) && Math.abs(boat.v) > 0.02 && Math.abs(boat.x) < 0.38 && Math.abs(boat.z) < 0.3); k += 1) city.step(1 / 30);
+        let before = null; let turned = 0; let all = 0;
+        for (let i = 0; i < 12; i += 1) {
+          city.step(1 / 30); city.hour = hour; quay.update(1 / 30, { camera, renderer, scene });
+          camera.position.copy(group.localToWorld(new THREE.Vector3(...from))); camera.lookAt(group.localToWorld(new THREE.Vector3(0, 0.045, 0.005))); camera.updateMatrixWorld();
+          const seen = shot(); const sails = parts.sails.children; const own = sails.map((mesh) => mesh.material); sails.forEach((mesh) => { mesh.material = flat; }); const mask = shot(); sails.forEach((mesh, k) => { mesh.material = own[k]; });
+          const on = (px, k) => px[4 * k] > 200 && px[4 * k + 1] < 60 && px[4 * k + 2] > 200; const within = (px, k) => [0, -2, 2, -2 * N, 2 * N].every((d) => on(px, k + d)); const light = (px, k) => px[4 * k] + px[4 * k + 1] + px[4 * k + 2];
+          if (before) for (let k = 2 * N; k < N * (N - 2); k += 1) if (within(mask, k) && within(before.mask, k)) { all += 1; if (Math.abs(light(seen, k) - light(before.seen, k)) > 18) turned += 1; }
+          before = { seen, mask };
+        }
+        out.push({ sails: all > 2000 * 11, turned: turned / all });
+      }
+      renderer.dispose(); return out;
+    });
+    for (const { sails, turned } of changed) {
+      expect(sails).toBe(true);
+      expect(turned).toBeLessThan(0.08);
+    }
+  });
 
   test('the rules in the page: every island joined, boats kept to the water, bridges cleared before they rise and up for whoever is too tall, the night\'s lift, the tower\'s bell, high water over the walkways, errands and their stars', async ({ page }) => {
     test.setTimeout(150_000);
@@ -19689,7 +19733,19 @@ test.describe('the sky', () => {
     console.log(`the storm: ${rounded(storm)}`);
     expect(storm.sky.light).toBeLessThan(plain.sky.light * 0.6);
     expect(storm.sky.colour).toBeLessThan(plain.sky.colour * 0.5);
-    await page.waitForFunction(() => window.quarDemo.looks.flash > 0.5, null, { timeout: 30_000, polling: 16 });
+    // A flash is over within a frame or two: each frame's is noted as it is
+    // drawn, since looking now and then would miss it on a slow machine.
+    await page.evaluate(() => {
+      const { lightning } = window.quarDemo.looks;
+      const update = lightning.update;
+      window.brightest = 0;
+      lightning.update = (...now) => {
+        const flash = update.apply(lightning, now);
+        window.brightest = Math.max(window.brightest, flash);
+        return flash;
+      };
+    });
+    await page.waitForFunction(() => window.brightest > 0.5, null, { timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('storm.png') });
     // Light that flashes more than three times in a second can bring on a
     // fit (WCAG 2.3.1): ten minutes of the storm's, and what it does where

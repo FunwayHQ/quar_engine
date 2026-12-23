@@ -12,9 +12,11 @@ export const CUT = 5.02;
 export const FLOORS = [0.06, 3.32, 6.96, 10.86, 14.74];
 const PARTS = ['timber', 'boards', 'iron', 'black', 'brass', 'plaster', 'brick', 'lime', 'stone', 'sack', 'cloth', 'belt', 'fire', 'lamp', 'glassy'];
 const TAU = Math.PI * 2;
+/** The trap in every floor that the sacks go up through: from and to along the front (between two joists, the one between them cut), and back to front (three boards). */
+const TRAP = { x0: 0.56, x1: 1.34, z0: 3.51, z1: 4.416 };
 
 export function buildInside(triangulate) {
-  const still = makeSoups(PARTS); const S = shaper(still, triangulate); const moving = []; const belts = []; const lamps = []; const M = MILL; const X = M.half - 0.6; const Z = M.deep - 0.6; const wx = -M.half - M.wing + 0.6; const [ZA, ZB] = [M.wingBack + 0.6, M.wingFront - 0.6];
+  const still = makeSoups(PARTS); const S = shaper(still, triangulate); const moving = []; const belts = []; const lamps = []; const slots = FLOORS.map(() => []); const M = MILL; const X = M.half - 0.6; const Z = M.deep - 0.6; const wx = -M.half - M.wing + 0.6; const [ZA, ZB] = [M.wingBack + 0.6, M.wingFront - 0.6];
   /** A turned shape about an axis through `c`: `rows` of [along, radius], along x, y or z. */
   const turned = (T, id, c, axis, rows, { n = 20, tone = 1, sharp = true } = {}) => {
     const [a, b, k] = axis === 'x' ? [1, 2, 0] : axis === 'y' ? [2, 0, 1] : [0, 1, 2]; const at = (t, [h, r]) => { const p = [0, 0, 0]; p[k] = c[k] + h; p[a] = c[a] + Math.cos(t) * r; p[b] = c[b] + Math.sin(t) * r; return p; };
@@ -33,6 +35,8 @@ export function buildInside(triangulate) {
     const dx = b[0] - a[0]; const dy = b[1] - a[1]; const d = Math.hypot(dx, dy); const base = Math.atan2(dy, dx); const lean = Math.acos((ra - rb) / d); const P = []; const arc = (c, r, t0, t1) => { const n = 14; for (let i = 0; i <= n; i += 1) { const t = t0 + ((t1 - t0) * i) / n; P.push([c[0] + Math.cos(t) * r, c[1] + Math.sin(t) * r, Math.cos(t), Math.sin(t)]); } };
     arc(a, ra + 0.008, base + lean, base + TAU - lean); arc(b, rb + 0.008, base - lean, base + lean); const T = makeSoups(['belt']); let s = 0; const n = P.length;
     for (let i = 0; i < n; i += 1) { const p = P[i]; const q = P[(i + 1) % n]; const l = Math.hypot(q[0] - p[0], q[1] - p[1]); for (const [side, o] of [[1, 0.006], [-1, -0.006]]) { const N = [((p[2] + q[2]) / 2) * side, ((p[3] + q[3]) / 2) * side, 0]; const e = (v, zz) => [v[0] + v[2] * o, v[1] + v[3] * o, zz]; T.belt.poly([e(p, z - wide / 2), e(q, z - wide / 2), e(q, z + wide / 2), e(p, z + wide / 2)], N, [[s, 0], [s + l, 0], [s + l, 1], [s, 1]], [1, 1, 1], [[0, 1, 2], [0, 2, 3]]); } s += l; }
+    // Where it goes through a floor, the boards are cut for it.
+    FLOORS.forEach((y, k) => { for (let i = 0; i < n; i += 1) { const p = P[i]; const q = P[(i + 1) % n]; if ((p[1] - y) * (q[1] - y) >= 0) continue; const x = p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]); slots[k].push({ x0: x - 0.11, x1: x + 0.11, z0: z - wide / 2 - 0.05, z1: z + wide / 2 + 0.05 }); } });
     belts.push({ rate, soups: T });
   };
 
@@ -57,9 +61,11 @@ export function buildInside(triangulate) {
   cut(X, M.half, g(CUT) + 0.1); cut(-M.half, -X, g(CUT) + 0.1); cut(wx - 0.6, wx, 9.95);
   const posts = [-4.55, -1.5, 1.5, 4.55]; const lines = [-1.9, 1.95];
   FLOORS.forEach((y, k) => {
-    // Boards along the front, joists under them, two great beams on the posts.
-    const id = k ? 'boards' : 'stone'; const n = k ? 34 : 9; for (let i = 0; i < n; i += 1) { const z0 = -Z + (i / n) * (CUT + Z); const z1 = -Z + ((i + 1) / n) * (CUT + Z); S.box(id, [-X, y - (k ? 0.05 : 0.2), z0 + 0.002], [2 * X, 0, 0], [0, k ? 0.05 : 0.2, 0], [0, 0, z1 - z0 - 0.004], { worn: 0.004, tone: 0.82 + 0.26 * hash(i, k, 3), seed: i + k * 40 }); }
-    if (!k) return; for (let i = 0; i < 25; i += 1) { const x = -X + 0.2 + (i / 24) * (2 * X - 0.4); S.box('timber', [x - 0.05, y - 0.27, -Z], [0.1, 0, 0], [0, 0.22, 0], [0, 0, CUT + Z - 0.01], { worn: 0.006, tone: 0.8 + 0.25 * hash(i, k, 7), seed: i }); }
+    // Joists, two great beams on the posts. (The boards are laid last, round what goes through them.)
+    if (!k) return; const joist = (x, z0, z1, i) => S.box('timber', [x - 0.05, y - 0.27, z0], [0.1, 0, 0], [0, 0.22, 0], [0, 0, z1 - z0], { worn: 0.006, tone: 0.8 + 0.25 * hash(i, k, 7), seed: i });
+    for (let i = 0; i < 25; i += 1) { const x = -X + 0.2 + (i / 24) * (2 * X - 0.4); if (x - 0.05 > TRAP.x0 + 0.06 && x < TRAP.x1) { joist(x, -Z, TRAP.z0 - 0.08, i); joist(x, TRAP.z1 + 0.08, CUT - 0.01, i); } else joist(x, -Z, CUT - 0.01, i); }
+    // The joist cut at the trap rests on two short ones across, and a third carries the ends of the boards.
+    for (const z of [TRAP.z0 - 0.08, TRAP.z1]) S.box('timber', [TRAP.x0 + 0.1, y - 0.27, z], [1.13, 0, 0], [0, 0.22, 0], [0, 0, 0.08], { worn: 0.006, tone: 0.88, seed: k }); joist(TRAP.x1 + 0.05, TRAP.z0, TRAP.z1, 40 + k);
     for (const z of lines) S.box('timber', [-X, y - 0.57, z - 0.14], [2 * X, 0, 0], [0, 0.3, 0], [0, 0, 0.28], { worn: 0.016, tone: 0.78, seed: k });
     const y0 = FLOORS[k - 1]; for (const x of posts) for (const z of lines) { S.box('timber', [x - 0.12, y0, z - 0.12], [0.24, 0, 0], [0, y - 0.57 - y0, 0], [0, 0, 0.24], { worn: 0.03, tone: 0.9, seed: x + k }); S.box('timber', [x - 0.45, y - 0.7, z - 0.12], [0.9, 0, 0], [0, 0.13, 0], [0, 0, 0.24], { worn: 0.03, tone: 0.86, seed: x }); for (const s of [-1, 1]) S.beam('timber', [x + s * 0.1, y - 1.25, z], [x + s * 0.55, y - 0.72, z], 0.11, 0.11, { up: [0, 0, 1], tone: 0.84 }); }
   });
@@ -113,11 +119,28 @@ export function buildInside(triangulate) {
     S.box('boards', [x - 0.95, FLOORS[3] + 0.02, z - 1.6], [1.9, 0, 0], [0, 0.26, 0], [0, 0, 2.9], { worn: 0.02, tone: 1.05 });
   }
   // The sack hoist: a drum under the ridge, traps in every floor, a sack on its way up.
-  const hoist = [0.72, 16.25, 4.05]; move(hoist, { axis: 'z', hoist: 0.22 }, (T) => { turned(T, 'timber', [0, 0, 0], 'z', [[-0.5, 0], [-0.5, 0.3], [-0.44, 0.3], [-0.44, 0.22], [0.3, 0.22], [0.3, 0.3], [0.36, 0.3], [0.36, 0]], { n: 18 }); }); for (const z of [3.5, 4.5]) { S.beam('timber', [0.72, 14.75, z], [0.72, 16.3, z], 0.12, 0.12, { up: [1, 0, 0] }); } for (const y of FLOORS.slice(1)) for (const x of [0.47, 1.04]) S.box('timber', [x, y, 3.65], [0.5 * 0, 0, 0].map((_, i) => (i ? 0 : 0.46)), [0, 0.04, 0], [0, 0, 0.9], { worn: 0.008, tone: 1.1 });
+  const hoist = [0.72, 16.25, 4.05]; move(hoist, { axis: 'z', hoist: 0.22 }, (T) => { turned(T, 'timber', [0, 0, 0], 'z', [[-0.5, 0], [-0.5, 0.3], [-0.44, 0.3], [-0.44, 0.22], [0.3, 0.22], [0.3, 0.3], [0.36, 0.3], [0.36, 0]], { n: 18 }); }); for (const z of [3.5, 4.5]) { S.beam('timber', [0.72, 14.75, z], [0.72, 16.3, z], 0.12, 0.12, { up: [1, 0, 0] }); }
+  // Its trap in each floor: a kerb round the hole, and two leaves of two boards folded back beside it, on iron straps.
+  for (const y of FLOORS.slice(1)) {
+    const { x0, x1, z0, z1 } = TRAP; const long = z1 - z0; const half = (x1 - x0) / 2; const kerb = 0.05;
+    for (const z of [z0 - kerb, z1]) S.box('timber', [x0 - kerb, y, z], [x1 - x0 + 2 * kerb, 0, 0], [0, 0.07, 0], [0, 0, kerb], { worn: 0.008, tone: 1.06, seed: z }); for (const x of [x0 - kerb, x1]) S.box('timber', [x, y, z0], [kerb, 0, 0], [0, 0.07, 0], [0, 0, long], { worn: 0.008, tone: 1.0, seed: x });
+    for (const s of [-1, 1]) { const hinge = s < 0 ? x0 - kerb - 0.01 : x1 + kerb + 0.01; for (let i = 0; i < 2; i += 1) { const a = hinge + s * (i * half) / 2; S.box('timber', [Math.min(a, a + (s * half) / 2) + 0.003, y, z0 + 0.02], [half / 2 - 0.006, 0, 0], [0, 0.045, 0], [0, 0, long - 0.04], { worn: 0.008, tone: 1.12 + 0.1 * i, seed: i + s }); } for (const z of [z0 + 0.14, z1 - 0.2]) S.box('iron', [Math.min(hinge, hinge + s * (half - 0.04)), y + 0.045, z], [half - 0.04, 0, 0], [0, 0.012, 0], [0, 0, 0.06], { worn: 0.003, tone: 0.4 }); }
+  }
   move([0.94, 0, 4.05], { lift: { from: 0.3, to: 14.9, top: 16.2, seconds: 26 } }, (T, Q) => { Q.box('sack', [-0.25, 0, -0.2], [0.5, 0, 0], [0, 1.0, 0], [0, 0, 0.4], { worn: 0.14 }); turned(T, 'sack', [0, 1.0, 0], 'y', [[-0.08, 0.14], [0.06, 0.05], [0.16, 0.09]], { n: 10 }); });
   // Sacks stacked by the wall and set about, a barrow, a pair of scales.
   const pile = (x0, z0, cols, rowsUp, y, seed) => { for (let j = 0; j < rowsUp; j += 1) for (let i = 0; i < cols - (j % 2); i += 1) S.box('sack', [x0 + (i + (j % 2) * 0.5) * 0.82, y + j * 0.3, z0 + 0.06 * hash(i, j, seed)], [0.8, 0, 0], [0, 0.32, 0], [0, 0, 0.5], { worn: 0.13, tone: 0.9 + 0.16 * hash(i, j, seed), seed: i + j * 9 + seed }); };
   pile(4.1, 3.4, 4, 4, 0.06, 1); pile(4.3, 2.8, 3, 2, 0.06, 2); pile(-7.3, 3.6, 3, 3, 0.06, 3); pile(-6.9, 3.6, 4, 3, FLOORS[3], 4); pile(2.4, 3.7, 3, 2, FLOORS[2], 5); pile(-6.6, 3.8, 4, 2, FLOORS[2], 6); pile(-6.5, 2.4, 6, 2, FLOORS[4], 7); pile(2.9, 2.2, 5, 2, FLOORS[4], 8); pile(-12.3, 2.9, 4, 4, 3.32, 9); pile(-12.4, 2.6, 4, 3, 6.96, 10);
+
+  /* ---------------------------- the floors' boards, round what goes through */
+
+  FLOORS.forEach((y, k) => {
+    const id = k ? 'boards' : 'stone'; const deep = k ? 0.05 : 0.2; const n = k ? 34 : 9; const open = k ? [TRAP, ...slots[k]] : [];
+    for (let i = 0; i < n; i += 1) {
+      let pieces = [[-X, X, -Z + (i / n) * (CUT + Z), -Z + ((i + 1) / n) * (CUT + Z)]];
+      for (const h of open) pieces = pieces.flatMap(([x0, x1, z0, z1]) => { if (h.x1 <= x0 || h.x0 >= x1 || h.z1 <= z0 + 0.004 || h.z0 >= z1 - 0.004) return [[x0, x1, z0, z1]]; return [[x0, h.x0, z0, z1], [h.x1, x1, z0, z1], [Math.max(x0, h.x0), Math.min(x1, h.x1), z0, h.z0], [Math.max(x0, h.x0), Math.min(x1, h.x1), h.z1, z1]].filter(([a, b, c, d]) => b - a > 0.02 && d - c > 0.02); });
+      for (const [x0, x1, z0, z1] of pieces) S.box(id, [x0, y - deep, z0 + 0.002], [x1 - x0, 0, 0], [0, deep, 0], [0, 0, z1 - z0 - 0.004], { worn: 0.004, tone: 0.82 + 0.26 * hash(i, k, 3), seed: i + k * 40 });
+    }
+  });
 
   /* ------------------------------------------------- the boiler, in the wing */
 
