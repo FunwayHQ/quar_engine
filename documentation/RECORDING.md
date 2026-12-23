@@ -126,6 +126,17 @@ explained the frame, how many mapped points the pose rests on, and in the
 last two columns how many followed points it put back on their map points
 or parted from them).
 
+To measure the same of what a page puts down, hung on the engine's anchors
+all over the picture as the recording runs, with the tracker's corrections
+eased (as pages have them) and without:
+
+```bash
+node tools/replay.mjs recording.zip --held
+```
+
+A session's figures swing with the frame it starts at: judge a change over
+several starts (`--from 6` leaves out the first six frames), never one.
+
 To see which floors, table tops and walls the engine finds in its map:
 
 ```bash

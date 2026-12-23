@@ -633,6 +633,10 @@ export class Tracker6DoFHandle {
      * tied to the part the anchor lies on (after a swing of the arm that
      * smeared the picture, say): the position is then its best guess, and
      * is put right when the anchor's own part is seen again.
+     *
+     * When the tracker corrects itself, an anchor in view glides to where
+     * it belongs over half a second (`set_anchor_easing`), rather than
+     * step there in one frame, and this is where it is on the way.
      * @param {number} id
      * @returns {any}
      */
@@ -1025,6 +1029,15 @@ export class Tracker6DoFHandle {
         return ret !== 0;
     }
     /**
+     * How long an anchor takes to glide to its place after a correction, in
+     * seconds.
+     * @returns {number}
+     */
+    get_anchor_easing() {
+        const ret = wasm.tracker6dofhandle_get_anchor_easing(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * Field of view the tracker assumes along the longer side of the
      * frame, in degrees. 70 unless set.
      * @returns {number}
@@ -1067,6 +1080,15 @@ export class Tracker6DoFHandle {
      */
     push_acceleration(time_ms, x, y, z, gx, gy, gz, screen_angle) {
         wasm.tracker6dofhandle_push_acceleration(this.__wbg_ptr, time_ms, x, y, z, gx, gy, gz, screen_angle);
+    }
+    /**
+     * Set how long an anchor takes to glide to its place after the tracker
+     * has corrected itself, in seconds: 0.5 unless set, 0 to have it step
+     * there at once.
+     * @param {number} seconds
+     */
+    set_anchor_easing(seconds) {
+        wasm.tracker6dofhandle_set_anchor_easing(this.__wbg_ptr, seconds);
     }
     /**
      * Tell the tracker the camera's field of view along the longer side of

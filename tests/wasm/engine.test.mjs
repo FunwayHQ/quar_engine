@@ -831,7 +831,17 @@ test('anchors are kept until they are let go or tracking starts afresh', () => {
   // and on the part of the map the tracker stands on.
   assert.deepEqual(tracker.anchor_pose(first), { position: [0.25, 0.125, 1.5], rotation: [0, 0, 0, 1], scale: 1, located: true });
 
-  // They stay where they are while the camera goes about the room.
+  // It glides to where the tracker's corrections put it over half a second,
+  // unless told otherwise; a time that is none changes nothing.
+  assert.equal(tracker.get_anchor_easing(), 0.5);
+  tracker.set_anchor_easing(NaN);
+  assert.equal(tracker.get_anchor_easing(), 0.5);
+  tracker.set_anchor_easing(0);
+  assert.equal(tracker.get_anchor_easing(), 0);
+  tracker.set_anchor_easing(0.5);
+
+  // They stay where they are while the camera goes about the room, and
+  // nothing of its own motion is taken for a correction.
   const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
   for (let i = 0; i < 40; i += 1) {
     const { R, C } = truePose((2 * Math.PI * i) / 450);

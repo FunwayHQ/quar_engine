@@ -13883,6 +13883,10 @@ class Tracker6DoF {
     }
     /**
      * Where an anchor is now, or null for a number that is not in use.
+     *
+     * When the tracker corrects itself, an anchor in view glides to where it
+     * belongs (`anchorEasing`) rather than step there in one frame, and this
+     * is where it is on the way.
      */
     getAnchor(id) {
         return this.ensureNotDisposed().anchor_pose(id) ?? null;
@@ -13904,6 +13908,17 @@ class Tracker6DoF {
      */
     removeAnchor(id) {
         return this.ensureNotDisposed().remove_anchor(id);
+    }
+    /**
+     * How long an anchor takes to glide to its place after the tracker has
+     * corrected itself, in seconds: 0.5 unless set; 0 has it step there in one
+     * frame.
+     */
+    get anchorEasing() {
+        return this.ensureNotDisposed().get_anchor_easing();
+    }
+    set anchorEasing(seconds) {
+        this.ensureNotDisposed().set_anchor_easing(seconds);
     }
     /**
      * How many anchors the engine is keeping.

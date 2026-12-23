@@ -417,6 +417,11 @@ struct Shot {
     /// of the distance to the wall ahead at the start (the tracker's units
     /// are put into the room's by the travel up to the hanging).
     astray: f64,
+    /// How far (across and down, in pixels) from that place an anchor put
+    /// down with the thing is, where it belongs and as it is shown
+    /// (`Tracker6DoF::anchor`, `anchor_shown`).
+    belongs: Option<[f64; 2]>,
+    shown: Option<[f64; 2]>,
 }
 
 struct Session {
@@ -434,6 +439,22 @@ struct Session {
 }
 
 impl Session {
+    /// The largest step from one frame to the next that what is anchored
+    /// makes against the picture from `from` seconds on, where it belongs
+    /// and as it is shown.
+    fn steps_from(&self, from: f64) -> (f64, f64) {
+        let mut largest = (0.0_f64, 0.0_f64);
+        for pair in self.shots.windows(2).filter(|pair| pair[0].seconds >= from) {
+            let step = |a: Option<[f64; 2]>, b: Option<[f64; 2]>| match (a, b) {
+                (Some(a), Some(b)) => (b[0] - a[0]).hypot(b[1] - a[1]),
+                _ => 0.0,
+            };
+            largest.0 = largest.0.max(step(pair[0].belongs, pair[1].belongs));
+            largest.1 = largest.1.max(step(pair[0].shown, pair[1].shown));
+        }
+        largest
+    }
+
     /// The worst and the last of `off` from `from` seconds on.
     fn off_from(&self, from: f64) -> (f64, f64) {
         let seen: Vec<f64> = self
@@ -509,6 +530,7 @@ fn run(take: &Take) -> Session {
     // The thing that is hung: where the tracker has it (its own world and
     // units), and the place on the wall it was hung on (the true world).
     let mut hung: Option<(Vec3, Vec3)> = None;
+    let mut hung_on = None;
     // The tracker's units per unit of the room, by the travel up to there.
     let mut units = 1.0;
     let mut landed_on = "nothing";
@@ -608,7 +630,7 @@ fn run(take: &Take) -> Session {
         };
         // How far in the picture a place the tracker has (its own world)
         // is from a place of the room, while that is in the picture.
-        let off_by = |by_tracker: &Vec3, truly: &Vec3| {
+        let off_across_and_down = |by_tracker: &Vec3, truly: &Vec3| {
             let there = r_wc.transpose().mul_vec(&truly.sub(&centre));
             let (tu, tv) = project(&intrinsics, &r_wc, &centre, truly);
             let in_view =
@@ -618,7 +640,10 @@ fn run(take: &Take) -> Session {
                 intrinsics.fx * seen.x / seen.z + intrinsics.cx,
                 intrinsics.fy * seen.y / seen.z + intrinsics.cy,
             );
-            (in_view && seen.z > 0.0).then(|| (u - tu).hypot(v - tv))
+            (in_view && seen.z > 0.0).then_some([u - tu, v - tv])
+        };
+        let off_by = |by_tracker: &Vec3, truly: &Vec3| {
+            off_across_and_down(by_tracker, truly).map(|[x, y]| x.hypot(y))
         };
         if take
             .second_at
@@ -649,10 +674,21 @@ fn run(take: &Take) -> Session {
                     (false, _) => "level ground continued",
                 };
                 hung = Some((landing.position, truly));
+                hung_on = tracker.place_anchor(landing.position);
             }
             units = said.norm() / centre.norm();
         }
         let off = hung.and_then(|(by_tracker, truly)| off_by(&by_tracker, &truly));
+        let anchored = |shown: bool| {
+            let ((_, truly), id) = (hung?, hung_on?);
+            let (place, ..) = if shown {
+                tracker.anchor_shown(id)?
+            } else {
+                tracker.anchor(id)?
+            };
+            off_across_and_down(&place, &truly)
+        };
+        let (belongs, shown) = (anchored(false), anchored(true));
         let astray = if i >= hang_at {
             said.scale(1.0 / units).sub(&centre).norm() / WALL
         } else {
@@ -710,6 +746,8 @@ fn run(take: &Take) -> Session {
             refound: report.map_refound,
             tracked: tracker.tracked_point_count(),
             astray,
+            belongs,
+            shown,
         });
     }
     Session {
@@ -1132,6 +1170,21 @@ fn what_was_hung_early_on_a_rough_walk_stays_in_its_place() {
         ..walk_round(16, 1.5, 16.0)
     });
     second_thing_in_its_place(&session);
+
+    // The correction is made in one frame, while the first wall comes back
+    // into view: what was hung there would step 10 px across the picture.
+    // It glides there instead...
+    let (at_once, shown) = session.steps_from(HUNG + 0.1);
+    assert!(at_once > 6.0, "nothing to ease: {at_once:.1} px at most");
+    assert!(
+        shown < 4.0,
+        "it steps {shown:.1} px in one frame as it is shown, {at_once:.1} px without the easing"
+    );
+    // ...and is shown where it belongs once that is over.
+    let end = session.shots.last().expect("a session");
+    if let (Some(shown), Some(belongs)) = (end.shown, end.belongs) {
+        assert!((shown[0] - belongs[0]).hypot(shown[1] - belongs[1]) < 0.1);
+    }
 }
 
 /// After a walk round the room: the drift was taken out and spread along
@@ -1222,6 +1275,14 @@ fn after_the_lens_is_covered_on_a_walk_the_tracker_finds_its_place_again() {
     assert!(
         anchored < 1.0,
         "the anchored thing is up to {anchored:.2} px from its place"
+    );
+    // It comes there from 128 px away, where the tracker had it when the
+    // picture came back, and not in one frame.
+    let (at_once, shown) = session.steps_from(COVERED.1);
+    assert!(at_once > 80.0, "nothing to ease: {at_once:.1} px at most");
+    assert!(
+        shown < 25.0,
+        "it steps {shown:.1} px in one frame as it is shown"
     );
 }
 
@@ -1424,6 +1485,10 @@ fn report() {
                 } else {
                     format!("; found its place again at {}", found.join(", "))
                 }
+            );
+            let (at_once, eased) = session.steps_from(HUNG + 0.1);
+            eprintln!(
+                "    anchored with it: its largest step in one frame {eased:.1} px as shown, {at_once:.1} px without the easing"
             );
             if take.second_at.is_some() {
                 let after = |t: f64| session.second.iter().filter(move |(at, ..)| *at >= t);

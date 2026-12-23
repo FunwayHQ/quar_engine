@@ -275,15 +275,15 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=65bb1aa522');
+        const engine = await import('../../pkg/quar_engine.js?v=40267be2c4');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f3e7e6892d',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f379c5016a',
         });
         return engine;
       },
       // On Chrome the engine runs in this worker: drawing the meadow
       // and tracking the camera do not wait for each other there.
-      engineWorker: '../../assets/quar-engine-worker.js?v=65f4157ca7',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9953c97a7e',
       // On the engine, sizes come from the phone held 1.4 m above the
       // floor, once the floor is found.
       phoneHeight: 1.4,

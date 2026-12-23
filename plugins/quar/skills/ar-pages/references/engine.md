@@ -263,7 +263,9 @@ function place() {
 how the world has been turned under the anchor since it was placed, `scale`
 how many times larger it has been made, `located` false while the engine
 stands on a part of its map not yet tied to the anchor's (the position is a
-best guess meanwhile). `remove_anchor(id)` lets one go; `reset()` and a new
+best guess meanwhile). When the engine corrects itself, an anchor in view
+glides to its place over half a second rather than step there in one frame
+(`set_anchor_easing(seconds)`, 0 to have it step). `remove_anchor(id)` lets one go; `reset()` and a new
 field of view let go of all of them.
 
 ## Surfaces, up, distances
@@ -296,7 +298,8 @@ field of view let go of all of them.
 - `frame_report()` says what was decided for the last frame (turned,
   travelled, held, unmatched, restarted; inliers, parallax, the gyroscope's
   part, mapped points in use; `spread_over`, in the frame a drift was taken
-  out along the way the phone walked, over how many keyframes).
+  out along the way the phone walked, over how many keyframes; `eased_px`,
+  how large a step of what is anchored a correction would have made).
 - `tracked_points()`, `map_point_count()`, `gyro_status()`,
   `gyro_waiting_for()`.
 - A pose of `null` means there is none for that frame: draw nothing new.

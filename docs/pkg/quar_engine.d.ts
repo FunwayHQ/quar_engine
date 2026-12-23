@@ -251,6 +251,10 @@ export class Tracker6DoFHandle {
    * tied to the part the anchor lies on (after a swing of the arm that
    * smeared the picture, say): the position is then its best guess, and
    * is put right when the anchor's own part is seen again.
+   *
+   * When the tracker corrects itself, an anchor in view glides to where
+   * it belongs over half a second (`set_anchor_easing`), rather than
+   * step there in one frame, and this is where it is on the way.
    */
   anchor_pose(id: number): any;
   /**
@@ -481,6 +485,11 @@ export class Tracker6DoFHandle {
    */
   set_gyro_reading(axis_order: string, delay_ms: number): boolean;
   /**
+   * How long an anchor takes to glide to its place after a correction, in
+   * seconds.
+   */
+  get_anchor_easing(): number;
+  /**
    * Field of view the tracker assumes along the longer side of the
    * frame, in degrees. 70 unless set.
    */
@@ -506,6 +515,12 @@ export class Tracker6DoFHandle {
    * five seconds or so. Frames must be given with `process_frame_at`.
    */
   push_acceleration(time_ms: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screen_angle: number): void;
+  /**
+   * Set how long an anchor takes to glide to its place after the tracker
+   * has corrected itself, in seconds: 0.5 unless set, 0 to have it step
+   * there at once.
+   */
+  set_anchor_easing(seconds: number): void;
   /**
    * Tell the tracker the camera's field of view along the longer side of
    * the frame, in degrees. Returns false, changing nothing, for a value
@@ -729,6 +744,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_anchor_pose: (a: number, b: number) => any;
   readonly tracker6dofhandle_clear_map_points: (a: number) => void;
   readonly tracker6dofhandle_frame_report: (a: number) => any;
+  readonly tracker6dofhandle_get_anchor_easing: (a: number) => number;
   readonly tracker6dofhandle_get_field_of_view: (a: number) => number;
   readonly tracker6dofhandle_get_last_parallax: (a: number) => number;
   readonly tracker6dofhandle_get_map_points: (a: number) => [number, number];
@@ -759,6 +775,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_remove_anchor: (a: number, b: number) => number;
   readonly tracker6dofhandle_reset: (a: number) => void;
+  readonly tracker6dofhandle_set_anchor_easing: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
   readonly tracker6dofhandle_set_gyro_reading: (a: number, b: number, c: number, d: number) => number;
   readonly tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;

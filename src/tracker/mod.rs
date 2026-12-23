@@ -616,9 +616,13 @@ impl Tracker6DoFHandle {
     /// tied to the part the anchor lies on (after a swing of the arm that
     /// smeared the picture, say): the position is then its best guess, and
     /// is put right when the anchor's own part is seen again.
+    ///
+    /// When the tracker corrects itself, an anchor in view glides to where
+    /// it belongs over half a second (`set_anchor_easing`), rather than
+    /// step there in one frame, and this is where it is on the way.
     #[wasm_bindgen]
     pub fn anchor_pose(&self, id: u32) -> JsValue {
-        match self.tracker.anchor(id) {
+        match self.tracker.anchor_shown(id) {
             Some((position, turned, scaled)) => {
                 let q = linalg::rotation_matrix_to_quaternion(&turned);
                 serde_wasm_bindgen::to_value(&AnchorInfo {
@@ -631,6 +635,21 @@ impl Tracker6DoFHandle {
             }
             None => JsValue::NULL,
         }
+    }
+
+    /// How long an anchor takes to glide to its place after a correction, in
+    /// seconds.
+    #[wasm_bindgen]
+    pub fn get_anchor_easing(&self) -> f64 {
+        self.tracker.anchor_easing()
+    }
+
+    /// Set how long an anchor takes to glide to its place after the tracker
+    /// has corrected itself, in seconds: 0.5 unless set, 0 to have it step
+    /// there at once.
+    #[wasm_bindgen]
+    pub fn set_anchor_easing(&mut self, seconds: f64) {
+        self.tracker.set_anchor_easing(seconds);
     }
 
     /// Let an anchor go. Returns whether there was one of that number.

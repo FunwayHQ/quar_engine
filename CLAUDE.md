@@ -15,7 +15,7 @@ with its demos and tutorials (`engine.quar.pro`, GitHub Pages from `main`).
 
 - Version 0.6.0 (crate and SDK, tag `v0.6.0`). Nothing is on crates.io or npm
   yet. What changes goes under `[Unreleased]` in `CHANGELOG.md`.
-- The engine is about 285 KB gzipped; keep it under 300.
+- The engine is about 291 KB gzipped; keep it under 300.
 
 ## Read before you touch
 
@@ -121,7 +121,8 @@ its failures can be read as annotations without signing in
   accelerometer has put the world in metres (`units()`); then everything held
   is rescaled at once, and `set_scale` would take it out of metres again.
 - **What is placed goes on an anchor** (`place_anchor`), read again every
-  frame: the tracker moves its map, and anchors with it.
+  frame: the tracker moves its map, and anchors with it. A correction in view
+  is eased over half a second (`tracker_6dof/easing.rs`), the pose never.
 - **Do not go back to** what was tried and left (each with its reason in
   `ENGINE.md`): bundle adjustment at each keyframe, fitting all mapped points
   together across parts of the map, moving an unbroken walk in one piece,

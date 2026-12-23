@@ -1832,3 +1832,18 @@ Not yet tried on a phone or a headset.
 
 On a Quest: put down with the trigger, a car taken with it and flown with the
 thumbsticks, the rest from the panel.
+
+### 60. Placed things glide when the engine corrects itself (the iPhone)
+
+Not yet tried on a phone.
+
+<https://engine.quar.pro/ar-demo.html>, or anything else you can put down in a
+room.
+
+- Put something down, walk round the room with your back to it for half a
+  minute, and come back to it. If it is a little off its place as it comes into
+  view, does it slide back into place smoothly, or jump?
+- Put your hand over the camera for two seconds while you take a step aside,
+  then take it away. The same question.
+- Walk about it at your usual pace. Does it ever swim, or trail behind the
+  picture? (It should not: only corrections are eased.)

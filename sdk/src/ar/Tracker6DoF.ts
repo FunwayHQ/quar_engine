@@ -287,6 +287,13 @@ export interface FrameReport {
    * moved what was mapped since in one piece.
    */
   spread_over: number;
+  /**
+   * The tracker's corrections of itself in this frame would have moved
+   * something anchored by this many pixels in the picture (640 along its
+   * longer side); it glides there instead (`Tracker6DoF.anchorEasing`). 0 in
+   * every other frame.
+   */
+  eased_px: number;
 }
 
 /**
@@ -393,6 +400,8 @@ export interface WasmTracker6DoF {
   anchor_pose(id: number): EngineAnchor | null | undefined;
   remove_anchor(id: number): boolean;
   anchor_count(): number;
+  get_anchor_easing(): number;
+  set_anchor_easing(seconds: number): void;
   free?(): void;
 }
 
@@ -1034,6 +1043,10 @@ export class Tracker6DoF {
 
   /**
    * Where an anchor is now, or null for a number that is not in use.
+   *
+   * When the tracker corrects itself, an anchor in view glides to where it
+   * belongs (`anchorEasing`) rather than step there in one frame, and this
+   * is where it is on the way.
    */
   getAnchor(id: number): EngineAnchor | null {
     return this.ensureNotDisposed().anchor_pose(id) ?? null;
@@ -1056,6 +1069,19 @@ export class Tracker6DoF {
    */
   removeAnchor(id: number): boolean {
     return this.ensureNotDisposed().remove_anchor(id);
+  }
+
+  /**
+   * How long an anchor takes to glide to its place after the tracker has
+   * corrected itself, in seconds: 0.5 unless set; 0 has it step there in one
+   * frame.
+   */
+  get anchorEasing(): number {
+    return this.ensureNotDisposed().get_anchor_easing();
+  }
+
+  set anchorEasing(seconds: number) {
+    this.ensureNotDisposed().set_anchor_easing(seconds);
   }
 
   /**

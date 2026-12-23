@@ -43,10 +43,12 @@ use super::types::{Point2, Pose3D, TrackerConfig};
 use super::up::{Up, UpSource};
 use super::{GrayImage, LucasKanadeTracker};
 
+mod easing;
 mod keyframe;
 mod mapping;
 mod relocalize;
 
+use easing::{Followed, Glide, Seen, EASE_S};
 use mapping::{
     ELSEWHERE_INTERVAL, ELSEWHERE_LONGEST, FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS,
     REFIND_INTERVAL,
@@ -178,7 +180,16 @@ struct Anchor {
     island: u32,
     /// The frame in which it was placed.
     placed: u32,
+    /// How it was shown in the last frame, and what is left of its way to
+    /// where the last correction put it (`easing.rs`).
+    seen: Seen,
+    glide: Glide,
 }
+
+/// A frame's length where the frames come without their times, and the
+/// longest that is counted (a page held up), in seconds.
+const USUAL_FRAME_S: f64 = 1.0 / 30.0;
+const LONGEST_FRAME_S: f64 = 0.1;
 
 /// The map is looked over for surfaces every so many frames (five times a
 /// second at thirty frames a second).
@@ -343,6 +354,11 @@ pub struct FrameReport {
     /// camera walked since: over this many keyframes. 0 otherwise, also
     /// where the correction moved what was mapped since in one piece.
     pub spread_over: u32,
+    /// The tracker's corrections of itself in this frame would have moved
+    /// something anchored by this many pixels in the picture (640 along its
+    /// longer side); it glides there instead (`set_anchor_easing`). 0
+    /// otherwise.
+    pub eased_px: f32,
 }
 
 impl Default for FrameReport {
@@ -370,6 +386,7 @@ impl Default for FrameReport {
             metres_applied: 0.0,
             metres_again: false,
             spread_over: 0,
+            eased_px: 0.0,
         }
     }
 }
@@ -427,6 +444,13 @@ pub struct Tracker6DoF {
     /// followed in the picture (it was lost, could not be matched, or the
     /// pose leapt onto the map): a correction is not spread across it.
     walk_broken: bool,
+    /// The points followed into this frame, which say how the camera moved
+    /// by the picture alone, and how long what is anchored takes to glide to
+    /// where a correction puts it, in seconds (`easing.rs`).
+    followed: Option<Followed>,
+    ease_s: f64,
+    /// The time from the frame before to this one, in seconds.
+    since_the_last_s: f64,
 
     // ==================== Keyframe-Based Pose ====================
     /// Number of points the keyframe started with
@@ -585,6 +609,9 @@ impl Tracker6DoF {
             relocalize_turn: 0,
             anchors: Vec::new(),
             walk_broken: true,
+            followed: None,
+            ease_s: EASE_S,
+            since_the_last_s: USUAL_FRAME_S,
 
             // Keyframe-based pose
             keyframe_point_count: 0,
@@ -708,6 +735,7 @@ impl Tracker6DoF {
         // picture's, and once the two agree well enough the world is put in
         // metres.
         self.measure_metres();
+        self.ease_the_anchors(self.since_the_last_s);
         let estimate = self.current_pose;
         // Smoothing is applied to what is handed out only. Feeding smoothed
         // poses back into the estimate would make its errors persist. Where
@@ -813,6 +841,9 @@ impl Tracker6DoF {
     fn rescale_own_part(&mut self, factor: f64) {
         if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < 1e-9 {
             return;
+        }
+        if let Some(followed) = &mut self.followed {
+            followed.resized = true;
         }
         let joins = self.where_the_part_joins();
         let about = joins.unwrap_or_else(Vec3::zero);
@@ -1112,6 +1143,8 @@ impl Tracker6DoF {
             scaled: 1.0,
             island: self.island,
             placed: self.frame_count,
+            seen: Seen::from(&self.current_pose, &position, &Mat3::identity(), 1.0),
+            glide: Glide::DONE,
         }));
         Some((self.anchors.len() - 1) as u32)
     }
@@ -1196,6 +1229,7 @@ impl Tracker6DoF {
             anchor.position = turn.mul_vec(&anchor.position).scale(size).add(shift);
             anchor.turned = turn.mul(&anchor.turned);
             anchor.scaled *= size;
+            anchor.glide.carried(turn, size);
             anchor.island = into;
         }
     }
@@ -1215,6 +1249,7 @@ impl Tracker6DoF {
             anchor.position = by.apply(&anchor.position);
             anchor.turned = by.turn.mul(&anchor.turned);
             anchor.scaled *= by.size;
+            anchor.glide.carried(&by.turn, by.size);
             anchor.island = into;
         }
     }
@@ -1399,6 +1434,11 @@ impl Tracker6DoF {
                 self.frame_gaps = (sum * kept + gap, count * kept + 1.0);
             }
         }
+        self.since_the_last_s = match (self.previous_frame_time_ms, frame_ms) {
+            (Some(from), Some(to)) if to > from => ((to - from) / 1000.0).min(LONGEST_FRAME_S),
+            _ => USUAL_FRAME_S,
+        };
+        self.followed = None;
         self.previous_frame_time_ms = frame_ms;
 
         // Convert to grayscale
@@ -1503,6 +1543,7 @@ impl Tracker6DoF {
                 // less exactly.
                 self.blur_px =
                     BLUR_SHARE * keyframe::median_displacement(&prev_matched, &curr_points) as f64;
+                self.note_the_points(&prev_matched, &curr_points, &mapped, gyro_turn.as_ref());
                 let update = self.estimate_pose_with_keyframe(
                     &prev_matched,
                     &curr_points,
@@ -2221,6 +2262,11 @@ impl Tracker6DoF {
         for anchor in self.anchors.iter_mut().flatten() {
             anchor.position = anchor.position.scale(factor);
             anchor.scaled *= factor;
+            anchor.glide.carried(&Mat3::identity(), factor);
+            anchor.seen.rescaled(factor);
+        }
+        if let Some(followed) = &mut self.followed {
+            followed.rescaled(factor);
         }
         for pose in [
             &mut self.current_pose,

@@ -90,13 +90,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=65bb1aa522');
+        const engine = await import('../../pkg/quar_engine.js?v=40267be2c4');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f3e7e6892d',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f379c5016a',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=65f4157ca7',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9953c97a7e',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the browser's own AR the sky is looked for in the camera's

@@ -42,6 +42,7 @@ const REPORT: FrameReport = {
   metres_applied: 0,
   metres_again: false,
   spread_over: 0,
+  eased_px: 0,
 };
 
 // A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them
@@ -139,6 +140,8 @@ const createMockWasmTracker = () => {
       .fn()
       .mockImplementation((x: number, y: number, z: number) => (Number.isFinite(x + y + z) ? 3 : undefined)),
     anchor_pose: jest.fn().mockImplementation((id: number) => (id === 3 ? ANCHOR : null)),
+    get_anchor_easing: jest.fn().mockReturnValue(0.5),
+    set_anchor_easing: jest.fn(),
     remove_anchor: jest.fn().mockImplementation((id: number) => id === 3),
     anchor_count: jest.fn().mockReturnValue(1),
     free: jest.fn(),
@@ -677,6 +680,15 @@ describe('Tracker6DoF', () => {
       expect(tracker.removeAnchor(3)).toBe(true);
       expect(tracker.removeAnchor(7)).toBe(false);
       expect(handle.remove_anchor).toHaveBeenCalledTimes(2);
+    });
+
+    it('says and sets how long an anchor takes to glide to its place', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.anchorEasing).toBe(0.5);
+      tracker.anchorEasing = 0;
+      expect(handle.set_anchor_easing).toHaveBeenCalledWith(0);
     });
   });
 

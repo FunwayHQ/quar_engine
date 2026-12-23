@@ -88,13 +88,13 @@
       // The QUAR engine, loaded only where it is the one that runs (an
       // iPhone, or a browser without AR of its own).
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=65bb1aa522');
+        const engine = await import('../../pkg/quar_engine.js?v=40267be2c4');
         await engine.default();
         return engine;
       },
       // On Chrome the engine runs in this worker, which leaves the page free
       // to be handed the motion sensors' readings.
-      engineWorker: '../../assets/quar-engine-worker.js?v=65f4157ca7',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9953c97a7e',
       // ?tracking=engine, ?tracking=webxr or ?tracking=preview (a made-up
       // room, at a desk) in the address chooses the back end; otherwise the
       // browser's own AR where it has one.

@@ -38,6 +38,12 @@
  *                       picture (where the demos draw their ring) lands on
  *                       (QUAR_SURFACE_FRAMES=1 lists every frame; --floor is
  *                       the older name for this)
+ *   --held              hang things on the engine's anchors all over the
+ *                       picture as it runs, as a page does, and report how
+ *                       they move against it, with corrections eased and
+ *                       without
+ *   --from <frames>     leave out that many frames at the start: a change to
+ *                       the tracking is judged over several starts, not one
  *   --csv <file>        write per-frame results as CSV
  *
  * A recording (made with docs/record.html) holds the exact grey frames the
@@ -281,7 +287,7 @@ function orientationPlan(session) {
 }
 
 /** Run the frames of a recording through a fresh tracker. */
-function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, metres = false, each = null }) {
+function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, metres = false, begin = null, each = null }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
   const plan = gyro || metres ? motionPlan(session) : null;
@@ -311,6 +317,7 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
   }
   tracker.set_scale(scale);
   tracker.set_smoothing(smoothing);
+  if (begin) begin(tracker);
   const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
   const results = [];
   let total = 0;
@@ -340,7 +347,7 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
       ? tracker.process_frame_at(rgba, width, height, plan.times[index])
       : tracker.process_frame(rgba, width, height);
     total += performance.now() - began;
-    if (each) each(tracker, index);
+    if (each) each(tracker, index, pose);
     const report = typeof tracker.frame_report === 'function' ? tracker.frame_report() : null;
     if (report && report.metres_applied > 0) worldScale *= report.metres_applied;
     results.push({
@@ -940,6 +947,11 @@ function findPatch(patch, grey, width, height, x, y, reach) {
  * alone. Every `PICK_EVERY` frames new points are picked; each is followed,
  * always by comparison with how it looked when picked, until it is no longer
  * recognised or leaves the frame. Returns `[{ start, places: [{x, y}, ...] }]`.
+ *
+ * A point is let go where it is about to leave: looked for all the same, it
+ * was "found" at the edge of the picture, 17 to 28 px from where it had gone
+ * (until 23 December 2026, when the worst frames of the slide, 25 to 40 px,
+ * turned out to be mostly those).
  */
 export function followPoints(greys, width, height) {
   const tracks = [];
@@ -951,7 +963,10 @@ export function followPoints(greys, width, height) {
         const last = places[places.length - 1];
         const before = places.length > 1 ? places[places.length - 2] : last;
         // Where it would be if it went on moving as it did.
-        let found = findPatch(patch, greys[k], width, height, 2 * last.x - before.x, 2 * last.y - before.y, 8);
+        const [x, y] = [2 * last.x - before.x, 2 * last.y - before.y];
+        const edge = PATCH + 2;
+        if (x < edge || y < edge || x > width - 1 - edge || y > height - 1 - edge) break;
+        let found = findPatch(patch, greys[k], width, height, x, y, 8);
         if (!found || found.value < 0.8) {
           const wider = findPatch(patch, greys[k], width, height, last.x, last.y, 28);
           if (wider && (!found || wider.value > found.value)) found = wider;
@@ -1041,7 +1056,15 @@ export function slideOf(tracks, results, lens) {
     if (!Number.isFinite(best.total) || best.misses.length === 0) continue;
     objects.push({ start: track.start, misses: best.misses, adrift: false });
   }
+  return movementOf(objects, results.length);
+}
 
+/**
+ * How objects move against the points they belong to, in pixels: `objects`
+ * are `{ start, misses }`, how far each is from its point (across, down) in
+ * every frame after the frame `start`, of `frames` in all.
+ */
+function movementOf(objects, frames) {
   // How each object moves against its point from one frame to the next.
   for (const object of objects) {
     let previous = [0, 0];
@@ -1052,7 +1075,7 @@ export function slideOf(tracks, results, lens) {
     });
   }
   const stepsAmong = (chosen) => {
-    const at = results.map(() => []);
+    const at = Array.from({ length: frames }, () => []);
     for (const object of chosen) object.steps.forEach((step, i) => at[object.start + i + 1].push(step));
     return at;
   };
@@ -1117,15 +1140,97 @@ export function slideOf(tracks, results, lens) {
   };
 }
 
-function reportSlide(frameFiles, session, settings, runs, log) {
+/** The lens the engine was told of, in pixels of the frames. */
+function lensOf(session, settings) {
   const { width, height } = session.processing;
+  return { focal: Math.max(width, height) / 2 / Math.tan((settings.fieldOfView * Math.PI) / 360), cx: width / 2, cy: height / 2 };
+}
+
+/** Every frame's points followed by their appearance (`followPoints`). */
+function pointsFollowed(frameFiles, session) {
   const greys = frameFiles.map((file) => Uint8Array.from(readPgm(file()).grey));
-  const tracks = followPoints(greys, width, height);
-  const lens = {
-    focal: Math.max(width, height) / 2 / Math.tan((settings.fieldOfView * Math.PI) / 360),
-    cx: width / 2,
-    cy: height / 2,
+  return followPoints(greys, session.processing.width, session.processing.height);
+}
+
+/**
+ * What a page puts on the engine's anchors, against the picture, as it is
+ * shown while the recording runs: at every point followed by its appearance
+ * something is anchored in the frame it was picked in, as far off as the
+ * nearest place the engine has mapped by then, and read back with every
+ * frame. Once as pages have it, and once with every anchor stepping to its
+ * place at once (`set_anchor_easing(0)`): what the easing takes out of the
+ * steps, and what it leaves things off their places meanwhile.
+ */
+function reportHeld(engine, session, frameFiles, settings, tracks, log) {
+  const lens = lensOf(session, settings);
+  /** How far off the mapped place nearest to a point of the picture is, along the camera's axis; null if none is near. */
+  const depthAt = (tracker, rotation, centre, x, y) => {
+    const places = tracker.get_settled_map_points();
+    let nearest = { px: 40, depth: null };
+    for (let i = 0; i < places.length; i += 3) {
+      const p = applyTransposed(rotation, [places[i] - centre[0], places[i + 1] - centre[1], places[i + 2] - centre[2]]);
+      if (p[2] <= 0) continue;
+      const px = Math.hypot(lens.cx + (lens.focal * p[0]) / p[2] - x, lens.cy + (lens.focal * p[1]) / p[2] - y);
+      if (px < nearest.px) nearest = { px, depth: p[2] };
+    }
+    return nearest.depth;
   };
+  const measure = (easing) => {
+    const objects = [];
+    const reports = [];
+    run(engine, session, frameFiles, {
+      ...settings,
+      begin: (tracker) => {
+        if (easing !== null) tracker.set_anchor_easing(easing);
+      },
+      each: (tracker, index, pose) => {
+        reports.push(tracker.frame_report());
+        if (!pose) return;
+        const rotation = quaternionToMatrix(Array.from(pose.rotation));
+        const centre = Array.from(pose.translation);
+        for (const object of objects) {
+          if (object.id === null) continue;
+          const place = object.track.places[index - object.start];
+          if (!place) {
+            tracker.remove_anchor(object.id);
+            object.id = null;
+            continue;
+          }
+          const { position } = tracker.anchor_pose(object.id);
+          const p = applyTransposed(rotation, position.map((v, k) => v - centre[k]));
+          object.misses.push([lens.cx + (lens.focal * p[0]) / p[2] - place.x, lens.cy + (lens.focal * p[1]) / p[2] - place.y]);
+        }
+        for (const track of tracks.filter((one) => one.start === index)) {
+          const { x, y } = track.places[0];
+          const depth = depthAt(tracker, rotation, centre, x, y);
+          if (depth === null) continue;
+          const ray = apply(rotation, [((x - lens.cx) / lens.focal) * depth, ((y - lens.cy) / lens.focal) * depth, depth]);
+          objects.push({ track, start: index, id: tracker.place_anchor(...ray.map((v, k) => v + centre[k])), misses: [], adrift: false });
+        }
+      },
+    });
+    const judged = objects.filter((object) => object.misses.length > 0);
+    return judged.length < 5 ? null : { ...movementOf(judged, frameFiles.length), objects: judged.length, reports, largest: Math.max(...reports.map((report) => report.eased_px ?? 0)) };
+  };
+  const eases = typeof engine.Tracker6DoFHandle.prototype.set_anchor_easing === 'function';
+  const shown = measure(null);
+  if (!shown) {
+    log('\nThings kept on anchors: too few places were mapped where points were followed to say anything.');
+    return null;
+  }
+  const stepping = eases ? measure(0) : null;
+  log(`\nThings kept on anchors against the picture, as a page shows them: ${shown.objects} of them.`);
+  for (const [label, m] of [[eases ? 'Gliding to their places after a correction' : 'As this engine has them', shown], ['Stepping there at once', stepping]]) {
+    if (!m) continue;
+    log(`  ${label}: they move together against the picture by ${m.together.typical.toFixed(2)} px per frame typically (rms ${m.together.rms.toFixed(2)}, 95% of frames under ${m.together.most.toFixed(2)}, worst ${m.together.worst.toFixed(1)}); one is typically ${m.drift.typical.toFixed(1)} px from its point (95% under ${m.drift.most.toFixed(1)}).`);
+  }
+  if (eases) log(`  The largest step eased: ${shown.largest.toFixed(1)} px (of a picture 640 along its longer side).`);
+  return { shown, stepping };
+}
+
+function reportSlide(tracks, session, settings, runs, log) {
+  const { width, height } = session.processing;
+  const lens = lensOf(session, settings);
   const lengths = tracks.map((t) => t.places.length);
   log(`\nVirtual objects against the picture: ${tracks.length} points followed by their appearance, typically for ${percentile(lengths, 0.5)} frames.`);
   if (tracks.length < 5) {
@@ -1497,12 +1602,16 @@ function parseArguments(argv) {
       if (!(centimetres > 0 && centimetres < 500)) throw new Error('--code-size takes the code\'s width in centimetres, such as 14.');
       options.codeSize = centimetres / 100;
     } else if (arg === '--slide') options.slide = true;
+    else if (arg === '--held') options.held = true;
     else if (arg === '--surfaces' || arg === '--floor') options.surfaces = true; // --floor is the older name
-    else if (arg === '--csv') options.csv = argv[++i];
+    else if (arg === '--from') {
+      options.from = Number(argv[++i]);
+      if (!Number.isInteger(options.from) || options.from < 0) throw new Error('--from takes a number of frames');
+    } else if (arg === '--csv') options.csv = argv[++i];
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--code-size cm] [--slide] [--surfaces] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--code-size cm] [--slide] [--held] [--surfaces] [--from frames] [--csv file]');
   return options;
 }
 
@@ -1528,6 +1637,12 @@ export async function replay(options, log = console.log) {
   }
   if (frameFiles.length !== frames.length) throw new Error(`session.json lists ${frames.length} frames, the zip holds ${frameFiles.length}.`);
 
+  if (options.from) {
+    if (options.from > frames.length - 2) throw new Error(`The recording has ${frames.length} frames.`);
+    frames.splice(0, options.from);
+    frameFiles.splice(0, options.from);
+    log(`The first ${options.from} frames left out.`);
+  }
   const { width, height } = session.processing;
   const seconds = frames.length > 1 ? (frames[frames.length - 1].at - frames[0].at) / 1000 : 0;
   const intervals = frames.slice(1).map((f, i) => f.at - frames[i].at);
@@ -1560,7 +1675,7 @@ export async function replay(options, log = console.log) {
   };
   if (!settings.gyro) settings.gyroReading = null;
   const sameReading = (a, b) => (a === null || b === null ? a === b : a.order === b.order && a.delay === b.delay);
-  const asRecorded = settings.smoothing === recorded.smoothing && settings.scale === recorded.scale
+  const asRecorded = !options.from && settings.smoothing === recorded.smoothing && settings.scale === recorded.scale
     && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6
     && settings.gyro === recordedGyro
     && settings.metres === recordedMetres
@@ -1627,7 +1742,9 @@ export async function replay(options, log = console.log) {
     log('  The pose was never taken from the map: the camera did not travel far enough for one to form.');
   }
 
-  const slide = options.slide ? reportSlide(frameFiles, session, settings, { shown, unsmoothed }, log) : null;
+  const followed = options.slide || options.held ? pointsFollowed(frameFiles, session) : null;
+  const slide = options.slide ? reportSlide(followed, session, settings, { shown, unsmoothed }, log) : null;
+  const held = options.held ? reportHeld(engine, session, frameFiles, settings, followed, log) : null;
   const surfaces = options.surfaces ? reportSurfaces(engine, session, frameFiles, settings, log) : null;
 
   const gyro = session.sensors && session.sensors.motion ? gyroscopeComparison(session, cameraOnly.results) : null;
@@ -1656,7 +1773,7 @@ export async function replay(options, log = console.log) {
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);
   }
-  return { session, shown, unsmoothed, cameraOnly, gyro, slide, surfaces, search, asRecorded, up, code };
+  return { session, shown, unsmoothed, cameraOnly, gyro, followed, slide, held, surfaces, search, asRecorded, up, code };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
