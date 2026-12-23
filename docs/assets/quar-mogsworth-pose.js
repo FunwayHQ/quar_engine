@@ -1,7 +1,7 @@
 /* How Mogsworth stands: from where his body, his feet and his head are to a place and a turn for each bone. No Three.js here. */
-import { mouthAt } from './quar-mogsworth-voice.js?v=6c9c57fbd1';
-import { seeded } from './quar-mogsworth-life.js?v=6c9c57fbd1';
-import { BONES, BONE, FLESH, REST, STANDS, TAIL, eyeAxes, restOf } from './quar-mogsworth-body.js?v=6c9c57fbd1';
+import { mouthAt } from './quar-mogsworth-voice.js?v=90c2eb7757';
+import { seeded } from './quar-mogsworth-life.js?v=90c2eb7757';
+import { BONES, BONE, FLESH, REST, STANDS, TAIL, eyeAxes, restOf } from './quar-mogsworth-body.js?v=90c2eb7757';
 
 // Vectors and turns ([x, y, z, w]).
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];

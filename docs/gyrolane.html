@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Gyrolane", "description": "Gyrolane, a race of one-wheeled robots on four stunt tracks on your floor, in AR in the phone's browser: they balance, jump, loop the loop and fall over.", "url": "https://engine.quar.pro/gyrolane.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=6c9c57fbd1">
+  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -459,16 +459,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6c9c57fbd1" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=90c2eb7757" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, onAHeadset, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=6c9c57fbd1';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=6c9c57fbd1';
-    import { GyroSet, GyroSounds, Race, Ribbon, Ghost, ITEMS, TRACKS, trackOutline, drawTrack, VIEW_DISTANCE } from './assets/quar-gyrolane.js?v=6c9c57fbd1';
+    } from './assets/quar-demo.js?v=90c2eb7757';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=90c2eb7757';
+    import { GyroSet, GyroSounds, Race, Ribbon, Ghost, ITEMS, TRACKS, trackOutline, drawTrack, VIEW_DISTANCE } from './assets/quar-gyrolane.js?v=90c2eb7757';
 
     /** On the engine, where no level ground has been found under the outline: the floor is taken to be this far below the start. */
     const ASSUMED_FLOOR = 1.2;

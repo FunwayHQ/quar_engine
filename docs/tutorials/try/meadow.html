@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A meadow, fast on a slow phone</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=6c9c57fbd1" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=90c2eb7757" } }
   </script>
   <style>
     html, body {
@@ -78,7 +78,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=6c9c57fbd1';
+    } from '../../assets/quar-sdk.js?v=90c2eb7757';
 
     const $ = (id) => document.getElementById(id);
 
@@ -262,15 +262,15 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=6c9c57fbd1');
+        const engine = await import('../../pkg/quar_engine.js?v=90c2eb7757');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=6c9c57fbd1',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=90c2eb7757',
         });
         return engine;
       },
       // On Chrome the engine runs in this worker: drawing the meadow
       // and tracking the camera do not wait for each other there.
-      engineWorker: '../../assets/quar-engine-worker.js?v=6c9c57fbd1',
+      engineWorker: '../../assets/quar-engine-worker.js?v=90c2eb7757',
       // On the engine, sizes come from the phone held 1.4 m above the
       // floor, once the floor is found.
       phoneHeight: 1.4,

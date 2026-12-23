@@ -45,6 +45,12 @@ All notable changes to QUAR Engine are documented in this file.
   far sides through its near ones: it was drawn with the depth test off to
   stand over everything, and now keeps a depth of its own, in front of
   everything else.
+- **Quickgleam's metal reflects the real room where the tracker runs in a
+  worker** (2026-12-22; Chromium's browsers on the QUAR engine). It looked at
+  the camera's frame only in the frames in which a tracked pose came, and in a
+  worker those are others than the ones in which a new camera frame does: it
+  never saw one, and kept reflecting its made-up room. Its engine test holds
+  it now. On an iPhone and on the browser's own AR it did see them.
 - Glasswell's test drags further in the made-up room (2026-12-22): a cell can
   be 70 px long as seen, the drag was 60, and on GitHub's slower machine the
   eye once ended near enough for the piece not to move.
@@ -278,6 +284,39 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Highglass, a city of glass towers** (2026-12-22; `highglass.html`,
+  `quar-highglass.js`, `quar-highglass-plan.js`, `-life.js`, `-build.js`,
+  `-paint.js`, `-sounds.js`; the user's words: "the futuristic city with glass
+  skyscrapers and flying cars"). 26 towers up to 65 cm tall, a hotel in the
+  shape of a ring over the avenue and two skybridges, on a table or the floor,
+  1 m across, with some 200 flying cars in eleven lanes between them, six
+  couriers, a monorail and an airship.
+  - **Your room in the glass**: what the camera has seen of it, painted onto a
+    map of every direction as the phone turns (Quickgleam's), kept on the
+    device. Behind every window is a room worked out from where it is looked
+    into (interior mapping), with people, desks, plants or fish by the
+    tower's use.
+  - **Fly a taxi**: any car, with two sticks, the keyboard, a Quest's
+    thumbsticks or a held pinch in VR; the right stick sends it the way it is
+    pushed as seen. It lands itself over a pad. People wave from the rooftops
+    and wish for things on the way (in a hurry, carrying a cake, through the
+    Ring, a look from above); a fare, a tip and up to three stars; a shift of
+    three minutes, the best kept.
+  - **Look inside**: a tapped tower's glass clears from the street up onto its
+    floors, lifts, people, an aquarium, a farm, a library, a car park.
+  - **Day into neon night**, rain that wets the streets until they mirror the
+    signs, and fog that lies between the towers.
+  - Everything is made in code, made ready and compiled on the start screen
+    with the page alive. Its site tests, six and one in VR, cover the rules in
+    the page, the made-up room, seven phone sizes, the engine there, and IWER
+    as a phone and a headset. They found two landing pads too low for a car to
+    stand on, one shader compiled after the start, and the engine's glass
+    never seeing the room. Not tried on a phone or a headset
+    (`documentation/PHONE-CHECKS.md`, check 59).
+- **Highglass's video** (2026-12-22; not on the site, and no video file in the
+  repository): upright, 30 s, with a theme of its own (`music/highglass.js`: a
+  night drive, 96 a minute, D minor to D major).
+  `sh tests/site/video/make-highglass.sh` makes it again.
 - **Gyrolane, robots on one wheel** (2026-12-22; `gyrolane.html`,
   `quar-gyrolane.js`, `quar-gyrolane-race.js`, `quar-gyrolane-robots.js`,
   `quar-gyrolane-sounds.js`; the user's words: "the mono wheel robots racing

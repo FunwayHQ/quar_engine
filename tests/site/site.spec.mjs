@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -12618,6 +12618,8 @@ test.describe('Quickgleam, liquid metal', () => {
     await expect(page.locator('#place-btn')).toBeEnabled();
     await page.click('#place-btn');
     await expect.poll(() => gleamNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1 && state.located), { timeout: 60_000 }).toBe(true);
+    // The camera's own picture is what it reflects, the tracker being in a worker or not.
+    await expect.poll(async () => (await gleamNow(page)).drawn.pictures, { timeout: 30_000 }).toBeGreaterThan(0);
     const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.gleam.root.position.toArray()));
     expect(Math.abs(above)).toBeLessThan(0.15);
     await page.click('#move-btn');
@@ -14914,6 +14916,745 @@ test.describe('Quaylight, a canal city', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await cityNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * Highglass, a city of glass towers with flying cars between them
+ * (`docs/highglass.html`; where everything stands in
+ * `quar-highglass-plan.js`, what happens in `quar-highglass-life.js`, the
+ * drawing in `quar-highglass.js`): `quarDemo.highglassNow()` gives where it
+ * stands and the city's state; the rules are checked in the page, where they
+ * run, by importing them.
+ */
+test.describe('Highglass, a city of glass towers', () => {
+  // One pixel per pixel: the processor draws every window's room.
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const towersNow = async (page) => {
+    await page.waitForFunction(() => typeof window.quarDemo?.highglassNow === 'function');
+    return page.evaluate(() => window.quarDemo.highglassNow());
+  };
+  /** Looking at the made-up room's table, 75 cm above its floor. */
+  const AT_THE_TABLE = [[0, 0, -0.5], [0, -0.75, -1.6]];
+  /** A place of the city (its axes) on the page, in CSS pixels, and whether nothing of the page lies over it. */
+  const onPage = (page, local) => page.evaluate((at) => {
+    const { glass, camera, session } = window.quarDemo;
+    const seen = glass.toWorld(at).project(camera);
+    const rect = session.stage.getBoundingClientRect();
+    const x = rect.left + ((seen.x + 1) / 2) * rect.width;
+    const y = rect.top + ((1 - seen.y) / 2) * rect.height;
+    const under = document.elementFromPoint(x, y);
+    return { x, y, clear: Boolean(under) && !under.closest('button, .readout, .hint, .actions, .dock, .details') };
+  }, local);
+  /** The city stood still while a test finds a car and presses it, and let go on again. */
+  const holdStill = (page, still) => page.evaluate((on) => {
+    const { city } = window.quarDemo;
+    if (on) city.step = () => {};
+    else delete city.step;
+  }, still);
+  /** A car lane's car that the camera sees with nothing in front of it, and where it is on the page. */
+  const carInView = (page) => page.evaluate(() => {
+    const { city, glass, camera, session, THREE } = window.quarDemo;
+    const rect = session.stage.getBoundingClientRect();
+    const eye = camera.getWorldPosition(new THREE.Vector3());
+    for (const car of city.cars) {
+      if (car.mode !== 'lane') continue;
+      const world = glass.toWorld([car.x, car.y, car.z]);
+      const way = world.clone().sub(eye).normalize();
+      const met = city.carAlong(...glass.lineInCity(eye.toArray(), way.toArray()), 0.011);
+      if (met?.car !== car) continue;
+      const seen = world.project(camera);
+      if (Math.abs(seen.x) > 0.7 || Math.abs(seen.y) > 0.45) continue;
+      const x = rect.left + ((seen.x + 1) / 2) * rect.width;
+      const y = rect.top + ((1 - seen.y) / 2) * rect.height;
+      const under = document.elementFromPoint(x, y);
+      if (under && !under.closest('button, .readout, .hint, .actions, .dock')) return { id: car.id, kind: car.kind, x, y };
+    }
+    return null;
+  });
+  const taxiNow = (page) => page.evaluate(() => { const { taxi } = window.quarDemo.city; return taxi && { ask: [...taxi.ask], at: [taxi.x, taxi.y, taxi.z], move: [...taxi.move], pad: taxi.pad?.id ?? null }; });
+
+  test('the rules in the page: lanes clear of the towers and of each other, a way from every pad to every other, fares flown by the same controls a person has, the wishes and their stars, a shift, cars back in their lanes, the hour and the weather, a tower opened, the same city from the same seed', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.goto('/index.html');
+    const result = await page.evaluate(async () => {
+      const { Plan, Ways, CITY, PAD, RING, lengthOf } = await import('./assets/quar-highglass-plan.js');
+      const { City, KINDS, Ledger, Pilot, SHIFT_S, WISHES, clockWords, darkAt, peopleIn } = await import('./assets/quar-highglass-life.js');
+      const plan = new Plan();
+      const ways = new Ways(plan);
+      const out = { towers: plan.towers.length, lanes: plan.lanes.length, pads: plan.pads.length, names: new Set(plan.towers.map((tower) => tower.name)).size };
+      // Every lane keeps its distance from what is solid, and from every other lane.
+      out.solid = Infinity;
+      out.between = Infinity;
+      const walked = plan.lanes.map((lane) => Array.from({ length: Math.ceil(lane.long / 0.01) }, (_, k) => lane.at(k * 0.01)));
+      for (const lane of walked) for (const at of lane) out.solid = Math.min(out.solid, plan.apart(at.x, at.y, at.z).d);
+      walked.forEach((lane, i) => walked.slice(i + 1).forEach((other) => { for (const a of lane) for (const b of other) { const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); if (d < out.between) out.between = d; } }));
+      // Every tower within the plate, none in another's way.
+      out.inside = plan.towers.every((tower) => Math.abs(tower.x) < CITY.x && Math.abs(tower.z) < CITY.z && tower.top < CITY.ceiling);
+      // On every pad a car can stand: what is solid is further off than it keeps from walls.
+      out.stands = Math.min(...plan.pads.map((pad) => plan.apart(pad.x, pad.y + 0.0034, pad.z, { pads: false }).d));
+      // From every pad to every other: a way that touches nothing.
+      out.ways = { asked: 0, found: 0, least: Infinity, longest: 0 };
+      for (const from of plan.pads) for (const to of plan.pads) {
+        if (from === to) continue;
+        out.ways.asked += 1;
+        const line = ways.between([from.x, from.y + 0.02, from.z], [to.x, to.y + 0.022, to.z]);
+        if (!line) continue;
+        out.ways.found += 1;
+        out.ways.longest = Math.max(out.ways.longest, lengthOf(line));
+      }
+
+      // Fares flown by the Pilot, who pushes the same two sticks a person has.
+      const fly = (seed, kind, fares, seconds = 170) => {
+        const city = new City(plan, ways, { seed });
+        const first = city.cars.find((car) => car.kind === kind);
+        city.takeCar(first.id);
+        const pilot = new Pilot(city);
+        const got = { kind, paid: [], bumps: 0, least: Infinity, out: false, seconds: 0 };
+        while (got.paid.length < fares && got.seconds < seconds) {
+          city.fly(...pilot.steer());
+          city.step(1 / 60);
+          got.seconds += 1 / 60;
+          for (const event of city.take()) { if (event.kind === 'paid') got.paid.push(event); if (event.kind === 'bump') got.bumps += 1; }
+          const { taxi } = city;
+          got.least = Math.min(got.least, plan.apart(taxi.x, taxi.y, taxi.z, { pads: false }).d);
+          if (Math.abs(taxi.x) > CITY.reach[0] + 0.03 || Math.abs(taxi.z) > CITY.reach[1] + 0.03 || taxi.y > CITY.ceiling + 0.03) got.out = true;
+        }
+        // Left: it flies home by itself and joins its lane.
+        const { taxi } = city;
+        city.leaveCar();
+        let home = 0;
+        while (taxi.mode !== 'lane' && home < 60) { city.step(1 / 60); home += 1 / 60; }
+        got.home = taxi.mode;
+        got.state = JSON.stringify(city.state());
+        // The queues in their order, none on another.
+        got.apart = Infinity;
+        for (const { lane, queue } of city.lanes) queue.forEach((car, k) => { const next = queue[(k + 1) % queue.length]; if (next !== car) got.apart = Math.min(got.apart, (((next.s - car.s) % lane.long) + lane.long) % lane.long - (next.long + car.long) / 2); });
+        got.paid = got.paid.map(({ name, wish, wished, smooth, stars, fare, tip, seconds: s, par, bumps }) => ({ name, wish, wished, smooth, stars, fare, tip, s, par, bumps }));
+        return got;
+      };
+      out.flown = [fly(3, 'cab', 2), fly(5, 'dart', 2), fly(7, 'pod', 1), fly(9, 'van', 1), fly(11, 'coach', 1)];
+      out.same = fly(3, 'cab', 2).state === out.flown[0].state;
+
+      // Each wish kept and not: the car set down where it should be, by hand.
+      out.wishes = {};
+      for (const wish of Object.keys(WISHES)) for (const kept of [true, false]) {
+        const city = new City(plan, ways, { seed: 21 });
+        city.takeCar(city.cars.find((car) => car.kind === 'cab').id);
+        for (let k = 0; k < 90; k += 1) city.step(1 / 60);
+        const { job, taxi } = city;
+        job.wish = wish;
+        const set = (pad) => { Object.assign(taxi, { x: pad.x, y: pad.y + 0.0034, z: pad.z, pad, move: [0, 0, 0], ask: [0, 0, 0] }); };
+        set(job.from);
+        while (city.job?.state === 'fetch') city.step(1 / 60);
+        if (wish === 'hurry' && !kept) for (let t = 0; t < job.par + 1; t += 0.25) city.step(0.25);
+        if (wish === 'gentle' && !kept) { taxi.pad = null; taxi.y += 0.05; taxi.hit = 0; city.bump(0.8); }
+        if (wish === 'high' && kept) { taxi.pad = null; taxi.y = 0.65; city.step(1 / 60); }
+        if (wish === 'ring' && kept) {
+          // From one side of the Ring to the other, through its middle.
+          taxi.pad = null;
+          const [s, c] = [Math.sin(plan.ring.turn), Math.cos(plan.ring.turn)];
+          for (const k of [-0.05, 0.05]) { Object.assign(taxi, { x: plan.ring.x + s * k, y: plan.ring.y, z: plan.ring.z + c * k, move: [0, 0, 0] }); city.step(1 / 60); }
+        }
+        set(job.to);
+        for (let k = 0; k < 90 && city.job === job; k += 1) city.step(1 / 60);
+        out.wishes[`${wish} ${kept}`] = city.done && [city.done.wished, city.done.smooth, city.done.stars, city.done.tip > 0];
+      }
+
+      // Over a pad and let go: it lands itself, softly.
+      {
+        const city = new City(plan, ways, { seed: 2 });
+        city.takeCar(city.cars.find((car) => car.kind === 'cab').id);
+        const pad = plan.pads[0];
+        Object.assign(city.taxi, { x: pad.x + PAD * 0.7, y: pad.y + 0.05, z: pad.z, move: [0.02, 0, 0] });
+        let t = 0;
+        while (!city.taxi.pad && t < 20) { city.step(1 / 60); t += 1 / 60; }
+        const down = city.take().find((event) => event.kind === 'down');
+        out.landed = { pad: city.taxi.pad?.id === pad.id, t, hard: down?.hard };
+        // Asked to climb, it lifts off.
+        city.fly(0, 1, 0);
+        for (let k = 0; k < 60; k += 1) city.step(1 / 60);
+        out.lifted = city.taxi.pad === null && city.taxi.y > pad.y + 0.02;
+        // Against a tower: touched, pushed back out, never inside.
+        const { ring } = plan;
+        Object.assign(city.taxi, { x: ring.x, y: ring.y, z: ring.z });
+        const tower = plan.byId.highglass;
+        Object.assign(city.taxi, { x: tower.x + 0.09, y: 0.4, z: tower.z, move: [-0.2, 0, 0] });
+        let least = Infinity;
+        for (let k = 0; k < 240; k += 1) { city.fly(-1, 0, 0); city.step(1 / 60); least = Math.min(least, plan.apart(city.taxi.x, city.taxi.y, city.taxi.z, { pads: false }).d); }
+        out.wall = { least, bumped: city.take().some((event) => event.kind === 'bump') };
+      }
+
+      // A shift of three minutes, flown, its last ride brought there.
+      {
+        const city = new City(plan, ways, { seed: 13 });
+        city.takeCar(city.cars.find((car) => car.kind === 'dart').id);
+        const pilot = new Pilot(city);
+        out.shiftBefore = city.startShift();
+        const heard = [];
+        for (let t = 0; t < SHIFT_S + 45 && !city.shift.over; t += 1 / 60) { city.fly(...pilot.steer(0.9)); city.step(1 / 60); heard.push(...city.take()); }
+        const over = heard.find((event) => event.kind === 'shiftOver');
+        const paid = heard.filter((event) => event.kind === 'paid');
+        out.shift = { over: Boolean(over), fares: over?.fares, paid: paid.length, earned: over?.earned, sum: paid.reduce((n, one) => n + one.fare + one.tip, 0), ticks: heard.filter((event) => event.kind === 'tick').map((event) => event.left) };
+      }
+
+      // The weather comes and goes; the clock stops at two.
+      {
+        const city = new City(plan, ways, { seed: 4 });
+        const go = (seconds) => { for (let t = 0; t < seconds; t += 0.25) city.step(0.25); };
+        city.setRain(true);
+        city.setFog(true);
+        go(12);
+        out.weather = [city.rain, city.fog, city.wet];
+        city.setRain(false);
+        city.setFog(false);
+        go(8);
+        out.after = [city.rain, city.fog, city.wet > 0.5];
+        go(40);
+        out.dry = city.wet;
+        go(200);
+        out.hour = [city.hour, clockWords(city.hour), clockWords(16.8), clockWords(25.5)];
+        city.setHour(3);
+        out.noon = clockWords(city.hour);
+        // Every tower opened and closed, and met along a line of sight from above it.
+        out.opened = [...plan.towers.map((tower) => tower.id), 'ring'].every((id) => { city.open(id); go(2); const all = city.opened?.share === 1; city.close(); go(1.25); return all && city.opened === null; });
+        const met = plan.towers.map((tower) => { const eye = [tower.x + 0.04, tower.top + 0.6, tower.z + 0.1]; const to = [tower.x - eye[0], tower.top - 0.01 - eye[1], tower.z - eye[2]]; const long = Math.hypot(...to); return city.towerAlong(eye, to.map((v) => v / long))?.tower.id === tower.id; });
+        out.met = met.filter(Boolean).length;
+      }
+      out.dark = [darkAt(17), darkAt(21)];
+      out.people = [peopleIn(plan.byId.highglass, 12) > peopleIn(plan.byId.highglass, 25)];
+      out.kinds = Object.keys(KINDS).length;
+      out.ring = RING.r;
+
+      // The ledger, a store it cannot read and one it cannot write.
+      const kept = new Map();
+      const store = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+      const ledger = new Ledger(store);
+      ledger.note({ stars: 3, fare: 10, tip: 4 });
+      ledger.note({ stars: 1, fare: 8, tip: 0 });
+      out.bests = [ledger.noteShift(40), ledger.noteShift(30), ledger.noteShift(41)];
+      const again = new Ledger(store);
+      out.ledger = [again.fares, again.stars, again.earned, again.best];
+      kept.set('quar-highglass-log', '{"fares":-3,"stars":"x"');
+      const spoilt = new Ledger(store);
+      out.spoilt = [spoilt.fares, spoilt.stars, spoilt.earned, spoilt.best];
+      const closed = new Ledger({ getItem() { throw new Error('closed'); }, setItem() { throw new Error('closed'); } });
+      closed.note({ stars: 2, fare: 5, tip: 1 });
+      out.closed = closed.earned;
+      return out;
+    });
+
+    expect(result.towers).toBe(26);
+    expect(result.names).toBe(26);
+    expect(result.inside).toBe(true);
+    expect(result.kinds).toBe(5);
+    expect(result.solid).toBeGreaterThan(0.01);
+    expect(result.between).toBeGreaterThan(0.02);
+    expect(result.stands).toBeGreaterThan(0.0075);
+    expect(result.ways.asked).toBe(result.pads * (result.pads - 1));
+    expect(result.ways.found).toBe(result.ways.asked);
+    expect(result.ways.longest).toBeLessThan(2.5);
+    for (const flown of result.flown) {
+      const what = JSON.stringify(flown);
+      expect(flown.paid.length, what).toBeGreaterThanOrEqual(1);
+      expect(flown.bumps, what).toBeLessThanOrEqual(4);
+      expect(flown.least, what).toBeGreaterThan(0.004);
+      expect(flown.out, what).toBe(false);
+      expect(flown.home, what).toBe('lane');
+      expect(flown.apart, what).toBeGreaterThan(0);
+      for (const fare of flown.paid) expect(fare.stars, what).toBe(1 + (fare.wished ? 1 : 0) + (fare.smooth ? 1 : 0));
+    }
+    expect(result.same).toBe(true);
+    expect(result.wishes).toEqual({
+      'hurry true': [true, true, 3, true], 'hurry false': [false, true, 2, false],
+      'gentle true': [true, true, 3, true], 'gentle false': [false, false, 1, false],
+      'ring true': [true, true, 3, true], 'ring false': [false, true, 2, false],
+      'high true': [true, true, 3, true], 'high false': [false, true, 2, false],
+    });
+    expect(result.landed.pad).toBe(true);
+    expect(result.landed.t).toBeLessThan(8);
+    expect(result.landed.hard).toBeLessThan(0.05);
+    expect(result.lifted).toBe(true);
+    expect(result.wall.least).toBeGreaterThan(0.004);
+    expect(result.wall.bumped).toBe(true);
+    expect(result.shiftBefore).toBe(true);
+    expect(result.shift.over).toBe(true);
+    expect(result.shift.fares).toBeGreaterThanOrEqual(3);
+    expect(result.shift.paid).toBe(result.shift.fares);
+    expect(result.shift.earned).toBe(result.shift.sum);
+    expect(result.shift.ticks).toEqual([30, 10, 3, 2, 1]);
+    expect(result.weather).toEqual([1, 1, 1]);
+    expect(result.after).toEqual([0, 0, true]);
+    expect(result.dry).toBe(0);
+    expect(result.hour).toEqual([26, '02:00', '16:48', '01:30']);
+    expect(result.noon).toBe('12:00');
+    expect(result.opened).toBe(true);
+    expect(result.met).toBe(26);
+    expect(result.dark).toEqual([0, 1]);
+    expect(result.people).toEqual([true]);
+    expect(result.bests).toEqual([true, false, true]);
+    expect(result.ledger).toEqual([2, 4, 22, 41]);
+    expect(result.spoilt).toEqual([0, 0, 0, 0]);
+    expect(result.closed).toBe(6);
+  });
+
+  test('in the made-up room: as large as fits the table; a tower clicked and its glass cleared, a car clicked and flown with the sticks and the keys, a fare fetched and brought; the hour, rain and fog; what the glass mirrors; held while walking; nothing compiled after the start; moved and made smaller', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/highglass.html?tracking=preview&seed=5&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    // The start screen's picture is the city itself, drawn there.
+    const painted = await page.evaluate(() => {
+      const canvas = document.getElementById('start-city');
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let n = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 200) n += 1;
+      return n / (canvas.width * canvas.height);
+    });
+    expect(painted).toBeGreaterThan(0.12);
+    await expect(page.locator('#start-building')).toHaveText('');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    await page.waitForTimeout(500);
+    const programs = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+
+    // The wall ahead: nowhere to put it.
+    await expect(page.locator('#hint')).toHaveText('Point the camera at a table or the floor.', { timeout: 15_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    expect((await towersNow(page)).ring).toBeNull();
+
+    // The table is 1.2 by 0.8 m: the city goes to its middle, as large as fits, though the view lands to one side.
+    await setPreviewView(page, [0.2, 0, -0.5], [0.25, -0.75, -1.4]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(async () => (await towersNow(page)).fitted, { timeout: 15_000 }).toBe(true);
+    let now = await towersNow(page);
+    expect(now.ring.size).toBeGreaterThan(0.88);
+    expect(now.ring.size).toBeLessThanOrEqual(1);
+    expect(Math.abs(now.ring.at[1] + 0.748)).toBeLessThan(0.002);
+    // Smaller, then back to its real size, stopped at on the way.
+    await page.click('#smaller-btn');
+    await expect.poll(async () => (await towersNow(page)).share).toBeCloseTo(1 / 1.2, 6);
+    await page.click('#larger-btn');
+    await expect.poll(async () => (await towersNow(page)).share).toBe(1);
+
+    await expect.poll(async () => (await towersNow(page)).fitted).toBe(true);
+    await page.click('#place-btn');
+    await expect(page.locator('#city-row')).toBeVisible();
+    const stood = await towersNow(page);
+    expect([stood.placed, stood.holds, stood.located, stood.visible, stood.sizedBy, stood.guess]).toEqual([true, true, true, true, 'metres', null]);
+    expect(Math.abs(stood.root[1] + 0.75)).toBeLessThan(0.002);
+    await page.click('.readout-more');
+    await expect(page.locator('#size')).toHaveText(/^(\d\d cm|1\.00 m) across, as large as fits the table$/);
+    await expect(page.locator('#traffic')).toHaveText(/^\d{3} cars, 6 couriers and an airship$/);
+    await page.click('.readout-more');
+    await setPreviewView(page, [stood.root[0] + 0.15, stood.root[1] + 0.85, stood.root[2] + 1.0], [stood.root[0], stood.root[1] + 0.2, stood.root[2]]);
+    await expect(page.locator('#hint')).toHaveText('Tap a flying car to fly it, or a tower to look inside.', { timeout: 15_000 });
+    // The room is looked at, for the glass to mirror.
+    await expect.poll(async () => (await towersNow(page)).drawn.room.pictures, { timeout: 30_000 }).toBeGreaterThan(0);
+    await page.screenshot({ path: testInfo.outputPath('highglass-preview.png') });
+
+    // A click on a tower: its glass clears, its card says what is in it; clicked again, it closes.
+    const roof = await page.evaluate(() => { const tower = window.quarDemo.plan.byId.highglass; return [tower.x, tower.top * 0.72, tower.z]; });
+    await holdStill(page, true);
+    let at = await onPage(page, roof);
+    expect(at.clear).toBe(true);
+    await page.mouse.click(at.x, at.y);
+    await holdStill(page, false);
+    const opened = (await towersNow(page)).city.opened;
+    expect(opened?.id).toBe('highglass');
+    await expect(page.locator('#fare-what')).toHaveText('Highglass');
+    await expect(page.locator('#fare-how')).toHaveText(/^Offices, \d+ floors, about \d+ people now\. /);
+    await expect.poll(async () => (await towersNow(page)).city.opened.share, { timeout: 60_000 }).toBe(1);
+    expect((await towersNow(page)).drawn.opened.id).toBe('highglass');
+    await page.screenshot({ path: testInfo.outputPath('highglass-preview-open.png') });
+    await holdStill(page, true);
+    at = await onPage(page, roof);
+    await page.mouse.click(at.x, at.y);
+    await holdStill(page, false);
+    await expect(page.locator('#said')).toHaveText('The glass is back.');
+    await expect.poll(async () => (await towersNow(page)).city.opened, { timeout: 30_000 }).toBeNull();
+    await expect(page.locator('#fare')).toBeHidden();
+
+    // A click on a flying car: you fly it.
+    await holdStill(page, true);
+    const car = await carInView(page);
+    expect(car).not.toBeNull();
+    await page.mouse.click(car.x, car.y);
+    await holdStill(page, false);
+    await expect(page.locator('#transmitter')).toBeVisible();
+    expect((await towersNow(page)).city.taxi.id).toBe(car.id);
+    await expect(page.locator('#car')).toHaveText({ cab: 'A city cab', dart: 'A dart', van: 'A van', pod: 'A pod', coach: 'A coach' }[car.kind]);
+    // Out of the way of the towers for what follows: over the rooftops.
+    const lift = () => page.evaluate(() => Object.assign(window.quarDemo.city.taxi, { x: 0, y: 0.72, z: 0, move: [0, 0, 0], pad: null }));
+    await lift();
+    await expect(page.locator('#hint')).toHaveText('The left stick climbs and sinks, the right one flies the way you push it.', { timeout: 15_000 });
+    // The right stick pushed up: away from the eye, which here is -z of the city.
+    const flyStick = await page.locator('#fly-stick').boundingBox();
+    const push = async (x, y) => {
+      await page.mouse.move(flyStick.x + flyStick.width / 2, flyStick.y + flyStick.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(flyStick.x + flyStick.width / 2 + x, flyStick.y + flyStick.height / 2 - y, { steps: 4 });
+    };
+    await push(0, 60);
+    await expect(page.locator('#fly-stick')).toHaveAttribute('aria-valuetext', 'Flying away, 100%');
+    await expect.poll(async () => { const { ask } = await taxiNow(page); return Math.hypot(ask[0], ask[2]); }).toBeCloseTo(1, 3);
+    const seenMove = () => page.evaluate(() => {
+      // Which way it is asked to fly, as seen on the screen: right and up, each -1 to 1.
+      const { city, glass, camera, THREE } = window.quarDemo;
+      const { taxi } = city;
+      const here = glass.toWorld([taxi.x, taxi.y, taxi.z]).project(camera);
+      const there = glass.toWorld([taxi.x + taxi.ask[0] * 0.02, taxi.y, taxi.z + taxi.ask[2] * 0.02]).project(camera);
+      const d = new THREE.Vector2(there.x - here.x, there.y - here.y).normalize();
+      return [d.x, d.y];
+    });
+    expect((await seenMove())[1]).toBeGreaterThan(0.9);
+    await page.mouse.up();
+    await expect.poll(async () => (await taxiNow(page)).ask.map(Math.abs)).toEqual([0, 0, 0]);
+    await expect(page.locator('#fly-stick')).toHaveAttribute('aria-valuetext', 'Hovering');
+    await lift();
+    await push(60, 0);
+    await expect(page.locator('#fly-stick')).toHaveAttribute('aria-valuetext', 'Flying right, 100%');
+    await expect.poll(async () => (await seenMove())[0]).toBeGreaterThan(0.9);
+    await page.mouse.up();
+    // The left one climbs.
+    await page.evaluate(() => Object.assign(window.quarDemo.city.taxi, { x: 0.02, y: 0.7, z: 0, move: [0, 0, 0] }));
+    const climbStick = await page.locator('#climb-stick').boundingBox();
+    await page.mouse.move(climbStick.x + climbStick.width / 2, climbStick.y + climbStick.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(climbStick.x + climbStick.width / 2, climbStick.y + 26, { steps: 4 });
+    await expect(page.locator('#climb-stick')).toHaveAttribute('aria-valuetext', 'Climbing, 100%');
+    await expect.poll(async () => (await taxiNow(page)).ask[1]).toBe(1);
+    await page.mouse.up();
+    await expect(page.locator('#climb-stick')).toHaveAttribute('aria-valuetext', 'Level');
+    // The keys: they fly the car and leave the room's view alone.
+    const eyeAt = () => page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray());
+    const eye = await eyeAt();
+    await page.evaluate(() => document.activeElement?.blur());
+    await lift();
+    await page.keyboard.down('KeyA');
+    await page.keyboard.down('KeyQ');
+    await expect.poll(async () => { const [x] = await seenMove(); return [x < -0.9, (await taxiNow(page)).ask[1]]; }).toEqual([true, -1]);
+    await page.keyboard.up('KeyQ');
+    await page.keyboard.up('KeyA');
+    await expect.poll(async () => (await taxiNow(page)).ask.map(Math.abs)).toEqual([0, 0, 0]);
+    expect(apart(await eyeAt(), eye)).toBeLessThan(1e-9);
+
+    // A fare: where they wave, the way there in the air, aboard, and paid once they are there.
+    await expect.poll(async () => (await towersNow(page)).city.job?.state, { timeout: 20_000 }).toBe('fetch');
+    await expect(page.locator('#fare')).toBeVisible();
+    await expect.poll(async () => { const { signs } = (await towersNow(page)).drawn; return signs.pin && signs.way > 0; }, { timeout: 20_000 }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('highglass-preview-flying.png') });
+    const landOn = (which) => page.evaluate((end) => {
+      const { city } = window.quarDemo;
+      const pad = city.job[end];
+      Object.assign(city.taxi, { x: pad.x, y: pad.y + 0.012, z: pad.z, pad: null, lift: 0, move: [0, 0, 0] });
+    }, which);
+    const { name } = (await towersNow(page)).city.job;
+    await landOn('from');
+    await expect.poll(async () => (await towersNow(page)).city.job?.state, { timeout: 30_000 }).toBe('aboard');
+    await expect(page.locator('#fare-what')).toHaveText(new RegExp(`^${name} to `));
+    await expect(page.locator('#fare-how')).toHaveText(/ \d+ s of \d+/);
+    await expect(page.locator('#next-btn')).toBeDisabled();
+    await landOn('to');
+    await expect(page.locator('#stars')).toBeVisible({ timeout: 30_000 });
+    now = await towersNow(page);
+    await expect(page.locator('#stars')).toHaveAttribute('aria-label', `${now.city.done.stars} of 3 stars`);
+    const log = await page.evaluate(() => JSON.parse(window.localStorage.getItem('quar-highglass-log')));
+    expect([log.fares, log.earned]).toEqual([1, now.city.done.fare + now.city.done.tip]);
+    await expect(page.locator('#earned')).toHaveText(String(log.earned));
+    // A shift: its time and what it has earned, in the readout.
+    await page.click('#shift-btn');
+    await expect(page.locator('#earned-label')).toHaveText('Shift');
+    await expect(page.locator('#earned')).toHaveText(/^[23]:\d\d · 0$/);
+    await expect(page.locator('#shift-btn')).toBeHidden();
+    await page.evaluate(() => { window.quarDemo.city.shift.left = 0.01; });
+    await expect(page.locator('#fare-what')).toHaveText('Shift over: 0 coins', { timeout: 15_000 });
+    await expect(page.locator('#shift-btn')).toHaveText('Another shift');
+    await page.click('#leave-btn');
+    await expect(page.locator('#city-row')).toBeVisible();
+    expect((await towersNow(page)).city.taxi).toBeNull();
+
+    // The hour, from its slider, with the clock stopped: night. Rain, then fog.
+    await page.click('#pass-btn');
+    await expect(page.locator('#pass-btn')).toHaveText('Play');
+    await page.locator('#hour-slider').fill('22');
+    await expect(page.locator('#hour')).toHaveText('22:00');
+    await expect.poll(async () => (await towersNow(page)).drawn.dark).toBe(1);
+    await page.click('#rain-btn');
+    await expect(page.locator('#rain-btn')).toHaveAttribute('aria-checked', 'true');
+    const later = () => page.evaluate(() => { for (let k = 0; k < 32; k += 1) window.quarDemo.city.step(0.25); });
+    await later();
+    await expect.poll(async () => { const { drawn } = await towersNow(page); return [drawn.rain, drawn.wet > 0.5]; }, { timeout: 60_000 }).toEqual([1, true]);
+    expect((await towersNow(page)).drawn.mirror).toBeGreaterThan(64);
+    await page.screenshot({ path: testInfo.outputPath('highglass-preview-rain.png') });
+    await page.click('#rain-btn');
+    await page.click('#fog-btn');
+    await later();
+    await expect.poll(async () => (await towersNow(page)).drawn.fog, { timeout: 60_000 }).toBe(1);
+    await page.click('#fog-btn');
+
+    // Walking round it: it stays where it was put, and nothing has been compiled since the start screen.
+    await setPreviewView(page, [stood.root[0] - 1.3, 0, stood.root[2] + 0.5], [stood.root[0], stood.root[1] + 0.25, stood.root[2]]);
+    await page.waitForTimeout(600);
+    now = await towersNow(page);
+    expect(apart(now.root, stood.root)).toBeLessThan(1e-6);
+    expect(now.located).toBe(true);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+
+    // Full detail and back, the sound off and on, under More.
+    await page.click('.readout-more');
+    await page.click('#sound-btn');
+    expect((await towersNow(page)).sound.on).toBe(false);
+    await page.click('#sound-btn');
+    expect((await towersNow(page)).sound.on).toBe(true);
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Full');
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Lighter: plainer windows, fewer drops');
+    expect(await page.evaluate(() => window.localStorage.getItem('quar-highglass-detail'))).toBe('lite');
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(programs);
+    await page.click('.readout-more');
+
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    now = await towersNow(page);
+    expect([now.placed, now.visible]).toEqual([false, false]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the page\'s buttons and sticks on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, placing, placed, with a tower open, flying and with a fare paid', async ({ page }, testInfo) => {
+    test.setTimeout(420_000);
+    const { problems } = watch(page);
+    await page.goto('/highglass.html?tracking=preview&seed=5&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const reached = (element, at) => {
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return Boolean(pressed && (pressed === element || pressed.closest('button, .stick') === element));
+      };
+      const controls = [...document.querySelectorAll('#actions button, #actions .stick, #actions input')].filter((element) => box(element));
+      return {
+        controls: controls.map((element) => {
+          const at = box(element);
+          return [element.id, at, element.disabled || reached(element, at)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+        fare: box($('fare')),
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+    const checkAll = async (what, wanted, { card = false } = {}) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => {
+          const { controls, others, fare } = await boxes();
+          const clashes = [];
+          if (!others.photo || !others.record) clashes.push('photo and record not shown');
+          if (card && !fare) clashes.push('no card');
+          const ids = controls.map(([id]) => id);
+          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
+          const pieces = [...controls, ...(card && fare ? [['card', fare, true]] : [])];
+          for (const [id, at, reached] of pieces) {
+            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+            if (!reached) clashes.push(`${id} not what a press on it reaches`);
+            if (at.right - at.left < 44 || (id !== 'card' && at.bottom - at.top < 44)) clashes.push(`${id} smaller than a fingertip`);
+            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
+            for (const [other, there] of pieces) if (other !== id && meet(at, there)) clashes.push(`${id} on ${other}`);
+          }
+          return clashes;
+        }, { message: `${what}, at ${width} by ${height}`, timeout: 15_000 }).toEqual([]);
+        if (width === 390 && height === 844) {
+          await page.screenshot({ path: testInfo.outputPath(`highglass-controls-${what}.png`) });
+          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+        }
+        if (width === 844 || height === 548) await page.screenshot({ path: testInfo.outputPath(`highglass-controls-${what}-${width}.png`) });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await setPreviewView(page, ...AT_THE_TABLE);
+    };
+    await checkAll('placing', ['smaller-btn', 'place-btn', 'larger-btn']);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await checkAll('placed', ['pass-btn', 'hour-slider', 'fly-btn', 'rain-btn', 'fog-btn', 'move-btn']);
+    // The tower with the longest story, its card shown.
+    await page.evaluate(() => { const { plan, openTower } = window.quarDemo; openTower([...plan.towers].sort((a, b) => b.about.length - a.about.length)[0].id); });
+    await checkAll('open', ['pass-btn', 'hour-slider', 'fly-btn', 'rain-btn', 'fog-btn', 'move-btn'], { card: true });
+    await page.click('#fly-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    // Its people stay where they are and the clock stands meanwhile.
+    await expect.poll(async () => (await towersNow(page)).city.job?.state, { timeout: 20_000 }).toBe('fetch');
+    await checkAll('flying', ['climb-stick', 'fly-stick', 'next-btn', 'shift-btn', 'leave-btn'], { card: true });
+    await page.evaluate(() => {
+      const { city } = window.quarDemo;
+      const pad = city.job.from;
+      Object.assign(city.taxi, { x: pad.x, y: pad.y + 0.0034, z: pad.z, pad, move: [0, 0, 0] });
+    });
+    await expect.poll(async () => (await towersNow(page)).city.job?.state, { timeout: 30_000 }).toBe('aboard');
+    await checkAll('aboard', ['climb-stick', 'fly-stick', 'next-btn', 'shift-btn', 'leave-btn'], { card: true });
+    await page.evaluate(() => {
+      const { city } = window.quarDemo;
+      city.startShift();
+      city.endShift();
+    });
+    await expect(page.locator('#fare-what')).toHaveText('Shift over: 0 coins');
+    await checkAll('over', ['climb-stick', 'fly-stick', 'next-btn', 'shift-btn', 'leave-btn'], { card: true });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: put down once the outline lies on level ground the engine has found, at its real size by the phone\'s height; a taxi taken and flown', async ({ page, baseURL }) => {
+    test.setTimeout(300_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/highglass.html?seed=5&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => towersNow(page).then((state) => Boolean(state.ring) && !state.assumed), { timeout: 120_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    const now = await towersNow(page);
+    expect([now.placed, now.holds, now.guess, now.fitted]).toEqual([true, true, null, false]);
+    await expect.poll(() => towersNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 90_000 }).toBe(true);
+    await expect.poll(() => towersNow(page).then((state) => state.located), { timeout: 30_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, glass } = window.quarDemo;
+      return session.aboveFloor(glass.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    // The camera's own picture, in what the glass mirrors.
+    await expect.poll(() => towersNow(page).then((state) => state.drawn.room.pictures), { timeout: 60_000 }).toBeGreaterThan(0);
+    await page.click('#fly-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    const was = (await taxiNow(page)).at;
+    await page.keyboard.down('KeyE');
+    await expect.poll(async () => { const { at } = await taxiNow(page); return at[1] - was[1]; }, { timeout: 60_000 }).toBeGreaterThan(0.02);
+    await page.keyboard.up('KeyE');
+    await page.click('#leave-btn');
+    await page.click('#move-btn');
+    expect((await towersNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor at its real size, a tower opened along the view, a taxi flown, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/highglass.html?seed=5&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await press(page, 'place-btn');
+    const stood = await towersNow(page);
+    expect([stood.placed, stood.holds, stood.located, stood.scale, stood.sizedBy]).toEqual([true, true, true, 1, 'metres']);
+    expect(Math.abs(stood.root[1] + 1.55)).toBeLessThan(0.02);
+    // Along a line of sight to a rooftop: that tower opens.
+    expect(await page.evaluate(() => {
+      const { city, glass, camera, THREE, plan, tapAlong } = window.quarDemo;
+      city.step = () => {};
+      const tower = plan.byId.highglass;
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      const way = glass.toWorld([tower.x, tower.top - 0.02, tower.z]).sub(eye).normalize();
+      const what = tapAlong({ origin: eye.toArray(), direction: way.toArray() });
+      delete city.step;
+      return [what, city.opened?.id];
+    })).toEqual(['tower', 'highglass']);
+    await expect.poll(async () => (await towersNow(page)).city.opened.share, { timeout: 60_000 }).toBeGreaterThan(0.5);
+    await press(page, 'fly-btn');
+    await expect.poll(async () => (await towersNow(page)).city.taxi?.kind).toBe('cab');
+    await page.screenshot({ path: testInfo.outputPath('highglass-webxr.png') });
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await towersNow(page);
+    expect(apart(walked.root, stood.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    const gone = await towersNow(page);
+    expect([gone.placed, gone.city.taxi]).toEqual([false, null]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: put down with the trigger where a controller points, a car taken with it and flown with the thumbsticks, a tower opened from the panel\'s side; each eye\'s own mirror of the wet streets; nothing said of a phone; held while the headset walks, gone when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(300_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/highglass.html?seed=5&detail=lite');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await speaksOfNoPhone(page);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger to put the city where the outline is.');
+    await pullTrigger(page, 'right');
+    await expect.poll(() => towersNow(page).then((state) => state.placed), { timeout: 20_000 }).toBe(true);
+    const stood = await towersNow(page);
+    expect([stood.holds, stood.scale, stood.sizedBy]).toEqual([true, 1, 'metres']);
+    expect(Math.abs(stood.root[1] + 1.55)).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Pull a trigger on a flying car to fly it, or on a tower to look inside.', { timeout: 15_000 });
+    await speaksOfNoPhone(page);
+    // Wet streets: each eye sees the city mirrored for itself.
+    await page.evaluate(() => { const { city } = window.quarDemo; city.raining = true; city.rain = 1; city.wet = 1; });
+    await page.waitForTimeout(600);
+    const mirrors = await page.evaluate(() => {
+      const { glass } = window.quarDemo;
+      return glass.mirrors.map(({ matrix, target }) => [matrix.elements.slice(), target.width]);
+    });
+    expect(mirrors.every(([, width]) => width > 32)).toBe(true);
+    expect(Math.max(...mirrors[0][0].map((v, i) => Math.abs(v - mirrors[1][0][i])))).toBeGreaterThan(1e-3);
+    await page.evaluate(() => { window.quarDemo.city.raining = false; });
+    // The trigger on a car brought under the controller's ray: it is yours.
+    const taken = await page.evaluate(() => {
+      const { city, glass, session } = window.quarDemo;
+      city.step = () => {};
+      const ray = session.pointer();
+      const [origin, direction] = glass.lineInCity([...ray.origin], [...ray.direction]);
+      const far = (0.8 - origin[1]) / direction[1];
+      const car = city.cars.find((one) => one.mode === 'lane' && one.kind === 'cab');
+      Object.assign(car, { x: origin[0] + direction[0] * far, y: 0.8, z: origin[2] + direction[2] * far });
+      return car.id;
+    });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => towersNow(page).then((state) => state.city.taxi?.id), { timeout: 20_000 }).toBe(taken);
+    await expect(page.locator('#transmitter')).toBeVisible();
+    await page.evaluate(() => {
+      delete window.quarDemo.city.step;
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, -1);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 0.8, 0);
+    });
+    await expect.poll(async () => { const { ask } = await taxiNow(page); return [ask[1], Math.round(Math.hypot(ask[0], ask[2]) * 10) / 10]; }, { timeout: 30_000 }).toEqual([1, 0.8]);
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, 0);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 0, 0);
+    });
+    await expect.poll(async () => (await taxiNow(page)).ask.map(Math.abs), { timeout: 20_000 }).toEqual([0, 0, 0]);
+    await speaksOfNoPhone(page);
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    const walked = await towersNow(page);
+    expect(apart(walked.root, stood.root)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await towersNow(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
@@ -21063,6 +21804,39 @@ test.describe('in VR, aimed by looking and pinching', () => {
     await expect.poll(async () => apartBy((await now()).yours, before), { timeout: 20_000 }).toBeGreaterThan(0.1);
     await holdPinch(page, false);
     await expect.poll(async () => (await now()).input.throttle, { timeout: 10_000 }).toBe(0);
+    expect(problems).toEqual([]);
+  });
+
+  test('Highglass: the city put down by a pinch, a taxi taken by a pinch on it, flying to where the head looks while a pinch is held', async ({ page }) => {
+    test.setTimeout(240_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/highglass.html?seed=5&detail=lite');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const now = () => page.evaluate(() => window.quarDemo.highglassNow());
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).placed, { timeout: 20_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Look at a flying car and pinch to fly it, or at a tower to look inside.', { timeout: 15_000 });
+    await page.evaluate(() => {
+      // A car of its own, high over the middle.
+      const { city } = window.quarDemo;
+      window.quarDemo.takeCar(city.cars.find((car) => car.kind === 'cab' && car.mode === 'lane').id);
+      Object.assign(city.taxi, { x: 0, y: 0.75, z: 0, move: [0, 0, 0] });
+    });
+    await expect(page.locator('#hint')).toHaveText('Hold a pinch to fly towards where you look.', { timeout: 60_000 });
+    // Looking to its right of it from here: held, it flies that way; let go, it hovers.
+    const right = await page.evaluate(() => { const { glass } = window.quarDemo; return glass.toWorld([0.4, 0.75, 0]).toArray(); });
+    await lookAtInVR(page, right);
+    await page.waitForTimeout(400);
+    await holdPinch(page, true);
+    await expect.poll(async () => (await now()).city.taxi.move[0], { timeout: 20_000 }).toBeGreaterThan(0.05);
+    await expect.poll(async () => (await now()).city.taxi.at[0], { timeout: 30_000 }).toBeGreaterThan(0.1);
+    await holdPinch(page, false);
+    await expect.poll(async () => Math.hypot(...(await now()).city.taxi.move), { timeout: 20_000 }).toBeLessThan(0.02);
     expect(problems).toEqual([]);
   });
 

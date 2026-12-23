@@ -1800,3 +1800,32 @@ Not yet tried on a phone or a headset.
 On a Quest: the track chosen on the panel, put down with the trigger, driven
 with the thumbsticks, a grip or A to jump. On its side of the room, can you
 walk round the track while you race?
+
+### 59. Highglass, a city of glass towers (either phone, then a Quest)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/highglass.html>
+
+- How long does "Raising the towers" take on the start screen? Does putting the
+  city down make the view stand still?
+- **Put the city here** on a table: does it lie along the table, as large as
+  fits? On the floor: 1 m across, its tallest tower 65 cm?
+- Turn round once in the room, then look at the glass: does it mirror your own
+  room, and plausibly? **More** says how much of the room it has seen.
+- Come close to a tower: do the rooms behind the windows look like rooms as you
+  move past them? Is it smooth there?
+- Tap a flying car. Is it easy to hit? Fly it: does the right stick send it the
+  way you push it, from any side of the table? Is it too quick, too slow?
+- Fetch somebody and bring them where they ask. Are the arrows in the air clear?
+  Does it land by itself when you let go over a pad? Do towers in front of your
+  car open enough to see it?
+- **Start a shift**: are three minutes about right?
+- Tap a tower: does its glass clear? Which one is best, which one dull?
+- Drag the hour to night, then **Rain**, then **Fog**. The frames a second under
+  **More** in each; does the phone get warm? Did it go over to the lighter
+  drawing by itself ("Drawing" under **More**)?
+- The sounds, and the music at night: too loud, too much?
+
+On a Quest: put down with the trigger, a car taken with it and flown with the
+thumbsticks, the rest from the panel.

@@ -23,6 +23,8 @@
  * (mill-place, mill-slide, mill-open, mill-floors, mill-tap, mill-evening,
  * mill-real) and Gyrolane's (gyro-place, gyro-lights, gyro-loop,
  * gyro-cross, gyro-roll, gyro-tower, gyro-fall, gyro-sticks, gyro-round)
+ * and Highglass's (high-place, high-cars, high-dusk, high-ring, high-open,
+ * high-rain, high-sticks, high-round)
  * (all of them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
@@ -3296,6 +3298,240 @@ const GYRO_SHOTS = {
   },
 };
 Object.assign(SHOTS, GYRO_SHOTS);
+
+// --------------------------------------------------------------- Highglass
+
+/** The glass city on the made-up room's table: as large as fits it, its middle at the table's; a place in its own axes, in the room. */
+const HIGH_SCALE = 0.93945;
+const highAt = (x, y, z) => [x * HIGH_SCALE, -0.75 + y * HIGH_SCALE, -1.6 + z * HIGH_SCALE];
+
+/**
+ * Highglass in the made-up room at full detail, put on the table unless
+ * `place` is false, at `hour`, its clock stopped, `rain`, `fog` and `wet` as
+ * told, and `run` seconds gone by. `city(body, arg)` runs a piece of code on it.
+ */
+async function openHighglass(browser, { hour = 15, place = true, run = 6, rain = 0, fog = 0, wet = 0 } = {}) {
+  const { context, page } = await openRoom(browser, 'highglass.html', '&seed=5&detail=full');
+  const table = aim([0, 0.05, -0.55], [0, -0.75, -1.6]);
+  await runFrames(page, 30, () => setView(page, table));
+  await until(page, () => !document.getElementById('place-btn').disabled && window.quarDemo.highglassNow().fitted, { what: 'the table under the outline' });
+  const city = (body, arg) => page.evaluate(([body, arg]) => {
+    // eslint-disable-next-line no-new-func
+    return new Function('city', 'glass', 'plan', 'arg', body)(window.quarDemo.city, window.quarDemo.glass, window.quarDemo.plan, arg);
+  }, [body, arg]);
+  await city('city.hour = arg; city.passing = false;', hour);
+  if (place) {
+    // The room looked round first, for the glass to mirror.
+    await press(page, 'place-btn');
+    for (const [yaw, pitch] of [[0.9, -0.1], [2.1, 0.1], [3.4, -0.1], [4.6, 0.1], [5.6, -0.2]]) await runFrames(page, 24, () => setView(page, { position: [0, 0.05, -0.55], yaw, pitch }));
+    for (let s = 0; s < run; s += 1) await city('for (let k = 0; k < 30; k += 1) { city.step(1 / 30); city.take(); }');
+    await city('Object.assign(city, arg, { raining: arg.rain > 0, foggy: arg.fog > 0 });', { rain, fog, wet });
+  }
+  /** Something noted in every frame filmed: `body` is given the seconds since `begin`, and `marks` to write to. */
+  const watch = (body) => page.evaluate((body) => {
+    window.__marks = {};
+    window.__t = 0;
+    const each = new Function('t', 'city', 'plan', 'marks', body);
+    window.quarDemo.session.onFrame(({ delta }) => { window.__t += delta; each(window.__t, window.quarDemo.city, window.quarDemo.plan, window.__marks); });
+  }, body);
+  const begin = () => page.evaluate(() => { window.__t = 0; window.__marks = {}; });
+  const marks = () => page.evaluate(() => window.__marks);
+  return { context, page, city, watch, begin, marks };
+}
+
+/** A view from one place of the city to another, eased: `eyes` and `looks` are pairs. */
+const overHigh = (eyes, looks, seconds, shape = easeInOut) => (t) => {
+  const s = shape(Math.min(1, t / seconds));
+  return aim(highAt(...lerp3(eyes[0], eyes[1], s)), highAt(...lerp3(looks[0], looks[1], s)));
+};
+const even = (t) => t;
+
+const HIGH_SHOTS = {
+  /** The outline on the table, the city put down on the third beat (1.25 s), and down to its front between the towers. */
+  async 'high-place'(browser, stills) {
+    const { context, page } = await openHighglass(browser, { place: false, hour: 14.6 });
+    const view = (t) => {
+      const s = easeInOut((t - 0.9) / 4.0);
+      return aim(lerp3([0.02, 0.1, -0.5], highAt(-0.3, 0.42, 0.98), s), lerp3(highAt(0, 0.12, 0.02), highAt(0.02, 0.24, 0), s));
+    };
+    await runFrames(page, 8, () => setView(page, view(0)));
+    await film(page, {
+      name: 'high-place', seconds: 5.2, view,
+      actions: [{ at: 1.25, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.6, 1.6, 3, 5],
+      note: { page: 'highglass.html?tracking=preview&seed=5' },
+    });
+    await context.close();
+  },
+
+  /** Beside two lanes of the front street in the afternoon: cars go by from one side to the other. */
+  async 'high-cars'(browser, stills) {
+    const { context, page } = await openHighglass(browser, { hour: 16.4, run: 9 });
+    const view = overHigh([[0.2, 0.215, 0.53], [0.13, 0.205, 0.5]], [[0.12, 0.2, 0.1], [0.14, 0.2, 0.1]], 2.7, even);
+    await runFrames(page, 12, () => setView(page, view(0)));
+    await film(page, { name: 'high-cars', seconds: 2.7, view, stills: stills && [0.1, 0.8, 1.6, 2.4], note: { page: 'highglass.html?tracking=preview&seed=5' } });
+    await context.close();
+  },
+
+  /** From late afternoon into the night while it is watched: the windows and the signs come on. */
+  async 'high-dusk'(browser, stills) {
+    const { context, page, city } = await openHighglass(browser, { hour: 17.2 });
+    const view = overHigh([[-0.62, 0.3, 0.86], [-0.52, 0.27, 0.8]], [[-0.02, 0.27, 0], [0, 0.27, 0]], 2.7, even);
+    await runFrames(page, 12, () => setView(page, view(0)));
+    await film(page, {
+      name: 'high-dusk', seconds: 2.7,
+      view: async (t) => { await city('city.setHour(arg);', lerp(17.2, 21.4, Math.min(1, t / 2.4))); return view(t); },
+      stills: stills && [0, 0.8, 1.6, 2.5],
+      note: { page: 'highglass.html?tracking=preview&seed=5' },
+    });
+    await context.close();
+  },
+
+  /**
+   * A dart flown along the avenue, through the Ring, and on between the towers,
+   * seen from behind it, over wet streets: by the controls a person has,
+   * pushed towards a line of places (`marks.through`: when it is in the Ring).
+   */
+  async 'high-ring'(browser, stills) {
+    const { context, page, city, watch, begin, marks } = await openHighglass(browser, { hour: 21.6, wet: 1 });
+    await city(`
+      const darts = city.cars.filter((car) => car.kind === 'dart');
+      const dart = darts.find((car) => car.paint === 5) ?? darts.find((car) => car.paint === 1) ?? darts[0];
+      city.takeCar(dart.id);
+      Object.assign(city.taxi, { x: 0.5, y: 0.215, z: 0.53, way: -1.6, move: [-0.27, 0, 0] });
+      // Only it: what else flies there makes way.
+      city.touchCars = () => {};
+      city.nextCall = () => null;
+      city.left = 1e9;
+      city.job = null;`);
+    await page.evaluate(() => {
+      const LINE = [[0.5, 0.215, 0.53], [0.33, 0.205, 0.53], [0.215, 0.195, 0.47], [0.17, 0.175, 0.34], [0.168, 0.16, 0.12], [0.164, 0.158, 0.006], [0.152, 0.165, -0.11], [0.118, 0.185, -0.212], [0.05, 0.205, -0.238], [-0.09, 0.24, -0.254], [-0.24, 0.285, -0.248], [-0.33, 0.33, -0.235], [-0.34, 0.4, -0.12]];
+      const { city } = window.quarDemo;
+      let at = 0;
+      const place = (s) => { const i = Math.min(LINE.length - 2, Math.floor(s)); const f = Math.min(1, s - i); return LINE[i].map((v, k) => v + (LINE[i + 1][k] - v) * f); };
+      const fly = city.fly.bind(city);
+      city.fly = () => {
+        const { taxi } = city;
+        while (at < LINE.length - 1.01 && Math.hypot(...place(at).map((v, k) => v - [taxi.x, taxi.y, taxi.z][k])) < 0.075) at += 0.02;
+        const to = place(at).map((v, k) => v - [taxi.x, taxi.y, taxi.z][k]);
+        const far = Math.hypot(...to) || 1;
+        fly((to[0] / far), Math.max(-1, Math.min(1, (to[1] / far) * 1.7)), (to[2] / far));
+      };
+    });
+    await watch('if (marks.through === undefined && city.taxi.z < plan.ring.z) marks.through = t; marks.bumps = (marks.bumps ?? 0) + (city.taxi.hit > 0.49 ? 1 : 0);');
+    let cam = null;
+    const view = async () => {
+      const { at, move } = await city('const t = city.taxi; return { at: [t.x, t.y, t.z], move: t.move };');
+      const long = Math.hypot(...move) || 1;
+      const way = move.map((v) => v / long);
+      const eye = [at[0] - way[0] * 0.086, at[1] - way[1] * 0.06 + 0.026, at[2] - way[2] * 0.086];
+      const look = [at[0] + way[0] * 0.1, at[1] + way[1] * 0.08 + 0.012, at[2] + way[2] * 0.1];
+      const a = 1 - Math.exp(-1 / FPS / 0.13);
+      cam = cam ? { eye: lerp3(cam.eye, eye, a), look: lerp3(cam.look, look, Math.min(1, a * 1.5)) } : { eye, look };
+      return aim(highAt(...cam.eye), highAt(...cam.look));
+    };
+    await runFrames(page, 3, async () => setView(page, await view()));
+    await begin();
+    await film(page, { name: 'high-ring', seconds: 6.4, view, stills: stills && [0.3, 1.4, 2.2, 2.8, 3.6, 4.6, 5.6], note: { page: 'highglass.html?tracking=preview&seed=5' } });
+    noteMarks('high-ring', await marks());
+    await context.close();
+  },
+
+  /** Tidewell from beside the city at night: its glass clears from the street up, the fish and the people in it. */
+  async 'high-open'(browser, stills) {
+    const { context, page, city } = await openHighglass(browser, { hour: 21.3, wet: 0.4 });
+    const view = overHigh([[0.72, 0.15, -0.12], [0.585, 0.255, -0.17]], [[0.365, 0.12, -0.292], [0.365, 0.235, -0.292]], 2.7);
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, {
+      name: 'high-open', seconds: 2.7, view,
+      actions: [{ at: 0.1, run: () => city("city.open('tidewell');") }],
+      stills: stills && [0, 0.7, 1.4, 2.5],
+      note: { page: 'highglass.html?tracking=preview&seed=5' },
+    });
+    await context.close();
+  },
+
+  /** Rain at night, low over the front street: the signs mirrored in it. */
+  async 'high-rain'(browser, stills) {
+    const { context, page } = await openHighglass(browser, { hour: 22.6, rain: 1, wet: 1, run: 9 });
+    const view = overHigh([[-0.02, 0.125, 0.63], [0.0, 0.105, 0.56]], [[0.035, 0.065, 0.1], [0.045, 0.07, 0.1]], 2.7, even);
+    await runFrames(page, 20, () => setView(page, view(0)));
+    await film(page, { name: 'high-rain', seconds: 2.7, view, stills: stills && [0.1, 1.3, 2.5], note: { page: 'highglass.html?tracking=preview&seed=5' } });
+    await context.close();
+  },
+
+  /** Two thumbs on the page's own sticks bring somebody home: down on the pad, and paid (`marks.paid`). */
+  async 'high-sticks'(browser, stills) {
+    const { context, page, city, watch, begin, marks } = await openHighglass(browser, { hour: 20.9 });
+    await page.addStyleTag({ content: '#transmitter, #transmitter * { visibility: visible !important; } #next-btn, #next-btn * { visibility: hidden !important; } #fare, #fare * { visibility: visible !important; } #sticks-said { visibility: hidden !important; }' });
+    await city(`
+      const cab = city.cars.find((car) => car.kind === 'cab' && car.mode === 'lane');
+      window.quarDemo.takeCar(cab.id);
+      for (let k = 0; k < 90; k += 1) city.step(1 / 60);
+      const { job } = city;
+      const { padBy } = plan;
+      Object.assign(job, { state: 'aboard', from: padBy.stack, to: padBy.baths, wish: 'gentle', board: 0, seconds: 6, long: 0.62, par: 12, bumps: 0, shaken: 0 });
+      job.who.name = 'Juno';
+      city.waiting = city.waiting.filter((who) => who !== job.who);
+      Object.assign(city.taxi, { x: -0.33, y: 0.25, z: 0.45, pad: null, way: 1.5, move: [0.05, 0, 0], ask: [0, 0, 0] });
+      city.touchCars = () => {};
+      city.take();`);
+    await page.evaluate(() => { window.__pilot = new window.quarDemo.Pilot(window.quarDemo.city); });
+    await watch("if (marks.paid === undefined && city.job === null) marks.paid = t; if (marks.down === undefined && city.taxi.pad) marks.down = t;");
+    const cdp = await page.context().newCDPSession(page);
+    const climb = await middleOf(page, 'climb-stick');
+    const fly = await middleOf(page, 'fly-stick');
+    const reach = 40;
+    let cam = null;
+    const view = async () => {
+      const at = await city('const t = city.taxi; return [t.x, t.y, t.z];');
+      const eye = [at[0] * 0.85 - 0.01, at[1] * 0.8 + 0.13, at[2] + 0.21];
+      const look = [at[0], at[1] - 0.045, at[2] - 0.02];
+      const a = 1 - Math.exp(-1 / FPS / 0.3);
+      cam = cam ? { eye: lerp3(cam.eye, eye, a), look: lerp3(cam.look, look, a) } : { eye, look };
+      return aim(highAt(...cam.eye), highAt(...cam.look));
+    };
+    let thumbs = [0, 0, 0];
+    const touch = () => [[climb[0], climb[1] - reach * thumbs[2]], [fly[0] + reach * thumbs[0], fly[1] - reach * thumbs[1]]];
+    await touchScreen(page, cdp, 'touchStart', touch());
+    await runFrames(page, 3, async () => setView(page, await view()));
+    await begin();
+    const actions = [];
+    for (let i = 0; i <= 180; i += 1) {
+      actions.push({ at: i / FPS, run: async () => {
+        // What the Pilot would ask, as pushes of the sticks seen from here: across and away.
+        const asked = await page.evaluate(() => {
+          const { camera, city, THREE } = window.quarDemo;
+          if (!city.job) return [0, 0, 0];
+          const [x, y, z] = window.__pilot.steer(0.85);
+          const away = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize();
+          const right = new THREE.Vector3(-away.z, 0, away.x);
+          return [x * right.x + z * right.z, x * away.x + z * away.z, y];
+        });
+        thumbs = thumbs.map((v, k) => v + (Math.max(-1, Math.min(1, asked[k])) - v) * 0.45);
+        await touchScreen(page, cdp, 'touchMove', touch());
+      } });
+    }
+    await film(page, { name: 'high-sticks', seconds: 6, view, actions, stills: stills && [0.2, 1.4, 2.6, 3.8, 5, 5.9], note: { page: 'highglass.html?tracking=preview&seed=5' } });
+    noteMarks('high-sticks', await marks());
+    await context.close();
+  },
+
+  /** Walking round the whole city at night, a little fog between the towers: it stays where it was put. */
+  async 'high-round'(browser, stills) {
+    const { context, page } = await openHighglass(browser, { hour: 22, wet: 0.6, fog: 0.26 });
+    const middle = highAt(0, 0.23, 0);
+    const view = (t) => {
+      const s = t / 2.7;
+      const around = (lerp(-34, 22, s) * Math.PI) / 180;
+      return aim([middle[0] + 1.12 * Math.sin(around), middle[1] + 0.28, middle[2] + 1.12 * Math.cos(around)], middle);
+    };
+    await runFrames(page, 10, () => setView(page, view(0)));
+    await film(page, { name: 'high-round', seconds: 2.7, view, stills: stills && [0, 0.9, 1.8, 2.6], note: { page: 'highglass.html?tracking=preview&seed=5' } });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, HIGH_SHOTS);
 
 // -------------------------------------------------------------------- main
 

@@ -199,6 +199,21 @@ function gyrolaneIns() {
 }
 const GYROLANE = gyrolaneIns();
 
+/** Where Highglass's shots begin, by their notes: the dart in the Ring on 12.5 s, the fare paid on 21.9 s. */
+function highglassIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const at = (name, mark, wanted) => {
+    try {
+      const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+      return Math.max(0, Math.round((marks[mark] - wanted) * 30) / 30) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return { ring: at('high-ring', 'through', 2.5), sticks: at('high-sticks', 'paid', 1.9) };
+}
+const HIGHGLASS = highglassIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -879,6 +894,53 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Highglass's own video (2026-12-22; made as Gyrolane's was: upright, 30 s,
+   * a theme of its own, the end card on the demo's address). Its music is a
+   * night drive (music/highglass.js, `music/render.mjs --theme highglass`),
+   * 96 beats a minute: a bar is 2.5 s. The city is put down on 1.25 s, night
+   * falls onto the downbeat at 10 s, the dart goes through the Ring on 12.5 s
+   * and the fare is paid on 21.9 s (`highglassIns`).
+   */
+  highglass: {
+    name: 'highglass',
+    file: 'highglass',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2.5,
+    music: 'highglass-theme-30s.wav',
+    shots: [
+      { start: 0, end: 5, layout: 'full', clips: [{ clip: 'high-place', in: 0 }], tag: ROOM, what: 'The outline on the table, the city put down at 1.25 s, and down to its front' },
+      { start: 5, end: 7.5, layout: 'full', clips: [{ clip: 'high-cars', in: 0.1 }], tag: ROOM, what: 'Beside the lanes of the front street: cars go by' },
+      { start: 7.5, end: 10, layout: 'full', clips: [{ clip: 'high-dusk', in: 0 }], tag: ROOM, what: 'Afternoon into night: windows and signs come on' },
+      { start: 10, end: 15, layout: 'full', clips: [{ clip: 'high-ring', in: HIGHGLASS.ring }], tag: ROOM, what: 'A dart flown up the avenue, through the Ring on the downbeat at 12.5 s, and on between the towers' },
+      { start: 15, end: 17.5, layout: 'full', clips: [{ clip: 'high-open', in: 0.1 }], tag: ROOM, what: "Tidewell's glass clears from the street up" },
+      { start: 17.5, end: 20, layout: 'full', clips: [{ clip: 'high-rain', in: 0 }], tag: ROOM, what: 'Rain at night, the signs mirrored in the street' },
+      { start: 20, end: 22.5, layout: 'full', clips: [{ clip: 'high-sticks', in: HIGHGLASS.sticks, y: 480 }], wordsAt: 'top', tag: ROOM, what: "Two thumbs on the sticks (the foot of the phone's picture): down on the pad, and paid at 21.9 s" },
+      { start: 22.5, end: 25, layout: 'full', clips: [{ clip: 'high-round', in: 0.1 }], tag: ROOM, what: 'Walking round it, fog between the towers: it stays where it was put' },
+      { start: 25, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 5, text: 'Highglass: a city on your table.' },
+      { start: 5, end: 7.5, text: 'Two hundred flying cars.' },
+      { start: 7.5, end: 10, text: 'Day into neon night.' },
+      { start: 10, end: 12.5, text: 'Take any of them.' },
+      { start: 12.5, end: 15, text: 'Fly it through the Ring.' },
+      { start: 15, end: 17.5, text: 'Look inside a tower.' },
+      { start: 17.5, end: 20, text: 'Let it rain.' },
+      { start: 20, end: 22.5, text: 'Two sticks, and a fare to earn.' },
+      { start: 22.5, end: 25, text: 'AR in the browser. No app.' },
+    ],
+    card: {
+      start: 25,
+      lines: [
+        { kind: 'start', text: 'Fly it in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/highglass.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Built on your phone, no app.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -908,6 +970,7 @@ GEOMETRY.mogsworth = GEOMETRY.vertical;
 GEOMETRY.quaylight = GEOMETRY.vertical;
 GEOMETRY.moara = GEOMETRY.vertical;
 GEOMETRY.gyrolane = GEOMETRY.vertical;
+GEOMETRY.highglass = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

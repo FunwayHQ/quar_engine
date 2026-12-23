@@ -21,8 +21,8 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A hoop on your wall", "description": "A mini basketball hoop hung on your wall in AR, in the phone's browser: swipe to shoot, the ball bounces off your floor and walls, and the board keeps score. Built with A-Frame.", "url": "https://engine.quar.pro/hoop-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=6c9c57fbd1">
-  <script src="assets/vendor/aframe.min.js?v=6c9c57fbd1"></script>
+  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
+  <script src="assets/vendor/aframe.min.js?v=90c2eb7757"></script>
 </head>
 <body class="demo">
   <script>
@@ -139,14 +139,14 @@
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=6c9c57fbd1';
+    import { registerAFrame, aframeSession, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=90c2eb7757';
     import {
       registerHoop, paintBall, printPicture, ballPrints, paintNet, paintBoard, swipeThrow, HoopSounds, cheerFor, HOOP,
-    } from './assets/quar-hoop.js?v=6c9c57fbd1';
+    } from './assets/quar-hoop.js?v=90c2eb7757';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn, Growth,
-    } from './assets/quar-demo.js?v=6c9c57fbd1';
+    } from './assets/quar-demo.js?v=90c2eb7757';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then. On the

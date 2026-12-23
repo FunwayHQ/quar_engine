@@ -666,8 +666,9 @@ three: yes
         showTracking(session);
         if (!placed) aim();
         else guesses.update();
-        if (session.tracking === 'tracking') lookAtTheRoom(now);
       }
+      // Not only in the frames tracked: with the tracker in a worker, the camera's new frame comes in others.
+      if (session.tracking === 'tracking') lookAtTheRoom(now);
       if (placed) {
         judge(now);
         paused = waitsFor(session, gleam.root, [0, 0.15, 0]);

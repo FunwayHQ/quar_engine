@@ -1,8 +1,9 @@
 /** The Red Mill drawn: its materials, weather on its walls, old glass with dim rooms behind it. Handed the page's Three.js. */
-import { buildMill, makeSoups, shaper, MILL } from './quar-mill-build.js?v=6c9c57fbd1';
-import { buildInside, CUT, FLOORS } from './quar-mill-inside.js?v=6c9c57fbd1';
-import { paintSkins, skinBrushes } from './quar-mill-skins.js?v=6c9c57fbd1';
-import { MARKS } from './quar-mill-place.js?v=6c9c57fbd1';
+import { compiled } from './quar-compile.js?v=90c2eb7757';
+import { buildMill, makeSoups, shaper, MILL } from './quar-mill-build.js?v=90c2eb7757';
+import { buildInside, CUT, FLOORS } from './quar-mill-inside.js?v=90c2eb7757';
+import { paintSkins, skinBrushes } from './quar-mill-skins.js?v=90c2eb7757';
+import { MARKS } from './quar-mill-place.js?v=90c2eb7757';
 
 /** No more corners than this in one mesh: some AMD chips draw larger buffers wrongly (the heart, 2026-12-14). */
 const PIECE_MOST = 16384;
@@ -161,14 +162,6 @@ export const SPOTS = [
 const clamp01 = (v) => Math.min(1, Math.max(0, v)); const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 const EVERY_THIRD = 3;
-
-/** Every program of a scene begun at once, and waited for while the page goes on: `told(done, all)` as they come. */
-async function compiled(renderer, begin, told = () => {}) {
-  const pause = (ms) => new Promise((go) => { setTimeout(go, ms); }); begin(); const programs = renderer.info.programs.filter((one) => !one.isReady()); const all = 2 * programs.length; const from = performance.now();
-  const gl = renderer.getContext(); for (;;) { if (gl.isContextLost()) return; const left = programs.filter((one) => !one.isReady()).length; told(programs.length - left, all); if (left === 0 || performance.now() - from > 90000) break; await pause(50); }
-  // Some drivers finish the work only when a program is first asked about: one at a time, so that the page stays alive.
-  for (const [k, one] of programs.entries()) { if (gl.isContextLost()) return; one.getUniforms(); told(programs.length + k + 1, all); await pause(0); }
-}
 
 /** The mill today, in 1902 and within, as one thing to stand somewhere: `root`, in metres, and `world`, the dusk over the view. */
 export class MillShow {
