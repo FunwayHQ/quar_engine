@@ -130,6 +130,8 @@ down. For each one:
 | [A car at its full size](https://engine.quar.pro/car-demo.html) | First pull: the car on the floor. Then: a pull on a door, the bonnet or the boot opens it; held on the rest of the car, drags it. On the panel: what opens, the paint, the lights, Smaller | 5.04 m long, its near end where the ray met the floor; can you walk round it and look in? Smooth with two eyes to draw? |
 | [Skidway](https://engine.quar.pro/kart-demo.html) | On the panel, choose the circuit or the figure of eight. First pull: the track on the floor. Then: use the pick-up. The left thumbstick goes and brakes, the right one steers, a grip drifts; on the panel, start the race | About 2.2 by 1.4 m; your kart going the way the sticks say (right is right); the lights, the laps and the card on the panel |
 | [Gyrolane](https://engine.quar.pro/gyrolane.html) | On the panel, choose one of the four tracks. First pull: the track on the floor. Then: use the pick-up. The left thumbstick goes and brakes, the right one steers, either grip or the A button jumps; on the panel, start the race | About 2 m long; your robot leaning the way it turns; whether you can follow it over the jump and through the loop; the lights, the laps and the card on the panel |
+| [TestoRace](https://engine.quar.pro/testorace.html) | On the panel, choose a track and a truck. First pull: the arena on a table or the floor. Then: the left thumbstick goes and brakes, the right one steers, a grip is Stunt, a trigger is Nitro; on the panel, start the race, Night | The arena 1.2 m across on a table, larger on the floor; your truck going the way the sticks say; a flip with the grip held over a jump |
+| [TestoRace garage](https://engine.quar.pro/testorace-garage.html) | First pull: the truck on the floor. Then: a pull on a door, the bonnet or the back opens it; held on the rest of it, drags it. On the panel: the four trucks, what opens, Lights, Engine, Rev, Horn, Smaller | About 5.5 m long: in a room, make it smaller first; can you look into the cabin? Smooth with two eyes to draw? |
 | [Stillmere, a koi pond](https://engine.quar.pro/stillmere.html) | First pull: the pond sunk into the floor where the ray meets it. Then: a pull on the water rings it where the ray meets it, and the koi come to look. On the panel: Rain, Move | About 1.4 by 1 m; the water and the koi only inside the stones as you walk round and lean over it; the rings from where the ray met the water |
 | [Slowpour, liquids on your table](https://engine.quar.pro/slowpour.html) | First pull: the glasses and bottles on the table. Then: a pull on a bottle chooses it; held on a glass, it pours into it. On the panel: Pour, Ice, Empty, Wipe, Cards, Move | A glass 13 cm tall; the layers read from the side; the stream landing in the glass pointed at |
 | [Waxglow, a glowing wax lamp](https://engine.quar.pro/waxglow.html) | First pull: the lamp on the table. Then: held on the glass, it warms the wax there. On the panel: the colours, Heat, Lamp, Dusk, Music, Move | 40 cm tall; the wax inside the glass with depth to it from both eyes; smooth close up? |
@@ -296,7 +298,9 @@ real size. Things are aimed by looking and placed by a pinch.
 - **The games.** In [Skidway](https://engine.quar.pro/kart-demo.html),
   hold a pinch: does your kart drive towards where you look, and a quick
   pinch use a pick-up? In [Gyrolane](https://engine.quar.pro/gyrolane.html),
-  the same, and does a quick pinch jump? In [Icewell](https://engine.quar.pro/icewell.html),
+  the same, and does a quick pinch jump? In
+  [TestoRace](https://engine.quar.pro/testorace.html), the same, and does a
+  quick pinch turn a stunt? In [Icewell](https://engine.quar.pro/icewell.html),
   do pinches cut the ice, let the jig down and strike, and does holding a
   pinch reel?
 - **What should not work.** The QR anchor and the picture need the

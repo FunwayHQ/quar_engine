@@ -12,6 +12,7 @@
  * seconds after `s.now`. `s` holds the context, when, and where it goes to.
  */
 export const toneWith = (rise) => (s, from, to, length, level, type = 'sine', at = 0, own = rise) => {
+  if (!(level > 0.0001)) return;   // too soft to hear, and Web Audio throws at a fade to nothing
   const start = s.now + at;
   const osc = s.ctx.createOscillator();
   const gain = s.ctx.createGain();
@@ -34,6 +35,7 @@ export const toneWith = (rise) => (s, from, to, length, level, type = 'sine', at
  */
 export const hissWith = (habits) => (s, from, to, length, level, options) => {
   const { rise = 0.004, q = 0.8, at = 0, type = 'bandpass', peak = null, loop = false } = { ...habits, ...options };
+  if (!(level > 0.0001)) return;
   const start = s.now + at;
   const source = s.ctx.createBufferSource();
   source.buffer = s.noise;

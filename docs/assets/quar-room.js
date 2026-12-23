@@ -204,9 +204,10 @@ const SHADOW_STEP = 2e-4;
  * what it gives back in each frame, before the scene is drawn, with true
  * where something bends that it cannot see (it sees where the parts stand: a
  * model that plays its animation, a flag that waves in its shader). It
- * answers whether they are drawn afresh.
+ * answers whether they are drawn afresh. `step`: how far a part may have
+ * come first, larger for what always shakes a little (a running engine).
  */
-export function stillShadows(renderer, root) {
+export function stillShadows(renderer, root, { step = SHADOW_STEP } = {}) {
   renderer.shadowMap.autoUpdate = false;
   let last = [];
   renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -217,7 +218,7 @@ export function stillShadows(renderer, root) {
     let moved = bending;
     const note = (value) => {
       const i = now.push(value) - 1;
-      if (i >= last.length || Math.abs(value - last[i]) > SHADOW_STEP) moved = true;
+      if (i >= last.length || Math.abs(value - last[i]) > step) moved = true;
     };
     if (root.visible) {
       root.updateWorldMatrix(true, true);

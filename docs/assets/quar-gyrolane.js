@@ -11,9 +11,9 @@
  * start line) towards +z.
  */
 
-import { Parts, place, roundedBox, Sparks, asLight } from './quar-kart.js?v=a8191ec9b7';
+import { Parts, place, roundedBox, Sparks, asLight } from './quar-kart.js?v=5cfce2c113';
 import { Ribbon, Race, HALF_WIDTH, BOT, PADDOCK, GRID, ROBOTS } from './quar-gyrolane-race.js?v=62b72d498a';
-import { Robot, GhostRobot, robotPictures, itemShapes, picture, drawMark } from './quar-gyrolane-robots.js?v=1c10293b90';
+import { Robot, GhostRobot, robotPictures, itemShapes, picture, drawMark } from './quar-gyrolane-robots.js?v=f369a71df9';
 
 export { Ribbon, Race };
 export { ITEMS, LAPS, ROBOTS, TRACKS, Ghost } from './quar-gyrolane-race.js?v=62b72d498a';
@@ -1125,4 +1125,4 @@ export function drawTrack(canvas, ribbon, { deck = '#cdb2f5', edge = '#eef0ff' }
   }
 }
 
-export { GyroSounds } from './quar-gyrolane-sounds.js?v=121bde8866';
+export { GyroSounds } from './quar-gyrolane-sounds.js?v=601338f481';

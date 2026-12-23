@@ -10,7 +10,7 @@
 import {
   AXLES, WHEEL, ARCH, ROUND, TOP_RAIL, Skin, Top, Deck,
   lerp, smooth, spline, sideAt, shape, drawnThrough, both, either, box, gridOf, steps, cut, rolled, ribbon, mirrored, reversed, seat,
-} from './quar-car-body.js?v=b46c918691';
+} from './quar-car-body.js?v=b07d4f872a';
 
 /** Half the gap at what opens, and half a seam between panels that do not. */
 const SHUT = 0.0021;

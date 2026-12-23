@@ -1,0 +1,75 @@
+/* TestoRace's two pages (site/demos/testorace.html, testorace-garage.html):
+   the way from one to the other on the start screen, and what is chosen from
+   small pictures. */
+.start-modes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1.5px solid var(--ink-line);
+  border-radius: 26px;
+}
+
+.start-modes a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  color: var(--frame);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.start-modes a[aria-current] {
+  background: #5a2fa6;
+  color: #ffffff;
+}
+
+.start-modes a:focus-visible {
+  outline: 3px solid var(--lilac);
+  outline-offset: 2px;
+}
+
+/* Four tracks and four trucks to choose from, each drawn small above its name. */
+.choice {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 460px);
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.choice + .choice { margin-top: 6px; }
+
+.choice[hidden] { display: none; }
+
+.choice .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 1px 5px;
+  background: #1b1230;
+  font-size: 0.72rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.choice canvas {
+  width: 100%;
+  max-width: 66px;
+  height: auto;
+  opacity: 0.78;
+}
+
+.choice [aria-pressed="true"] {
+  border-color: var(--violet-hi, #b98bff);
+  background: #5a2fa6;
+  color: #ffffff;
+}
+
+.choice [aria-pressed="true"] canvas { opacity: 1; }

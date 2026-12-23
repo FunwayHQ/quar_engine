@@ -43,6 +43,11 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **A sound too soft to hear stops nothing** (2026-12-23): a landing with no
+  force in it asked for a sound of no loudness, which a browser refuses with an
+  error, and the page stopped. Found in TestoRace before it was published; put
+  right where the demos make their sounds (`quar-kart.js`, `quar-sound.js`), so
+  Skidway and Gyrolane have it too.
 - **Highglass's trees threw no shadow while its streets were wet**
   (2026-12-23, found while the two cities' drawing was made one). The streets'
   mirror took the turn to draw the shadows, and the trees do not stand in the
@@ -450,6 +455,38 @@ All notable changes to QUAR Engine are documented in this file.
   then a card. `sh tests/site/video/make.sh glasswell` makes it again.
 
 ### Added
+
+- **TestoRace's video** (2026-12-23; not on the site, and no video file in the
+  repository): upright, 30 s, the four trucks turning in photographed
+  landscapes, the race, and one opened up at its real size, with a theme of
+  its own (`music/testorace.js`: a heavy stomp, 128 a minute, G).
+  `sh tests/site/video/make.sh testorace` makes it again, once the five
+  panoramas (Poly Haven, CC0) named in `shots-nature.mjs` are fetched.
+- **TestoRace, monster trucks** (2026-12-23; `testorace.html`,
+  `quar-testorace*.js`; the user's words: "the Monster Truck Racing game in AR
+  with 4 monster trucks, and 4 tracks. Will be called TestoRace", "the arena
+  should be filled with chibi-viewers"). An arena on a table or a floor with
+  some seven hundred little viewers, and four tracks: Dustbowl (dirt, a jump
+  over a row of old cars), Crossfire (a figure of eight that everyone jumps
+  over), Mudslinger (a horseshoe through deep mud) and Cold Crush (snow and
+  ice round a frozen pond).
+  - Four trucks of its own, in chrome that reflects the room: Quarter Ton
+    (QUAR's pickup), Big Dill (a pickle maker's van), Granny Smash (a saloon
+    with her knitting in her hair) and Kettle Black (a hot rod on the boil).
+    Each is a weight on four springs: it leans, bounces and tumbles by itself.
+  - Two sticks, **Stunt** held for wheelies and flips, **Nitro** for speed;
+    points for stunts and crushed cars; parts that come off and are put back;
+    five laps against three rivals, by day or under the floodlights.
+  - **The garage** (`testorace-garage.html`, `quar-testorace-garage.js`,
+    `quar-testorace-inside.js`; the user: "Can we make a separate mode where
+    the user can place these trucks in real size onto the floor?"): the same
+    four at their real size, about 5.5 m long, with doors, bonnets and backs
+    that open, cabins, engines that start and rev, lights and horns.
+  - What the car's page did to put a car down and open it is shared now
+    (`quar-standing.js`, `quar-parked.js`); its outline is drawn at the size
+    chosen before, where it was drawn at full size.
+  - Not tried on a phone or a headset (`documentation/PHONE-CHECKS.md`, checks
+    63 and 64).
 
 - **Shoes to try on** (2026-12-23): an optional module,
   `quar-shoes.js`, finds the shoes on a person's feet with Google's Objectron,

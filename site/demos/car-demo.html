@@ -7,29 +7,7 @@ note: The car's first design has been seen on a phone, this one not yet. Uses th
 three: yes
 
 <style>
-    /* Two readings share the bar. */
-    .readout-values > div:not(:first-child) { flex: none; }
-
-    /* The car's card and the buttons, one above the other at the foot of
-       the view. Between them the view is the view's: a press there may open
-       a door, or take the car. */
-    .actions {
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      pointer-events: none;
-    }
-
-    .actions > * {
-      pointer-events: auto;
-    }
-
-    .buttons {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 10px;
-    }
+    {{part: parked.css}}
 
     .car-card {
       display: flex;
@@ -127,8 +105,7 @@ three: yes
     }
 
     .paints legend,
-    .paints .name,
-    .said {
+    .paints .name {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -210,52 +187,6 @@ three: yes
     @media (max-width: 479px) {
       .paint-name {
         display: none;
-      }
-    }
-
-    /* The photo and record buttons: at the right edge, as on every demo,
-       but on a short screen held upright, where the car's card reaches up
-       to them. */
-    .side-dock {
-      display: contents;
-    }
-
-    /* There they stand side by side at the top right, under the hint,
-       across from the turn and size buttons. */
-    @media (orientation: portrait) and (max-height: 620px) {
-      .side-dock {
-        position: absolute;
-        top: calc(var(--safe-top) + 168px);
-        right: calc(var(--safe-right) + 12px);
-        display: flex;
-        /* A tap beside the buttons still reaches the view. */
-        pointer-events: none;
-        z-index: 20;
-      }
-
-      .side-dock > * {
-        pointer-events: auto;
-      }
-
-      .side-dock > .capture-rail {
-        position: static;
-        transform: none;
-        flex-direction: row;
-        gap: 12px;
-      }
-    }
-
-    /* Held upright on a screen of no great height, two by two under the
-       hint, clear of the car's card. */
-    @media (orientation: portrait) and (max-height: 760px) {
-      .adjust-rail {
-        top: calc(var(--safe-top) + 168px);
-        transform: none;
-        grid-template-columns: 46px 46px;
-      }
-
-      .adjust-btn.sizes {
-        margin-top: 0;
       }
     }
 
@@ -362,11 +293,11 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn,
     } from './assets/quar-demo.js?v=0';
     import { PHONE_HEIGHT, SizeControls } from './assets/quar-size.js?v=0';
     import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
-    import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=0';
+    import { Parked, lengthWords } from './assets/quar-parked.js?v=0';
+    import { Gestures } from './assets/quar-sdk.js?v=0';
     import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=0';
     import { CarRoom } from './assets/quar-car-room.js?v=0';
     import { RoomLooks, RoomMap } from './assets/quar-quickgleam-metal.js?v=0';
@@ -379,10 +310,6 @@ three: yes
     /** It shrinks to a twentieth (a toy on a table) and grows to half as large again. */
     const LEAST = 0.05;
     const MOST = 1.5;
-    /** It stands turned this far from facing the phone, so that its front and its side are seen together. */
-    const THREE_QUARTER = (35 * Math.PI) / 180;
-    /** A headset's trigger on a door is taken before the fingers' helper would take it to drag the car: met this much nearer. */
-    const PRESS_AHEAD_DEG = 3;
     const COACHING_WORDS = {
       detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
       lookBack: 'Point the camera back at the car.',
@@ -398,21 +325,16 @@ three: yes
     let looks;            // paints what the camera sees into the map of the room...
     let mirrored;         // ...and that into the picture the car's bright paint reflects
     let shadows;          // draws its shadows again only when something has moved
-    let hit = null;       // where the outline is: { position, distance, centre, turn }
-    let placed = false;
-    let kept = 1;         // the share of its real size chosen, kept for placing it again
-    let pressed = null;   // a headset's press on something that opens: { id, opening }
+    let parked;           // where it stands, or its outline; what a tap on it opens
     let drawn = 0;
     let since = performance.now();
-    /** On a headset that keeps things (a Meta Quest), the car is kept for the next visit under this name. */
+    /** The name the car is kept under for the next visit. */
     const KEPT_AS = 'car';
-    let comingBack = false; // brought back from the last visit, shown once the headset has found where it stood
-    let keptData = '';      // what was last kept with it, to keep again when it changes
 
     /** Its size in words, and the buttons that turn and size it. */
     const sizes = new SizeControls({
       gestures: () => gestures,
-      placed: () => placed,
+      placed: () => Boolean(parked?.placed),
       shown: (share) => `${lengthWords(car.size[2] * share)} long, ${lengthWords(car.size[0] * share)} wide`,
     });
 
@@ -422,145 +344,6 @@ three: yes
       if (map.pictures) return `Your surroundings, ${Math.round(map.share * 100)}% of them seen`;
       if (session.running && session.backend === 'webxr' && !session.can.cameraPicture) return 'A made-up room: the browser does not hand over its picture';
       return 'A made-up room, until the camera has looked round';
-    }
-
-    function canPlace() {
-      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
-    }
-
-    /** How large to draw it: its real size where sizes are known, else a guess from its distance. */
-    function sizeFor(distance) {
-      if (session.scaleFrom !== 'scene') return 1;
-      return Math.min(MOST, Math.max(LEAST, distance / VIEW_DISTANCE));
-    }
-
-    /**
-     * The level way from `at` towards the phone: seen from straight above,
-     * towards the bottom of the screen, where the person holding it stands.
-     */
-    function towardsThePhone(at) {
-      const up = new THREE.Vector3().fromArray(session.up);
-      camera.updateMatrixWorld();
-      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-      const towards = eye.clone().sub(at).projectOnPlane(up);
-      if (towards.length() < 0.2 * eye.distanceTo(at)) {
-        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
-        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
-      }
-      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
-      return towards.normalize();
-    }
-
-    /**
-     * Which way it faces where it stands: its front turned a little from
-     * facing the phone, so that the front and the near side are seen
-     * together.
-     */
-    function facing(towards) {
-      const up = new THREE.Vector3().fromArray(session.up);
-      const front = towards.clone().applyAxisAngle(up, THREE_QUARTER);
-      const right = new THREE.Vector3().crossVectors(up, front);
-      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, front));
-    }
-
-    /**
-     * Where the outline is: its near end on level ground under the middle of
-     * the view, the car beyond it, so that it stands in front of the person
-     * and never round them.
-     */
-    function aim() {
-      const landing = session.hitTest();
-      const ground = landing && !landing.upright ? landing : null;
-      setText('aim', ground ? landingOn(session, ground).words : landing ? 'A wall' : 'Nothing level yet');
-      if (!ground) {
-        hit = null;
-        outline.visible = false;
-        return;
-      }
-      const at = new THREE.Vector3().fromArray(ground.position);
-      const size = sizeFor(ground.distance);
-      const towards = towardsThePhone(at);
-      const turn = facing(towards);
-      const up = new THREE.Vector3().fromArray(session.up);
-      const away = towards.clone().negate();
-      // How far the car reaches towards the phone from its middle, turned as it stands.
-      const along = new THREE.Vector3(0, 0, 1).applyQuaternion(turn);
-      const side = new THREE.Vector3(1, 0, 0).applyQuaternion(turn);
-      const [width, , length] = car.size;
-      const reach = (length / 2) * Math.abs(along.dot(away)) + (width / 2) * Math.abs(side.dot(away));
-      const centre = at.clone().addScaledVector(away, reach * size);
-      hit = { position: at, distance: ground.distance, centre, turn, size, towards };
-      outline.visible = true;
-      outline.position.copy(centre).addScaledVector(up, 0.003 * size);
-      outline.quaternion.copy(turn);
-      outline.scale.setScalar(size);
-    }
-
-    /** "Park it here": where the outline is, held there. */
-    function place() {
-      if (placed || comingBack || !canPlace()) return;
-      const root = car.root;
-      root.position.copy(hit.centre);
-      root.quaternion.copy(hit.turn);
-      root.scale.setScalar(hit.size);
-      root.visible = true;
-      session.hold(root);
-      gestures.take(root, car.box);
-      placed = true;
-      sizes.touched = 0;
-      outline.visible = false;
-      if (kept !== 1) gestures.setShare(kept);
-      showPlaced();
-      keepCar();
-    }
-
-    /** What is kept with the car for the next visit. */
-    function keptNow() {
-      return { paint: car.paint, lights: car.lights, share: gestures.share };
-    }
-
-    /** Kept for the next visit, where the headset keeps things. */
-    function keepCar() {
-      if (!session.can.keep || !placed) return;
-      const data = keptNow();
-      keptData = JSON.stringify(data);
-      session.keep(car.root, KEPT_AS, data);
-    }
-
-    /** What is kept with it, again, once its paint, lights or size have changed. */
-    function keepChanges() {
-      if (!placed || comingBack || !session.can.keep) return;
-      const data = keptNow();
-      const now = JSON.stringify(data);
-      if (now === keptData) return;
-      keptData = now;
-      session.setKeptData(KEPT_AS, data);
-    }
-
-    /** The car kept on the last visit, parked where it stood, in its paint, its lights and its size. */
-    async function bringBackCar() {
-      if (!session.can.keep) return;
-      const thing = session.keptThings().find((each) => each.name === KEPT_AS);
-      if (!thing) return;
-      const data = thing.data ?? {};
-      if (PAINTS.some((paint) => paint.id === data.paint)) choosePaint(data.paint);
-      setLights(Boolean(data.lights));
-      const share = Number.isFinite(data.share) ? Math.min(MOST, Math.max(LEAST, data.share)) : 1;
-      // Sizes are metres on a headset: its real size times the share chosen.
-      car.root.scale.setScalar(share);
-      comingBack = true;
-      const back = await session.bringBack(car.root, KEPT_AS);
-      if (!back || !session.running) {
-        comingBack = false;
-        return;
-      }
-      placed = true;
-      sizes.touched = 0;
-      hit = null;
-      outline.visible = false;
-      gestures.take(car.root, car.box);
-      keptData = JSON.stringify(keptNow());
-      showPlaced();
     }
 
     function choosePaint(id) {
@@ -578,23 +361,8 @@ three: yes
       setText('lights-now', on ? 'On' : 'Off');
     }
 
-    function takeUp() {
-      if (placed && gestures) kept = gestures.share;
-      placed = false;
-      pressed = null;
-      if (gestures) gestures.drop();
-      if (car) {
-        session.release(car.root);
-        car.root.visible = false;
-      }
-      showPlaced();
-    }
-
-    /** Open or close one part, and say so. */
-    function toggle(id) {
-      if (!placed) return;
-      car.toggle(id);
-      sizes.touched += 1;
+    /** One part opens or closes: said, and shown on its button. */
+    function opened(id) {
       const what = OPENINGS.find((each) => each.id === id);
       setText('open-said', `${what.name} ${car.isOpen(id) ? 'opening' : 'closing'}.`);
       showOpenings();
@@ -608,11 +376,8 @@ three: yes
       setText('open-now', open.length === 0 ? 'Nothing' : open.length === OPENINGS.length ? 'Everything' : open.join(', ').replace(/^./, (c) => c.toUpperCase()));
     }
 
-    function lengthWords(metres) {
-      return metres >= 1 ? `${metres.toFixed(2)} m` : `${Math.round(metres * 100)} cm`;
-    }
-
     function showPlaced() {
+      const { placed } = parked;
       $('place-btn').hidden = placed;
       $('move-btn').hidden = !placed;
       $('adjust').hidden = !placed;
@@ -630,17 +395,19 @@ three: yes
     }
 
     function forget() {
-      hit = null;
       looks?.forget();
-      if (outline) outline.visible = false;
-      takeUp();
+      parked?.forget();
     }
 
     function onFrame({ delta, tracked }) {
       drawn += 1;
       if (tracked) {
+        const { placed, hit } = parked;
         showTracking(session);
-        if (!placed) aim();
+        if (!placed) {
+          parked.aim();
+          setText('aim', parked.lands);
+        }
         coaching.options = placed
           ? { depth: false, words: COACHING_WORDS }
           : { surfaces: 'level', words: COACHING_WORDS };
@@ -648,13 +415,9 @@ three: yes
           aim: !hit ? 'Point the camera at the floor or the ground.' : '',
           otherwise: PLACE_WORDS[session.backend] ?? PLACE_WORDS.engine,
         });
-        $('place-btn').disabled = !canPlace();
+        $('place-btn').disabled = !parked.canPlace();
       }
-      // Brought back: shown once the headset has found where it stood.
-      if (comingBack && placed && session.located(car.root)) {
-        comingBack = false;
-        car.root.visible = true;
-      }
+      parked.look();
       looks.look(performance.now(), { THREE, session, camera });
       car.update(delta);
       if (car.root.visible) mirrored.update(renderer, delta);
@@ -667,7 +430,7 @@ three: yes
       setText('level', levelLabel(session));
       setText('reflects', reflectsWords());
       sizes.show();
-      keepChanges();
+      parked.keepChanges();
       drawn = 0;
       since = now;
     }
@@ -683,7 +446,7 @@ three: yes
       button.setAttribute('aria-pressed', 'false');
       button.setAttribute('aria-label', what.name);
       button.textContent = what.short;
-      button.addEventListener('click', () => toggle(id));
+      button.addEventListener('click', () => parked?.toggle(id));
       $('openings').append(button);
     }
 
@@ -724,51 +487,17 @@ three: yes
       gestures = new Gestures(session, { least: LEAST, most: MOST });
       sizes.follow();
 
-      // A tap on the car opens or closes what it lands on: a door (its
-      // window too), the bonnet, the boot. A drag or a pinch is never a tap.
-      // Timed by the finger's own clock: a frame slow to draw between its two
-      // ends made a quick tap a long press.
-      const stage = session.stage;
-      let press = null;
-      stage.addEventListener('pointerdown', (event) => {
-        press = isThePages(event.target) ? null : { x: event.clientX, y: event.clientY, at: event.timeStamp, id: event.pointerId };
-      });
-      stage.addEventListener('pointerup', (event) => {
-        const was = press;
-        press = null;
-        if (!was || was.id !== event.pointerId || !placed || !session.running) return;
-        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), event.timeStamp - was.at)) return;
-        const rect = stage.getBoundingClientRect();
-        const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
-        if (!sight) return;
-        const met = car.partAlong(sight.origin, sight.direction);
-        if (met && met.opening) toggle(met.opening);
-      });
-
-      // On a headset: a trigger pulled on a door, the bonnet or the boot
-      // opens or closes it when let go; anywhere else on the car, the
-      // fingers' helper takes it, to drag the car.
-      session.takePresses({
-        meets: (ray) => {
-          if (!placed || !session.running) return null;
-          const met = car.partAlong(ray.origin, ray.direction);
-          if (!met || !met.opening) return null;
-          const margin = met.distance * Math.tan((PRESS_AHEAD_DEG * Math.PI) / 180) + 0.02;
-          const entry = car.boxAlong(ray.origin, ray.direction, margin);
-          // From inside the car (sitting in it), the door itself.
-          return entry === null || entry === 0 ? met.distance : Math.min(met.distance, entry);
+      parked = new Parked({
+        THREE, session, camera, thing: car, outline, gestures, sizes, least: LEAST, most: MOST, viewDistance: VIEW_DISTANCE,
+        // On a headset that keeps things (a Meta Quest), the car is kept for the next visit, in its paint, its lights and its size.
+        keptAs: KEPT_AS,
+        data: () => ({ paint: car.paint, lights: car.lights }),
+        restore: ({ paint, lights }) => {
+          if (PAINTS.some((each) => each.id === paint)) choosePaint(paint);
+          setLights(Boolean(lights));
         },
-        pressStart: (ray) => {
-          const met = placed ? car.partAlong(ray.origin, ray.direction) : null;
-          if (!met || !met.opening) return false;
-          pressed = { id: ray.id, opening: met.opening };
-          return true;
-        },
-        pressEnd: (id, ray, completed) => {
-          const was = pressed;
-          pressed = null;
-          if (was && was.id === id && completed) toggle(was.opening);
-        },
+        shown: showPlaced,
+        opened,
       });
 
       coaching = new Coaching(session);
@@ -777,83 +506,32 @@ three: yes
       // A tap on the view (a click in the made-up room, a trigger on a
       // headset) parks the car where the outline is.
       session.onSelect(() => {
-        if (!placed) place();
+        if (!parked.placed) parked.place();
       });
       Object.assign(window.quarDemo, {
         car,
         gestures,
-        /** Where a point in the car's own axes and metres is in the world, as it stands now. */
-        carPoint: (local) => {
-          car.root.updateMatrixWorld(true);
-          return new THREE.Vector3(...local).applyMatrix4(car.root.matrixWorld).toArray();
-        },
-        /** What the line of sight from the camera through a point of the world meets on the car first: an opening's id, 'body', or null. */
-        carMetAt: (point) => {
-          camera.updateMatrixWorld();
-          const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-          const met = car.partAlong(eye.toArray(), new THREE.Vector3(...point).sub(eye).normalize().toArray());
-          return met ? met.opening ?? 'body' : null;
-        },
-        carNow: () => {
-          const root = car.root;
-          root.updateMatrixWorld(true);
-          const open = {};
-          const wanted = {};
-          for (const [id, opening] of Object.entries(car.openings)) {
-            open[id] = opening.open;
-            wanted[id] = opening.wanted;
-          }
-          return {
-            placed,
-            holds: session.holds(root),
-            located: placed ? session.located(root) : null,
-            at: root.position.toArray(),
-            turn: root.quaternion.toArray(),
-            scale: root.scale.x,
-            share: gestures.share,
-            caught: gestures.caught,
-            kept,
-            comingBack,
-            visible: car.root.visible,
-            sizeFrom: gestures.sizeFrom,
-            active: gestures.active,
-            gestured: sizes.touched,
-            open,
-            wanted,
-            paint: car.paint,
-            lights: car.lights,
-            outline: outline.visible ? { at: outline.position.toArray(), turn: outline.quaternion.toArray(), scale: outline.scale.x } : null,
-            aim: hit ? hit.position.toArray() : null,
-            towards: hit ? hit.towards.toArray() : null,
-            box: car.box,
-          };
-        },
+        carPoint: (local) => parked.pointOf(local),
+        carMetAt: (point) => parked.metAt(point),
+        carNow: () => ({ ...parked.now(), paint: car.paint }),
       });
       // All of it made ready behind the start screen: the press that puts it
       // in the room then waits for nothing.
       mirrored.update(renderer);
-      await makeReady(prepared, [car.root, outline], { light, waits: () => !placed });
+      await makeReady(prepared, [car.root, outline], { light, waits: () => !parked.placed });
       return prepared;
     });
 
     wireSessionStart(ready, {
       started: () => {
-        kept = 1;
-        comingBack = false;
-        forget();
-        bringBackCar();
+        looks?.forget();
+        parked?.begin();
       },
       ended: forget,
     });
 
-    $('place-btn').addEventListener('click', place);
-    $('move-btn').addEventListener('click', () => {
-      if (!car) return;
-      // Taken up: not kept for the next visit either.
-      if (placed && session.can.keep) session.forget(KEPT_AS);
-      comingBack = false;
-      takeUp();
-    });
+    $('place-btn').addEventListener('click', () => parked?.place());
+    $('move-btn').addEventListener('click', () => parked?.move());
     $('paints').addEventListener('change', (event) => {
       if (!car || event.target.name !== 'paint') return;
       choosePaint(event.target.value);

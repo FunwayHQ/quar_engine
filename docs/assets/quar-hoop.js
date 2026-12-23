@@ -25,7 +25,7 @@
  *   registerHoop(AFRAME);
  *   <a-entity hoop-game="balls: .ball"> ... </a-entity>
  */
-import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ad696cbbb7';
 import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The hoop's measures, in metres, in its own axes: its origin on the wall, +Z out of it, +Y up. */

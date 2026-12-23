@@ -3528,6 +3528,274 @@ const HIGH_SHOTS = {
 };
 Object.assign(SHOTS, HIGH_SHOTS);
 
+// --------------------------------------------------------------- TestoRace
+
+/** The middle of the made-up room's table top, where the arena goes. */
+const RING = [0, -0.75, -1.6];
+/** Just before the table, looking down on it. */
+const RING_FROM = [0.12, -0.02, -0.55];
+
+/**
+ * TestoRace in the made-up room, its arena on the table (unless `place` is
+ * false), a race on (`racing`), everyone driven by the trucks' own driver.
+ * `race` is then moved on by the page alone, frame by frame. `put` in the
+ * page's code sets a truck on the way: number `n` at `s`, on its way at `v`,
+ * `d` to the left of the middle, `flips` over the next jump.
+ */
+async function openTesto(browser, { track = 'dust', truck = 'quar', place = true, night = false } = {}) {
+  const { context, page } = await openRoom(browser, 'testorace.html', `&seed=4&detail=full&track=${track}&truck=${truck}`);
+  // (The words over the view, "Go!" and the like, are the page's own: the cut says its own.)
+  await page.addStyleTag({ content: '#banner { visibility: hidden !important; }' });
+  await runFrames(page, 20, () => setView(page, aim(RING_FROM, RING)));
+  await until(page, () => !document.getElementById('place-btn').disabled && window.quarDemo.testoNow().fitted, { what: 'the table under the outline', tries: 600 });
+  await page.evaluate(() => {
+    window.__marks = {};
+    window.__t = 0;
+    window.quarDemo.session.onFrame(({ delta }) => {
+      window.__t += delta;
+      window.__watch?.(window.__t, window.quarDemo.race, window.__marks);
+    });
+    window.__put = (n, s, v, d = 0, flips = false) => {
+      const { race } = window.quarDemo;
+      const one = race.trucks[n];
+      race.standAt(one, race.course.wrap(s), d);
+      const q = race.course.at(one.s);
+      Object.assign(one, { v: [q.tx * v, 0, q.tz * v], speed: v, along: s, furthest: s, lane: d, nitro: flips ? 1 : 0.2, plan: flips ? 'flip' : null, planned: -1, lostParts: 0, harm: 0 });
+      const jump = race.course.jumps.find((j) => { const far = race.course.apart(one.s, j.lip); return far > 0 && far < 0.6; });
+      if (jump) one.planned = jump.s + one.laps * 100;
+    };
+  });
+  const placeIt = () => press(page, 'place-btn');
+  if (place) {
+    await placeIt();
+    await until(page, () => window.quarDemo.testoNow().placed, { what: 'the arena' });
+    if (night) { await page.evaluate(() => window.quarDemo.setNight(true)); await runFrames(page, 60); }
+  }
+  const onIt = (points) => page.evaluate((points) => points.map((at) => window.quarDemo.set.toWorld(at).toArray()), points);
+  const watch = (body) => page.evaluate((body) => { window.__watch = new Function('t', 'race', 'marks', body); }, body);
+  const begin = () => page.evaluate(() => { window.__t = 0; window.__marks = {}; });
+  const marks = () => page.evaluate(() => window.__marks);
+  /** Past the lights at once, everyone put where the shot wants them. */
+  const racing = async (body = '') => {
+    await press(page, 'race-btn');
+    await page.evaluate((body) => {
+      const { race } = window.quarDemo;
+      race.autopilot = true;
+      Object.assign(race, { phase: 'racing', clock: 0, left: 0 });
+      new Function('race', 'put', body)(race, window.__put);
+    }, body);
+  };
+  return { context, page, placeIt, onIt, watch, begin, marks, racing };
+}
+
+/** Where a truck is now, and which way it goes, in the room. */
+function truckAt(page, n = 0) {
+  return page.evaluate((n) => {
+    const { race, set } = window.quarDemo;
+    const truck = race.trucks[n];
+    const q = race.course.at(truck.s);
+    const zero = set.toWorld([0, 0, 0]);
+    return { at: set.toWorld(truck.p).toArray(), along: set.toWorld([q.tx, 0, q.tz]).sub(zero).normalize().toArray() };
+  }, n);
+}
+
+/** Looking after a truck, as a head turns: `share` of the way from `rest` to it, eased by `lag` seconds. */
+function lookAfterTruck(page, { eye, rest, n = 0, share = 0.7, lag = 0.12 }) {
+  let look = null;
+  return async (t) => {
+    const { at } = await truckAt(page, n);
+    const wanted = lerp3(rest, at, typeof share === 'function' ? share(t) : share);
+    look = look ? lerp3(look, wanted, 1 - Math.exp(-1 / FPS / lag)) : wanted;
+    return aim(typeof eye === 'function' ? eye(t) : eye, look);
+  };
+}
+
+const TESTO_SHOTS = {
+  /** The outline on the table, the arena put down on it at 1 s, and down over the low stand, the trucks at play. */
+  async 'testo-place'(browser, stills) {
+    const { context, page, placeIt, onIt } = await openTesto(browser, { place: false });
+    let [middle, end, look] = [null, null, null];
+    const view = async (t) => {
+      if (!middle && t > 1.1) [middle, end] = await onIt([[0, 0.02, 0], [0.12, 0.34, 0.56]]);
+      const drift = lerp3(RING_FROM, [0.06, -0.08, -0.62], Math.min(1, t / 1.1));
+      if (!middle) return aim(drift, RING);
+      // Turning after Kettle Black, who leads.
+      const wanted = lerp3(middle, (await truckAt(page, 3)).at, 0.6 * easeInOut((t - 1.1) / 1.6));
+      look = look ? lerp3(look, wanted, 1 - Math.exp(-1 / FPS / 0.3)) : RING;
+      return aim(lerp3(drift, end, easeInOut((t - 1.1) / 3.2)), look);
+    };
+    await runFrames(page, 10, async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'testo-place', seconds: 4.6, view,
+      actions: [{ at: 0.97, run: placeIt }],
+      stills: stills && [0.3, 1.1, 1.8, 2.4, 3, 3.5, 4, 4.4],
+      note: { page: 'testorace.html?tracking=preview&seed=4&detail=full' },
+    });
+    await context.close();
+  },
+
+  /** Low before the four at the line: the lights, a second apart, green 3 s in, and away past the phone; `go` is the green. */
+  async 'testo-lights'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks } = await openTesto(browser);
+    const [eye, near, rest] = await onIt([[0.04, 0.13, 0.33], [-0.05, 0.07, 0.31], [-0.29, 0.03, 0.22]]);
+    const view = lookAfterTruck(page, { eye: (t) => lerp3(eye, near, easeInOut(t / 3)), rest, share: (t) => 0.8 * ease((t - 3.1) / 0.4), lag: 0.1 });
+    await runFrames(page, 3, async () => setView(page, await view(0)));
+    await press(page, 'race-btn');
+    await page.evaluate(() => { window.quarDemo.race.autopilot = true; });
+    await begin();
+    await watch("if (!marks.go && race.phase === 'racing') marks.go = t;");
+    await film(page, {
+      name: 'testo-lights', seconds: 5, view,
+      stills: stills && [0.3, 1.5, 3, 3.3, 3.7, 4.2, 4.8],
+      note: { page: 'testorace.html?tracking=preview&seed=4&detail=full' },
+    });
+    noteMarks('testo-lights', await marks());
+    await context.close();
+  },
+
+  /** Quarter Ton off the ramp, not fast enough, and down on the row of old cars; `crush` is when the first gives way. */
+  async 'testo-crush'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openTesto(browser);
+    await racing('const { lip } = race.course.jumps[0]; put(0, lip - 0.25, 0.4); put(1, lip + 0.9, 0.4, 0.015); put(2, lip + 1.2, 0.4); put(3, lip + 1.5, 0.4); race.autopilot = false; Object.defineProperty(race.input, "throttle", { get: () => 0.3, set() {} });');
+    await watch('if (!marks.crush && race.course.cars.slice(0, 5).some((car) => car.crush > 0.2)) marks.crush = t;');
+    const [eye, close, rest] = await onIt([[0.36, 0.1, 0.33], [0.3, 0.065, 0.31], [0.1, 0.03, 0.22]]);
+    const view = lookAfterTruck(page, { eye: (t) => lerp3(eye, close, easeInOut(t / 2.6)), rest, share: 0.35 });
+    await runFrames(page, 2, async () => setView(page, await view(0)));
+    await begin();
+    await film(page, {
+      name: 'testo-crush', seconds: 4.5, view,
+      stills: stills && [0.4, 0.9, 1.2, 1.5, 1.8, 2.1, 2.5, 3],
+      note: { page: 'testorace.html?tracking=preview&seed=4&detail=full' },
+    });
+    noteMarks('testo-crush', await marks());
+    await context.close();
+  },
+
+  /** Crossfire: Quarter Ton turns over backwards above the crossing, Granny Smash over it the other way; `upside` is when its wheels are up, `landed` when it is down. */
+  async 'testo-flip'(browser, stills) {
+    const { context, page, onIt, watch, begin, marks, racing } = await openTesto(browser, { track: 'cross' });
+    await racing();
+    // Run-ups tried on the shot's own frame times, until one lands a backflip; then set up again for the camera.
+    const found = await page.evaluate(() => {
+      const { race } = window.quarDemo;
+      const [{ lip }] = race.course.jumps;
+      const set = ([v, back, behind]) => {
+        race.start(5);
+        Object.assign(race, { phase: 'racing', clock: 0, left: 0 });
+        window.__put(0, lip - back, v, 0, true);
+        window.__put(2, lip - back - behind, 0.45, 0, true);
+        window.__put(1, lip + 1.05, 0.4);
+        window.__put(3, lip + 1.4, 0.4);
+      };
+      const times = [];
+      for (const count of [2, 135]) for (let i = 0; i < count; i += 1) times.push((Math.round(((i + 1) * 1000) / 30) - Math.round((i * 1000) / 30)) / 1000);
+      for (const back of [0.7, 0.75, 0.65, 0.8]) {
+        for (const behind of [0.9, 0.7, 1.1]) {
+          for (let v = 0.36; v < 0.62; v += 0.02) {
+            set([v, back, behind]);
+            let [flips, wrecks] = [0, 0];
+            for (const dt of times) {
+              race.step(dt);
+              for (const event of race.takeEvents()) {
+                if (event.bot === 0 && event.type === 'stunt' && event.kind === 'backflip') flips += 1;
+                if (event.type === 'wreck') wrecks += 1;
+              }
+            }
+            if (flips && !wrecks) { set([v, back, behind]); return { v, back, behind }; }
+          }
+        }
+      }
+      return null;
+    });
+    if (!found) throw new Error('no run-up lands a backflip');
+    console.log(`  testo-flip: run up from ${JSON.stringify(found)}`);
+    await watch(`
+      const { you } = race;
+      if (!marks.upside && Math.abs(you.turnedBy) > Math.PI * 0.9) marks.upside = t;
+      if (marks.upside && !marks.landed && you.on > 1) { marks.landed = t; marks.stunts = you.stunts; }`);
+    const [eye, close, rest] = await onIt([[0.1, 0.075, 0.25], [0.07, 0.06, 0.2], [0.0, 0.085, 0]]);
+    const view = lookAfterTruck(page, { eye: (t) => lerp3(eye, close, easeInOut(t / 2.6)), rest, share: 0.55 });
+    await runFrames(page, 2, async () => setView(page, await view(0)));
+    await begin();
+    await film(page, {
+      name: 'testo-flip', seconds: 4.5, view,
+      stills: stills && [0.4, 0.8, 1.1, 1.3, 1.5, 1.7, 2, 2.5],
+      note: { page: 'testorace.html?tracking=preview&seed=4&detail=full&track=cross' },
+    });
+    noteMarks('testo-flip', await marks());
+    await context.close();
+  },
+
+  /** Cold Crush after dark: along the stands as the floodlights come on and the pack goes by. */
+  async 'testo-night'(browser, stills) {
+    const { context, page, onIt, racing } = await openTesto(browser, { track: 'snow' });
+    await racing('put(0, 0.05, 0.4); put(3, -0.2, 0.4, 0.015); put(2, -0.45, 0.4, -0.015); put(1, 1.35, 0.4);');
+    const [middle, low, rise] = await onIt([[0, 0.05, 0], [-0.55, 0.3, 0.72], [0.42, 0.36, 0.78]]);
+    const view = (t) => aim(lerp3(low, rise, easeInOut(t / 3.6)), middle);
+    await runFrames(page, 2, () => setView(page, view(0)));
+    await film(page, {
+      name: 'testo-night', seconds: 3.6, view,
+      actions: [{ at: 0.44, run: () => page.evaluate(() => window.quarDemo.setNight(true)) }],
+      stills: stills && [0.1, 0.8, 1.4, 2, 2.8, 3.5],
+      note: { page: 'testorace.html?tracking=preview&seed=4&detail=full&track=snow' },
+    });
+    await context.close();
+  },
+
+  /**
+   * Two thumbs on the sticks (Chrome's own touches, drawn as fingertips),
+   * the left one up, the right one steering Quarter Ton round Mudslinger,
+   * the phone following it: the foot of the phone's picture.
+   */
+  async 'testo-sticks'(browser, stills) {
+    const { context, page, racing } = await openTesto(browser, { track: 'mud' });
+    await page.addStyleTag({ content: '#transmitter, #transmitter * { visibility: visible !important; } #sticks-said { visibility: hidden !important; }' });
+    await racing('put(0, -0.1, 0.38); put(2, 0.16, 0.38, 0.02); put(3, 0.36, 0.38, -0.02); put(1, -0.5, 0.38);');
+    const cdp = await page.context().newCDPSession(page);
+    const go = await middleOf(page, 'go-stick');
+    const steer = await middleOf(page, 'steer-stick');
+    const reach = 43;
+    let cam = null;
+    const view = async () => {
+      const { at, along } = await truckAt(page);
+      const eye = [at[0] - along[0] * 0.34, at[1] + 0.3, at[2] - along[2] * 0.34];
+      const look = [at[0] + along[0] * 0.1, at[1] - 0.03, at[2] + along[2] * 0.1];
+      const a = 1 - Math.exp(-1 / FPS / 0.35);
+      cam = cam ? { eye: lerp3(cam.eye, eye, a), look: lerp3(cam.look, look, a * 1.5) } : { eye, look };
+      return aim(cam.eye, cam.look);
+    };
+    let thumb = 0;
+    const touch = () => [[go[0], go[1] - reach], [steer[0] + reach * thumb, steer[1]]];
+    await touchScreen(page, cdp, 'touchStart', touch());
+    await runFrames(page, 6, async () => setView(page, await view()));
+    await page.evaluate(() => { window.quarDemo.race.autopilot = false; });
+    const actions = [];
+    for (let i = 0; i <= 88; i += 1) {
+      actions.push({ at: i / FPS, run: async () => {
+        // Its own driver's steering, by the thumb (right is minus in the race).
+        const asked = await page.evaluate(() => {
+          const { race } = window.quarDemo;
+          const { you } = race;
+          const was = { ...you.control };
+          race.think(you, 0);
+          const { steer } = you.control;
+          Object.assign(you.control, was);
+          return steer;
+        });
+        thumb += (Math.max(-0.95, Math.min(0.95, -asked * 1.2)) - thumb) * 0.5;
+        await touchScreen(page, cdp, 'touchMove', touch());
+      } });
+    }
+    await film(page, {
+      name: 'testo-sticks', seconds: 3, view, actions,
+      stills: stills && [0.1, 0.8, 1.5, 2.2, 2.8],
+      note: { page: 'testorace.html?tracking=preview&seed=4&detail=full&track=mud' },
+    });
+    await context.close();
+  },
+};
+Object.assign(SHOTS, TESTO_SHOTS);
+
 // -------------------------------------------------------------------- main
 
 const args = process.argv.slice(2);

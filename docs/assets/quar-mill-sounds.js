@@ -4,7 +4,7 @@
  * the belts' slap and the reels' rustle while the front is open, crickets and
  * a dog far off of an evening, and what the page's own doings sound like.
  */
-import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ad696cbbb7';
 import { seeded } from './quar-shared.js?v=66e4bd7ac0';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));

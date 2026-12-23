@@ -17,7 +17,7 @@ import {
   HOLES, BALL, CUP, CUP_DEPTH, FELT, RAIL_HEIGHT, RAIL_WIDTH, groundAt, insidePolygon,
 } from './quar-golf-game.js?v=06d1ca9166';
 import { pictureTexture, seeded } from './quar-shared.js?v=66e4bd7ac0';
-import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ad696cbbb7';
 
 export {
   HOLES, PAR, BALL, CUP, FELT, MOST_STROKES, MAX_PUTT, MIN_PUTT, Golf, Scorecard, CARD_KEY, scoreWords, toPar,

@@ -5,7 +5,7 @@
  * Three.js.
  */
 import { WIDE, HIGH, GLASS, BUCKET, PIECES, Game, chuteFloor } from './quar-brookboard-game.js?v=cc1e65f271';
-import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds } from './quar-sound.js?v=ad696cbbb7';
 
 export * from './quar-brookboard-game.js?v=cc1e65f271';
 

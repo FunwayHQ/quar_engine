@@ -3,8 +3,10 @@
  * lenses, wipers and plate, and the small shapes the cabin is made of too. A
  * page hands its Three.js in.
  */
-import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
-import { WHEEL, AXLES, clamp, lerp, smooth } from './quar-car-body.js?v=b46c918691';
+import { drawn } from './quar-standing.js?v=09936286a9';
+import { WHEEL, AXLES, clamp, lerp, smooth } from './quar-car-body.js?v=b07d4f872a';
+
+export { drawn };
 
 /**
  * A box with rounded edges: `w`, `h`, `d` its size, `r` how round, about
@@ -27,19 +29,6 @@ export function roundedBox(THREE, w, h, d, r, steps = 4) {
   }
   geometry.computeVertexNormals();
   return geometry;
-}
-
-/** A picture drawn on a canvas, as a texture: `draw(context, width, height)`. */
-export function drawn(THREE, width, height, draw, { colour = true } = {}) {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d'), width, height);
-  const texture = pictureTexture(THREE, canvas);
-  if (colour) texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
 }
 
 /** Quilted leather: diamonds pressed in, stitched at their seams; grey, to be tinted by the material and used as its bumps. */

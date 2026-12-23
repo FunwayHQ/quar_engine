@@ -2,7 +2,7 @@
  * A contact sheet for each cut: one still from the middle of every shot of
  * the rendered video, with its time, what it shows, its words and its tag.
  *
- *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell] [skidway] [icewell] [feltway] [kite] [bees] [brookboard] [hoverlea] [mogsworth] [quaylight] [moara] [gyrolane]
+ *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell] [skidway] [icewell] [feltway] [kite] [bees] [brookboard] [hoverlea] [mogsworth] [quaylight] [moara] [gyrolane] [highglass] [testorace]
  *
  * Reads quar-engine-<cut>.mp4 and quar-engine-<cut>-edit.json from the
  * outputs (or the cut's own `file` name: glasswell.mp4), writes
@@ -13,6 +13,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, REPO, OUT } from './lib.mjs';
 import { CUTS } from './edit.mjs';
+
+/** What each demo's own video is called, on its sheet. */
+const TITLES = {
+  glasswell: 'Glasswell', skidway: 'Skidway', icewell: 'Icewell', feltway: 'Feltway', kite: 'The kite in the real sky', bees: 'Bees in your wall',
+  brookboard: 'Brookboard', hoverlea: 'Hoverlea', mogsworth: 'Mogsworth', quaylight: 'Quaylight', moara: 'Moara Roșie, the Red Mill',
+  gyrolane: 'Gyrolane', highglass: 'Highglass', testorace: 'TestoRace',
+};
 
 function still(video, t) {
   return execFileSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', video, '-frames:v', '1', '-vf', 'scale=iw/2:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '3', '-'], { maxBuffer: 64 << 20 });
@@ -56,7 +63,7 @@ try {
       .words { display: block; margin-top: 4px; color: #eef0ff; }
       .source { display: block; margin-top: 4px; color: #a99fbe; font-size: 13px; }
     </style></head><body>
-      <h1>${name === 'glasswell' ? 'Glasswell' : name === 'skidway' ? 'Skidway' : name === 'icewell' ? 'Icewell' : name === 'feltway' ? 'Feltway' : name === 'kite' ? 'The kite in the real sky' : name === 'bees' ? 'Bees in your wall' : name === 'brookboard' ? 'Brookboard' : name === 'hoverlea' ? 'Hoverlea' : name === 'mogsworth' ? 'Mogsworth' : name === 'quaylight' ? 'Quaylight' : name === 'moara' ? 'Moara Roșie, the Red Mill' : name === 'gyrolane' ? 'Gyrolane' : `QUAR Engine, the ${escape(name)} cut`}: ${edit.size.join(' × ')}, ${edit.seconds} s, one still from the middle of each shot</h1>
+      <h1>${TITLES[name] ?? `QUAR Engine, the ${escape(name)} cut`}: ${edit.size.join(' × ')}, ${edit.seconds} s, one still from the middle of each shot</h1>
       <div class="grid">${cards}</div>
     </body></html>`;
     const page = await browser.newPage({ viewport: { width: upright ? 1564 : 1864, height: 800 }, deviceScaleFactor: 1 });

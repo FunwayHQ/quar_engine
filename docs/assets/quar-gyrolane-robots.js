@@ -12,7 +12,7 @@
  * shapes are drawn 11 cm high, and made `BOT.size` times larger.
  */
 
-import { Parts, place, roundedBox } from './quar-kart.js?v=a8191ec9b7';
+import { Parts, place, roundedBox } from './quar-kart.js?v=5cfce2c113';
 import { BOT, ROBOTS, BACK_S, RISE_S } from './quar-gyrolane-race.js?v=62b72d498a';
 
 const WHITE = 0xf5f1fb;

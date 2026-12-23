@@ -20,7 +20,7 @@
 import {
   BAY, CASTES, CELL_DEPTH, COMB_THICK, HOLE, POLLEN, SKIN, TEX, combOutline, holeOutline, insideHole,
 } from './quar-bees-life.js?v=81e0ecc276';
-import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds } from './quar-sound.js?v=ad696cbbb7';
 import { seeded, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 export * from './quar-bees-life.js?v=81e0ecc276';

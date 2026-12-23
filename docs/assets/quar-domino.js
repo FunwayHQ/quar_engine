@@ -17,7 +17,7 @@
 import {
   DOMINO, BALL, PADDLE, STAIRS, MOST, FINALES, seeded,
 } from './quar-domino-game.js?v=1365a0fb61';
-import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ad696cbbb7';
 
 export {
   DOMINO, SPACING, MOST, CONNECT, STAIRS, FORK, FINALES, BALL, PADDLE, STEP_S, Run, seeded,

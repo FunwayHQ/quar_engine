@@ -1,0 +1,812 @@
+title: TestoRace
+lede: Put a monster truck arena on your table or your floor, full of little people. Race one of four trucks on four tracks with two sticks: crush old cars, turn backflips over them, burn nitro, and lose your bonnet on the way.
+description: TestoRace, monster truck racing in AR on your table, in the phone's browser: four trucks, four tracks, crushed cars, backflips and an arena full of chibi viewers.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<style>
+    {{part: race.css}}
+
+    {{part: testorace.css}}
+
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The arena on the start screen, once it stands. */
+    .start-arena {
+      display: block;
+      width: min(100%, 27rem);
+      height: auto;
+      aspect-ratio: 4 / 3;
+    }
+
+    .start-building {
+      margin: 0;
+      min-height: 1.5em;
+      color: var(--muted);
+    }
+
+    .race-row[hidden],
+    .transmitter[hidden] { display: none; }
+
+    .race-row .size { min-width: 48px; font-size: 1.25rem; }
+
+    /* How much nitro there is, filling its button. */
+    .middle .nitro {
+      background: linear-gradient(90deg, rgba(20, 150, 134, 0.92) var(--tank, 50%), rgba(19, 12, 34, 0.78) var(--tank, 50%));
+      border-color: #35e0d0;
+    }
+
+    .middle .nitro.held { box-shadow: 0 0 0 3px rgba(53, 224, 208, 0.5); }
+
+    .middle .stunt {
+      min-height: 58px;
+      border-radius: 29px;
+      border-color: var(--lilac);
+      font-size: 1.05rem;
+    }
+
+    @media (orientation: portrait) {
+      .dock { bottom: calc(var(--safe-bottom) + var(--foot, 60px) + 26px); }
+    }
+
+    #night-btn[aria-checked="true"] {
+      border-color: var(--violet-hi, #b98bff);
+      background: #5a2fa6;
+    }
+
+    @media (orientation: landscape) {
+      .transmitter,
+      .race-row,
+      .race-card { margin-right: 70px; }
+
+      .choices { display: flex; gap: 10px; margin-right: 80px; }
+
+      .choices .choice { width: auto; flex: 1 1 0; min-width: 0; margin-top: 0; }
+
+      .choice canvas { max-width: 58px; }
+
+      .banner { top: 26%; }
+    }
+</style>
+
+<start>
+      <nav class="start-modes" aria-label="TestoRace">
+        <a href="testorace.html" aria-current="page">Race</a>
+        <a href="testorace-garage.html">Real size</a>
+      </nav>
+      <canvas class="start-arena" id="start-arena" width="880" height="660" role="img" aria-label="TestoRace: a small arena full of people, with monster trucks racing round a dirt track over a row of old cars"></canvas>
+      <p class="start-building" id="start-building" role="status">Building the trucks</p>
+</start>
+
+<stage>
+    {{part: top.html}}
+        <div><dt>Race</dt><dd id="race">Not placed</dd></div>
+        <div><dt>Place</dt><dd id="place">Not placed</dd></div>
+        <div><dt>Points</dt><dd id="points">0</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Track</dt><dd id="track-name">Dustbowl</dd></div>
+        <div><dt>Your truck</dt><dd id="truck-name">Quarter Ton</dd></div>
+        <div><dt>Time</dt><dd id="time">Not racing</dd></div>
+        <div><dt>Best lap</dt><dd id="best-lap">None yet</dd></div>
+        <div><dt>Best race</dt><dd id="best-race">None yet</dd></div>
+        <div><dt>Most points</dt><dd id="best-points">None yet</dd></div>
+        <div><dt>Cars crushed</dt><dd id="crushed">0</dd></div>
+        <div><dt>Stunts</dt><dd id="stunts">0</dd></div>
+        <div><dt>Fallen off it</dt><dd id="lost">Nothing</dd></div>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Driving with</dt><dd id="driving">The sticks</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        {{part: engine.html}}
+      </dl>
+      <p>The arena, its four tracks, the four trucks and some seven hundred viewers are this demo's own, built on this phone from simple shapes: nothing is downloaded for them. It is about 1.2 m across on a table, and 1.9 m on the floor; the − and + buttons change that before you put it down. On a table whose edge the browser knows, it is made as large as fits.</p>
+      <p>You drive with two sticks. The left one goes: push it up to drive on, pull it down to brake and then go back. The right one steers, to the truck's own left and right: when it comes towards you, its right is your left. Quarter Ton is QUAR's own pickup, Big Dill a van with a pickle on its roof, Granny Smash a saloon with her knitting in her hair, and Kettle Black a hot rod on the boil.</p>
+      <p>Hold Stunt while you drive and the truck rears up onto its back wheels. Hold it in the air and it turns a backflip, or a front flip with the left stick pulled down: let go in time to land on your wheels. Flips, long jumps, wheelies and crushed cars bring points, please the crowd and fill the tank with nitro. Hold Nitro to burn it.</p>
+      <p>Each truck is worked out as a weight on four springs, so it leans, bounces and tumbles by itself. Gravity here is a fourteenth of the Earth's, as in films of models, so that you can follow what they do. Knock one hard enough and parts come off: the bonnet, the doors, what it wears on its roof, the bumper. The gold spanner puts them back. A truck on its roof is set on its wheels again after a moment.</p>
+      <p>Before a race you can drive about as you like while the other three warm up. A race is five laps. With a keyboard, the arrow keys or W A S D drive, Space is Stunt and Shift is Nitro. On a headset, the left controller's thumbstick goes and the right one steers, a grip is Stunt and a trigger is Nitro. Where a headset is aimed by looking and pinching, a pinch held drives your truck towards where you look, and a quick pinch turns a stunt.</p>
+      <p>It has not yet been tried on a phone: how smoothly it runs there is not known.</p>
+      <p>The trucks' chrome mirrors your own room: what the camera has seen of it, painted onto a small map of every direction as you look round. Those pictures stay on this device and are not kept.</p>
+      <p data-backend="engine">The engine finds a floor or a table once the phone has travelled a step sideways while looking at it, and only where there is something on it to see. Until it has measured distances, the arena's size is a guess. Where it has found nothing level, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is dashed.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The sounds are made on this phone by the browser, not recorded. The light is the arena's own, not the room's. Your best lap, race and points on each track are kept on this device only.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table or the floor.</p>
+    <p class="banner" id="banner" hidden aria-hidden="true"></p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="race-card" id="race-card" hidden>
+        <h2 id="card-title">Finished</h2>
+        <p id="card-words"></p>
+        <div class="card-buttons">
+          <button class="btn btn-primary" type="button" id="again-btn">Race again</button>
+          <button class="btn" type="button" id="close-btn">Drive about</button>
+        </div>
+      </div>
+      <div class="choices" id="choices">
+        <div class="choice" id="track-choice" role="group" aria-label="Track">
+          <button class="btn" type="button" data-track="dust" aria-pressed="true"><canvas width="168" height="108" aria-hidden="true"></canvas><span>Dustbowl</span></button>
+          <button class="btn" type="button" data-track="cross" aria-pressed="false"><canvas width="168" height="108" aria-hidden="true"></canvas><span>Crossfire</span></button>
+          <button class="btn" type="button" data-track="mud" aria-pressed="false"><canvas width="168" height="108" aria-hidden="true"></canvas><span>Mudslinger</span></button>
+          <button class="btn" type="button" data-track="snow" aria-pressed="false"><canvas width="168" height="108" aria-hidden="true"></canvas><span>Cold Crush</span></button>
+        </div>
+        <div class="choice" id="truck-choice" role="group" aria-label="Your truck">
+          <button class="btn" type="button" data-truck="quar" aria-pressed="true"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Quarter Ton</span></button>
+          <button class="btn" type="button" data-truck="dill" aria-pressed="false"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Big Dill</span></button>
+          <button class="btn" type="button" data-truck="granny" aria-pressed="false"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Granny Smash</span></button>
+          <button class="btn" type="button" data-truck="kettle" aria-pressed="false"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Kettle Black</span></button>
+        </div>
+      </div>
+      <div class="race-row" id="place-row">
+        <button class="btn size" type="button" id="smaller-btn" aria-label="Smaller">−</button>
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Put the arena here</button>
+        <button class="btn size" type="button" id="larger-btn" aria-label="Larger">+</button>
+      </div>
+      <div class="race-row" id="race-row" hidden>
+        <button class="btn btn-primary" type="button" id="race-btn">Start the race</button>
+        <button class="btn" type="button" id="night-btn" role="switch" aria-checked="false">Night</button>
+        <button class="btn" type="button" id="move-btn">Move</button>
+      </div>
+      <div class="transmitter" id="transmitter" hidden data-xr-ui data-xr-panel="skip">
+        <div class="stick go" id="go-stick" role="slider" tabindex="0" aria-label="Go and back" aria-orientation="vertical" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Still" aria-describedby="sticks-said">
+          <span class="knob"></span><span class="stick-label" aria-hidden="true">Go</span>
+        </div>
+        <div class="middle">
+          <button type="button" class="nitro" id="nitro-btn">Nitro</button>
+          <button type="button" class="stunt" id="stunt-btn">Stunt</button>
+        </div>
+        <div class="stick steer" id="steer-stick" role="slider" tabindex="0" aria-label="Steering" aria-orientation="horizontal" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Straight" aria-describedby="sticks-said">
+          <span class="knob"></span><span class="stick-label" aria-hidden="true">Steer</span>
+        </div>
+      </div>
+      <p class="said" id="sticks-said" data-xr-panel="skip">Hold an arrow key: up and down go and brake, left and right steer. Let go and it comes back to the middle.</p>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
+      Growth, onAHeadset, aimedByLooking, waitsFor, heightWords, restSounds, heldKeys, readKept, keepOnDevice, say,
+      chosenDetail, mayJudge, SlowFrames, drawPixels, measureFoot,
+    } from './assets/quar-demo.js?v=0';
+    import { banner, placeOf4, Records, restBanner, seconds, showRaceCard, tellRace } from './assets/quar-race.js?v=0';
+    import { wireStick } from './assets/quar-stick.js?v=0';
+    import { GroundAim, onTheTable, sizeByEye } from './assets/quar-place.js?v=0';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=0';
+    import { CarRoom } from './assets/quar-car-room.js?v=0';
+    import { RoomLooks, RoomMap } from './assets/quar-quickgleam-metal.js?v=0';
+    import { TestoSet, TestoSounds, TRACKS, TRUCKS, REACH, VIEW_DISTANCE, arenaOutline, drawTrack } from './assets/quar-testorace.js?v=0';
+
+    /** How high the phone is taken to be held, for sizes on the engine before distances are measured. */
+    const PHONE_HEIGHT = 1.4;
+    /** On a floor it is made so much larger than on a table; and level ground this far below the phone is a floor. */
+    const ON_THE_FLOOR = 1.6;
+    const FLOOR_BELOW = 1.05;
+    const [LEAST, MOST, SIZE_STEP] = [0.4, 2.5, 1.2];
+    const BEST_KEY = 'quar-testorace-best';
+    const POINTS_KEY = 'quar-testorace-points';
+    const CHOICE_KEY = 'quar-testorace-choice';
+    const DETAIL_KEY = 'quar-testorace-detail';
+    /** Back in view this long, the race goes on by itself. */
+    const BACK_FOR_S = 1;
+    /** A pinch held longer than this drives; a quicker one turns a stunt, for so long. (Of three frames at the most it is quick too, where frames are slow.) */
+    const QUICK_PINCH_MS = 300;
+    const QUICK_PINCH_FRAMES = 3;
+    const PINCH_STUNT_MS = 620;
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep some of the table or a rug in view.',
+      lookBack: 'Point the camera back at the arena.',
+    };
+    const PARTS_LOST = ['the bonnet', 'the left door', 'what was on its roof', 'the right door', 'the bumper'];
+
+    const params = new URLSearchParams(location.search);
+    const kept = (key) => { try { return JSON.parse(readKept(key) || 'null') ?? {}; } catch { return {}; } };
+    const last = kept(CHOICE_KEY);
+    const one = (list, ...from) => from.find((id) => list.includes(id)) ?? list[0];
+    const TRUCK_IDS = TRUCKS.map(({ id }) => id);
+    let trackId = one(Object.keys(TRACKS), params.get('track'), last.track);
+    let truckId = one(TRUCK_IDS, params.get('truck'), last.truck);
+    let detail = chosenDetail(DETAIL_KEY);
+
+    let THREE, session, camera, renderer, scene, set, race, reticle, aimer, coaching, growth, guesses, looks, mirrored;
+    const outlines = {};   // each track's outline to aim with: { solid, dashed }
+    let hit = null;        // where it would go: { position, turn, size, distance }
+    let assumed = false;
+    let fitted = false;
+    let share = 1;         // its size against what it would be there, as chosen
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;
+    let waiting = null;    // why the race waits: 'hidden', 'lost', or null
+    let backFor = 0;
+    let drawn = 0;
+    let since = performance.now();
+    let cardShown = false;
+    let lastPhase = null;
+    let news = null;       // what just happened to you that is worth a word: { words, until }
+    let bestedNow = false;
+    let judging = null;
+    let finest = 2;
+    const sounds = new TestoSounds();
+    const records = new Records(TRACKS, { from: () => null }, { bestKey: BEST_KEY, ghostKey: 'quar-testorace-ghost' });
+    const mostPoints = kept(POINTS_KEY);
+
+    // ---------------------------------------------------------------- input
+
+    /** What each way of driving asks for now; the first that asks anything drives. */
+    const sticks = { throttle: 0, steer: 0, stunt: false, nitro: false };
+    const keys = { throttle: 0, steer: 0, stunt: false, nitro: false };
+    let gamepad = { throttle: 0, steer: 0, stunt: false, nitro: false };
+    let pinchSince = null;
+    let pinchFrames = 0;
+    let stuntUntil = 0;
+
+    const quickPinch = () => performance.now() - pinchSince <= QUICK_PINCH_MS || pinchFrames <= QUICK_PINCH_FRAMES;
+
+    function driving() {
+      const from = [sticks, keys, gamepad];
+      const first = (name) => from.map((f) => f[name]).find((v) => Math.abs(v) > 0.02) ?? 0;
+      return {
+        throttle: first('throttle'), steer: first('steer'),
+        stunt: from.some((f) => f.stunt) || performance.now() < stuntUntil, nitro: from.some((f) => f.nitro),
+      };
+    }
+
+    /** The keyboard drives once the arena is down; it is taken before the made-up room walks with it. */
+    const keyboard = heldKeys({
+      keys: {
+        ArrowUp: 'go', KeyW: 'go', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+        Space: 'stunt', ShiftLeft: 'nitro', ShiftRight: 'nitro',
+      },
+      active: () => placed && Boolean(session?.running),
+      begun: () => sounds.begin(),
+      changed: (on) => {
+        keys.throttle = on('go') - on('back');
+        // The race steers left for a positive value, as a turn anticlockwise seen from above.
+        keys.steer = on('left') - on('right');
+        keys.stunt = Boolean(on('stunt'));
+        keys.nitro = Boolean(on('nitro'));
+      },
+    });
+
+    /**
+     * A headset's controllers, as a transmitter: the left thumbstick goes and
+     * backs, the right one steers, a grip is Stunt, a trigger Nitro. A headset
+     * aimed by looking and pinching has no sticks: while a pinch is held, your
+     * truck drives towards the place you look at.
+     */
+    function readGamepads() {
+      gamepad = { throttle: 0, steer: 0, stunt: false, nitro: false };
+      const ray = session.pointer();
+      if (ray && ray.transient) {
+        pinchFrames = pinchSince === null ? 1 : pinchFrames + 1;
+        pinchSince ??= performance.now();
+        const at = placed && !quickPinch() ? session.hitTest() : null;
+        if (at) {
+          const [x, , z] = set.toSet(new THREE.Vector3(...at.position));
+          const { p, q } = race.you;
+          const way = new THREE.Vector3(1, 0, 0).applyQuaternion(new THREE.Quaternion(...q));
+          const [tx, tz] = [x - p[0], z - p[2]];
+          const wrong = Math.atan2(way.z * tx - way.x * tz, way.x * tx + way.z * tz);
+          gamepad.throttle = Math.hypot(tx, tz) < 0.05 ? 0 : 1;
+          gamepad.steer = Math.max(-1, Math.min(1, wrong * 2.2));
+        }
+      } else pinchSince = null;
+      const xr = renderer?.xr.getSession?.();
+      if (!xr) return;
+      for (const source of xr.inputSources) {
+        const pad = source.gamepad;
+        if (!pad || pad.mapping !== 'xr-standard') continue;
+        const dead = (v) => (Math.abs(v) < 0.12 ? 0 : v);
+        if (source.handedness === 'left') gamepad.throttle = dead(-(pad.axes[3] ?? 0));
+        else gamepad.steer = -dead(pad.axes[2] ?? 0);
+        if (pad.buttons[0]?.pressed) gamepad.nitro = true;
+        if (pad.buttons[1]?.pressed || pad.buttons[4]?.pressed) gamepad.stunt = true;
+      }
+    }
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** Larger on a floor than on a table: on a surface the browser calls one, or level ground far enough below the phone. */
+    function onAFloor(position, surfaceId = null) {
+      const surface = surfaceId === null ? null : session.surfaces.find((one) => one.id === surfaceId);
+      if (surface && (surface.floor || surface.label === 'floor')) return true;
+      if (surface && surface.label) return false;
+      if (session.scaleFrom === 'scene') return false;
+      camera.updateMatrixWorld();
+      return new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld).y - position.y > FLOOR_BELOW;
+    }
+
+    /** How large it is drawn: its size there where sizes are known, else by how far the ground looks. */
+    function sizeAt({ position, distance, surface = null }) {
+      return sizeByEye(session, distance, VIEW_DISTANCE) * (onAFloor(position, surface) ? ON_THE_FLOOR : 1) * share;
+    }
+
+    function aim() {
+      aimer.find();
+      const table = aimer.hit && !onAFloor(aimer.hit.position, aimer.hit.surface) ? onTheTable(aimer, { half: REACH, share, least: LEAST }) : null;
+      if (table) Object.assign(aimer.hit, table);
+      else if (aimer.hit) Object.assign(aimer.hit, { turn: aimer.facing(aimer.hit.position), size: sizeAt(aimer.hit) });
+      aimer.lay();
+      ({ hit, assumed } = aimer);
+      fitted = Boolean(table);
+      showOutline();
+      $('place-btn').disabled = !canPlace();
+    }
+
+    function place() {
+      if (placed || !canPlace()) return false;
+      const { root } = set;
+      root.position.copy(hit.position);
+      root.quaternion.copy(hit.turn);
+      root.scale.setScalar(hit.size);
+      race.reset(seed());
+      race.practise();
+      set.rest();
+      root.visible = true;
+      sizedBy = session.scaleFrom;
+      session.hold(root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      cardShown = false;
+      judging = mayJudge(DETAIL_KEY) && detail === 'full' ? new SlowFrames({ from: 0.8, to: 3.8 }) : null;
+      say('The arena is down. Drive about as you like, then start the race.');
+      showPlaced();
+      return true;
+    }
+
+    function setOnGround(ground) {
+      growth.stop(set.root);
+      set.root.position.copy(ground.position);
+      set.root.scale.setScalar(sizeAt(ground));
+      sizedBy = session.scaleFrom;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      keyboard.letGo();
+      Object.assign(sticks, { stunt: false, nitro: false });
+      if (race) sounds.drive(race, false);
+      if (guesses) guesses.clear();
+      if (growth && set) growth.stop(set.root);
+      if (set) {
+        session.release(set.root);
+        set.root.visible = false;
+        set.veil.visible = false;
+      }
+      if (race) race.reset();
+      cardShown = false;
+      showPlaced();
+    }
+
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      waiting = null;
+      looks?.forget();
+      takeUp();
+    }
+
+    /** Larger or smaller, before it stands. */
+    function resize(ratio) {
+      const next = Math.min(MOST, Math.max(LEAST, share * ratio));
+      share = (share - 1) * (next - 1) < -1e-9 ? 1 : next;
+      say(share === 1 ? 'Its usual size.' : `${Math.round(share * 100)}% of its usual size.`);
+      showWords();
+    }
+
+    function showOutline() {
+      for (const [id, { solid, dashed }] of Object.entries(outlines)) {
+        solid.visible = id === trackId && !assumed;
+        dashed.visible = id === trackId && assumed;
+      }
+    }
+
+    // ---------------------------------------------------------------- the track and the truck
+
+    function choose({ track = trackId, truck = truckId, keep = false }) {
+      if (placed || !(track in TRACKS) || !TRUCK_IDS.includes(truck)) return;
+      [trackId, truckId] = [track, truck];
+      if (keep) keepOnDevice(CHOICE_KEY, JSON.stringify({ track, truck }));
+      for (const button of document.querySelectorAll('[data-track]')) button.setAttribute('aria-pressed', String(button.dataset.track === track));
+      for (const button of document.querySelectorAll('[data-truck]')) button.setAttribute('aria-pressed', String(button.dataset.truck === truck));
+      if (!set) return;
+      race = set.use(track, TRUCK_IDS.indexOf(truck));
+      showOutline();
+      showWords();
+    }
+
+    /** The order of chances: `?seed=` fixes it. */
+    let seeds = Number(params.get('seed')) || Math.floor(Math.random() * 1e6);
+    function seed() {
+      seeds += 1;
+      return seeds;
+    }
+
+    // ---------------------------------------------------------------- the race
+
+    function startRace() {
+      if (!placed) return;
+      sounds.begin();
+      cardShown = false;
+      $('race-card').hidden = true;
+      bestedNow = false;
+      set.rest();
+      race.start(seed());
+      say('Lights. The race starts on green.');
+      showPlaced();
+    }
+
+    function setNight(on) {
+      set.setNight(on);
+      $('night-btn').setAttribute('aria-checked', String(on));
+      say(on ? 'Night. The lamps are on.' : 'Day.');
+    }
+
+    function tidings(words, lasts = 3) {
+      news = { words, until: performance.now() + lasts * 1000 };
+      say(words);
+    }
+
+    const STUNT_WORDS = { backflip: 'Backflip!', frontflip: 'Front flip!', air: 'Big air!', wheelie: 'Wheelie!' };
+
+    /** What the race said happened, for you to see and hear. */
+    function tell(events) {
+      for (const event of events) {
+        const yours = event.bot === race.you.id;
+        tellRace(event, { yours, laps: race.laps, items: {} });
+        if (!yours) continue;
+        if (event.type === 'lap' || event.type === 'finish') bestedNow = records.keepBest(trackId, { bestLap: race.you.bestLap, finishTime: null }) || bestedNow;
+        if (event.type === 'stunt') banner(STUNT_WORDS[event.kind], 'go', `+${event.points}`, 1);
+        else if (event.type === 'panel') tidings(`Off came ${PARTS_LOST[race.you.lostParts - 1] ?? 'a part'}. The gold spanner puts it back.`);
+        else if (event.type === 'find' && event.what === 'repair') tidings('As good as new.', 1.6);
+        else if (event.type === 'wreck') tidings(race.you.turnedBy && Math.abs(race.you.turnedBy) > 2 ? 'Not all the way round. Let go of Stunt sooner, or hold it from the lip.' : 'Over it goes. It will be set on its wheels.');
+      }
+    }
+
+    const pointsWords = (n) => n.toLocaleString('en-US');
+
+    function showCard(state) {
+      const better = records.keepBest(trackId, state);
+      showRaceCard(state, race.laps, better || bestedNow);
+      const most = state.points > (mostPoints[trackId] ?? 0);
+      if (most) {
+        mostPoints[trackId] = state.points;
+        keepOnDevice(POINTS_KEY, JSON.stringify(mostPoints));
+      }
+      const favourite = state.favourite === race.you.id ? 'The crowd liked you best' : `The crowd liked ${TRUCKS[state.favourite].name} best`;
+      setText('card-words', `${$('card-words').textContent} ${pointsWords(state.points)} points${most ? ', your most here' : ''}. ${favourite}.`);
+      cardShown = true;
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function showPlaced() {
+      const racing = placed && (race.phase === 'countdown' || race.phase === 'racing');
+      $('choices').hidden = placed;
+      $('track-choice').hidden = $('truck-choice').hidden = placed;
+      $('place-row').hidden = placed;
+      $('race-row').hidden = !placed;
+      setText('race-btn', racing ? 'Start again' : 'Start the race');
+      $('transmitter').hidden = !placed;
+      if (!placed) $('race-card').hidden = true;
+      if (race) showWords();
+    }
+
+    function raceWords(state) {
+      if (!placed) return 'Not placed';
+      if (waiting) return 'Waiting';
+      if (state.phase === 'practice') return 'Driving about';
+      if (state.phase === 'countdown') return 'Lights';
+      if (state.finished) return 'Finished';
+      return `Lap ${state.lap} of ${state.laps}`;
+    }
+
+    function sizeWords() {
+      if (!placed) return share === 1 ? 'Not placed' : `Not placed, ${Math.round(share * 100)}% of its usual size`;
+      if (guesses.waits(set.root)) return 'Guessed, until the floor under it is found';
+      const across = heightWords(REACH.x * 2 * set.root.scale.x);
+      if (sizedBy === 'metres') return `${across} across${fitted ? ', as large as fits the table' : ''}`;
+      if (sizedBy === 'height') return `${across} across, if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor`;
+      return 'Guessed from the distance';
+    }
+
+    function showWords() {
+      const state = race.state();
+      const best = records.bests[trackId];
+      const racing = placed && state.phase !== 'practice';
+      setText('race', raceWords(state));
+      // (Short: on a phone held upright all of it stands in one row.)
+      setText('place', !racing ? 'No race yet' : placeOf4(state.finished ? state.finishPlace : state.place).split(' ')[0]);
+      setText('points', pointsWords(state.points));
+      // Shown only when they say something: on a phone held upright three readings leave the state no room.
+      $('place').parentElement.style.display = racing ? '' : 'none';
+      $('points').parentElement.style.display = placed ? '' : 'none';
+      setText('track-name', TRACKS[trackId].name);
+      setText('truck-name', race.you.kind.name);
+      setText('time', state.phase === 'racing' || state.finished ? seconds(state.finished ? state.finishTime : state.clock) : 'Not racing');
+      setText('best-lap', best.lap !== null ? seconds(best.lap) : 'None yet');
+      setText('best-race', best.race !== null ? seconds(best.race) : 'None yet');
+      setText('best-points', mostPoints[trackId] ? pointsWords(mostPoints[trackId]) : 'None yet');
+      setText('crushed', String(state.crushed));
+      setText('stunts', String(state.stunts));
+      setText('lost', state.lostParts ? PARTS_LOST.slice(0, state.lostParts).join(', ') : 'Nothing');
+      setText('size', sizeWords());
+      setText('driving', onAHeadset() ? 'The controllers' : 'The sticks');
+      setText('detail', detail === 'lite' ? 'Lighter: fewer viewers, less dust' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+    }
+
+    // ---------------------------------------------------------------- lighter drawing
+
+    function setDetail(next, keep) {
+      if (next === detail) return;
+      detail = next;
+      set.setDetail(detail === 'lite');
+      drawPixels(renderer, detail === 'lite', finest);
+      if (keep) keepOnDevice(DETAIL_KEY, detail);
+      showWords();
+    }
+
+    // ---------------------------------------------------------------- the frame
+
+    /** Why the race should wait now: the page hidden, or the arena out of sight with the tracking unsure of it. */
+    function whyWait() {
+      if (document.hidden) return 'hidden';
+      if (waitsFor(session, set.root)) return 'lost';
+      return null;
+    }
+
+    function placedHint(state) {
+      const guess = guesses.hint('arena');
+      if (guess) return guess;
+      if (waiting === 'lost') return 'The race waits until the arena is back in view.';
+      if (news && performance.now() < news.until) return news.words;
+      if (state.phase === 'countdown') return 'Get ready: the race starts on green.';
+      if (state.phase !== 'practice') return '';
+      if (aimedByLooking(session)) return 'Drive about as you like: hold a pinch and your truck drives towards where you look; a quick pinch turns a stunt.';
+      if (onAHeadset()) return 'Drive about as you like: the left thumbstick goes, the right one steers, a grip is Stunt, a trigger is Nitro.';
+      return 'Drive about as you like. Hold Stunt as you leave a ramp for a backflip. Start the race when you are ready.';
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        else guesses.update();
+        coaching.options = placed ? { depth: false, words: COACHING_WORDS } : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { aim: placedHint(race.state()) } : {
+          aim: !hit ? 'Point the camera at a table or the floor.' : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+          otherwise: `${TRACKS[trackId].name}: ${TRACKS[trackId].words}`,
+        });
+      }
+      // What the chrome mirrors: the room, as the camera has seen it.
+      if (session.tracking === 'tracking') looks.look(now, { THREE, session, camera });
+      mirrored.update(renderer, delta);
+
+      if (placed) {
+        if (judging?.slow(now)) setDetail('lite', true);
+        // The race waits while you cannot see it, and goes on a moment after it is back.
+        const reason = whyWait();
+        if (reason) {
+          waiting = reason;
+          backFor = 0;
+        } else if (waiting) {
+          backFor += delta;
+          if (backFor >= BACK_FOR_S) waiting = null;
+        }
+        readGamepads();
+        Object.assign(race.input, driving());
+        if (!waiting) race.step(delta);
+        const events = race.takeEvents();
+        set.react(events);
+        sounds.hear(events, race);
+        tell(events);
+        sounds.drive(race, !waiting, delta);
+        const state = race.state();
+        $('nitro-btn').style.setProperty('--tank', `${Math.round(state.nitro * 100)}%`);
+        if (state.finished && !cardShown) showCard(state);
+        if (race.phase !== lastPhase) {
+          lastPhase = race.phase;
+          showPlaced();
+        }
+        set.update(waiting ? 0 : delta, camera, renderer);
+      }
+      restBanner();
+
+      if (now - since < 250) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- built on the start screen
+
+    const breath = () => new Promise((next) => { setTimeout(next, 0); });
+    const step = (words) => { setText('start-building', words); return new Promise((go) => { setTimeout(go, 40); }); };
+
+    const ready = prepareSession({ capture: true, cameraPicture: 'wanted', pictureSize: 256, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      const light = prepareRenderer(THREE, renderer, scene);
+      light();
+      finest = renderer.getPixelRatio();
+      if (detail === 'lite') drawPixels(renderer, true, finest);
+      looks = new RoomLooks(new RoomMap());
+      mirrored = new CarRoom(THREE, looks.map);
+      mirrored.update(renderer, 100);
+
+      await step('Building the trucks');
+      await document.fonts?.load?.('800 92px "Atkinson Hyperlegible Next"').catch(() => {});
+      set = await TestoSet.make(THREE, { room: mirrored.picture, lite: detail === 'lite', rest: breath });
+      set.root.visible = false;
+      scene.add(set.root, set.world);
+      await step('Laying out the tracks');
+      reticle = new THREE.Group();
+      reticle.visible = false;
+      scene.add(reticle);
+      for (const id of Object.keys(TRACKS)) {
+        const course = set.course(id);
+        outlines[id] = { solid: arenaOutline(THREE, course), dashed: arenaOutline(THREE, course, { dashed: true }) };
+        reticle.add(outlines[id].solid, outlines[id].dashed);
+        drawTrack(document.querySelector(`[data-track="${id}"] canvas`), course);
+        await breath();
+      }
+      choose({});
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle });
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      restSounds(sounds, session);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (!placed || guesses.waits(set.root) || session.scaleFrom === 'scene') return;
+        growth.to(set.root, (onAFloor(set.root.position) ? ON_THE_FLOOR : 1) * share);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // Where the page is not shown over the view (a headset): the trigger puts the arena down.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        sounds.begin();
+        if (!placed) place();
+        else if (pinchSince !== null && quickPinch()) stuntUntil = performance.now() + PINCH_STUNT_MS;
+      });
+
+      Object.defineProperty(window.quarDemo, 'race', { configurable: true, get: () => race });
+      Object.assign(window.quarDemo, {
+        set, sounds, guesses, choose, place, takeUp, resize, setNight,
+        setDetail: (next) => setDetail(next, false),
+        testoNow: () => ({
+          placed, track: trackId, truck: truckId, share, fitted, detail, assumed, sizedBy, waiting,
+          ring: reticle.visible ? { at: reticle.position.toArray(), size: reticle.scale.x } : null,
+          holds: placed && session.holds(set.root),
+          located: placed && session.located(set.root),
+          visible: set.root.visible,
+          root: set.root.position.toArray(),
+          scale: set.root.scale.x,
+          guess: !placed || !fromGuess ? null : guesses.waits(set.root) ? 'waiting' : 'set',
+          card: !$('race-card').hidden,
+          night: set.night, dark: set.dark, viewers: set.crowd.people.geometry.instanceCount,
+          input: { ...race.input },
+          news: news && now() < news.until ? news.words : null,
+          yours: placed ? set.toWorld(race.you.p).toArray() : null,
+          ...race.state(),
+        }),
+      });
+      const now = () => performance.now();
+
+      // Everything painted, lit, compiled and drawn once here, by day and by
+      // night, so that putting the arena down waits for nothing.
+      await step('Filling the stands');
+      const back = set.atItsMost(renderer);
+      await makeReady(prepared, [set.root, set.world, reticle], { light, waits: () => !placed });
+      back();
+      const portraits = () => {
+        try {
+          TRUCK_IDS.forEach((id, k) => set.picture(document.querySelector(`[data-truck="${id}"] canvas`), renderer, scene, { from: [0.19, 0.088, 0.135], to: [0, 0.031, 0], across: 24, only: k }));
+          set.picture($('start-arena'), renderer, scene, { from: [-0.52, 0.58, 1.0], to: [0.01, 0.035, 0.02], across: 50 });
+        } catch (err) {
+          console.warn('The arena could not be drawn on the start screen:', err);
+        }
+      };
+      race.start(11);
+      race.autopilot = true;
+      for (let k = 0; k < 60 * 10; k += 1) race.step(1 / 60);
+      set.react(race.takeEvents().slice(-6));
+      set.update(1 / 60, camera, renderer);
+      portraits();
+      race.autopilot = false;
+      race.reset();
+      set.rest();
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        set.repaint();
+        mirrored.lost();
+      });
+      setText('start-building', '');
+      showPlaced();
+      return prepared;
+    });
+    ready.catch(() => setText('start-building', ''));
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+    // The sounds are woken by the same tap, after the session's own part in it.
+    $('start-btn').addEventListener('click', () => sounds.begin());
+
+    const begun = () => sounds.begin();
+    wireStick($('go-stick'), { axis: 'y', into: (x, y) => { sticks.throttle = y; }, words: ['Still', 'Go', 'Back'], begun });
+    wireStick($('steer-stick'), { axis: 'x', into: (x) => { sticks.steer = -x; }, words: ['Straight', 'Right', 'Left'], begun });
+    // Held, by a finger or by a key pressed on them.
+    for (const [id, what] of [['stunt-btn', 'stunt'], ['nitro-btn', 'nitro']]) {
+      const button = $(id);
+      const hold = (on) => { sticks[what] = on; button.classList.toggle('held', on); };
+      button.addEventListener('pointerdown', (event) => {
+        sounds.begin();
+        button.setPointerCapture?.(event.pointerId);
+        hold(true);
+        event.preventDefault();
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) button.addEventListener(type, () => hold(false));
+      button.addEventListener('contextmenu', (event) => event.preventDefault());
+      button.addEventListener('keydown', (event) => { if (event.code === 'Enter' || event.code === 'Space') { hold(true); event.preventDefault(); event.stopPropagation(); } });
+      button.addEventListener('keyup', () => hold(false));
+    }
+
+    $('place-btn').addEventListener('click', () => { sounds.begin(); place(); });
+    $('smaller-btn').addEventListener('click', () => resize(1 / SIZE_STEP));
+    $('larger-btn').addEventListener('click', () => resize(SIZE_STEP));
+    for (const button of document.querySelectorAll('[data-track], [data-truck]')) {
+      button.addEventListener('click', () => {
+        choose({ ...button.dataset, keep: true });
+        say(button.dataset.track ? `${TRACKS[trackId].name}. ${TRACKS[trackId].words}` : `${TRUCKS[TRUCK_IDS.indexOf(truckId)].name}. ${TRUCKS[TRUCK_IDS.indexOf(truckId)].words}.`);
+      });
+    }
+    choose({});
+    // The controls' height, so that the photo and record buttons stand above them.
+    measureFoot();
+    $('race-btn').addEventListener('click', startRace);
+    $('again-btn').addEventListener('click', startRace);
+    $('close-btn').addEventListener('click', () => {
+      $('race-card').hidden = true;
+      race.practise();
+      set.rest();
+      showPlaced();
+    });
+    $('night-btn').addEventListener('click', () => setNight(!set.night));
+    $('move-btn').addEventListener('click', () => {
+      takeUp();
+      say('The arena is taken up. Put it where the outline is.');
+    });
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+    $('sound-btn').addEventListener('click', () => {
+      const on = !sounds.on;
+      sounds.setOn(on);
+      if (on) sounds.begin();
+      $('sound-btn').setAttribute('aria-checked', String(on));
+      setText('sound-btn', on ? 'On' : 'Off');
+    });
+</script>

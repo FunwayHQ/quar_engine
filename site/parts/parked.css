@@ -1,0 +1,82 @@
+/* Something at its real size that opens (site/demos/car-demo.html,
+   testorace-garage.html): its card and buttons at the foot of the view, and
+   what stands at the sides of it. */
+/* Two readings share the bar. */
+.readout-values > div:not(:first-child) { flex: none; }
+
+/* The card and the buttons, one above the other at the foot of the view.
+   Between them the view is the view's: a press there may open a door, or
+   take the thing. */
+.actions {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.actions > * {
+  pointer-events: auto;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* The photo and record buttons: at the right edge, as on every demo,
+   but on a short screen held upright, where the card reaches up
+   to them. */
+.side-dock {
+  display: contents;
+}
+
+/* There they stand side by side at the top right, under the hint,
+   across from the turn and size buttons. */
+@media (orientation: portrait) and (max-height: 620px) {
+  .side-dock {
+    position: absolute;
+    top: calc(var(--safe-top) + 168px);
+    right: calc(var(--safe-right) + 12px);
+    display: flex;
+    /* A tap beside the buttons still reaches the view. */
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  .side-dock > * {
+    pointer-events: auto;
+  }
+
+  .side-dock > .capture-rail {
+    position: static;
+    transform: none;
+    flex-direction: row;
+    gap: 12px;
+  }
+}
+
+/* Held upright on a screen of no great height, two by two under the
+   hint, clear of the card. */
+@media (orientation: portrait) and (max-height: 760px) {
+  .adjust-rail {
+    top: calc(var(--safe-top) + 168px);
+    transform: none;
+    grid-template-columns: 46px 46px;
+  }
+
+  .adjust-btn.sizes {
+    margin-top: 0;
+  }
+}
+
+/* Words for a screen reader only. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

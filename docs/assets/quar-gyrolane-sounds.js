@@ -6,7 +6,7 @@
  * or fetched. Begun from a tap (`begin()`), which a browser needs first.
  */
 
-import { KartSounds } from './quar-kart.js?v=a8191ec9b7';
+import { KartSounds } from './quar-kart.js?v=5cfce2c113';
 import { ROBOTS } from './quar-gyrolane-race.js?v=62b72d498a';
 
 /** What a robot says: notes in semitones above its own, each `[from, to, seconds]`. */

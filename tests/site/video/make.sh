@@ -5,7 +5,7 @@
 #   sh tests/site/video/make.sh quar       QUAR's own, wide (60 s) and upright (30 s)
 #   sh tests/site/video/make.sh <demo>     a demo's own, upright (30 s), one of:
 #     glasswell, skidway, icewell, feltway, kite, bees, brookboard,
-#     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass
+#     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace
 #
 # Needs the site served from this checkout on port 8813 first:
 #   (cd tests/site && node serve.mjs ../../docs 8813)
@@ -100,8 +100,15 @@ case "$name" in
     # Highglass. The shots note when things happen, for the cut (highglassIns).
     room="high-place high-cars high-dusk high-ring high-open high-rain high-sticks high-round"
     ;;
+  testorace)
+    # TestoRace. The race's shots note when things happen, for the cut
+    # (testoIns). The trucks in landscapes want five panoramas first:
+    # shots-nature.mjs says which, and from where.
+    nature="nat-quar nat-dill nat-granny nat-kettle nat-open"
+    room="testo-place testo-lights testo-crush testo-flip testo-night testo-sticks"
+    ;;
   *)
-    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass" >&2
+    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace" >&2
     exit 2
     ;;
 esac
@@ -109,6 +116,7 @@ esac
 node "$here/music/render.mjs" --theme "$name"
 # (Unquoted: a list of shots.)
 if [ -n "${camera:-}" ]; then node "$here/shots-camera.mjs" --hd $camera; fi
+if [ -n "${nature:-}" ]; then node "$here/shots-nature.mjs" $nature; fi
 node "$here/shots-room.mjs" $room
 node "$here/render.mjs" "$name"
 node "$here/sheet.mjs" "$name"

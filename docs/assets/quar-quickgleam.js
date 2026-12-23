@@ -5,7 +5,7 @@
  * quar-quickgleam-metal.js. The page hands over Three.js.
  */
 import { HOME, BALL, DISH, ROOM, MOST_PIECES, MOST_RIPPLES, SHAPES, METALS, RoomMap, radiusOf } from './quar-quickgleam-metal.js?v=a0ec8fd3e0';
-import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds } from './quar-sound.js?v=ad696cbbb7';
 
 export * from './quar-quickgleam-metal.js?v=a0ec8fd3e0';
 

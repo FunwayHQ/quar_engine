@@ -12,7 +12,7 @@
  */
 
 import { BODIES, WalkScale, MOONS_FASTER, lengthWords } from './quar-solar-walk.js?v=deecd66c01';
-import { SmallSounds } from './quar-sound.js?v=ab8f74fed0';
+import { SmallSounds } from './quar-sound.js?v=ad696cbbb7';
 import { asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 const FONT = '"Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif';

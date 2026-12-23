@@ -25,7 +25,7 @@ import {
   SPECIES, SPECIES_BY_ID, ICE_TOP, ICE_BOTTOM, WATER_Y, HOLE, bedAt, LIFT_S, LINE_PER_TURN,
 } from './quar-icewell-game.js?v=0324eb39dd';
 import { pictureTexture, seeded, asLight } from './quar-shared.js?v=66e4bd7ac0';
-import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds, toneWith, hissWith } from './quar-sound.js?v=ad696cbbb7';
 
 export {
   SPECIES, SPECIES_BY_ID, DEPTHS, Fishing, CatchLog, LOG_KEY, REEL_TOP, REEL_HELD, LINE_PER_TURN, RED, SLACK,

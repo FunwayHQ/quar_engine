@@ -12,7 +12,7 @@
  */
 
 import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
-import { SmallSounds } from './quar-sound.js?v=ab8f74fed0';
+import { SmallSounds } from './quar-sound.js?v=ad696cbbb7';
 
 /** The site's colours, from the logo. */
 export const COLOURS = {

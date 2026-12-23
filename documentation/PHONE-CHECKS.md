@@ -1910,3 +1910,46 @@ Its first design was seen on a phone, on a street; this one not yet.
   Does the phone get warm?
 - Open all four doors, the bonnet and the boot, and look in and along every
   edge. Does anything stick through, flicker or leave a gap?
+
+### 63. TestoRace, monster trucks (either phone, then a Quest)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/testorace.html>
+
+- How long does the start screen take before Start can be pressed? Are the
+  drawings of the four tracks and the four trucks clear?
+- On a table: does the arena fit it, its low stand towards you? On a floor: is
+  it larger, and level? Does putting it down make the view stand still?
+- Before the race, drive about. Is the left stick to go and the right one to
+  steer easy, also when the truck comes towards you?
+- Hold **Stunt** as you leave a ramp: can you turn a backflip and let go in
+  time? Hold it while driving: does it rear up?
+- Race five laps. Are the rivals too fast or too slow? Do the old cars crush,
+  do parts come off, does the crowd cheer? Too loud?
+- **Night**: is it dark enough for the floodlights to show?
+- Each of the four tracks, and under **More** the frames a second in the middle
+  of a race, with **Full detail** on and off. Does the phone get warm?
+
+On a Quest: the left thumbstick goes, the right one steers, a grip is Stunt and
+a trigger Nitro. Is the arena smooth to walk round during a race?
+
+### 64. The TestoRace garage, the trucks at their real size (out of doors)
+
+Not yet tried on a phone or a headset. A truck is about 5.5 m long, 4.1 m wide
+and 3.3 to 4.2 m high: a car park, a yard or a lawn.
+
+<https://engine.quar.pro/testorace-garage.html>
+
+- Turn slowly all the way round once, then **Park it here**. Does it stand on
+  the ground and stay there as you walk round it? Does it look as large as it
+  should beside a real car?
+- Tap each door, the bonnet and the back, then use the buttons. Look into the
+  cabin, under the bonnet and into the back: does anything stick through,
+  flicker or leave a gap?
+- **Engine**, then hold **Rev**; **Lights**; **Horn**. Do they sound like what
+  they are? Too loud?
+- Choose the other three trucks: each in the first one's place, at once?
+- Does the chrome show the place you stand in?
+- Pinch it down to a toy, then **Real size**.
+- Under **More**, the frames a second with the engine off and on.

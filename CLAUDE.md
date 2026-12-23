@@ -182,8 +182,8 @@ its failures can be read as annotations without signing in
   the site, in none of its lists, and search engines are asked to leave it out.
   It goes in `UNLISTED` beside `DEMOS`.
 - **What demos have in common is written once** (`SITE.md`, "What the demos
-  share"): `docs/assets/quar-{shared,place,size,sound,stick,race,loading,organ,
-  city}.js`, `quar-controls.css`, and `site/parts/` by `{{part: name}}`. Look
+  share"): `docs/assets/quar-{shared,place,size,parked,standing,sound,stick,race,
+  loading,organ,city}.js`, `quar-controls.css`, and `site/parts/` by `{{part: name}}`. Look
   there before writing a helper in a page.
 - **Everything is made ready on the start screen**: models loaded, textures
   painted, the soft room made, every shader compiled (`warmUp`), again after
@@ -218,4 +218,4 @@ its failures can be read as annotations without signing in
 
 389 unit and 112 ground-truth tests (Rust), 755 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
-about 485). Say so here when they change.
+about 535). Say so here when they change.

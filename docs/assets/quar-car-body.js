@@ -567,19 +567,22 @@ export function cut({ surface, cols, rows, points }, outside, { lift = 0 } = {})
  * A cut's edge, rolled over and turned in: `roll` how round, `deep` how far
  * it goes in after that. As a strip of its own, `{ position, normal, index }`,
  * from the cut on. `out` 1 rolls away from the part (a panel's own edge).
+ * `even`: a long piece of the edge says more than a short one which way is
+ * away from it; a wide roll is ragged without it.
  */
-export function rolled(part, { roll = 0.0028, deep = 0.02, steps = 3, lean = 0 } = {}) {
+export function rolled(part, { roll = 0.0028, deep = 0.02, steps = 3, lean = 0, even = false } = {}) {
   const { position, normal, edge } = part;
   const at = (k) => [position[k * 3], position[k * 3 + 1], position[k * 3 + 2]];
   const up = (k) => [normal[k * 3], normal[k * 3 + 1], normal[k * 3 + 2]];
   // Away from the part, in its surface, at each point of its edge.
   const away = new Map();
   for (const [a, b] of edge) {
-    const way = unit(sub(at(b), at(a)));
+    const long = sub(at(b), at(a)), way = unit(long);
+    const says = even ? Math.hypot(...long) : 1;
     for (const k of [a, b]) {
       const o = unit(cross(way, up(k)));
       const sum = away.get(k) ?? [0, 0, 0];
-      away.set(k, along(sum, o, 1));
+      away.set(k, along(sum, o, says));
     }
   }
   const out = { position: [], normal: [], index: [], uv: [] };

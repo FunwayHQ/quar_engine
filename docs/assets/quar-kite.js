@@ -16,7 +16,7 @@
  */
 
 import { KITES, vectors } from './quar-kite-flight.js?v=57827feda9';
-import { SmallSounds } from './quar-sound.js?v=ab8f74fed0';
+import { SmallSounds } from './quar-sound.js?v=ad696cbbb7';
 
 const { add, sub, scale, cross, unit, length } = vectors;
 

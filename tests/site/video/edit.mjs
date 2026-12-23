@@ -214,10 +214,30 @@ function highglassIns() {
 }
 const HIGHGLASS = highglassIns();
 
+/**
+ * Where TestoRace's shots begin, by their notes: green, the first old car
+ * giving way, and Quarter Ton with its wheels up, each on the third beat of
+ * its bar (0.9375 s in).
+ */
+function testoIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const at = (name, mark) => {
+    try {
+      const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+      return Math.max(0, Math.round((marks[mark] - 0.9375) * 30) / 30) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return { lights: at('testo-lights', 'go'), crush: at('testo-crush', 'crush'), flip: at('testo-flip', 'upside') };
+}
+const TESTORACE = testoIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
 const PARK = "A park's panorama";
+const LANDSCAPE = "A landscape's panorama";
 const HAND = 'Drawn hand';
 const HEAD = 'Drawn head';
 const SKETCH = 'A teaching sketch';
@@ -941,6 +961,61 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * TestoRace's own video (2026-12-23; made as Highglass's was: upright, 30 s,
+   * a theme of its own, the end card on the demo's address), begun by the four
+   * trucks in photographed landscapes, turning as the view goes round them
+   * (shots-nature.mjs; the user's choice). Its music is a stomp
+   * (music/testorace.js, `music/render.mjs --theme testorace`), 128 beats a
+   * minute: a bar is 1.875 s. The arena is put down on 8.44 s, green comes on
+   * 12.19 s, the old cars give way on 14.06 s, the wheels are up on 15.94 s
+   * (`testoIns`), and the floodlights come on at 17.34 s.
+   */
+  testorace: {
+    name: 'testorace',
+    file: 'testorace',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 1.875,
+    music: 'testorace-theme-30s.wav',
+    shots: [
+      { start: 0, end: 1.875, layout: 'full', clips: [{ clip: 'nat-quar', in: 0.3 }], tag: LANDSCAPE, what: 'Quarter Ton in a desert' },
+      { start: 1.875, end: 3.75, layout: 'full', clips: [{ clip: 'nat-dill', in: 0.3 }], tag: LANDSCAPE, what: 'Big Dill in an alpine field' },
+      { start: 3.75, end: 5.625, layout: 'full', clips: [{ clip: 'nat-granny', in: 0.3 }], tag: LANDSCAPE, what: 'Granny Smash on a beach' },
+      { start: 5.625, end: 7.5, layout: 'full', clips: [{ clip: 'nat-kettle', in: 0.3 }], tag: LANDSCAPE, what: 'Kettle Black in the snow, steaming' },
+      { start: 7.5, end: 11.25, layout: 'full', clips: [{ clip: 'testo-place', in: 1 / 30 }], tag: ROOM, what: 'The outline on the table, the arena put down at 8.44 s, and after the pack round the bend' },
+      { start: 11.25, end: 13.125, layout: 'full', clips: [{ clip: 'testo-lights', in: TESTORACE.lights }], tag: ROOM, what: 'The four at the line: red, green at 12.19 s, and away past the phone' },
+      { start: 13.125, end: 15, layout: 'full', clips: [{ clip: 'testo-crush', in: TESTORACE.crush }], tag: ROOM, what: 'Off the ramp and down on a row of old cars at 14.06 s' },
+      { start: 15, end: 16.875, layout: 'full', clips: [{ clip: 'testo-flip', in: TESTORACE.flip }], tag: ROOM, what: 'Crossfire: a backflip above the crossing, wheels up at 15.94 s' },
+      { start: 16.875, end: 18.75, layout: 'full', clips: [{ clip: 'testo-night', in: 0 }], tag: ROOM, what: 'Cold Crush: the floodlights come on at 17.34 s' },
+      { start: 18.75, end: 20.625, layout: 'full', clips: [{ clip: 'testo-sticks', in: 0.2, y: 480 }], wordsAt: 'top', tag: ROOM, what: "Two thumbs on the sticks (the foot of the phone's picture), Stunt and Nitro beside them" },
+      { start: 20.625, end: 24.375, layout: 'full', clips: [{ clip: 'nat-open', in: 1 / 30 }], tag: LANDSCAPE, what: 'Quarter Ton in a quarry at sunset, its doors, bonnet and back opening one after the other from 21.09 s' },
+      { start: 24.375, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 1.875, text: 'Quarter Ton.' },
+      { start: 1.875, end: 3.75, text: 'Big Dill.' },
+      { start: 3.75, end: 5.625, text: 'Granny Smash.' },
+      { start: 5.625, end: 7.5, text: 'Kettle Black.' },
+      { start: 7.5, end: 11.25, text: 'TestoRace: their arena, on your table.' },
+      { start: 11.25, end: 13.125, text: 'Four tracks.' },
+      { start: 13.125, end: 15, text: 'Crush the old cars.' },
+      { start: 15, end: 16.875, text: 'Turn a backflip.' },
+      { start: 16.875, end: 18.75, text: 'Race by floodlight.' },
+      { start: 18.75, end: 20.625, text: 'Two sticks, stunts and nitro.' },
+      { start: 20.625, end: 22.5, text: 'Or park one at its real size.' },
+      { start: 22.5, end: 24.375, text: 'And open it up.' },
+    ],
+    card: {
+      start: 24.375,
+      lines: [
+        { kind: 'start', text: 'Race them in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/testorace.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Four trucks, no app.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -971,6 +1046,7 @@ GEOMETRY.quaylight = GEOMETRY.vertical;
 GEOMETRY.moara = GEOMETRY.vertical;
 GEOMETRY.gyrolane = GEOMETRY.vertical;
 GEOMETRY.highglass = GEOMETRY.vertical;
+GEOMETRY.testorace = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

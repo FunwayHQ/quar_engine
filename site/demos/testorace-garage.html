@@ -1,0 +1,516 @@
+title: TestoRace garage
+heading: The trucks at their real size
+lede: Put TestoRace's monster trucks on your ground at their real size, over five metres long. Open their doors, bonnets and backs, look into their cabins, switch on the lights, start the engine and lean on the horn.
+description: TestoRace garage: four monster trucks in AR at their real size, in the phone's browser. Open the doors, the bonnet and the back, start the engine, rev it, sound the horn.
+button: Open the garage
+note: Not yet tried on a phone. Uses the camera and the motion sensor. The trucks stand 3.3 to 4.2 metres high: go outside with one, or shrink it with two fingers.
+three: yes
+
+<style>
+    {{part: parked.css}}
+
+    {{part: testorace.css}}
+
+    /* The truck on the start screen, once it stands. */
+    .start-truck {
+      display: block;
+      width: min(100%, 25rem);
+      height: auto;
+      aspect-ratio: 4 / 3;
+    }
+
+    .start-building {
+      margin: 0;
+      min-height: 1.5em;
+      color: var(--muted);
+    }
+
+    .garage {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: min(100%, 460px);
+    }
+
+    .garage .choice { width: 100%; }
+
+    /* What opens, and what makes a light or a noise. */
+    .works {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .works[hidden] { display: none; }
+
+    .work {
+      appearance: none;
+      min-width: 0;
+      min-height: 44px;
+      padding: 0 2px;
+      border: 1.5px solid rgba(238, 240, 255, 0.35);
+      border-radius: 10px;
+      background: #1b1230;
+      color: var(--frame);
+      font: 600 0.8125rem/1.1 var(--font);
+      cursor: pointer;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .work[aria-pressed="true"] {
+      border-color: var(--lilac);
+      background: var(--violet);
+      color: #fff;
+    }
+
+    .work.power[aria-pressed="true"] {
+      border-color: var(--amber);
+      background: #1b1230;
+      color: var(--amber);
+    }
+
+    .work.held { background: rgba(154, 79, 216, 0.75); }
+
+    .work:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .work:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    /* On a short screen the trucks go by their names. */
+    @media (max-height: 760px) {
+      .garage .choice canvas { display: none; }
+
+      .garage .choice .btn {
+        justify-content: center;
+        min-height: 44px;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .garage .choice { margin: 0; }
+    }
+
+    /* On its side, a short screen: the trucks two by two beside what they do. */
+    @media (orientation: landscape) and (max-height: 500px) {
+      .garage {
+        flex-direction: row;
+        justify-content: center;
+        width: calc(100% - 150px);
+        max-width: 640px;
+      }
+
+      .garage .choice {
+        flex: 2 1 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .garage .works { flex: 3 1 0; }
+
+      .work { font-size: 0.75rem; }
+    }
+</style>
+
+<start>
+      <nav class="start-modes" aria-label="TestoRace">
+        <a href="testorace.html">Race</a>
+        <a href="testorace-garage.html" aria-current="page">Real size</a>
+      </nav>
+      <canvas class="start-truck" id="start-truck" width="880" height="660" role="img" aria-label="A violet monster truck, a door and its bonnet open, its engine showing"></canvas>
+      <p class="start-building" id="start-building" role="status">Building the trucks</p>
+</start>
+
+<stage>
+    {{part: top.html}}
+        <div><dt>Size</dt><dd id="share">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The truck</dt><dd id="truck-name">Quarter Ton</dd></div>
+        <div><dt>At its real size</dt><dd id="real">Not measured yet</dd></div>
+        <div><dt>As shown</dt><dd id="shown">Not placed</dd></div>
+        <div><dt>Its size goes by</dt><dd id="size-from">Not placed</dd></div>
+        <div><dt>Open</dt><dd id="open-now">Nothing</dd></div>
+        <div><dt>Lights</dt><dd id="lights-now">Off</dd></div>
+        <div><dt>Engine</dt><dd id="engine-now">Off</dd></div>
+        <div><dt>The paint reflects</dt><dd id="reflects">Nothing yet</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        {{part: engine.html}}
+      </dl>
+      <p>These are the four trucks of <a href="testorace.html">TestoRace</a>, as large as they would be: about 5.5 m long, 4.1 m wide over their tyres, and 3.3 to 4.2 m high. They are this site's own, built on this phone from simple shapes: they are no real make, and nothing is downloaded for them.</p>
+      <p>Tap a door, the bonnet or the back to open or close it, or use the buttons. Big Dill keeps his pickles behind the back doors, Granny Smash her knitting in the boot. Start the engine, and hold Rev to hear it run up. Each truck has a horn of its own.</p>
+      <p>A truck stands at its real size. Where there is no room for it, pinch it smaller with two fingers, or use Smaller: it shrinks down to a fortieth, a toy on the table. As a pinch passes its real size it stops there for a moment; Real size puts it back. Move it with one finger on it, turn it with two, or with Turn left and Turn right. Move takes it up, to place it somewhere else. In the made-up room on a computer it begins at a third of its size: the room is too small for more.</p>
+      <p data-backend="engine">The truck goes on level ground the engine has found under the outline. Once the engine has found the floor, it is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the truck is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>Its paint and chrome reflect the place it stands in: as you look round, the camera's own picture is laid round the truck a piece at a time, on this device only. Where the camera has not looked yet, and in a browser that does not hand its picture to the page, a made-up room fills in. The light and the shadow are the truck's own, not the place's. The sounds are made on this phone by the browser, not recorded.</p>
+      <p>It has not yet been tried on a phone: how smoothly it runs there is not known.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor or the ground.</p>
+
+    <div class="side-dock" id="dock"></div>
+
+    <p class="size-badge" id="size-badge" aria-hidden="true" hidden><b id="badge-share">100%</b><span id="badge-of">Real size</span></p>
+    <p class="said" id="size-said" role="status"></p>
+    <p class="said" id="said" role="status"></p>
+
+    <div class="adjust-rail" id="adjust" data-xr-panel role="group" aria-label="Turn and size the truck" hidden>
+      {{part: adjust.html}}
+    </div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="garage" data-xr-ui>
+        <div class="choice" id="truck-choice" role="group" aria-label="Truck">
+          <button class="btn" type="button" data-truck="quar" aria-pressed="true"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Quarter Ton</span></button>
+          <button class="btn" type="button" data-truck="dill" aria-pressed="false"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Big Dill</span></button>
+          <button class="btn" type="button" data-truck="granny" aria-pressed="false"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Granny Smash</span></button>
+          <button class="btn" type="button" data-truck="kettle" aria-pressed="false"><canvas width="168" height="120" aria-hidden="true"></canvas><span>Kettle Black</span></button>
+        </div>
+        <div class="works" id="works" role="group" aria-label="What it does" hidden>
+          <button class="work" type="button" data-part="left" aria-pressed="false">Left door</button>
+          <button class="work" type="button" data-part="right" aria-pressed="false">Right door</button>
+          <button class="work" type="button" data-part="bonnet" aria-pressed="false">Bonnet</button>
+          <button class="work" type="button" data-part="back" aria-pressed="false">Tailgate</button>
+          <button class="work power" type="button" id="lights-btn" aria-pressed="false">Lights</button>
+          <button class="work power" type="button" id="engine-btn" aria-pressed="false">Engine</button>
+          <button class="work" type="button" id="rev-btn" disabled>Rev</button>
+          <button class="work" type="button" id="horn-btn">Horn</button>
+        </div>
+      </div>
+      <div class="buttons">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Park it here</button>
+        <button class="btn" type="button" id="real-btn" hidden>Real size</button>
+        <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, say,
+      inTheMadeUpRoom, keepOnDevice, readKept, restSounds,
+    } from './assets/quar-demo.js?v=0';
+    import { PHONE_HEIGHT, SizeControls } from './assets/quar-size.js?v=0';
+    import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
+    import { Parked, lengthWords } from './assets/quar-parked.js?v=0';
+    import { Gestures } from './assets/quar-sdk.js?v=0';
+    import { Garage, GarageSounds, OPENINGS, TRUCKS } from './assets/quar-testorace-garage.js?v=0';
+    import { CarRoom } from './assets/quar-car-room.js?v=0';
+    import { RoomLooks, RoomMap } from './assets/quar-quickgleam-metal.js?v=0';
+
+    /**
+     * On the engine, before sizes are known: the truck is drawn as large as it
+     * would be if the outline's near end were this far away, in metres.
+     */
+    const VIEW_DISTANCE = 2.2;
+    /** It shrinks to a fortieth (a toy on a table); there is no call for a larger one. */
+    const [LEAST, MOST] = [0.025, 1.25];
+    /** In the made-up room, which is as large as a bedroom, it begins at this share of its size. */
+    const IN_THE_ROOM = 1 / 3;
+    /** A running engine shakes its truck by a few millimetres: its shadow is drawn again only for more. */
+    const SHAKES = 0.006;
+    /** What a press of a key, or of a headset's trigger, on Rev holds the pedal down for, in milliseconds. */
+    const STAB_MS = 900;
+    /** The truck chosen here is the one chosen for the race, and the other way round. */
+    const CHOICE_KEY = 'quar-testorace-choice';
+    const KEPT_AS = 'testorace-truck';
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug, a kerb or some furniture in view.',
+      lookBack: 'Point the camera back at the truck.',
+    };
+    const PLACE_WORDS = {
+      engine: 'Put the outline where the truck should stand, and park it.',
+      webxr: 'Put the outline where the truck should stand, and park it there, or tap the view.',
+      preview: 'Put the outline where the truck should stand, and park it there, or click the view.',
+    };
+
+    let THREE, renderer, session, camera, scene, garage, gestures, coaching, outline;
+    let light;            // makes the soft room that lights what is not the trucks' own paint
+    let looks;            // paints what the camera sees into the map of the room...
+    let mirrored;         // ...and that into the picture the trucks reflect
+    let shadows;          // draws the shadow again only when something has moved
+    let parked;           // where it stands, or its outline; what a tap on it opens
+    let stab = 0;         // when a press that cannot be held lets the pedal go
+    let drawn = 0;
+    let since = performance.now();
+    const sounds = new GarageSounds();
+
+    const chosen = (() => { try { return JSON.parse(readKept(CHOICE_KEY) || 'null') ?? {}; } catch { return {}; } })();
+    const known = (id) => TRUCKS.some((truck) => truck.id === id);
+    let truckId = [new URLSearchParams(location.search).get('truck'), chosen.truck].find(known) ?? TRUCKS[0].id;
+    const aboutIt = () => TRUCKS.find((truck) => truck.id === truckId);
+
+    /** Its size in words, and the buttons that turn and size it. */
+    const sizes = new SizeControls({
+      gestures: () => gestures,
+      placed: () => Boolean(parked?.placed),
+      shown: (share) => `${lengthWords(garage.size[2] * share)} long, ${lengthWords(garage.size[0] * share)} wide, ${lengthWords(garage.size[1] * share)} high`,
+    });
+
+    /** What the paint reflects, in words. */
+    function reflectsWords() {
+      const { map } = looks;
+      if (map.pictures) return `Your surroundings, ${Math.round(map.share * 100)}% of them seen`;
+      if (session.running && session.backend === 'webxr' && !session.can.cameraPicture) return 'A made-up room: the browser does not hand over its picture';
+      return 'A made-up room, until the camera has looked round';
+    }
+
+    /** The truck to be seen: where one stands already, the next takes its place. */
+    function choose(id) {
+      truckId = id;
+      keepOnDevice(CHOICE_KEY, JSON.stringify({ ...chosen, truck: id }));
+      for (const button of document.querySelectorAll('[data-truck]')) button.setAttribute('aria-pressed', String(button.dataset.truck === id));
+      setText('truck-name', aboutIt().name);
+      if (!garage) return;
+      garage.choose(id);
+      const [wide, high, long] = garage.size;
+      setText('real', `${lengthWords(long)} long, ${lengthWords(wide)} wide, ${lengthWords(high)} high`);
+      parked?.changed();
+      showWorks();
+    }
+
+    function setLights(on) {
+      garage.setLights(on);
+      $('lights-btn').setAttribute('aria-pressed', String(garage.lights));
+      setText('lights-now', on ? 'On' : 'Off');
+    }
+
+    function setEngine(on) {
+      if (on === garage.engine.on) return;
+      garage.setEngine(on);
+      if (on) sounds.start();
+      else sounds.stop();
+      showWorks();
+    }
+
+    /** What is open and running, on the buttons and under More. */
+    function showWorks() {
+      const list = OPENINGS[truckId];
+      for (const button of document.querySelectorAll('[data-part]')) {
+        button.setAttribute('aria-pressed', String(garage.isOpen(button.dataset.part)));
+        button.textContent = list.find((each) => each.id === button.dataset.part).name;
+      }
+      const open = list.filter((each) => garage.isOpen(each.id)).map((each) => each.name.toLowerCase());
+      setText('open-now', open.length === 0 ? 'Nothing' : open.length === list.length ? 'Everything' : open.join(', ').replace(/^./, (c) => c.toUpperCase()));
+      const { on } = garage.engine;
+      $('engine-btn').setAttribute('aria-pressed', String(on));
+      $('rev-btn').disabled = !on;
+      setText('engine-now', on ? 'Running' : 'Off');
+    }
+
+    /** One part opens or closes: heard, said, and shown on its button. */
+    function opened(id) {
+      const opens = garage.isOpen(id);
+      sounds.door(opens);
+      say(`${OPENINGS[truckId].find((each) => each.id === id).name} ${opens ? 'opening' : 'closing'}.`);
+      showWorks();
+    }
+
+    function showPlaced() {
+      const { placed } = parked;
+      if (!placed) setEngine(false);
+      $('place-btn').hidden = placed;
+      $('move-btn').hidden = !placed;
+      $('adjust').hidden = !placed;
+      $('works').hidden = !placed;
+      sizes.show();
+    }
+
+    /** The hint while it stands: how to open it and size it, until something has been done. */
+    function placedWords() {
+      if (sizes.touched > 0 || garage.engine.on) return '';
+      if (session.can.worldSpace) return 'Point a controller at a door and pull the trigger to open it. Hold the trigger on the truck to move it.';
+      return session.backend === 'preview'
+        ? 'Click a door, the bonnet or the back to open it. Drag the truck to move it.'
+        : 'Tap a door, the bonnet or the back to open it. No room? Pinch the truck smaller.';
+    }
+
+    function forget() {
+      looks?.forget();
+      parked?.forget();
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      if (tracked) {
+        const { placed, hit } = parked;
+        showTracking(session);
+        if (!placed) {
+          parked.aim();
+          setText('aim', parked.lands);
+        }
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { otherwise: placedWords() } : {
+          aim: !hit ? 'Point the camera at the floor or the ground.' : '',
+          otherwise: PLACE_WORDS[session.backend] ?? PLACE_WORDS.engine,
+        });
+        $('place-btn').disabled = !parked.canPlace();
+      }
+      parked.look();
+      looks.look(performance.now(), { THREE, session, camera });
+      if (stab && performance.now() > stab) {
+        stab = 0;
+        garage.rev(false);
+      }
+      garage.update(delta, camera, renderer.domElement.height);
+      sounds.idle(garage.number, garage.engine, parked.placed);
+      if (garage.root.visible) mirrored.update(renderer, delta);
+      shadows();
+      sizes.update();
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      setText('reflects', reflectsWords());
+      if (sounds.context) setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+      sizes.show();
+      parked.keepChanges();
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true, cameraPicture: 'wanted', pictureSize: 256, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, renderer, session, camera, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+
+      // What they are painted in reflects the place they stand in, as the camera sees it.
+      looks = new RoomLooks(new RoomMap());
+      mirrored = new CarRoom(THREE, looks.map);
+      // The trucks are made a little at a time: the start screen stays alive meanwhile.
+      garage = await Garage.make(THREE, {
+        room: mirrored.picture,
+        rest: () => new Promise((resolve) => { setTimeout(resolve); }),
+        calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      });
+      garage.root.visible = false;
+      scene.add(garage.root);
+      shadows = stillShadows(renderer, garage.root, { step: SHAKES });
+
+      outline = garage.outline();
+      outline.visible = false;
+      scene.add(outline);
+
+      gestures = new Gestures(session, { least: LEAST, most: MOST });
+      sizes.follow();
+
+      parked = new Parked({
+        THREE, session, camera, thing: garage, outline, gestures, sizes, least: LEAST, most: MOST, viewDistance: VIEW_DISTANCE,
+        // On a headset that keeps things (a Meta Quest), the truck is kept for the next visit, with its lights and its size.
+        keptAs: KEPT_AS,
+        data: () => ({ truck: truckId, lights: garage.lights }),
+        restore: ({ truck, lights }) => {
+          if (known(truck)) choose(truck);
+          setLights(Boolean(lights));
+        },
+        first: () => (inTheMadeUpRoom(session) ? IN_THE_ROOM : 1),
+        shown: showPlaced,
+        opened,
+      });
+      choose(truckId);
+      setLights(false);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      restSounds(sounds, session);
+      session.onReset(forget);
+      // A tap on the view (a click in the made-up room, a trigger on a
+      // headset) parks the truck where the outline is.
+      session.onSelect(() => {
+        if (!parked.placed) parked.place();
+      });
+      Object.assign(window.quarDemo, {
+        garage,
+        gestures,
+        sounds,
+        choose,
+        pointOn: (local) => parked.pointOf(local),
+        metAt: (point) => parked.metAt(point),
+        garageNow: () => ({ ...parked.now(), truck: garage.chosen, size: garage.size, engine: { ...garage.engine } }),
+      });
+
+      // All of it made ready behind the start screen: the press that puts one
+      // in the room, or another in its place, then waits for nothing.
+      mirrored.update(renderer);
+      const back = garage.atItsMost();
+      await makeReady(prepared, [garage.root, outline], { light, waits: () => !parked.placed });
+      back();
+      garage.choose(truckId);
+      try {
+        for (const { id } of TRUCKS) garage.picture(document.querySelector(`[data-truck="${id}"] canvas`), renderer, scene, id);
+        garage.picture($('start-truck'), renderer, scene, truckId, { open: ['left', 'bonnet'], from: [7.4, 4.2, 7.2], to: [0.35, 1.9, 0.1], fov: 34 });
+      } catch (err) {
+        console.warn('The trucks could not be drawn on the start screen:', err);
+      }
+      renderer.domElement.addEventListener('webglcontextrestored', () => mirrored.lost());
+      setText('start-building', '');
+      return prepared;
+    });
+    ready.catch(() => setText('start-building', ''));
+
+    wireSessionStart(ready, {
+      started: () => {
+        looks?.forget();
+        parked?.begin();
+      },
+      ended: forget,
+    });
+    // The sounds are woken by the same tap, after the session's own part in it.
+    $('start-btn').addEventListener('click', () => sounds.begin());
+
+    $('place-btn').addEventListener('click', () => { sounds.begin(); parked?.place(); });
+    $('move-btn').addEventListener('click', () => {
+      parked?.move();
+      say('The truck is taken up. Put it where the outline is.');
+    });
+    for (const button of document.querySelectorAll('[data-truck]')) {
+      button.addEventListener('click', () => {
+        choose(button.dataset.truck);
+        say(`${aboutIt().name}. ${aboutIt().words}.`);
+      });
+    }
+    for (const button of document.querySelectorAll('[data-part]')) button.addEventListener('click', () => { sounds.begin(); parked?.toggle(button.dataset.part); });
+    $('lights-btn').addEventListener('click', () => { if (garage) setLights(!garage.lights); });
+    $('engine-btn').addEventListener('click', () => { sounds.begin(); if (garage) setEngine(!garage.engine.on); });
+    $('horn-btn').addEventListener('click', () => { sounds.begin(); if (garage) sounds.horn(garage.number); });
+
+    // The pedal: down while a finger holds it; a key's press, or a trigger's, is a stab at it.
+    const rev = $('rev-btn');
+    const press = (down) => {
+      stab = 0;
+      garage?.rev(down);
+      rev.classList.toggle('held', down);
+    };
+    rev.addEventListener('pointerdown', (event) => {
+      rev.setPointerCapture?.(event.pointerId);
+      press(true);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) rev.addEventListener(type, () => press(false));
+    rev.addEventListener('contextmenu', (event) => event.preventDefault());
+    rev.addEventListener('click', (event) => {
+      if (event.detail > 0 || !garage) return;
+      garage.rev(true);
+      stab = performance.now() + STAB_MS;
+    });
+    $('sound-btn').addEventListener('click', () => {
+      const on = !sounds.on;
+      sounds.setOn(on);
+      if (on) sounds.begin();
+      $('sound-btn').setAttribute('aria-checked', String(on));
+      setText('sound-btn', on ? 'On' : 'Off');
+    });
+</script>

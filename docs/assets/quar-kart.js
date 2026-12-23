@@ -1470,10 +1470,10 @@ export class KartSounds {
     this.engine.slide.gain.setTargetAtTime(state.drifting ? 0.045 : 0, now, 0.05);
   }
 
-  /** A tone: `type`, from `f0` to `f1` Hz, `length` seconds, `level`, `delay` seconds from now. */
+  /** A tone: `type`, from `f0` to `f1` Hz, `length` seconds, `level`, `delay` seconds from now. One too soft to hear is not made: Web Audio throws at a fade to nothing. */
   tone(type, f0, f1, length, level, delay = 0) {
     const audio = this.context;
-    if (!audio || audio.state !== 'running') return;
+    if (!audio || audio.state !== 'running' || !(level > 0.0001)) return;
     const at = audio.currentTime + 0.01 + delay;
     const osc = audio.createOscillator();
     osc.type = type;
@@ -1491,7 +1491,7 @@ export class KartSounds {
   /** A rush of air: noise swept through a band from `f0` to `f1`. */
   rush(f0, f1, length, level, delay = 0) {
     const audio = this.context;
-    if (!audio || audio.state !== 'running') return;
+    if (!audio || audio.state !== 'running' || !(level > 0.0001)) return;
     const at = audio.currentTime + 0.01 + delay;
     const source = audio.createBufferSource();
     source.buffer = this.noise(length + 0.05);

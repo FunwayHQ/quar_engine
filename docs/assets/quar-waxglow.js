@@ -5,7 +5,7 @@
  * over Three.js.
  */
 import { LAMP, MOST_BLOBS, COLOURS, insideAt } from './quar-waxglow-wax.js?v=bf92c6450f';
-import { MadeSounds } from './quar-sound.js?v=ab8f74fed0';
+import { MadeSounds } from './quar-sound.js?v=ad696cbbb7';
 
 export * from './quar-waxglow-wax.js?v=bf92c6450f';
 

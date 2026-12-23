@@ -6,9 +6,9 @@
  */
 import {
   AXLES, WHEEL, TOP_RAIL, lerp, smooth, spline, sideAt, gridOf, steps, cut, mirrored, rolled,
-} from './quar-car-body.js?v=b46c918691';
-import { LINES, OPENS, meetLine, rearEdge } from './quar-car-panels.js?v=230083ec07';
-import { badge, drawn, flipped, geometryOf, grain, put, quilting, roundedBox, screens, sheet } from './quar-car-parts.js?v=d8a0dabca7';
+} from './quar-car-body.js?v=b07d4f872a';
+import { LINES, OPENS, meetLine, rearEdge } from './quar-car-panels.js?v=3e54e14d26';
+import { badge, drawn, flipped, geometryOf, grain, put, quilting, roundedBox, screens, sheet } from './quar-car-parts.js?v=246f1e7529';
 
 /** The pictures the cabin's materials wear: quilting, the wood's grain, the screens. */
 export function dress(THREE, m) {
