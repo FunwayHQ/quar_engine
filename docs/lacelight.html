@@ -233,7 +233,7 @@
     import { Shoes, WornShoe } from './assets/quar-shoes.js?v=b2b2726cda';
     import * as runner from './assets/quar-lacelight-runner.js?v=9c98908cd4';
     import * as hightop from './assets/quar-lacelight-hightop.js?v=46fb6c8b7d';
-    import * as boots from './assets/quar-lacelight-boots.js?v=1f378c96a3';
+    import * as boots from './assets/quar-lacelight-boots.js?v=49be99d20e';
     import * as rocket from './assets/quar-lacelight-rocket.js?v=9ba1ada1d7';
 
     const PAIRS = [
@@ -251,7 +251,7 @@
     const WORKER = new URL('./assets/quar-shoes-worker.js?v=ddc0615663', location.href);
     const aside = new URLSearchParams(location.search).get('thread') !== 'page';
 
-    let THREE, session, camera, renderer, scene, shoes, sun, ground, feet, coaching;
+    let THREE, session, renderer, scene, shoes, sun, ground, feet, coaching;
     let pair = PAIRS.find((one) => one.id === readKept(PAIR_KEY)) ?? PAIRS[0];
     let worn = true;
     let over = true;
@@ -474,7 +474,7 @@
 
     // `prefer`: the browser's own AR hands its picture over in a way the shoes have not been tried with.
     const ready = prepareSession({ capture: true, near: 0.02, far: 40, prefer: 'engine', cameraPicture: 'needed', room: false, panel: null }).then(async (prepared) => {
-      ({ THREE, session, camera, renderer, scene } = prepared);
+      ({ THREE, session, renderer, scene } = prepared);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       const light = prepareRenderer(THREE, renderer, scene);
       makeLight();

@@ -197,7 +197,7 @@ unlisted: yes
     const WORKER = new URL('./assets/quar-shoes-worker.js?v=0', location.href);
     const aside = new URLSearchParams(location.search).get('thread') !== 'page';
 
-    let THREE, session, camera, renderer, scene, shoes, sun, ground, feet, coaching;
+    let THREE, session, renderer, scene, shoes, sun, ground, feet, coaching;
     let pair = PAIRS.find((one) => one.id === readKept(PAIR_KEY)) ?? PAIRS[0];
     let worn = true;
     let over = true;
@@ -420,7 +420,7 @@ unlisted: yes
 
     // `prefer`: the browser's own AR hands its picture over in a way the shoes have not been tried with.
     const ready = prepareSession({ capture: true, near: 0.02, far: 40, prefer: 'engine', cameraPicture: 'needed', room: false, panel: null }).then(async (prepared) => {
-      ({ THREE, session, camera, renderer, scene } = prepared);
+      ({ THREE, session, renderer, scene } = prepared);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       const light = prepareRenderer(THREE, renderer, scene);
       makeLight();

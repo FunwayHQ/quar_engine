@@ -1010,7 +1010,8 @@ now reads within 1% either way of swaying.
 ### 36. A car at its full size (either phone, out of doors or in a large room, then a Quest)
 
 New on 2026-12-19 and not yet tried on a phone or a headset: a grand
-saloon of the demo's own design, 5.19 m long, parked at its real size.
+saloon of the demo's own design, parked at its real size (5.19 m long then;
+drawn anew on 2026-12-23 at 5.04 m, for which see check 62 too).
 Checked in the made-up room, on the engine there, and on an emulated phone
 and headset.
 
@@ -1877,3 +1878,27 @@ and a floor with something on it to see.
   look take, how many a second? Does the phone get warm after two minutes?
 - Step aside and back until "Your shoes" gives a length: what does it say, and
   how long are your shoes from outside, by a tape?
+
+### 62. The car drawn anew, its paint reflecting the street (either phone, out of doors)
+
+New on 2026-12-23: the car's body, lamps, wheels and cabin made again, and
+its paint chrome that reflects what the camera has seen round it. Checked in
+the made-up room, on the engine there, and on an emulated phone and headset.
+Its first design was seen on a phone, on a street; this one not yet.
+
+<https://engine.quar.pro/car-demo.html>
+
+- Before parking it, turn slowly all the way round once, the phone upright.
+  Then **Park it here**. Does the paint show the street: the sky on the bonnet
+  and the roof, the houses or trees along its sides? Under **More**, how much
+  of the surroundings does it say it has seen?
+- Walk round it. Do the reflections slide over the body as they do on a real
+  car, or do they jump, flicker or show seams?
+- Choose **Mirror chrome** (the silver swatch), then each of the others.
+  Which looks best out of doors? Does any look too dark or too bright?
+- How long does the start screen take before **Start the car** can be
+  pressed? Does it stand still meanwhile?
+- Under **More**, the frames a second beside the car, and after two minutes.
+  Does the phone get warm?
+- Open all four doors, the bonnet and the boot, and look in and along every
+  edge. Does anything stick through, flicker or leave a gap?

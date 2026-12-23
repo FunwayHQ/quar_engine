@@ -1,9 +1,9 @@
 title: A car in your street
 heading: A car at its full size
-lede: Park a grand saloon of our own design at its full size, five metres long, and open each of its doors, its bonnet and its boot with a tap. Choose its paint, switch its lights on, and step inside.
-description: A full-size car in augmented reality in the phone's browser: a grand saloon of QUAR's own design, its doors, bonnet and boot opened with a tap, in seven paints, its lights on.
+lede: Park a grand saloon of our own design at its full size, five metres long, in chrome that reflects your street. Open each of its doors, its bonnet and its boot with a tap, choose its paint, switch its lights on, and step inside.
+description: A full-size car in augmented reality in the phone's browser: a grand saloon of QUAR's own design, its chrome paint reflecting your street, its doors, bonnet and boot opened with a tap.
 button: Start the car
-note: Not yet tried on a phone. Uses the camera and the motion sensor. Find a clear space about six metres long, or shrink the car with two fingers.
+note: The car's first design has been seen on a phone, this one not yet. Uses the camera and the motion sensor. Find a clear space about six metres long, or shrink the car with two fingers.
 three: yes
 
 <style>
@@ -306,21 +306,23 @@ three: yes
 
     <section class="details" id="details" hidden>
       <dl>
-        <div><dt>At its real size</dt><dd id="real">5.19 m long, 1.94 m wide, 1.44 m high</dd></div>
+        <div><dt>At its real size</dt><dd id="real">5.04 m long, 1.97 m wide, 1.42 m high</dd></div>
         <div><dt>As shown</dt><dd id="shown">Not placed</dd></div>
         <div><dt>Its size goes by</dt><dd id="size-from">Not placed</dd></div>
         <div><dt>Open</dt><dd id="open-now">Nothing</dd></div>
-        <div><dt>Paint</dt><dd id="paint-now">Night violet</dd></div>
+        <div><dt>Paint</dt><dd id="paint-now">Violet chrome</dd></div>
+        <div><dt>The paint reflects</dt><dd id="reflects">Nothing yet</dd></div>
         <div><dt>Lights</dt><dd id="lights-now">Off</dd></div>
         <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
         {{part: engine.html}}
       </dl>
-      <p>The car is of our own design, made in the page from simple shapes: a four-door grand saloon, 5.19 m long, 1.94 m wide and 1.44 m high, with a full cabin of quilted leather, wood and screens. It is no real make or model, and nothing is downloaded for it.</p>
+      <p>The car is of our own design, made in the page from simple shapes: a four-door grand saloon, 5.04 m long, 1.97 m wide and 1.42 m high, with a full cabin of quilted leather, wood and screens. It is no real make or model, and nothing is downloaded for it.</p>
       <p>Tap a door, the bonnet or the boot to open or close it, or use the buttons laid out as the car is seen from above, its front to the right. Choose its paint from the swatches, and switch its lights on to see the blade across its nose, its headlamps and its tail lights, and the light they throw on the floor. Walk round it, and with its doors open, step inside.</p>
       <p>It stands at its full size. Where there is no room for it, pinch it smaller with two fingers, or use Smaller: it shrinks down to a twentieth, a toy on the table. As a pinch passes its real size it stops there for a moment; Real size puts it back. Move it with one finger on it, turn it with two, or with Turn left and Turn right. Move takes it up, to place it somewhere else.</p>
       <p data-backend="engine">The car goes on level ground the engine has found under the outline. Once the engine has found the floor, it is drawn at its full size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the car is its full size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
-      <p>The light and the shadow are the car's own, not the street's. It has not yet been tried on a phone.</p>
+      <p>Its paint is chrome, tinted, and it reflects the place it stands in: as you look round, the camera's own picture is laid round the car a piece at a time, on this device only. Where the camera has not looked yet, and in a browser that does not hand its picture to the page, a made-up room fills in. The light and the shadow are the car's own, not the street's.</p>
+      <p>The car's first design has been seen on a phone, parked on a real street. This one has not yet been tried on a phone.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at the floor or the ground.</p>
@@ -337,7 +339,7 @@ three: yes
 
     <footer class="actions" id="actions" hidden>
       <div class="car-card" id="car-card" data-xr-ui>
-        <p><b>Grand saloon</b> <span class="car-dims" id="card-dims">5.19 × 1.94 × 1.44 m</span></p>
+        <p><b>Grand saloon</b> <span class="car-dims" id="card-dims">5.04 × 1.97 × 1.42 m</span></p>
         <div class="openings" id="openings" role="group" aria-label="Open or close" hidden></div>
         <div class="car-row">
           <fieldset class="paints" id="paints">
@@ -366,6 +368,8 @@ three: yes
     import { makeReady, prepareRenderer, stillShadows } from './assets/quar-room.js?v=0';
     import { Gestures, isTap, isThePages } from './assets/quar-sdk.js?v=0';
     import { PAINTS, OPENINGS, GrandSaloon, carOutline } from './assets/quar-car.js?v=0';
+    import { CarRoom } from './assets/quar-car-room.js?v=0';
+    import { RoomLooks, RoomMap } from './assets/quar-quickgleam-metal.js?v=0';
 
     /**
      * On the engine, before sizes are known: the car is drawn as large as it
@@ -390,7 +394,9 @@ three: yes
     };
 
     let THREE, renderer, session, camera, scene, car, gestures, coaching, outline;
-    let light;            // makes the soft room the car reflects
+    let light;            // makes the soft room that lights the cabin
+    let looks;            // paints what the camera sees into the map of the room...
+    let mirrored;         // ...and that into the picture the car's bright paint reflects
     let shadows;          // draws its shadows again only when something has moved
     let hit = null;       // where the outline is: { position, distance, centre, turn }
     let placed = false;
@@ -409,6 +415,14 @@ three: yes
       placed: () => placed,
       shown: (share) => `${lengthWords(car.size[2] * share)} long, ${lengthWords(car.size[0] * share)} wide`,
     });
+
+    /** What the paint reflects, in words. */
+    function reflectsWords() {
+      const { map } = looks;
+      if (map.pictures) return `Your surroundings, ${Math.round(map.share * 100)}% of them seen`;
+      if (session.running && session.backend === 'webxr' && !session.can.cameraPicture) return 'A made-up room: the browser does not hand over its picture';
+      return 'A made-up room, until the camera has looked round';
+    }
 
     function canPlace() {
       return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
@@ -617,6 +631,7 @@ three: yes
 
     function forget() {
       hit = null;
+      looks?.forget();
       if (outline) outline.visible = false;
       takeUp();
     }
@@ -640,7 +655,9 @@ three: yes
         comingBack = false;
         car.root.visible = true;
       }
+      looks.look(performance.now(), { THREE, session, camera });
       car.update(delta);
+      if (car.root.visible) mirrored.update(renderer, delta);
       shadows();
       sizes.update();
 
@@ -648,6 +665,7 @@ three: yes
       if (now - since < 500) return;
       setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
       setText('level', levelLabel(session));
+      setText('reflects', reflectsWords());
       sizes.show();
       keepChanges();
       drawn = 0;
@@ -682,14 +700,19 @@ three: yes
     $('paints').querySelector('input').checked = true;
     paintName.textContent = PAINTS[0].name;
 
-    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+    const ready = prepareSession({ capture: true, cameraPicture: 'wanted', pictureSize: 256, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
       ({ THREE, renderer, session, camera, scene } = prepared);
       wireCapture(session, { dock: $('dock') });
-      // Soft shadows on the floor, and a soft room for the paint and the
-      // chrome to reflect.
+      // Soft shadows on the floor, and a soft room to light the cabin.
       light = prepareRenderer(THREE, renderer, scene);
 
-      car = new GrandSaloon(THREE);
+      // The car is made a little at a time: the start screen stays alive meanwhile.
+      car = await GrandSaloon.make(THREE);
+      // Its paint and glass reflect the room it stands in, as the camera sees it.
+      looks = new RoomLooks(new RoomMap());
+      mirrored = new CarRoom(THREE, looks.map);
+      car.reflect(mirrored.picture);
+      renderer.domElement.addEventListener('webglcontextrestored', () => mirrored.lost());
       car.root.visible = false;
       scene.add(car.root);
       shadows = stillShadows(renderer, car.root);
@@ -703,16 +726,18 @@ three: yes
 
       // A tap on the car opens or closes what it lands on: a door (its
       // window too), the bonnet, the boot. A drag or a pinch is never a tap.
+      // Timed by the finger's own clock: a frame slow to draw between its two
+      // ends made a quick tap a long press.
       const stage = session.stage;
       let press = null;
       stage.addEventListener('pointerdown', (event) => {
-        press = isThePages(event.target) ? null : { x: event.clientX, y: event.clientY, at: performance.now(), id: event.pointerId };
+        press = isThePages(event.target) ? null : { x: event.clientX, y: event.clientY, at: event.timeStamp, id: event.pointerId };
       });
       stage.addEventListener('pointerup', (event) => {
         const was = press;
         press = null;
         if (!was || was.id !== event.pointerId || !placed || !session.running) return;
-        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), performance.now() - was.at)) return;
+        if (!isTap(Math.hypot(event.clientX - was.x, event.clientY - was.y), event.timeStamp - was.at)) return;
         const rect = stage.getBoundingClientRect();
         const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
         if (!sight) return;
@@ -806,6 +831,7 @@ three: yes
       });
       // All of it made ready behind the start screen: the press that puts it
       // in the room then waits for nothing.
+      mirrored.update(renderer);
       await makeReady(prepared, [car.root, outline], { light, waits: () => !placed });
       return prepared;
     });

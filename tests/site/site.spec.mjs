@@ -7021,6 +7021,8 @@ test.describe('a car at its full size', () => {
     await expect.poll(() => carNow(page).then((state) => state.paint)).toBe('pearl');
     await expect(page.locator('#paint-now')).toHaveText('Pearl white');
     await expect(page.locator('#paint-name')).toHaveText('Pearl white');
+    // Its paint reflects what the camera has seen of the room.
+    await expect(page.locator('#reflects')).toHaveText(/^Your surroundings, [1-9]\d?% of them seen$/);
     await page.click('#lights-btn');
     expect((await carNow(page)).lights).toBe(true);
     expect(await page.evaluate(() => window.quarDemo.car.glow.visible)).toBe(true);
@@ -9370,11 +9372,10 @@ test.describe('Duskjar, catching fireflies', () => {
     await page.click('#start-btn');
     await expect(page.locator('#start')).toBeHidden({ timeout: 90_000 });
     await expect.poll(() => page.evaluate(() => window.quarDemo.hands.ready), { timeout: 90_000 }).toBe(true);
-    await expect.poll(() => page.evaluate(() => window.quarDemo.hands.hands.length), { timeout: 90_000 }).toBeGreaterThan(0);
+    // The tips of the drawn hand, open, are well apart: no pinch. (Read in the
+    // same moment as the hand is there: between two looks it may be gone.)
+    await expect.poll(() => page.evaluate(() => window.quarDemo.hands.hands[0]?.pinch ?? 0), { timeout: 90_000 }).toBeGreaterThan(0.042);
     expect((await duskNow(page)).way).toBe('pinch');
-    // The tips of the drawn hand, open, are well apart: no pinch.
-    const pinch = await page.evaluate(() => window.quarDemo.hands.hands[0].pinch);
-    expect(pinch).toBeGreaterThan(0.042);
     await page.click('.readout-more');
     await expect(page.locator('#hands-found')).toHaveText(/^Right, \d+ mm between the tips$/, { timeout: 5_000 });
     await expect(page.locator('#delegate')).toHaveText('The processor');

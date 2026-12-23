@@ -2515,6 +2515,16 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **The car drawn anew, in chrome that reflects your street** (2026-12-23;
+  `car-demo.html`). Its body is now one smooth surface from nose to tail,
+  its panels cut out of it, with a black glass canopy, a strip of light
+  across the nose that ends in QUAR's mark round the headlamps, one line of
+  light across the tail, five pairs of blades in each wheel, and a new
+  cabin. Six of its seven paints are chrome, tinted, and reflect the place
+  it stands in: the camera's own pictures, laid round the car as you look
+  about, on the device only; a made-up room fills in where the camera has
+  not looked. 5.04 m long, 1.97 m wide and 1.42 m high. Its first design was
+  seen on a phone, on a street; this one not yet.
 - **The demos share what they have in common** (2026-12-23). Placing, sizes,
   sounds, sticks, records, loading lines, the heart's and the lungs' display,
   the two cities' drawing, and the styles and markup of their controls are
