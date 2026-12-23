@@ -30,7 +30,7 @@ pub mod lighting;
 // Sprint 13: Image Target Detection
 pub mod image_target;
 
-// Sprint 13: QR Target Detection (detection only, no decoding)
+// Sprint 13: QR codes: found, read (versions 1 to 6) and placed
 pub mod qr_target;
 
 /// Initialize the WASM module with panic hook for better error messages.

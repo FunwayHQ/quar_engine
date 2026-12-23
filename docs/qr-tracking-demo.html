@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "QR anchor", "description": "AR anchored to a QR code, in the phone's browser: a small tower stands on the code, tilted as the code is, and stays where it was when the code is gone.", "url": "https://engine.quar.pro/qr-tracking-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
+  <link rel="stylesheet" href="assets/quar.css?v=f011672b9c">
 </head>
 <body class="demo">
   <script>
@@ -97,14 +97,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=90c2eb7757" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=90c2eb7757';
+    } from './assets/quar-demo.js?v=f011672b9c';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -176,19 +176,20 @@
 
     /**
      * Look for a code in the camera's picture. Returns the code found, with
-     * the picture it was found in, or null. Where the picture's way up is
-     * not known (the browser's AR), only a code that reads says it is the
-     * right way up.
+     * the picture it was found in, or null. Only a code that reads counts:
+     * one that does not is outlined without its tilt having been measured,
+     * and where the picture's way up is not known (the browser's AR), a code
+     * that reads says it is the right way up.
      */
     function lookIn(picture) {
-      const { seen, turned, trusted } = way.look(picture);
+      const { seen, turned } = way.look(picture);
       detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
       const began = performance.now();
       const codes = detector.detect(seen.data, seen.width, seen.height) || [];
       lookMs += performance.now() - began;
       lookCount += 1;
-      const code = codes.find((c) => c.has_pose && (c.decoded || trusted)) || null;
-      way.found(picture, turned, Boolean(code && code.decoded));
+      const code = codes.find((c) => c.has_pose && c.decoded) || null;
+      way.found(picture, turned, Boolean(code));
       return code;
     }
 
@@ -225,7 +226,7 @@
     function see(picture, code, now) {
       const scaleWasKnown = anchor.unitsPerMetre !== null;
       if (code) {
-        if (code.decoded && code.text !== lastText) {
+        if (code.text !== lastText) {
           // Another code: what was measured against the last one does not
           // hold for this one.
           if (lastText !== null) anchor.forget();

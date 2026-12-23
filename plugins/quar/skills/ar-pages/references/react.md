@@ -6,7 +6,9 @@ For a project already in React, or asked for in React: QUAR's npm package,
 React Three Fiber's `<Canvas>`, and the page reads how it stands through
 hooks. It is new (2026-12-18): QUAR's tests build and run it in a desktop
 browser, in the made-up room, on the engine and on an emulated Android
-phone, and it has not been tried on a phone yet. Say so.
+phone. Two of the site's demos made with it, sticky notes and a room
+planner, work on an iPhone (2026-12-18, by eye); it has not been tried on
+Android yet. Say so.
 
 ## Getting the package
 

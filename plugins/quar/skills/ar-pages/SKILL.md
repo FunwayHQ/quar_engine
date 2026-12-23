@@ -108,8 +108,9 @@ The starter pages expect exactly these paths beside them. Without `--ref`
 the files come from the repository's main branch, every one from the same
 commit (the session and the engine must be built together). QUAR changes
 often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
-The release tags before v0.6.0 predate the starter pages (no coaching, no
-worker, no A-Frame), so do not pin those.
+No release tag works with these starter pages yet (v0.6.0's session has no
+panel for headsets and no room to hide things behind, which they import), so
+pin a commit, not a tag.
 
 Run it as a command of its own, as written above: in Claude Code the skill
 lets that run without asking. Copy a starter page by reading it and writing it into the
@@ -471,16 +472,13 @@ Say so plainly when a request runs into these; do not promise them:
   once the phone has moved a little while looking at it: a bare white wall
   or a plain floor gives nothing. Until the real floor has been seen, the
   engine may take a table top for it.
-- Nothing is kept between visits: anchors, maps and placed things go when
-  the page closes. There is no shared AR between phones, and no occlusion
-  of virtual things by real ones. Faces, hands, the sky and places on a
-  map come as optional modules, new (faces seen working on an iPhone and
-  an Android phone, hands tried on a phone, the sky seen once at dusk,
-  places on a map not yet on a phone), which this skill does not set up
-  yet (see [references/limits.md](references/limits.md)).
-- WebXR has been tried on one Android phone, and A-Frame on that phone and
-  an iPhone; photos on the engine only in a desktop browser; on a headset
-  one demo (a Meta Quest 3), the rest only in an emulator.
+- On a phone nothing is kept between visits, and real things do not hide
+  virtual ones; a Meta Quest does both (`keep`, `RoomOccluder`), tried only
+  in an emulator. No shared AR between phones. Faces, hands, the sky and
+  places on a map come as optional modules, new (faces seen working on an
+  iPhone and an Android phone, hands tried on a phone, the sky seen once at
+  dusk, places on a map not yet on a phone), which this skill does not set
+  up yet (see [references/limits.md](references/limits.md)).
 
 The full list, with what has and has not been tried on phones, is in
 [references/limits.md](references/limits.md).

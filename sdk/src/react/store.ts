@@ -139,9 +139,12 @@ export class ARStore {
     const started = session.start();
     this.set({ starting: true, error: null });
     return started.then(
-      () => this.set({ starting: false, running: session.running }),
+      () => {
+        if (this.state.session === session) this.set({ starting: false, running: session.running });
+      },
       (err: unknown) => {
-        this.set({ starting: false, running: false, error: err });
+        // (Let go of meanwhile: another session's state is not touched.)
+        if (this.state.session === session) this.set({ starting: false, running: false, error: err });
         throw err;
       },
     );
@@ -246,6 +249,10 @@ export class ARStore {
   }
 
   private dispose(): void {
+    // Whatever was to be let go of is let go of now: a timer left running
+    // would take the next session with it.
+    if (this.letGo !== null) clearTimeout(this.letGo);
+    this.letGo = null;
     this.generation += 1;
     for (const off of this.unsubscribe) off();
     this.unsubscribe = [];

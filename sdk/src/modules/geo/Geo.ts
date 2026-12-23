@@ -184,6 +184,8 @@ export class Geo {
       this.session.onRescale((factor) => this.rescaled(factor)),
       this.session.onEnd(() => this.stop()),
     );
+    // A session that stops on an error does not say it has ended.
+    if (this.session.onError) this.stops.push(this.session.onError(() => this.stop()));
   }
 
   /** Made before the tap, as the session is. */
@@ -246,6 +248,9 @@ export class Geo {
   get state(): GeoState {
     return this.status;
   }
+
+  /** Fixes worse than this, in metres, are heard and left out: a place so roughly known puts nothing. */
+  readonly worstAccuracy = WORST_FIX_M;
 
   /** Whether places can be put in the world: where it lies on the map, and north, are known. */
   get ready(): boolean {
@@ -490,6 +495,8 @@ export class Geo {
     this.lastError = error.message || null;
     if (error.code === 1) this.setState('refused');
     else if (error.code === 2 && this.fixesHeard === 0) this.setState('unavailable');
+    // Out of time: allowed, and no fix yet. The browser goes on trying.
+    else if (error.code === 3 && this.status === 'asking') this.setState('waiting');
   }
 
   private setState(state: GeoState): void {
@@ -597,7 +604,11 @@ export class Geo {
       if (this.session.levelled) this.forget();
       this.levelledBefore = this.session.levelled;
     }
-    const pose = this.pose(now);
+    // Lost, the camera stands where it was last known to be, turned as it was
+    // then: a compass that goes on turning says nothing against it.
+    const lost = this.session.tracking === 'lost';
+    if (lost) this.compassQueue = [];
+    const pose = lost ? null : this.pose(now);
     if (pose) {
       this.history.push(pose);
       while (this.history.length && this.history[0].time < now - HISTORY_MS) this.history.shift();

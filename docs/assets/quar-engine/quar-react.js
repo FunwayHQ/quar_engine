@@ -68,8 +68,13 @@ class ARStore {
             // Asked for at once: nothing before it in this task.
             const started = session.start();
             this.set({ starting: true, error: null });
-            return started.then(() => this.set({ starting: false, running: session.running }), (err) => {
-                this.set({ starting: false, running: false, error: err });
+            return started.then(() => {
+                if (this.state.session === session)
+                    this.set({ starting: false, running: session.running });
+            }, (err) => {
+                // (Let go of meanwhile: another session's state is not touched.)
+                if (this.state.session === session)
+                    this.set({ starting: false, running: false, error: err });
                 throw err;
             });
         };
@@ -207,6 +212,11 @@ class ARStore {
         }, 0);
     }
     dispose() {
+        // Whatever was to be let go of is let go of now: a timer left running
+        // would take the next session with it.
+        if (this.letGo !== null)
+            clearTimeout(this.letGo);
+        this.letGo = null;
         this.generation += 1;
         for (const off of this.unsubscribe)
             off();
@@ -366,10 +376,13 @@ function Held({ ref, onLocated, paused = false, ...props }) {
         if (g && !isPaused())
             store.session?.release(g);
     }, [store, place]);
-    useEffect(() => () => {
+    useEffect(() => {
+        // Noted now: React has taken the ref away by the time this is cleaned up.
         const g = group.current;
-        if (g)
-            store.session?.release(g);
+        return () => {
+            if (g)
+                store.session?.release(g);
+        };
     }, [store]);
     useARFrame((_frame, session) => {
         const g = group.current;

@@ -81,6 +81,10 @@ export class Sky {
   private lastLook = -Infinity;
   /** When the last look began (page time). */
   private lastLookAt = -Infinity;
+  /** Whether the model has looked at all where it runs now. */
+  private warm = false;
+  /** Whether where the model runs was left to the module (`delegate: 'auto'`). */
+  private readonly chosen: boolean;
   /** When the last camera frame came (page time), to let go of the view when frames stop. */
   private lastCameraFrame = -Infinity;
   private readonly looks = new LastSecond();
@@ -102,6 +106,7 @@ export class Sky {
     this.smoothing = Math.max(0, Math.min(1, options.smoothing ?? 0.5));
     this.every = typeof options.every === 'number' && options.every >= 0 ? options.every : null;
     this.factory = options.segmenter ?? loadSkySegmenter;
+    this.chosen = (options.delegate ?? 'auto') === 'auto';
     this.load = new ModelLoad<SkySegmenter>({
       name: 'sky',
       files: mediapipe,
@@ -284,7 +289,10 @@ export class Sky {
       this.modelFailed(segmenter, err);
       return false;
     }
-    this.looks.note(performance.now(), performance.now() - began);
+    // (The first look sets the model up as well: counted, it kept the next
+    // one waiting for three times as long.)
+    this.looks.note(performance.now(), this.warm ? performance.now() - began : null);
+    this.warm = true;
     if (result.width !== framing.modelWidth || result.height !== framing.modelHeight) return false;
     this.view.take({ sky: result.sky, classes: result.classes, framing, time: frame.time }, this.smoothing);
     this.map.take(this.view);
@@ -317,12 +325,19 @@ export class Sky {
   /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the sky is given up. */
   private modelFailed(segmenter: SkySegmenter, err: unknown): void {
     const delegate: ModelDelegate = segmenter.delegate;
-    this.portrait?.close();
-    this.wide?.close();
+    for (const model of [this.portrait, this.wide]) {
+      try {
+        model?.close();
+      } catch {
+        // It failed already.
+      }
+    }
     this.portrait = null;
     this.wide = null;
     this.wideComing = false;
-    if (delegate === 'gpu') {
+    this.looks.clear();
+    this.warm = false;
+    if (delegate === 'gpu' && this.chosen) {
       console.warn('The sky model failed on the graphics chip, so it runs on the processor.', err);
       this.switching = true;
       this.load.make('cpu').then(
@@ -333,8 +348,7 @@ export class Sky {
         },
         (failed) => {
           this.switching = false;
-          this.failure = failed;
-          this.tell(failed);
+          this.giveUp(failed);
         }
       );
       return;
@@ -344,8 +358,13 @@ export class Sky {
 
   /** Stop looking for the sky, saying why. */
   private giveUp(err: unknown): void {
-    this.portrait?.close();
-    this.wide?.close();
+    for (const model of [this.portrait, this.wide]) {
+      try {
+        model?.close();
+      } catch {
+        // It failed already.
+      }
+    }
     this.portrait = null;
     this.wide = null;
     this.failure = err;

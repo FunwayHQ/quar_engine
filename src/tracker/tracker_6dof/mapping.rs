@@ -707,10 +707,24 @@ impl Tracker6DoF {
                     self.map.carry_over_along(self.island, other, &spread);
                     self.carry_anchors_along(self.island, other, &spread);
                     self.frame_report.spread_over = spread.keyframes() as u32;
+                    // Where the points followed were first sighted from has
+                    // moved too, each sighting by the share of its own
+                    // frame, which it does not say: they are let go of. (Left
+                    // as they were, a point was placed again from where no
+                    // camera had been: in simulated walks round a room one
+                    // in five such placings put it over a tenth of its
+                    // distance off.)
+                    for track in tracks.iter_mut() {
+                        track.first_seen = None;
+                    }
                 }
                 None => {
                     self.map.carry_over(self.island, other, &turn, size, &shift);
                     self.carry_anchors(Some(self.island), other, &turn, size, &shift);
+                    for first in tracks.iter_mut().filter_map(|t| t.first_seen.as_mut()) {
+                        first.rotation = turn.mul(&first.rotation);
+                        first.centre = turn.mul_vec(&first.centre).scale(size).add(&shift);
+                    }
                 }
             }
             self.scene_depth_lately *= size;

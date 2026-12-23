@@ -10,10 +10,10 @@
  * (where the start line is) towards +z.
  */
 
-import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=90c2eb7757';
+import { Circuit, Race, KART, HALF_WIDTH, WALL, headingOf } from './quar-kart-race.js?v=f011672b9c';
 
 export { Circuit, Race };
-export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=90c2eb7757';
+export { ITEMS, DRIVERS, LAPS, KART, TRACKS, Ghost } from './quar-kart-race.js?v=f011672b9c';
 
 /** Its drawing tools, which Gyrolane builds with too. */
 export { Parts, place, roundedBox, Sparks, asLight };

@@ -10,34 +10,7 @@
 import { turnedOver } from './picture';
 import type { ARCameraPicture } from './types';
 import { WAY_UP_KEY } from './webxr/wayUp';
-
-type Vec3 = [number, number, number];
-type Quat = [number, number, number, number];
-
-/** `v` turned by the quaternion `q` = [x, y, z, w]. */
-function rotate(q: ArrayLike<number>, v: ArrayLike<number>): Vec3 {
-  const x = q[0];
-  const y = q[1];
-  const z = q[2];
-  const w = q[3];
-  const tx = 2 * (y * v[2] - z * v[1]);
-  const ty = 2 * (z * v[0] - x * v[2]);
-  const tz = 2 * (x * v[1] - y * v[0]);
-  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
-}
-
-function multiply(a: ArrayLike<number>, b: ArrayLike<number>): Quat {
-  return [
-    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-  ];
-}
-
-function conjugate(q: ArrayLike<number>): Quat {
-  return [-q[0], -q[1], -q[2], q[3]];
-}
+import { conjugate, multiply, rotate, type Quat, type Vec3 } from './world';
 
 function distance(a: ArrayLike<number>, b: ArrayLike<number>): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

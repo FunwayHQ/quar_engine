@@ -67,6 +67,7 @@ declare const captureTime: number;
 declare const geometry: THREE.BufferGeometry;
 declare const material: THREE.Material;
 declare const startButton: HTMLButtonElement;
+declare const startError: HTMLElement;
 declare const placeButton: HTMLButtonElement;
 declare const object3D: THREE.Object3D;
 declare const viewWidth: number;
@@ -490,7 +491,7 @@ export async function theCameraPicture(): Promise<void> {
     const picture = tracked ? session.cameraPicture() : null;
     if (!picture) return;
     detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
-    const code = (detector.detect(picture.data, picture.width, picture.height) ?? []).find((c: { has_pose: boolean }) => c.has_pose);
+    const code = (detector.detect(picture.data, picture.width, picture.height) ?? []).find((c: { has_pose: boolean; decoded: boolean }) => c.has_pose && c.decoded);
     if (!code) return;
     const seen = new THREE.Vector3(code.pose_tx, -code.pose_ty, -code.pose_tz);
     seen.applyQuaternion(new THREE.Quaternion().fromArray(picture.rotation));
@@ -522,11 +523,11 @@ export async function thingsOfKnownSize(): Promise<void> {
   session.onFrame(({ tracked }) => {
     const picture = tracked ? session.cameraPicture() : null;
     if (!picture) return;
-    const { seen, turned, trusted } = way.look(picture);
+    const { seen, turned } = way.look(picture);
     detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
     const code = (detector.detect(seen.data, seen.width, seen.height) ?? [])
-      .find((c: { has_pose: boolean; decoded: boolean }) => c.has_pose && (c.decoded || trusted));
-    way.found(picture, turned, Boolean(code?.decoded));
+      .find((c: { has_pose: boolean; decoded: boolean }) => c.has_pose && c.decoded);
+    way.found(picture, turned, Boolean(code));
     if (!code) return;
     anchor.see(
       picture.position,
@@ -1063,10 +1064,15 @@ export async function placesOnAMap(): Promise<void> {
   scene.add(flag);
   geo.place(flag, { latitude: 51.4779, longitude: -0.0015, above: 0.2 });
 
-  startButton.onclick = () => {
+  startButton.onclick = async () => {
     const started = session.start();
     geo.start();
-    return started;
+    try {
+      await started;
+    } catch (err) {
+      geo.stop();
+      startError.textContent = (err as Error).message;
+    }
   };
 
   session.onFrame(() => {

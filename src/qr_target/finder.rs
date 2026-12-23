@@ -96,8 +96,15 @@ impl Default for QrFinderConfig {
     }
 }
 
-/// At most this many finder patterns (the strongest) are combined into codes.
-const MAX_FINDER_PATTERNS: usize = 12;
+/// At most this many finder patterns (the strongest) are combined into codes:
+/// those of ten codes.
+const MAX_FINDER_PATTERNS: usize = 30;
+
+/// At most this many crossings of a finder pattern are put together into
+/// patterns, those of the largest patterns (each row through a pattern's
+/// middle is one: three modules' worth of rows). A fine texture that passes
+/// for thousands of patterns a pixel to a module held a frame for a second.
+const MAX_CROSSINGS: usize = 2000;
 
 /// QR finder pattern detector.
 pub struct QrFinderDetector {
@@ -314,6 +321,15 @@ impl QrFinderDetector {
             ) {
                 verified.push((cx, cy, module_size));
             }
+        }
+
+        // The largest, where there are more than any codes would give, in
+        // the order they were found in.
+        if verified.len() > MAX_CROSSINGS {
+            let mut sizes: Vec<f32> = verified.iter().map(|crossing| crossing.2).collect();
+            sizes.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+            let least = sizes[MAX_CROSSINGS];
+            verified.retain(|crossing| crossing.2 > least);
         }
 
         // Cluster nearby patterns

@@ -194,8 +194,11 @@ export class ImageTargetDetectorHandle {
    * * `fy` - Focal length Y (pixels)
    * * `cx` - Principal point X
    * * `cy` - Principal point Y
+   *
+   * Returns false, changing nothing, unless both focal lengths are
+   * positive and all four values are finite.
    */
-  set_intrinsics(fx: number, fy: number, cx: number, cy: number): void;
+  set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
   /**
    * Get the number of registered templates.
    */
@@ -421,8 +424,11 @@ export class QrDetectorHandle {
    * * `fy` - Focal length Y (pixels)
    * * `cx` - Principal point X
    * * `cy` - Principal point Y
+   *
+   * Returns false, changing nothing, unless both focal lengths are
+   * positive and all four values are finite.
    */
-  set_intrinsics(fx: number, fy: number, cx: number, cy: number): void;
+  set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
   /**
    * Debug: Get detailed pattern info as JSON.
    */
@@ -695,6 +701,10 @@ export class Tracker6DoFHandle {
    * translation: [x, y, z] }`: the camera's orientation and position in
    * the world (camera-to-world), in the frame of the first camera with
    * X right, Y down, Z forward.
+   *
+   * Null for a frame whose bytes are fewer than its size asks for. A
+   * frame of another size than the ones before (a phone turned on its
+   * side) begins tracking again.
    */
   process_frame(rgba: Uint8Array, width: number, height: number): any;
   /**
@@ -891,7 +901,8 @@ export class Tracker6DoFHandle {
    */
   get_settled_map_points(): Float64Array;
   /**
-   * Create a new 6DoF tracker.
+   * Create a new 6DoF tracker for frames of this size. Throws for a size
+   * of nothing, as a video's is until its first frame has come.
    */
   constructor(width: number, height: number);
   /**
@@ -1196,7 +1207,7 @@ export interface InitOutput {
   readonly imagetargetdetectorhandle_get_template_feature_count: (a: number, b: number, c: number) => number;
   readonly imagetargetdetectorhandle_new: () => number;
   readonly imagetargetdetectorhandle_remove_template: (a: number, b: number, c: number) => number;
-  readonly imagetargetdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => void;
+  readonly imagetargetdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly imagetargetdetectorhandle_set_search_budget: (a: number, b: number) => void;
   readonly imagetargetdetectorhandle_template_count: (a: number) => number;
   readonly imagetargetdetectorhandle_track: (a: number, b: number, c: number, d: number, e: number) => any;
@@ -1226,7 +1237,6 @@ export interface InitOutput {
   readonly qrdetectorhandle_detect: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly qrdetectorhandle_get_qr_size: (a: number) => number;
   readonly qrdetectorhandle_new: () => number;
-  readonly qrdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => void;
   readonly qrdetectorhandle_set_qr_size: (a: number, b: number) => void;
   readonly qualitysettings_for_level: (a: number) => number;
   readonly timingreport_breakdown_percentages: (a: number) => number;
@@ -1259,7 +1269,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_metres_per_unit: (a: number) => number;
   readonly tracker6dofhandle_metres_progress: (a: number) => number;
   readonly tracker6dofhandle_metres_waiting_for: (a: number) => [number, number];
-  readonly tracker6dofhandle_new: (a: number, b: number) => number;
+  readonly tracker6dofhandle_new: (a: number, b: number) => [number, number, number];
   readonly tracker6dofhandle_place_anchor: (a: number, b: number, c: number, d: number) => number;
   readonly tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly tracker6dofhandle_process_frame_at: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
@@ -1281,6 +1291,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_up_source: (a: number) => [number, number];
   readonly version: () => [number, number];
   readonly init: () => void;
+  readonly qrdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly __wbg_set_frametiming_detection_ms: (a: number, b: number) => void;
   readonly __wbg_set_frametiming_grayscale_ms: (a: number, b: number) => void;
   readonly __wbg_set_frametiming_pose_ms: (a: number, b: number) => void;
@@ -1317,6 +1328,7 @@ export interface InitOutput {
   readonly __externref_table_alloc: () => number;
   readonly __wbindgen_externrefs: WebAssembly.Table;
   readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+  readonly __externref_table_dealloc: (a: number) => void;
   readonly __wbindgen_start: () => void;
 }
 

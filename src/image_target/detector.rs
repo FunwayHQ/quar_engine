@@ -220,12 +220,14 @@ impl ImageTargetDetector {
         self.intrinsics = Some(intrinsics);
     }
 
-    /// Set camera intrinsics from parameters.
-    pub fn set_intrinsics_from_params(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) {
-        // Use principal point as approximate center, derive dimensions
-        let width = (cx * 2.0) as u32;
-        let height = (cy * 2.0) as u32;
-        self.intrinsics = Some(CameraIntrinsics::new(fx, fy, cx, cy, width, height));
+    /// Set camera intrinsics from parameters. False, with nothing changed,
+    /// unless both focal lengths are positive and all four are finite.
+    pub fn set_intrinsics_from_params(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) -> bool {
+        let Some(intrinsics) = CameraIntrinsics::checked(fx, fy, cx, cy) else {
+            return false;
+        };
+        self.set_intrinsics(intrinsics);
+        true
     }
 
     /// Add a template to the detector.

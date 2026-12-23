@@ -69,7 +69,7 @@ A patch of points is what the engine makes of the things lying where the line of
 
 The engine measures real distances with the phone's accelerometer: it compares how the phone moved, as the camera saw it, with how it accelerated. That takes a few seconds of moving the phone side to side, which coaching asks for. On recordings from an iPhone in which the phone moved, the world was put in metres after 6 seconds or so. Then `session.units` becomes `'metres'`, once.
 
-> Metres from the accelerometer have been checked in simulation, on recordings from one iPhone, and twice against something of known size: on an iPhone, this page measured a bank card about 7% short and an A4 sheet 6.4% short. The engine has worked the measure out differently since (2026-12-17; on those recordings it comes out 0.2 to 6% larger), which has not yet been tried on a phone. Until more has been measured, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.
+> Metres from the accelerometer have been checked in simulation, on recordings from one iPhone, and three times against something of known size, on an iPhone with this page: a bank card read about 7% short and an A4 sheet 6.4% short; then, once the way the engine works the measure out had been changed (2026-12-17), the same sheet read 11 to 13% long, and a little differently at each marking. Most of that last error came, in simulation, from the phone being turned as it was slid, which the engine has taken out since (2026-12-19); that has not yet been tried on a phone. Until more has been measured, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.
 
 ## When the world is put in metres
 

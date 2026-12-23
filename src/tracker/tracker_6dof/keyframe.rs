@@ -291,7 +291,8 @@ impl Tracker6DoF {
     /// (`None` for points that did not exist yet), and `mapped[i]` its place
     /// in the world if it has one.
     ///
-    /// Returns `true` if the current frame should become the new keyframe.
+    /// Returns what was made of the frame, and whether it should become the
+    /// new keyframe.
     pub(super) fn estimate_pose_with_keyframe(
         &mut self,
         prev_points: &[Point2],

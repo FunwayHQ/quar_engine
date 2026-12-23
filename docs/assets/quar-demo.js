@@ -27,7 +27,7 @@ import {
   threadFromAddress,
   vrInsteadOfAR,
   vrSupported,
-} from './quar-sdk.js?v=90c2eb7757';
+} from './quar-sdk.js?v=f011672b9c';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -67,14 +67,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=90c2eb7757';
+} from './quar-sdk.js?v=f011672b9c';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=90c2eb7757', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=90c2eb7757', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=f011672b9c', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f011672b9c', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=90c2eb7757', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f011672b9c', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -205,7 +205,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=90c2eb7757';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=f011672b9c';
 
 // ------------------------------------------------------ a target's size
 
@@ -498,7 +498,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=90c2eb7757');
+    face = await import('./quar-face.js?v=f011672b9c');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -550,7 +550,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=90c2eb7757'), import('./quar-face.js?v=90c2eb7757')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=f011672b9c'), import('./quar-face.js?v=f011672b9c')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -607,7 +607,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=90c2eb7757');
+    module = await import('./quar-sky.js?v=f011672b9c');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -670,7 +670,7 @@ export function standInFromAddress() {
 export async function prepareGeo(prepared, options = {}) {
   let module;
   try {
-    module = await import('./quar-geo.js?v=90c2eb7757');
+    module = await import('./quar-geo.js?v=f011672b9c');
   } catch (err) {
     throw new DemoError('The location module did not load. Check the connection and reload the page.', err);
   }
@@ -685,6 +685,8 @@ export async function prepareGeo(prepared, options = {}) {
 export function startWithGeo(prepared) {
   const started = prepared.session.start();
   prepared.geo.start();
+  // Refused, or failed: the page does not go on asking where the person is.
+  started.catch(() => prepared.geo.stop());
   return started;
 }
 
@@ -723,6 +725,9 @@ export function geoAdvice(geo) {
     case 'waiting': {
       const details = geo.details;
       if (!details.fixes) return 'Finding where you are. Under open sky it takes a few seconds.';
+      if (!details.fixesKept && details.lastAccuracy > geo.worstAccuracy) {
+        return `Your place is known only to about ${distanceWords(details.lastAccuracy)}. Allow this browser your precise location in the phone\'s settings, or go out of doors.`;
+      }
       if (!details.compass) return 'Finding north: walk 20 metres or so in a straight line, the phone held up.';
       return 'Finding north: hold the phone up and turn slowly round.';
     }

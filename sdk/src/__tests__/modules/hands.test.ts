@@ -693,7 +693,7 @@ function sessionStandIn() {
 
 async function handsWith(mediapipe: ReturnType<typeof standIn>, extra: Record<string, unknown> = {}) {
   const session = sessionStandIn();
-  const hands = await Hands.create({ session, mediapipe: FILES, model: 'models/hand.task', landmarker: mediapipe.factory, delegate: 'cpu', smoothing: 0, ...extra });
+  const hands = await Hands.create({ session, mediapipe: FILES, model: 'models/hand.task', landmarker: mediapipe.factory, delegate: 'cpu', smoothing: 0, every: 0, ...extra });
   await hands.prepare();
   return { session, hands };
 }
@@ -1252,6 +1252,32 @@ describe('Hands', () => {
     expect(hands.hands).toHaveLength(1);
   });
 
+  it('leaves the page a third of its time, however long a look takes', async () => {
+    let clock = 0;
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+    const found = result([{ shape: OPEN_RIGHT, at: [0, 0, 0.4], side: 'Right' }]);
+    // A look takes 100 ms, as on a slow phone; the first, which sets the model up, a second.
+    let first = true;
+    const mediapipe = standIn(() => {
+      clock += first ? 1000 : 100;
+      first = false;
+      return found;
+    });
+    const { session, hands } = await handsWith(mediapipe, { every: undefined });
+    const began = clock;
+    for (let i = 0; clock < began + 4000; i += 1) {
+      clock += 33;
+      session.draw(clock);
+    }
+    // The first says nothing of the next; from the third look on, one in 150 ms or a little more.
+    const times = mediapipe.looks.map((look) => look.time);
+    expect(times.length).toBeGreaterThan(15);
+    expect(times.length).toBeLessThan(23);
+    expect(hands.details.modelMs).toBeCloseTo(100, 6);
+    // In between, the hand found is still there.
+    expect(hands.hands).toHaveLength(1);
+  });
+
   it('gives up, and says why, when the model fails where it was asked to run', async () => {
     const mediapipe = standIn(() => result([]), 'cpu');
     const { session, hands } = await handsWith(mediapipe);
@@ -1260,8 +1286,29 @@ describe('Hands', () => {
     session.draw(100);
     expect(errors).toHaveLength(1);
     expect((errors[0] as Error).message).toBe('The hand model stopped working. Reload the page to try again.');
+    expect(hands.error).toBe(errors[0]);
+    expect(hands.loading.stage).toBe('failed');
     session.draw(133);
     expect(mediapipe.looks).toHaveLength(1);
+  });
+
+  it('lets go of the hands it followed when the model fails for good', async () => {
+    let broken = false;
+    const mediapipe = standIn(() => {
+      if (broken) throw new Error('The context was lost');
+      return result([{ shape: OPEN_RIGHT, at: [0, 0, 0.4], side: 'Right' }]);
+    });
+    const { session, hands } = await handsWith(mediapipe);
+    hands.onError(() => undefined);
+    const watch = new THREE.Group();
+    hands.attach(watch, { whenLost: 'stay' });
+    session.draw(100);
+    expect(watch.visible).toBe(true);
+    broken = true;
+    session.draw(133);
+    expect(hands.hands).toEqual([]);
+    expect(hands.keptHand()).toBeNull();
+    expect(watch.visible).toBe(false);
   });
 
   it('stops listening to the session, and lets the model go, when closed', async () => {

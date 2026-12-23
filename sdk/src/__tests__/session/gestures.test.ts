@@ -19,12 +19,12 @@ import {
   SIZE_MOST,
   between,
   isTap,
-  isThePages,
   sizedShare,
   turnBetween,
   type GestureChange,
   type GestureSession,
 } from '../../session/gestures';
+import { isThePages } from '../../session/thePages';
 import { GESTURE_QUIET_MS, eventTaken, selectGate } from '../../session/gate';
 import { lineOfSight, seenAt } from '../../session/sight';
 import { PreviewControls } from '../../session/preview/controls';

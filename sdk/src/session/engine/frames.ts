@@ -129,6 +129,8 @@ export class FrameGrabber {
   trial: { frames: number; canvas: number[]; webgl: number[] } | null = null;
   private readonly ctx: CanvasRenderingContext2D;
   private gl: GlFrameReader | null = null;
+  /** WebGL has been set up for reading, or given up: with the first frame read, since a grabber whose frames a worker reads needs none. */
+  private setUp = false;
 
   constructor(readonly video: HTMLVideoElement, maxSide = 640) {
     const { width, height } = processingSize(video.videoWidth, video.videoHeight, maxSide);
@@ -140,8 +142,12 @@ export class FrameGrabber {
     const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('No 2D canvas');
     this.ctx = ctx;
+  }
+
+  private setUpWebgl(): void {
+    this.setUp = true;
     try {
-      this.gl = new GlFrameReader(video, width, height);
+      this.gl = new GlFrameReader(this.video, this.width, this.height);
       this.trial = { frames: 0, canvas: [], webgl: [] };
     } catch {
       // No WebGL to be had here: the canvas it is.
@@ -150,6 +156,7 @@ export class FrameGrabber {
 
   /** The current camera frame as ImageData (`width` x `height`). */
   grab(): ImageData {
+    if (!this.setUp) this.setUpWebgl();
     if (!this.trial) return this.way === 'webgl' ? this.throughWebgl() || this.throughCanvas() : this.throughCanvas();
 
     const way: FrameWay = this.trial.frames % 2 === 0 ? 'canvas' : 'webgl';
@@ -174,6 +181,7 @@ export class FrameGrabber {
 
   /** Keep to one way from here on. */
   settle(way: FrameWay): void {
+    if (!this.setUp) this.setUpWebgl();
     this.way = way === 'webgl' && this.gl ? 'webgl' : 'canvas';
     this.trial = null;
     if (this.way === 'canvas' && this.gl) {
@@ -184,6 +192,7 @@ export class FrameGrabber {
 
   /** Let go of the graphics context, if one is held. */
   free(): void {
+    this.setUp = true;
     if (this.gl) {
       this.gl.free();
       this.gl = null;

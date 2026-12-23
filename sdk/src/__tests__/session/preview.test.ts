@@ -123,7 +123,6 @@ describe('looking round and walking in the made-up room', () => {
     key('keydown', 'KeyW');
     walk.step(0.5);
     expect(round(walk.position)).toEqual([0, 0, -0.6]);
-    expect(walk.moved).toBe(true);
     walk.step(1);
     // The table's near edge is 1.2 m ahead; the eye keeps 30 cm off it.
     expect(round(walk.position)).toEqual([0, 0, -0.9]);
@@ -196,16 +195,13 @@ describe('looking round and walking in the made-up room', () => {
     look.detach();
   });
 
-  it('steps forward with the wheel, and goes back to where the view began', () => {
+  it('steps forward with the wheel', () => {
     const { stage, controls: walk } = controls();
     const wheel = new MouseEvent('wheel', { bubbles: true, cancelable: true });
     Object.defineProperties(wheel, { deltaY: { value: -100 }, deltaMode: { value: 0 } });
     stage.dispatchEvent(wheel);
     expect(wheel.defaultPrevented).toBe(true);
     expect(round(walk.position)).toEqual([0, 0, -0.2]);
-    walk.home();
-    expect(round(walk.position)).toEqual([0, 0, 0]);
-    expect([walk.yaw, walk.pitch, walk.moved]).toEqual([0, 0, false]);
     walk.detach();
   });
 });

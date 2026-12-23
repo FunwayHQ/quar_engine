@@ -501,6 +501,37 @@ describe('TrackerWorker with serveTracker', () => {
     expect(remote.anchor_pose(id)?.position[0]).toBeCloseTo(1.03, 12);
   });
 
+  it('keeps a thing where it was put, and its size, when it is placed while the frame that resizes the world is with the worker', async () => {
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    remote.begin(4, 2, 70, null);
+    await track(remote, 10);
+    const seen: Array<{ position: number[]; scale: number }> = [];
+    const look = (id: number) => {
+      const pose = remote.anchor_pose(id) as { position: ArrayLike<number>; scale: number };
+      seen.push({ position: Array.from(pose.position), scale: pose.scale });
+    };
+    // Twice as large before the next frame; the page still draws the world as it was.
+    remote.rescale(2);
+    remote.track(frame(), 20, () => undefined);
+    const id = remote.place_anchor(1, 2, 3) as number;
+    look(id);
+    await settle();
+    await settle();
+    // That frame's answer does not list it, but the world is twice as large in it.
+    look(id);
+    await track(remote, 30);
+    look(id);
+    expect(seen[0]).toEqual({ position: [1, 2, 3], scale: 1 });
+    expect(seen[1]).toEqual({ position: [2, 4, 6], scale: 2 });
+    expect(seen[2].position[0]).toBeCloseTo(2.03, 12);
+    expect(seen[2].position.slice(1)).toEqual([4, 6]);
+    expect(seen[2].scale).toBe(2);
+    // One placed in the world as the page now has it is where it was put.
+    const after = remote.place_anchor(1, 2, 3) as number;
+    await track(remote, 40);
+    expect(remote.anchor_pose(after)?.position[1]).toBe(2);
+  });
+
   it('lets go of an anchor just placed when it is removed, and when a new tracker begins', async () => {
     const remote = await TrackerWorker.start('tracker-worker.js');
     remote.begin(4, 2, 70, null);

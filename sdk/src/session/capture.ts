@@ -104,7 +104,8 @@ class Recording implements ARRecording {
   private canvas: HTMLCanvasElement | null = null;
   private recorder: MediaRecorder | null = null;
   private track: CanvasTrack | null = null;
-  private readonly chunks: Blob[] = [];
+  private stream: MediaStream | null = null;
+  private chunks: Blob[] = [];
   private began: number | null = null;
   private ended: number | null = null;
   private lastFrame = -Infinity;
@@ -175,12 +176,13 @@ class Recording implements ARRecording {
       } else {
         this.track = track;
       }
+      this.stream = stream;
       const recorder = new MediaRecorder(stream, { mimeType: this.type, videoBitsPerSecond: this.bits });
       recorder.ondataavailable = (event: BlobEvent) => {
         if (event.data && event.data.size > 0) this.chunks.push(event.data);
       };
       recorder.onerror = (event: Event) => this.fail((event as Event & { error?: unknown }).error ?? event);
-      // A piece every second: what was recorded is kept if the page goes.
+      // A piece every second: no one buffer of the whole recording is needed.
       recorder.start(1000);
       this.recorder = recorder;
       this.canvas = canvas;
@@ -213,8 +215,14 @@ class Recording implements ARRecording {
       this.finished = new Promise<Blob>((resolve, reject) => {
         const done = () => {
           const type = recorder.mimeType || this.type;
-          if (this.chunks.length === 0) reject(new ARSessionError('The browser made no video of the recording.', this.failure ?? undefined));
-          else resolve(new Blob(this.chunks, { type }));
+          const { chunks } = this;
+          // The video is the page's from here on: nothing of it is kept.
+          this.chunks = [];
+          this.stream?.getTracks().forEach((each) => each.stop());
+          this.stream = null;
+          this.canvas = null;
+          if (chunks.length === 0) reject(new ARSessionError('The browser made no video of the recording.', this.failure ?? undefined));
+          else resolve(new Blob(chunks, { type }));
         };
         if (recorder.state === 'inactive') {
           // Stopped already (an error, or the session ended): its last piece

@@ -4,7 +4,7 @@ No. A page made with QUAR runs in the phone's own browser: Safari on an iPhone, 
 
 ### Does it work on an iPhone?
 
-Yes. A WebAR page made with QUAR runs in Safari on an iPhone, where QUAR's own engine does the tracking. As of December 2026, hit testing, walls, the toy rocket and the QR anchor have been tried on one iPhone, and the engine is measured on seven recordings made with it.
+Yes. A WebAR page made with QUAR runs in Safari on an iPhone, where QUAR's own engine does the tracking. As of December 2026, some fifteen of the demos have been tried on one iPhone, from hit testing, walls and the QR anchor to a room planner, a flying school and catching fireflies by hand, and the engine is measured on eight recordings made with it.
 
 ### And on Android?
 
@@ -20,7 +20,7 @@ Yes, with an optional module, new in December 2026: things given a latitude and 
 
 ### How large is it?
 
-The engine is about 300 KB of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about 85 KB) and Three.js (about 185 KB). There is no server to call: everything runs on the phone.
+The engine is about 325 KB of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about 150 KB) and Three.js (about 185 KB). There is no server to call: everything runs on the phone.
 
 ### Is the camera picture sent anywhere?
 

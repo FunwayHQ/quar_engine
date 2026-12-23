@@ -232,9 +232,12 @@ impl ImageTargetDetectorHandle {
     /// * `fy` - Focal length Y (pixels)
     /// * `cx` - Principal point X
     /// * `cy` - Principal point Y
+    ///
+    /// Returns false, changing nothing, unless both focal lengths are
+    /// positive and all four values are finite.
     #[wasm_bindgen]
-    pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) {
-        self.detector.set_intrinsics_from_params(fx, fy, cx, cy);
+    pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) -> bool {
+        self.detector.set_intrinsics_from_params(fx, fy, cx, cy)
     }
 
     /// Detect all registered templates in a camera frame.

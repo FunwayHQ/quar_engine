@@ -64,7 +64,7 @@ export default [
   },
   {
     input: 'dist/types/react/index.d.ts',
-    output: [{ file: 'dist/quar-react.d.ts', format: 'es', paths: { 'quar-engine': './quar-sdk' } }],
+    output: [{ file: 'dist/quar-react.d.ts', format: 'es', paths: { 'quar-engine': './quar-sdk.js' } }],
     plugins: [dts()],
     external: REACT_EXTERNAL,
   },

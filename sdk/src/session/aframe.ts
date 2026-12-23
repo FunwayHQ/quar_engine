@@ -3,7 +3,7 @@
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Six components:
+ * scene is drawn) and tock (after). Seven components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,

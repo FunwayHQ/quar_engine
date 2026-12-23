@@ -198,6 +198,8 @@ export class HandOccluder {
       if (!part) continue;
       part.geometry.dispose();
       (part.material as ThreeModule.Material).dispose();
+      // (An instanced mesh has a buffer of its own for its matrices.)
+      if (part === this.bones || part === this.ends) (part as InstancedMesh).dispose();
     }
   }
 }

@@ -239,7 +239,8 @@ pub fn forward_transfer_error(h: &Mat3, src: &Vec2, dst: &Vec2) -> f64 {
 /// * `k` - Camera intrinsics matrix (3x3)
 ///
 /// # Returns
-/// Up to 4 possible solutions (R, t, n). Use chirality check to select.
+/// One solution (R, t, n), for a plane seen square on in the first view;
+/// none where `k` cannot be inverted.
 pub fn decompose_homography(h: &Mat3, k: &Mat3) -> Vec<(Mat3, Vec3, Vec3)> {
     // Compute K^-1 * H * K^-1^T (normalized homography)
     // First compute K^-1

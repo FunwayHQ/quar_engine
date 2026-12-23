@@ -27,6 +27,19 @@ function page(html: string): HTMLElement {
 }
 
 describe('reading the page', () => {
+  it('shows whether a switch is on, as a button or a box, and is drawn again when it changes', () => {
+    page(`<footer data-xr-panel><button role="switch" aria-checked="true" id="rain">Rain</button><button id="place">Place</button></footer>
+      <div data-xr-panel><label><input type="checkbox" role="switch" checked> Sound</label></div>`);
+    const read = () => readPanel(document.querySelectorAll('[data-xr-panel]'));
+    const [row, box] = read();
+    if (row.kind !== 'buttons') throw new Error('not buttons');
+    expect(row.buttons.map((b) => [b.label, b.pressed])).toEqual([['Rain', true], ['Place', null]]);
+    expect(box).toMatchObject({ kind: 'toggle', label: 'Sound', on: true });
+    const before = signatureOf(read());
+    document.getElementById('rain')?.setAttribute('aria-checked', 'false');
+    expect(signatureOf(read())).not.toBe(before);
+  });
+
   it('reads buttons, switches, choices, sliders, readings and words, in the order they stand, and only what is shown', () => {
     page(`
       <p class="hint" data-xr-panel>Aim at the floor.</p>

@@ -2,7 +2,9 @@
 //!
 //! Run with: cargo bench
 //!
-//! Target performance: <5ms for 640x480 frame (full pipeline)
+//! These time the finding of corners alone (grey, FAST, suppression), on a
+//! smooth drawing with few of them; what a frame costs the tracker is timed by
+//! `tools/replay.mjs` on recordings from a phone.
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 use quar_engine::features::{non_maximum_suppression, rgba_to_grayscale, FastDetector, KeyPoint};
@@ -122,8 +124,7 @@ fn bench_nms(c: &mut Criterion) {
     group.finish();
 }
 
-/// Benchmark the full pipeline (grayscale + FAST + NMS).
-/// This is the most important benchmark - target is <5ms for 640x480.
+/// Benchmark the finding of corners from start to end (grayscale + FAST + NMS).
 fn bench_full_pipeline(c: &mut Criterion) {
     let mut group = c.benchmark_group("full_pipeline");
 

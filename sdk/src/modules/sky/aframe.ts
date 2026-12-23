@@ -112,7 +112,6 @@ interface QuarSkyMask {
   el: AFrameEntity;
   on: SkyMask | null;
   masked: WeakSet<Material>;
-  seen: number;
 }
 
 const DELEGATES: readonly string[] = ['auto', 'gpu', 'cpu'];
@@ -312,7 +311,6 @@ export function registerSkyAFrame(aframe: AFrameLike, options: AFrameSkyOptions)
     init() {
       this.on = null;
       this.masked = new WeakSet();
-      this.seen = -1;
     },
     tick() {
       const found = madeFor(this.el);
@@ -322,12 +320,10 @@ export function registerSkyAFrame(aframe: AFrameLike, options: AFrameSkyOptions)
         this.masked = new WeakSet();
       }
       // Every mesh under the entity, models loaded later included.
-      let count = 0;
       this.el.object3D.traverse((object: Object3D) => {
         const mesh = object as Mesh;
         if (!mesh.isMesh) return;
         for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-          count += 1;
           if (this.masked.has(material)) continue;
           this.masked.add(material);
           try {
@@ -337,7 +333,6 @@ export function registerSkyAFrame(aframe: AFrameLike, options: AFrameSkyOptions)
           }
         }
       });
-      this.seen = count;
     },
   };
 

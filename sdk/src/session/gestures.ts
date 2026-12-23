@@ -55,6 +55,7 @@ import type { Object3D } from 'three';
 import type { ARBackendName, ARFrame, ARHit, ARPointer, ARPressTaker, ARScaleFrom, ARSurface } from './types';
 import type { ARSightLine } from './sight';
 import { GESTURE_QUIET_MS, selectGate, takeEvent } from './gate';
+import { isThePages } from './thePages';
 import { conjugate, cross, dot, multiply, normalizeQuat, outsideOutline, rotate, type Quat, type Vec3 } from './world';
 
 /** A tap: a press that moves less than this many pixels, and lifts within this long. As the preview's click. */
@@ -120,8 +121,6 @@ const LEVEL_ENOUGH = 0.7;
  * distance is not.
  */
 const SAME_LEVEL = 0.1;
-/** Elements a press on which is the page's, not the view's: as the browser's AR and the preview have them. */
-const THE_PAGES = 'button, a, input, select, textarea, label, details, summary, [role="button"], [contenteditable], [data-xr-ui]';
 
 /** What the helper asks of the session (`ARSession` has it all). */
 export interface GestureSession {
@@ -230,11 +229,6 @@ export function turnBetween(from: number, to: number): number {
 /** From one finger to the other on the screen: the angle (radians, clockwise, since the screen's y goes down) and the distance. */
 export function between(a: { x: number; y: number }, b: { x: number; y: number }): { angle: number; distance: number } {
   return { angle: Math.atan2(b.y - a.y, b.x - a.x), distance: Math.hypot(b.x - a.x, b.y - a.y) };
-}
-
-/** Is an element the page's own control, a press on which is not the view's? */
-export function isThePages(target: EventTarget | null): boolean {
-  return typeof Element !== 'undefined' && target instanceof Element && Boolean(target.closest(THE_PAGES));
 }
 
 /**

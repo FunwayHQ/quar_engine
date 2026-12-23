@@ -136,11 +136,80 @@ describe('things kept for the next visit', () => {
     expect(keeper.things()).toEqual([]);
     expect(backend.keptHandles()).toEqual([]);
 
-    // Kept, then cleared by the browser (its site data, or another room).
+    // Kept, then cleared by the browser (its site data).
     await keeper.keep(note, 'note-2', 'Eggs');
     backend.kept.clear();
     expect(await keeper.bringBack(new THREE.Group(), 'note-2')).toBe(false);
     expect(keeper.things()).toEqual([]);
+  });
+
+  it('leaves what stands in another room written down for that room', async () => {
+    const hoop = new THREE.Group();
+    backend.held.add(hoop);
+    await keeper.keep(hoop, 'hoop', { scale: 1 });
+    keeper.ended();
+    // The browser keeps its anchor, and cannot give it back here.
+    const bringBack = jest.spyOn(backend, 'bringBack').mockResolvedValueOnce(false);
+    expect(await keeper.bringBack(new THREE.Group(), 'hoop')).toBe(false);
+    expect(keeper.things()).toEqual([{ name: 'hoop', data: { scale: 1 } }]);
+    // Home again.
+    bringBack.mockRestore();
+    expect(await keeper.bringBack(new THREE.Group(), 'hoop')).toBe(true);
+  });
+
+  /** A back end whose anchors take a while, and come to nothing if the thing is held again or let go meanwhile. */
+  const slowly = () => {
+    const make = backend.keepAnchor.bind(backend);
+    const holds = new Map<Object3D, number>();
+    const moves = { again: (thing: Object3D) => holds.set(thing, (holds.get(thing) ?? 0) + 1) };
+    backend.keepAnchor = async (object: Object3D) => {
+      const entry = holds.get(object);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return holds.get(object) === entry ? make(object) : null;
+    };
+    return moves;
+  };
+
+  it('keeps a thing moved twice in a row where it ends, with what was kept with it', async () => {
+    const car = new THREE.Group();
+    backend.held.add(car);
+    await keeper.keep(car, 'car', { paint: 'pearl' });
+    const moves = slowly();
+    moves.again(car);
+    keeper.heldAgain(car);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    moves.again(car);
+    keeper.heldAgain(car);
+    await keeper.bringBack(new THREE.Group(), 'nothing');
+    expect(keeper.things()).toEqual([{ name: 'car', data: { paint: 'pearl' } }]);
+    expect(backend.keptHandles()).toEqual([JSON.parse(localStorage.getItem(KEY) ?? '{}').car.handle]);
+  });
+
+  it('says of the first asking what became of the last', async () => {
+    const car = new THREE.Group();
+    backend.held.add(car);
+    const moves = slowly();
+    const first = keeper.keep(car, 'car', 1);
+    moves.again(car);
+    const second = keeper.keep(car, 'car', 2);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    expect(keeper.things()).toEqual([{ name: 'car', data: 2 }]);
+  });
+
+  it('keeps the last place there was where the session ends while a thing just moved is being kept', async () => {
+    const car = new THREE.Group();
+    backend.held.add(car);
+    await keeper.keep(car, 'car', { paint: 'pearl' });
+    const moves = slowly();
+    moves.again(car);
+    keeper.heldAgain(car);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    moves.again(car);
+    backend.held.delete(car);
+    keeper.ended();
+    await keeper.bringBack(new THREE.Group(), 'nothing');
+    expect(keeper.things()).toEqual([{ name: 'car', data: { paint: 'pearl' } }]);
+    expect(backend.keptHandles()).toEqual(['anchor-1']);
   });
 
   it('reads past what it did not write', async () => {

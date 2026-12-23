@@ -43,6 +43,10 @@ export class FaceMesh {
   private readonly geometry: BufferGeometry;
   private readonly positions: BufferAttribute;
   private readonly lift: number;
+  /** The points it was last laid on: a face followed between two camera frames has the same ones. */
+  private laidOn: Float32Array | null = null;
+  /** The material, where it is the mesh's own. */
+  private readonly own: Material | null;
 
   constructor(THREE: Three, { material, closeEyes = false, closeMouth = false, lift = 0 }: FaceMeshOptions = {}) {
     const geometry = new THREE.BufferGeometry();
@@ -60,7 +64,8 @@ export class FaceMesh {
     this.geometry = geometry;
     this.positions = positions;
     this.lift = lift;
-    this.object = new THREE.Mesh(geometry, material ?? new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    this.own = material ? null : new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.object = new THREE.Mesh(geometry, material ?? (this.own as Material));
     // It moves every frame: its bounds are never known in advance.
     this.object.frustumCulled = false;
     this.object.visible = false;
@@ -72,6 +77,11 @@ export class FaceMesh {
       this.object.visible = false;
       return;
     }
+    if (this.laidOn === face.points) {
+      this.object.visible = true;
+      return;
+    }
+    this.laidOn = face.points;
     const array = this.positions.array as Float32Array;
     array.set(face.points.subarray(0, FACE_POINTS * 3));
     this.positions.needsUpdate = true;
@@ -85,6 +95,7 @@ export class FaceMesh {
 
   dispose(): void {
     this.geometry.dispose();
+    this.own?.dispose();
   }
 }
 
@@ -154,5 +165,6 @@ export class FaceOccluder {
   dispose(): void {
     this.surface?.dispose();
     this.head?.geometry.dispose();
+    for (const part of [this.surface?.object, this.head]) if (part) (part.material as Material).dispose();
   }
 }

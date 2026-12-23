@@ -35,10 +35,10 @@ export {
   TWIST_DEAD_DEG,
   between,
   isTap,
-  isThePages,
   sizedShare,
   turnBetween,
 } from './gestures';
+export { isThePages } from './thePages';
 export type { GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, ThingBox } from './gestures';
 // A press a page takes for itself (a swipe that throws), which the desktop
 // preview's controls then leave alone, as they do the gestures helper's.

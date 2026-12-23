@@ -625,6 +625,198 @@ fn a_phone_camera_does_not_stop_the_reading() {
     assert!(read * 100 >= total * 90, "only {read} of {total} were read");
 }
 
+/// A sheet of codes, each with its margin of four modules, turned a little,
+/// `module` pixels to a module, in the middle of a grey picture 960 by 720:
+/// the codes named by `which` (from the fixtures), row by row.
+fn sheet(columns: usize, which: &[usize], module: f64, seed: u64) -> Vec<u8> {
+    let all = fixtures();
+    let rows = which.len().div_ceil(columns);
+    let (width, height) = (960usize, 720usize);
+    let across = |index: usize| (modules_per_side(all[which[index]].version) + 8) as f64;
+    let pitch = (0..which.len()).map(across).fold(0.0, f64::max) * module;
+    let (cos, sin) = (0.05f64.cos(), 0.05f64.sin());
+    let mut rng = Lcg(seed);
+    let mut rgba = vec![255u8; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = 0.0;
+            for sample in 0..9 {
+                let dx = x as f64 + (sample % 3) as f64 / 3.0 - width as f64 / 2.0;
+                let dy = y as f64 + (sample / 3) as f64 / 3.0 - height as f64 / 2.0;
+                let u = (cos * dx + sin * dy) / pitch + columns as f64 / 2.0;
+                let v = (-sin * dx + cos * dy) / pitch + rows as f64 / 2.0;
+                let inside = u >= 0.0 && v >= 0.0 && u < columns as f64 && v < rows as f64;
+                let index = if inside {
+                    v as usize * columns + u as usize
+                } else {
+                    which.len()
+                };
+                sum += if index >= which.len() {
+                    150.0
+                } else {
+                    let n = modules_per_side(all[which[index]].version);
+                    let column = (u.fract() * pitch / module).floor() - 4.0;
+                    let row = (v.fract() * pitch / module).floor() - 4.0;
+                    let on_it = column >= 0.0 && row >= 0.0 && column < n as f64 && row < n as f64;
+                    if on_it && all[which[index]].modules[row as usize * n + column as usize] {
+                        35.0
+                    } else {
+                        220.0
+                    }
+                };
+            }
+            let value = (sum / 9.0 + (rng.next() % 9) as f64 - 4.0).clamp(0.0, 255.0) as u8;
+            let at = (y * width + x) * 4;
+            rgba[at..at + 3].fill(value);
+        }
+    }
+    rgba
+}
+
+#[test]
+fn every_code_of_a_sheet_is_read() {
+    // The patterns of codes side by side make right angles as good as each
+    // code's own. Until 2026-12-23, of four codes two by two one or two were
+    // read, and of six none to two.
+    let all = fixtures();
+    let of_version = |version: u8| -> Vec<usize> {
+        (0..all.len())
+            .filter(|&i| all[i].version == version)
+            .collect()
+    };
+    let detector = detector();
+    for version in [1, 2, 3] {
+        let codes = of_version(version);
+        for (columns, count, module) in [(2, 4, 4.0), (2, 4, 5.0), (3, 6, 4.0), (4, 8, 4.0)] {
+            // The same code over and over, and different ones.
+            for same in [true, false] {
+                let which: Vec<usize> = (0..count)
+                    .map(|i| codes[if same { 0 } else { i % codes.len() }])
+                    .collect();
+                let rgba = sheet(columns, &which, module, 5);
+                let found = detector.detect(&rgba, 960, 720);
+                let mut read: Vec<&str> = found
+                    .iter()
+                    .filter_map(|qr| qr.decoded.as_ref())
+                    .map(|decoded| decoded.text.as_str())
+                    .collect();
+                let mut expected: Vec<&str> = which.iter().map(|&i| all[i].text.as_str()).collect();
+                read.sort_unstable();
+                expected.sort_unstable();
+                assert_eq!(
+                    read, expected,
+                    "version {version}, {count} codes in {columns} columns, same: {same}"
+                );
+                assert_eq!(found.len(), count, "nothing else is taken for a code");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_code_with_a_timing_pattern_covered_is_read() {
+    // A thumb over the middle of the top edge: the row of alternating
+    // modules between the two upper finder patterns is gone, and with it a
+    // few codewords. The column down the left edge still says it is a code.
+    let detector = detector();
+    let mut read = 0;
+    let mut total = 0;
+    for (index, fixture) in fixtures().iter().enumerate() {
+        if fixture.version < 3 || correctable_codewords(fixture.version, fixture.level) < 13 {
+            continue;
+        }
+        let mut covered = Fixture {
+            version: fixture.version,
+            level: fixture.level,
+            mask: fixture.mask,
+            mode: fixture.mode.clone(),
+            text: fixture.text.clone(),
+            modules: fixture.modules.clone(),
+        };
+        let n = modules_per_side(fixture.version);
+        for row in 5..8 {
+            for column in 9..n - 9 {
+                covered.modules[row * n + column] = false;
+            }
+        }
+        let rgba = draw(&covered, &View::facing(0.25), &Camera::PHONE, index as u64);
+        total += 1;
+        read += find(&detector, &rgba)
+            .and_then(|found| found.decoded)
+            .is_some_and(|decoded| decoded.text == fixture.text) as usize;
+    }
+    assert!(total >= 8, "only {total} codes to try");
+    assert!(read * 10 >= total * 9, "only {read} of {total} were read");
+}
+
+#[test]
+fn a_code_that_cannot_be_read_is_still_outlined() {
+    // Every module of the data flipped as chance has it: nothing to read,
+    // and a code all the same.
+    let detector = detector();
+    let mut rng = Lcg(4);
+    for index in [0, 9, 21] {
+        let mut wrecked = fixtures().remove(index);
+        let n = modules_per_side(wrecked.version);
+        for row in 9..n - 9 {
+            for column in 9..n - 9 {
+                wrecked.modules[row * n + column] = rng.next().is_multiple_of(2);
+            }
+        }
+        for row in 9..n {
+            for column in n - 8..n {
+                wrecked.modules[row * n + column] = rng.next().is_multiple_of(2);
+            }
+        }
+        let view = View::facing(0.3);
+        let rgba = draw(&wrecked, &view, &Camera::PHONE, 9);
+        let found = find(&detector, &rgba).unwrap_or_else(|| panic!("code {index} not outlined"));
+        assert!(found.decoded.is_none(), "code {index} was read");
+        assert!(corner_error(&found, &view, n) < 6.0);
+    }
+}
+
+#[test]
+fn a_bare_wall_with_a_cameras_noise_is_no_code() {
+    // The threshold between dark and light always splits the picture in
+    // two; on a bare wall it splits the noise, which makes finder patterns
+    // of a sort. Until 2026-12-23 fifty of sixty such pictures were handed
+    // out as an unread code, half of them with a place in the room.
+    let detector = detector();
+    let (width, height) = (960usize, 720usize);
+    let mut rng = Lcg(11);
+    for round in 0..60 {
+        let noise = [1.5, 3.0, 4.0, 6.0][round % 4];
+        let soft = round % 3 == 0;
+        let level = 60.0 + (round * 7 % 150) as f64;
+        let mut grey: Vec<f64> = (0..width * height)
+            .map(|_| {
+                let u: f64 = (0..3)
+                    .map(|_| (rng.next() % 2001) as f64 / 1000.0 - 1.0)
+                    .sum();
+                level + noise * u
+            })
+            .collect();
+        if soft {
+            // As a phone's own smoothing leaves it: neighbours alike.
+            for i in 0..grey.len() - width - 1 {
+                grey[i] = level
+                    + (grey[i] + grey[i + 1] + grey[i + width] + grey[i + width + 1] - 4.0 * level)
+                        / 2.0;
+            }
+        }
+        let rgba: Vec<u8> = grey
+            .iter()
+            .flat_map(|&value| {
+                let value = value.round().clamp(0.0, 255.0) as u8;
+                [value, value, value, 255]
+            })
+            .collect();
+        let found = detector.detect(&rgba, width as u32, height as u32);
+        assert!(found.is_empty(), "round {round}: {} codes", found.len());
+    }
+}
+
 #[test]
 fn a_wall_without_a_code_gives_nothing() {
     let detector = detector();
@@ -831,6 +1023,44 @@ fn qr_timing() {
         println!(
             "{name}: {:.2} ms a frame of {WIDTH}x{HEIGHT} (read in {read} of {rounds})",
             began.elapsed().as_secs_f64() * 1000.0 / rounds as f64
+        );
+    }
+    // Sheets of version 2 codes, and one that cannot be read.
+    let twos: Vec<usize> = (0..all.len()).filter(|&i| all[i].version == 2).collect();
+    for (columns, count) in [(2, 4), (3, 6), (4, 8)] {
+        let which: Vec<usize> = (0..count).map(|i| twos[i % twos.len()]).collect();
+        let rgba = sheet(columns, &which, 4.0, 5);
+        let began = std::time::Instant::now();
+        let mut read = 0;
+        for _ in 0..20 {
+            let found = detector.detect(&rgba, 960, 720);
+            read = found.iter().filter(|qr| qr.decoded.is_some()).count();
+        }
+        println!(
+            "a sheet of {count}: {read} read, {:.2} ms a frame of 960x720",
+            began.elapsed().as_secs_f64() * 1000.0 / 20.0
+        );
+    }
+    for index in [0usize, 9, 21] {
+        let mut wrecked = fixtures().remove(index);
+        let n = modules_per_side(wrecked.version);
+        for row in 9..n - 9 {
+            for column in 9..n - 9 {
+                let at = row * n + column;
+                wrecked.modules[at] ^= (row * 7 + column * 3) % 5 < 2;
+            }
+        }
+        let rgba = draw(&wrecked, &View::facing(0.3), &Camera::PHONE, 1);
+        let began = std::time::Instant::now();
+        let mut read = 0;
+        for _ in 0..20 {
+            let found = detector.detect(&rgba, WIDTH as u32, HEIGHT as u32);
+            read = found.iter().filter(|qr| qr.decoded.is_some()).count();
+        }
+        println!(
+            "version {} that cannot be read: {read} read, {:.2} ms a frame",
+            wrecked.version,
+            began.elapsed().as_secs_f64() * 1000.0 / 20.0
         );
     }
     // A frame with no code in it.

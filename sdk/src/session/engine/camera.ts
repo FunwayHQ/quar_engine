@@ -89,6 +89,38 @@ export async function startCamera(options: CameraOptions = {}): Promise<{ video:
   return { video, stream };
 }
 
+/**
+ * Watch over a camera that runs. Another app or a call may take it: the
+ * browser then ends its track for good (`onGone` is told, once), or mutes it
+ * for a while, and some leave the video paused when it is back, or when the
+ * page is shown again: it is played on. Returns a function that stops
+ * watching.
+ */
+export function watchCamera(video: HTMLVideoElement, stream: MediaStream, onGone: (err: ARSessionError) => void): () => void {
+  const tracks = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+  const playOn = () => {
+    if (video.paused && !document.hidden) void Promise.resolve(video.play()).catch(() => undefined);
+  };
+  const stop = () => {
+    for (const track of tracks) {
+      track.removeEventListener?.('ended', gone);
+      track.removeEventListener?.('unmute', playOn);
+    }
+    document.removeEventListener('visibilitychange', playOn);
+  };
+  const gone = () => {
+    stop();
+    onGone(new ARSessionError('The camera stopped: another app or a call may have taken it. Start again to go on.'));
+  };
+  for (const track of tracks) {
+    // (Not told of a track this page stops itself.)
+    track.addEventListener?.('ended', gone);
+    track.addEventListener?.('unmute', playOn);
+  }
+  document.addEventListener('visibilitychange', playOn);
+  return stop;
+}
+
 /** Stop every track of a camera stream. */
 export function stopCamera(stream: MediaStream | null | undefined): void {
   if (stream) stream.getTracks().forEach((track) => track.stop());

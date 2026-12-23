@@ -4,7 +4,7 @@
  * clears, rain, the murmur of traffic, and at night a slow synthesizer
  * somewhere high up, playing a piece of the city's own.
  */
-import { seeded } from './quar-highglass-plan.js?v=90c2eb7757';
+import { seeded } from './quar-highglass-plan.js?v=f011672b9c';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 

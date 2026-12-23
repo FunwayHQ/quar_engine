@@ -224,6 +224,7 @@
     let placed = false;
     let lastSeen = -Infinity;
     let lookedAt = -Infinity;
+    let lookTook = 0; // in milliseconds
     let levelled = false;
     let sceneDistance = 1.5;
     let lastTurned = null;
@@ -279,12 +280,17 @@
           marker.visible = false;
         }
       }
-      const due = session.backend !== 'webxr'
-        || now - lookedAt >= LOOK_EVERY_MS;
-      const picture = due ? session.cameraPicture() : null;
+      // On the engine it is followed in every frame; while it is still
+      // looked for, which is more work, for a third of the time at most.
+      const wait = finder.following_count() ? 0 : 3 * lookTook;
+      const every = session.backend === 'webxr' ? LOOK_EVERY_MS : wait;
+      const picture = now - lookedAt >= every
+        ? session.cameraPicture() : null;
       if (picture) {
         lookedAt = now;
-        see(picture, lookIn(picture), now);
+        const found = lookIn(picture);
+        lookTook = performance.now() - now;
+        see(picture, found, now);
       }
       showHint();
     });

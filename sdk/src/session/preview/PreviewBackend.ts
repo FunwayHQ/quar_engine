@@ -19,6 +19,7 @@ import type { ARCameraFrame, ARCameraPicture, ARCapabilities, ARHit, ARLight, AR
 import { ARSessionError } from '../errors';
 import { canRecord } from '../capture';
 import { pictureSizeFor } from '../picture';
+import { watchStage } from '../stage';
 import { rotate, type Vec3 } from '../world';
 import { PreviewControls } from './controls';
 import { multiply4, roomProjection, viewMatrix, RoomPainter } from './painter';
@@ -48,6 +49,10 @@ export class PreviewBackend implements Backend {
   private readonly projection = new Float32Array(16);
   private readonly viewProjection = new Float32Array(16);
   private readonly fitToStage = () => this.fit();
+  private stopSizing: (() => void) | null = null;
+  /** The stage as the drawing was last fitted to it, and whether it may have another size since. */
+  private stageSize = { width: 0, height: 0 };
+  private stageChanged = false;
 
   constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {
     this.can = {
@@ -86,6 +91,9 @@ export class PreviewBackend implements Backend {
     this.frames = 0;
     this.lastTime = null;
     window.addEventListener('resize', this.fitToStage);
+    this.stopSizing = watchStage(this.options.stage, () => {
+      this.stageChanged = true;
+    });
     this.fit();
     this.place(controls);
     this.started = true;
@@ -94,6 +102,8 @@ export class PreviewBackend implements Backend {
 
   async end(): Promise<void> {
     window.removeEventListener('resize', this.fitToStage);
+    this.stopSizing?.();
+    this.stopSizing = null;
     this.controls?.detach();
     this.controls = null;
     this.painter?.dispose();
@@ -109,6 +119,12 @@ export class PreviewBackend implements Backend {
     if (!this.started || !controls || !painter) return false;
     const seconds = this.lastTime === null ? 0 : Math.min(0.1, Math.max(0, (time - this.lastTime) / 1000));
     this.lastTime = time;
+    if (this.stageChanged) {
+      // Before the frame is drawn, not after: a canvas given a size is blank.
+      this.stageChanged = false;
+      const { width, height } = this.options.stage.getBoundingClientRect();
+      if (width !== this.stageSize.width || height !== this.stageSize.height) this.fit();
+    }
     controls.step(seconds);
     this.place(controls);
     // The room as the page's camera sees it: its projection, and the pose just put on it.
@@ -140,6 +156,7 @@ export class PreviewBackend implements Backend {
     const { renderer, camera, stage } = this.options;
     const { width, height } = stage.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
+    this.stageSize = { width, height };
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     // 70 degrees along the longer side, as a phone's camera sees.

@@ -23,7 +23,7 @@ export type Quat = [number, number, number, number];
 export const IDENTITY: Quat = [0, 0, 0, 1];
 
 /** The rotation that turns by `b` first and then by `a`. */
-export function multiply(a: Quat, b: Quat): Quat {
+export function multiply(a: ArrayLike<number>, b: ArrayLike<number>): Quat {
   return [
     a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -33,13 +33,16 @@ export function multiply(a: Quat, b: Quat): Quat {
 }
 
 /** The opposite turn. */
-export function conjugate(q: Quat): Quat {
+export function conjugate(q: ArrayLike<number>): Quat {
   return [-q[0], -q[1], -q[2], q[3]];
 }
 
 /** `v` turned by `q`. */
-export function rotate(q: Quat, v: Vec3): Vec3 {
-  const [x, y, z, w] = q;
+export function rotate(q: ArrayLike<number>, v: ArrayLike<number>): Vec3 {
+  const x = q[0];
+  const y = q[1];
+  const z = q[2];
+  const w = q[3];
   const tx = 2 * (y * v[2] - z * v[1]);
   const ty = 2 * (z * v[0] - x * v[2]);
   const tz = 2 * (x * v[1] - y * v[0]);

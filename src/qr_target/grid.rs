@@ -840,23 +840,74 @@ fn read_modules(
     Grid::new(size, dark)
 }
 
-/// Read the symbol that three finder patterns point to.
-///
-/// Each finder pattern is measured for itself: its centre, and how big a
-/// module is across and down at that place. The modules counted between
-/// the patterns give the version (near enough: the nearest versions are
-/// tried in turn). For each, the grid is laid over the picture and the
-/// modules are read, until a version gives a symbol that decodes. A symbol
-/// that does not decode keeps the corners the finder patterns gave it.
-pub fn read_symbol(gray: &[u8], width: u32, height: u32, candidate: &QrCandidate) -> Reading {
-    let unread = Reading {
-        corners: candidate.corners,
-        tilt_measured: false,
-        decoded: None,
-    };
+/// The timing patterns of a symbol: from one finder pattern to the next, the
+/// row beside the top two and the column beside the left two run dark, light,
+/// dark, light. How large a share of each one's modules is as it should be,
+/// looked at through the grid the finder patterns alone give (which is right
+/// between them, however the symbol is tilted).
+fn timing_patterns(picture: &Picture, finders: &[Finder; 3], version: u8) -> Option<[f64; 2]> {
+    let size = modules_per_side(version);
+    let grid = grid_through(finders, None, size as f64)?;
+    let thresholds = finders.map(|finder| finder.levels.threshold());
+    let mut shares = [0.0; 2];
+    for (which, share) in shares.iter_mut().enumerate() {
+        let mut right = 0;
+        for along in 7..size - 7 {
+            let (x, y) = if which == 0 {
+                (along as f64 + 0.5, 6.5)
+            } else {
+                (6.5, along as f64 + 0.5)
+            };
+            let place = to_picture(&grid, x, y);
+            let far = (along as f64 - 3.0) / (size as f64 - 7.0);
+            let threshold = thresholds[0] + far * (thresholds[1 + which] - thresholds[0]);
+            let dark = picture
+                .at(place.x, place.y)
+                .is_some_and(|value| value < threshold);
+            right += (dark == (along % 2 == 0)) as usize;
+        }
+        *share = right as f64 / (size - 14) as f64;
+    }
+    Some(shares)
+}
+
+/// A symbol is worth reading where one of its timing patterns is seen this
+/// well (the other may lie under a thumb), or both together are. (Modules
+/// strewn at random have half of them right.)
+const TIMING_ONE: f64 = 0.8;
+const TIMING_BOTH: f64 = 0.7;
+
+/// It is a symbol, read or not, where both together are seen this well, over
+/// finder patterns that stand out from the picture by this much. (A phone's
+/// noise on a bare wall makes finder patterns of a sort, a pixel or two to a
+/// module and a dozen grey levels deep.)
+const TIMING_CERTAIN: f64 = 0.85;
+const CERTAIN_CONTRAST: f64 = 30.0;
+
+/// Three finder patterns measured, and the versions they may be of.
+pub struct Symbol<'a> {
+    picture: Picture<'a>,
+    finders: [Finder; 3],
+    /// Each version worth reading, the likeliest first.
+    versions: Vec<u8>,
+    /// How well the timing patterns are seen, both together, at best.
+    timing: f64,
+}
+
+/// Look at what three finder patterns point to, to see whether it is a
+/// symbol: each is measured for itself, its centre and how big a module is
+/// across and down at that place; the modules counted between them give the
+/// version, near enough; and between them lie the symbol's timing patterns,
+/// where that version has them. `None` where the patterns cannot be measured.
+pub fn look_at<'a>(
+    gray: &'a [u8],
+    width: u32,
+    height: u32,
+    candidate: &QrCandidate,
+) -> Option<Symbol<'a>> {
     let (width, height) = (width as usize, height as usize);
     if gray.len() < width * height || width < 2 || height < 2 {
-        return unread;
+        return None;
     }
     let picture = Picture {
         gray,
@@ -873,7 +924,7 @@ pub fn read_symbol(gray: &[u8], width: u32, height: u32, candidate: &QrCandidate
     let top = Vec2::new(rough[1].x - rough[0].x, rough[1].y - rough[0].y);
     let left = Vec2::new(rough[2].x - rough[0].x, rough[2].y - rough[0].y);
     if length(&top) < 1.0 || length(&left) < 1.0 {
-        return unread;
+        return None;
     }
     let across_direction = scaled(&top, 1.0 / length(&top));
     let down_direction = scaled(&left, 1.0 / length(&left));
@@ -888,16 +939,13 @@ pub fn read_symbol(gray: &[u8], width: u32, height: u32, candidate: &QrCandidate
         },
     }; 3];
     for k in 0..3 {
-        let Some(finder) = measure_finder(
+        finders[k] = measure_finder(
             &picture,
             rough[k],
             across_direction,
             down_direction,
             candidate.finder_patterns[k].module_size as f64,
-        ) else {
-            return unread;
-        };
-        finders[k] = finder;
+        )?;
     }
 
     // Modules between the patterns' centres, along the top and down the
@@ -912,36 +960,78 @@ pub fn read_symbol(gray: &[u8], width: u32, height: u32, candidate: &QrCandidate
         finders[2].centre.y - finders[0].centre.y,
     )) / (0.5 * (length(&finders[0].down) + length(&finders[2].down)));
     let version = (0.5 * (along_top + down_left) - 10.0) / 4.0;
-    let mut versions: Vec<u8> = (1..=MAX_VERSION)
-        .filter(|&v| (v as f64 - version).abs() <= 1.3)
-        .collect();
-    versions.sort_by(|a, b| {
-        (*a as f64 - version)
-            .abs()
-            .partial_cmp(&(*b as f64 - version).abs())
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
 
-    for version in versions {
-        let n = modules_per_side(version) as f64;
-        let grid = lay_grid(&picture, &finders, version);
-        let Some(modules) = read_modules(&picture, &grid, &finders, version) else {
+    // Of the versions about that, those whose timing patterns are there, the
+    // one that shows them best first. (Larger symbols than can be read are
+    // looked at too: they are symbols all the same. The larger one is, the
+    // further out the count of its modules can be.)
+    let about = (0.04 * version).max(1.3);
+    let mut seen: Vec<(u8, f64)> = Vec::new();
+    let mut timing: f64 = 0.0;
+    for v in (1..=40u8).filter(|&v| (v as f64 - version).abs() <= about) {
+        let Some([along, down]) = timing_patterns(&picture, &finders, v) else {
             continue;
         };
-        if let Some(decoded) = decode(&modules) {
-            return Reading {
-                corners: [
-                    to_picture(&grid, 0.0, 0.0),
-                    to_picture(&grid, n, 0.0),
-                    to_picture(&grid, n, n),
-                    to_picture(&grid, 0.0, n),
-                ],
-                tilt_measured: true,
-                decoded: Some(decoded),
-            };
+        let both = 0.5 * (along + down);
+        timing = timing.max(both);
+        if v <= MAX_VERSION && (both >= TIMING_BOTH || along.max(down) >= TIMING_ONE) {
+            seen.push((v, along.max(down) + both));
         }
     }
-    unread
+    seen.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    Some(Symbol {
+        picture,
+        finders,
+        versions: seen.into_iter().map(|(version, _)| version).collect(),
+        timing,
+    })
+}
+
+impl Symbol<'_> {
+    /// Whether it may be a symbol of a version that can be read.
+    pub fn worth_reading(&self) -> bool {
+        !self.versions.is_empty()
+    }
+
+    /// Whether it is plainly a symbol, though it may not be readable.
+    pub fn certain(&self) -> bool {
+        self.timing >= TIMING_CERTAIN
+            && self
+                .finders
+                .iter()
+                .all(|finder| finder.levels.light - finder.levels.dark >= CERTAIN_CONTRAST)
+    }
+
+    /// Read it: for each version it may be, the grid is laid over the
+    /// picture and the modules are read, until one gives a symbol that
+    /// decodes. One that does not decode keeps `corners`, as the finder
+    /// patterns gave them.
+    pub fn read(&self, corners: [Vec2; 4]) -> Reading {
+        for &version in &self.versions {
+            let n = modules_per_side(version) as f64;
+            let grid = lay_grid(&self.picture, &self.finders, version);
+            let Some(modules) = read_modules(&self.picture, &grid, &self.finders, version) else {
+                continue;
+            };
+            if let Some(decoded) = decode(&modules) {
+                return Reading {
+                    corners: [
+                        to_picture(&grid, 0.0, 0.0),
+                        to_picture(&grid, n, 0.0),
+                        to_picture(&grid, n, n),
+                        to_picture(&grid, 0.0, n),
+                    ],
+                    tilt_measured: true,
+                    decoded: Some(decoded),
+                };
+            }
+        }
+        Reading {
+            corners,
+            tilt_measured: false,
+            decoded: None,
+        }
+    }
 }
 
 #[cfg(test)]

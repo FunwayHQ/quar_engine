@@ -695,8 +695,15 @@ describe('Sky', () => {
   });
 
   it('runs on the processor when the graphics chip fails on a frame', async () => {
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = class {
+      getContext() {
+        return { getExtension: () => null };
+      }
+    };
     const model = skyStandIn();
-    const { session, sky } = await skyWith(model, { delegate: 'gpu' });
+    const { session, sky } = await skyWith(model, { delegate: 'auto' });
+    delete (globalThis as unknown as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+    expect(sky.details.delegate).toBe('gpu');
     model.failures.segment = 'gpu';
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     session.draw(pose(0, 20));
@@ -751,6 +758,18 @@ describe('Sky', () => {
 // -------------------------------------------------------------- Three.js
 
 describe('the sky handed to Three.js', () => {
+  it('puts its GLSL into a material once, however often it is asked to', async () => {
+    const { sky } = await skyWith();
+    const mask = new SkyMask(THREE, sky);
+    const material = new THREE.MeshBasicMaterial();
+    mask.apply(material);
+    mask.apply(material);
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader };
+    material.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader.split('varying vec3 vQuarSkyWorld;')).toHaveLength(2);
+    expect(shader.fragmentShader.split('gl_FragColor.a *= quarSkyAt')).toHaveLength(2);
+  });
+
   it('hands the last look to the shaders, so that a direction is looked up where that look saw it', async () => {
     const { session, sky } = await skyWith();
     const mask = new SkyMask(THREE, sky);
@@ -918,7 +937,6 @@ describe('the sky components for A-Frame', () => {
     moonEl.object3D.add(balloon);
     masked.tick();
     expect((balloon.material as THREE.Material[]).every((material) => material.transparent)).toBe(true);
-    expect(masked.seen).toBe(3);
     session.draw(pose(0, 20));
     expect(sky.share).toBeGreaterThan(0.3);
     expect(mask.uniforms.quarSkyFresh.value).toBe(1);

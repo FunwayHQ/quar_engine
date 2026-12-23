@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Waxglow, a glowing wax lamp", "description": "Waxglow stands a wax lamp on your table in AR in the phone's browser: warm the wax with a finger, turn the heat, choose colours, let dusk fall, with music that follows it.", "url": "https://engine.quar.pro/waxglow.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
+  <link rel="stylesheet" href="assets/quar.css?v=f011672b9c">
   <style>
     .start-lamp {
       display: block;
@@ -276,19 +276,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=90c2eb7757" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=90c2eb7757';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=90c2eb7757';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=90c2eb7757';
+    } from './assets/quar-demo.js?v=f011672b9c';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=f011672b9c';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=f011672b9c';
     import {
       WaxLamp, WaxMusic, Wax, COLOURS, LAMP, lampMark, drawLamp, waxWords, VIEW_DISTANCE,
-    } from './assets/quar-waxglow.js?v=90c2eb7757';
+    } from './assets/quar-waxglow.js?v=f011672b9c';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;

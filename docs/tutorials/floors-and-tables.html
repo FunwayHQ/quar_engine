@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Floors and tables", "description": "A ring that lies on the floor or a table where the phone points, and a button that leaves a box standing there. The box stays put while you walk round it.", "url": "https://engine.quar.pro/tutorials/floors-and-tables.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 2, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=90c2eb7757">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=90c2eb7757">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=90c2eb7757">
+  <link rel="stylesheet" href="../assets/quar.css?v=f011672b9c">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=f011672b9c">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=f011672b9c">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -130,7 +130,7 @@ function place() {
 }</code></pre></figure>
 <p>Why hold it? The tracking keeps correcting itself. On the QUAR engine, when the camera comes back to a part of the room it has seen before and recognises it, it takes out the drift that built up meanwhile; on Android, ARCore keeps anchors. A box at a fixed position would stay where the tracking first thought the table was, which can end up a few centimetres beside it. A held box moves with the correction, and stays on the table.</p>
 <p>The session holds an object by its own position, so it must sit in the scene itself, not in a group that is moved or turned.</p>
-<aside class="lesson-note"><p>On the QUAR engine the world is in the engine's own units until it has measured distances, and a unit is only roughly a metre: the box can come out larger or smaller than 12 cm. <a href="coaching-and-measuring.html">Tutorial 5</a> is about real sizes.</p></aside>
+<aside class="lesson-note"><p>On the QUAR engine the world is in the engine's own units until it has measured distances, and a unit is only roughly a metre: the box can come out larger or smaller than 12 cm. The tutorial on <a href="coaching-and-measuring.html">coaching and measuring</a> is about real sizes.</p></aside>
 <h2 id="when-the-tracking-is-unsure">When the tracking is unsure</h2>
 <p><code>session.located(box)</code> says whether the tracking knows where the box is. On the QUAR engine it is false for a while after a fast swing of the phone smears the picture: the engine then cannot tell how far the phone moved, and maps what it sees next as a separate part. When it sees the box's surroundings again it ties the two together and puts the box right. Meanwhile the page fades the box:</p>
 <figure class="cut"><figcaption>floors-and-tables.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// While the tracking is unsure where a box is (on the engine, after</span>

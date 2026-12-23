@@ -173,7 +173,7 @@ const NOTHING: ModelResult = { faceLandmarks: [], facialTransformationMatrixes: 
 const FILES = { bundle: 'mp/vision_bundle.js', loader: 'mp/vision_wasm_internal.js', wasm: 'mp/vision_wasm_internal.wasm' };
 
 let frameCallbacks: Array<(now: number, metadata: { captureTime?: number }) => void> = [];
-let tracks: Array<{ stop: jest.Mock; kind: string }> = [];
+let tracks: Array<EventTarget & { stop: jest.Mock; kind: string; readyState: string }> = [];
 
 /** The camera delivers a frame, captured 5 ms before the page is told. */
 function cameraFrame(at: number): void {
@@ -192,7 +192,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'mediaDevices', {
     value: {
       getUserMedia: jest.fn(async () => {
-        const track = { stop: jest.fn(), kind: 'video' };
+        const track = Object.assign(new EventTarget(), { stop: jest.fn(), kind: 'video', readyState: 'live', muted: false });
         tracks.push(track);
         return { getTracks: () => [track], getVideoTracks: () => [track] };
       }),
@@ -548,6 +548,74 @@ describe('FaceSession', () => {
     await session.start();
     expect(session.running).toBe(true);
     expect(stage.querySelectorAll('video')).toHaveLength(1);
+  });
+
+  it('ended while the camera is being asked for, lets it go as soon as it is granted', async () => {
+    const { session, stage } = await sessionWith(standIn(() => FOUND).factory);
+    const started = session.start();
+    await session.end();
+    await expect(started).rejects.toThrow('ended before it had started');
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0].stop).toHaveBeenCalled();
+    expect(session.running).toBe(false);
+    expect(stage.querySelector('video')).toBeNull();
+    // Nothing of that is left for the next start.
+    await session.start();
+    expect(session.running).toBe(true);
+  });
+
+  it('says so when the camera is taken away while it runs', async () => {
+    const { session } = await sessionWith(standIn(() => FOUND).factory);
+    const errors: unknown[] = [];
+    session.onError((err) => errors.push(err));
+    await session.start();
+    tracks[0].readyState = 'ended';
+    tracks[0].dispatchEvent(new Event('ended'));
+    expect(errors).toHaveLength(1);
+    expect(session.running).toBe(false);
+  });
+
+  it('gives the model back when closed, one that comes afterwards included, and starts no more', async () => {
+    const mediapipe = standIn(() => FOUND);
+    const { session } = await sessionWith(mediapipe.factory);
+    await session.prepare();
+    await session.start();
+    await session.close();
+    expect(session.running).toBe(false);
+    const landmarker = (await mediapipe.factory.mock.results[0].value) as Landmarker;
+    expect(landmarker.close).toHaveBeenCalledTimes(1);
+    await expect(session.start()).rejects.toThrow('closed');
+
+    const late = standIn(() => FOUND);
+    const other = (await sessionWith(late.factory)).session;
+    const coming = other.prepare();
+    await other.close();
+    await coming;
+    expect(((await late.factory.mock.results[0].value) as Landmarker).close).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why at the next start, when neither the graphics chip nor the processor runs the model', async () => {
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = class {
+      getContext() {
+        return { getExtension: () => null };
+      }
+    };
+    const mediapipe = standIn(() => FOUND, 'gpu');
+    const make = mediapipe.factory.getMockImplementation() as (options: LandmarkerOptions) => Promise<Landmarker>;
+    mediapipe.factory.mockImplementation((options: LandmarkerOptions) => (options.delegate === 'cpu' ? Promise.reject(new Error('no memory')) : make(options)));
+    const { session } = await sessionWith(mediapipe.factory, { delegate: 'auto' });
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errors: unknown[] = [];
+    session.onError((err) => errors.push(err));
+    await session.prepare();
+    await session.start();
+    cameraFrame(100);
+    session.beforeDraw(116);
+    await settle();
+    expect(errors).toHaveLength(1);
+    expect(session.running).toBe(false);
+    await expect(session.start()).rejects.toThrow('no memory');
+    expect(tracks[tracks.length - 1].stop).toHaveBeenCalled();
   });
 
   it('runs its own loop unless the page does, and keeps the two apart', async () => {

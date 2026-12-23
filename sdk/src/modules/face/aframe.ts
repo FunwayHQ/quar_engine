@@ -103,6 +103,8 @@ interface QuarFace {
   data: { faces: number; delegate: string; capture: boolean; facing: string; stage: HTMLElement | null };
   session: FaceSession | null;
   time: number;
+  /** Taken off the scene. */
+  gone: boolean;
 }
 
 interface QuarFaceAnchor {
@@ -160,6 +162,7 @@ export function registerFaceAFrame(aframe: AFrameLike, options: AFrameFaceOption
     sceneOnly: true,
     init() {
       this.session = null;
+      this.gone = false;
       this.time = 0;
       const scene = this.el;
       const entry = waitingFor(scene);
@@ -191,6 +194,11 @@ export function registerFaceAFrame(aframe: AFrameLike, options: AFrameFaceOption
       };
       make().then(
         (session) => {
+          if (this.gone) {
+            // Removed from the scene while it was being made.
+            session.close().catch(() => undefined);
+            return;
+          }
           this.session = session;
           made.set(scene, session);
           keepSceneSession(scene, session);
@@ -214,11 +222,12 @@ export function registerFaceAFrame(aframe: AFrameLike, options: AFrameFaceOption
     },
     remove() {
       const session = this.session;
+      this.gone = true;
       this.session = null;
       made.delete(this.el);
       waiting.delete(this.el);
       keepSceneSession(this.el, null);
-      if (session) session.end().catch(() => undefined);
+      if (session) session.close().catch(() => undefined);
     },
   };
 

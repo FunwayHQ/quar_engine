@@ -10,7 +10,7 @@ Every piece of code in them is cut from its finished page when the site is built
 
 ## The starter
 
-QUAR is not on npm. The starter is a folder with everything in it: QUAR's AR session and engine, Three.js and A-Frame, and the finished page of every tutorial but five. Your browser puts it together from this site's files when you press the button.
+QUAR is not on npm. The starter is a folder with everything in it: QUAR's AR session and engine, Three.js and A-Frame, and the finished pages, but for those on faces, hands, the sky, splats and React, whose files are downloaded from their own tutorials. Your browser puts it together from this site's files when you press the button.
 
 <!-- starter -->
 

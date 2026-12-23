@@ -32,6 +32,50 @@ test('the engine loads and reports a version', () => {
   assert.match(engine.version(), /^\d+\.\d+\.\d+/);
 });
 
+test('the engine the site carries says nothing of the machine it was built on', { skip: process.env.QUAR_PKG ? 'another build' : false }, () => {
+  const wasm = readFileSync(path.join(pkg, 'quar_engine_bg.wasm')).toString('latin1');
+  assert.doesNotMatch(wasm, /\/Users\/|\/home\/|\\Users\\/, 'built without scripts/build-engine.sh');
+});
+
+test('a frame that is not what it is said to be is let pass, and the engine goes on', () => {
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  const frame = (i) => { const { R, C } = truePose(0.01 * i); return renderer.render(R, C); };
+  assert.throws(() => new engine.Tracker6DoFHandle(0, 0), /wait until the video has one/);
+
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  assert.ok(tracker.process_frame_at(frame(0), SIM.width, SIM.height, 0));
+  // Fewer bytes than its size asks for, and no size at all.
+  assert.ok(!tracker.process_frame_at(frame(1).slice(0, 4000), SIM.width, SIM.height, 33));
+  assert.ok(!tracker.process_frame_at(new Uint8Array(0), 0, 0, 40));
+  assert.ok(tracker.process_frame_at(frame(1), SIM.width, SIM.height, 66), 'the next good frame is tracked');
+  assert.ok(tracker.tracked_points() > 40);
+  // A phone turned on its side: tracking begins again in the new frame, the lens the same.
+  const [w, h] = [SIM.height, SIM.width];
+  const seen = frame(2);
+  const turned = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) for (let k = 0; k < 4; k += 1) turned[(y * w + x) * 4 + k] = seen[((w - 1 - x) * h + y) * 4 + k];
+  assert.ok(tracker.process_frame_at(turned, w, h, 100));
+  assert.ok(Math.abs(tracker.get_field_of_view() - sim.SIM_FIELD_OF_VIEW) < 1e-6);
+  assert.deepEqual([...tracker.get_pose().translation], [0, 0, 0]);
+  assert.ok(tracker.process_frame_at(turned, w, h, 133));
+  tracker.reset();
+  tracker.free();
+
+  // The detectors, the same way.
+  const qr = new engine.QrDetectorHandle();
+  assert.equal(qr.set_intrinsics(Number.NaN, 500, 320, 240), false);
+  assert.equal(qr.set_intrinsics(500, 0, 320, 240), false);
+  assert.equal(qr.set_intrinsics(500, 500, 320, 240), true);
+  assert.deepEqual(qr.detect(new Uint8Array(100), 640, 480), []);
+  qr.free();
+  const targets = new engine.ImageTargetDetectorHandle();
+  assert.equal(targets.set_intrinsics(-5, 500, 320, 240), false);
+  assert.deepEqual(targets.detect(new Uint8Array(100), 640, 480), []);
+  assert.deepEqual(targets.detect(frame(3), SIM.width, SIM.height), []);
+  targets.free();
+});
+
 test('settings are validated and reported back', () => {
   const tracker = new engine.Tracker6DoFHandle(640, 480);
   assert.equal(tracker.get_smoothing(), 0); // off unless asked for
@@ -522,6 +566,55 @@ test('the gyroscope is checked against the picture, then used', () => {
     assert.equal(report.gyro_used, true);
     tracker.free();
   }
+});
+
+test('after a hole in its readings the gyroscope is soon in use again', () => {
+  // The page held up for a sixth of a second, as when something is put down.
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  tracker.set_gyro_reading('webkit', 0);
+  const used = [];
+  let sent = -100;
+  for (let i = 0; i < 90; i += 1) {
+    const ms = (i * 1000) / 30;
+    for (; sent <= ms + 1; sent += 16) {
+      if (sent > 1500 && sent < 1660) continue;
+      tracker.push_rotation_rate(sent, ...gyroscopeAt(sent, 'webkit'), 0);
+    }
+    const { R, C } = truePose(phaseAt(ms));
+    tracker.process_frame_at(renderer.render(R, C), SIM.width, SIM.height, ms);
+    used.push(tracker.frame_report().gyro_used);
+  }
+  const from = Math.ceil(1.5 * 30);
+  assert.ok(used.slice(5, from).every(Boolean), 'in use before the hole');
+  const out = used.slice(from).filter((is) => !is).length;
+  assert.ok(out <= 8, `out of use for ${out} frames`); // five are the hole itself
+  assert.ok(used.slice(from + 12).every(Boolean), 'in use for good after it');
+  tracker.free();
+});
+
+test('readings by a clock that starts again are heard', () => {
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  // One stray reading stamped far ahead, then the usual ones.
+  tracker.push_rotation_rate(1e12, 0, 0, 0, 0);
+  tracker.push_acceleration(1e12, 0, 0, 0, 0, 0, 9.81, 0);
+  let sent = -100;
+  // (Long enough for a stretch of two seconds of them to be compared.)
+  for (let i = 0; i < 120; i += 1) {
+    const ms = (i * 1000) / 30;
+    for (; sent <= ms + 40; sent += 10) {
+      tracker.push_rotation_rate(sent, ...gyroscopeAt(sent, 'webkit'), 0);
+      tracker.push_acceleration(sent, ...accelerometerAt(sent), 0);
+    }
+    const { R, C } = truePose(phaseAt(ms));
+    tracker.process_frame_at(renderer.render(R, C), SIM.width, SIM.height, ms);
+  }
+  assert.equal(tracker.gyro_status(), 'used', tracker.gyro_waiting_for());
+  assert.notEqual(tracker.metres_waiting_for(), 'readings');
+  tracker.free();
 });
 
 test('the gyroscope check says what it is waiting for', () => {

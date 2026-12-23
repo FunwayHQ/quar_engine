@@ -18,7 +18,11 @@ let loading = null;
 
 /** The engine, loaded once (the same promise every time). */
 export function loadEngine() {
-  if (!loading) loading = init().then(() => engine);
+  if (!loading) {
+    loading = init().then(() => engine);
+    // A failed load (the network gone for a moment) is tried again with the next start.
+    loading.catch(() => { loading = null; });
+  }
   return loading;
 }
 

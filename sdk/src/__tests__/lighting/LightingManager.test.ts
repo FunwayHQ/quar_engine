@@ -409,10 +409,13 @@ describe('createThreeLightingCallbacks', () => {
     };
 
     const callbacks = createThreeLightingCallbacks(THREE);
-    const light = callbacks.createDirectionalLight(0xffffff, 0.5, { x: 1, y: 0, z: 0 });
+    // The bright side of the picture to the right and low (Y down): the lamp goes there, on the viewer's side.
+    const light = callbacks.createDirectionalLight(0xffffff, 0.5, { x: 0.6, y: 0.48, z: -0.64 });
 
     expect(THREE.DirectionalLight).toHaveBeenCalledWith(0xffffff, 0.5);
-    expect(light.position?.x).toBe(-10); // -1 * 10
+    expect(light.position?.x).toBeCloseTo(6);
+    expect(light.position?.y).toBeCloseTo(-4.8);
+    expect(light.position?.z).toBeCloseTo(6.4);
   });
 
   it('updates ambient light', () => {

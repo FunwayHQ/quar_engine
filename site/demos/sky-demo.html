@@ -2,7 +2,7 @@ title: Sky effects
 heading: A starry night, snow or balloons in the real sky
 lede: Point the phone at the sky and it turns into a clear night with the Moon, a snowfall, a storm or a rainbow, or fills with balloons, lanterns and an airship. Roofs and trees stay in front.
 description: Turn the real sky into a starry night with the Moon, snow, a storm or a rainbow, or fill it with balloons and lanterns, in the browser: QUAR's sky module on 8th Wall's sky model.
-note: Uses the camera. The picture is looked at on this device and sent nowhere. The sky model and what runs it, about 6 MB, come the first time.
+note: Uses the camera. The picture is looked at on this device and sent nowhere. The sky model and what runs it, about 6 MB, come the first time. The storm has flashes of lightning, never more than two in a second.
 button: Start the camera
 three: yes
 
@@ -284,7 +284,7 @@ three: yes
       meteors: 'Watch for shooting stars: one every few seconds.',
       planet: 'A ringed planet and three of its moons, where you point.',
       snow: 'Snow falls, and settles on the ground the model finds over a minute or so.',
-      storm: 'Rain and lightning. The flashes light up the street.',
+      storm: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Rain, and now and then the clouds light up slowly.' : 'Rain and lightning: now and then a flash or two lights up the street.',
       rainbow: 'The clouds clear, and a rainbow arches over the roofs ahead.',
       flying: 'Things fly behind roofs and trees. Bring here puts them where you point.',
       balloons: 'Five balloons drift with the wind. Their burners flare now and then.',

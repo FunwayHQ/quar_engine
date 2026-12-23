@@ -22,7 +22,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lighting estimation", "description": "A grey ball lit the way the phone's camera sees the room, in the browser: the QUAR engine estimates the light's brightness, colour and direction.", "url": "https://engine.quar.pro/lighting-estimation.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../docs/assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=90c2eb7757">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=f011672b9c">
 </head>
 <body class="demo">
   <script>
@@ -70,14 +70,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=90c2eb7757" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageSize, setState, setText, showRunning, wireStart,
-    } from '../docs/assets/quar-demo.js?v=90c2eb7757';
+    } from '../docs/assets/quar-demo.js?v=f011672b9c';
 
     let THREE, video, grabber, estimator, renderer, scene, camera, ambient, sun;
     let lastEstimate = 0;
@@ -108,9 +108,10 @@
       ambient.intensity = 0.4 + light.ambient_intensity * 1.6;
       sun.color.setRGB(r, g, b);
       sun.intensity = light.directional_intensity * 3;
-      // The estimate is the direction the light travels; the lamp sits the other way.
+      // The estimate points at the bright side of the picture, X right and Y
+      // down. The lamp goes there, on the viewer's side of the ball.
       const [dx, dy, dz] = light.directional_direction;
-      sun.position.set(-dx * 5, -dy * 5, -dz * 5);
+      sun.position.set(dx * 5, -dy * 5, -dz * 5);
 
       setText('ambient', `${Math.round(light.ambient_intensity * 100)}%`);
       setText('direct', `${Math.round(light.directional_intensity * 100)}%`);
@@ -127,6 +128,8 @@
       // Lighting needs colour and brightness, not detail: a small frame is plenty.
       grabber = new FrameGrabber(video, 320);
       estimator = engine.LightingEstimatorHandle.with_smoothing(0.85);
+      // Every frame it is given, ten a second: left to itself it looks at one in six.
+      estimator.set_analysis_interval(1);
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);

@@ -157,6 +157,16 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     }
     if (message.type !== 'result' || message.generation !== this.generation) return;
     this.busy = false;
+    // The world made larger with this frame: what was placed since the last
+    // one, and is not in this answer, with it.
+    const larger = this.latest && this.latest.scale > 0 && message.scale > 0 ? message.scale / this.latest.scale : 1;
+    if (larger !== 1) {
+      for (const { anchor } of this.placed.values()) {
+        const [x, y, z] = anchor.position as number[];
+        anchor.position = [x * larger, y * larger, z * larger];
+        anchor.scale = (anchor.scale ?? 1) * larger;
+      }
+    }
     this.latest = message;
     if (message.turned) this.turnKnown = true;
     if (message.surfaces) this.surfaces = message.surfaces;
@@ -314,7 +324,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     if (!Number.isFinite(Math.sqrt(x * x + y * y + z * z))) return undefined;
     const id = this.nextAnchor;
     this.nextAnchor += 1;
-    this.post({ type: 'place', generation: this.generation, id, x, y, z });
+    this.post({ type: 'place', generation: this.generation, id, x, y, z, scale: this.latest?.scale });
     // Until the worker's answer lists it, as the engine on the page gives an
     // anchor until its next frame: where it was placed, the world neither
     // turned under it nor made larger since, on the part of the map the

@@ -30,7 +30,7 @@ export interface KeptAnchor {
 export interface BackendHost {
   /** The world has started afresh: what was placed means nothing in it now. */
   reset(): void;
-  /** The world has been made `factor` times larger about its origin (the engine put it in metres). */
+  /** The world has been made `factor` times larger about its origin (the engine put it in metres, measured a part of it again, or sized it by the phone's height). */
   rescaled(factor: number): void;
   /** The session has ended by itself (the person left the browser's AR view). */
   ended(): void;

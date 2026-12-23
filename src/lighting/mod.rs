@@ -61,6 +61,8 @@ impl Default for LightingEstimate {
 pub struct LightingEstimator {
     /// Last estimate for temporal smoothing
     last_estimate: LightingEstimate,
+    /// Whether that is one of a picture, and not yet the built-in guess
+    estimated: bool,
     /// Smoothing factor (0.0 = no smoothing, 1.0 = full smoothing)
     smoothing: f32,
     /// Frame counter for rate limiting
@@ -74,6 +76,7 @@ impl LightingEstimator {
     pub fn new() -> Self {
         Self {
             last_estimate: LightingEstimate::default(),
+            estimated: false,
             smoothing: 0.8,
             frame_count: 0,
             analysis_interval: 6, // Analyze every 6 frames (~10 FPS at 60 FPS input)
@@ -95,6 +98,7 @@ impl LightingEstimator {
     /// Reset the estimator state.
     pub fn reset(&mut self) {
         self.last_estimate = LightingEstimate::default();
+        self.estimated = false;
         self.frame_count = 0;
     }
 
@@ -154,8 +158,15 @@ impl LightingEstimator {
             confidence: combined_confidence,
         };
 
-        // Apply temporal smoothing
-        let smoothed = self.smooth_estimate(&new_estimate);
+        // Apply temporal smoothing, but for the first: there is nothing to
+        // smooth it with but a guess made without looking, and mixed with
+        // that a dark room took three seconds to be found dark.
+        let smoothed = if self.estimated {
+            self.smooth_estimate(&new_estimate)
+        } else {
+            new_estimate
+        };
+        self.estimated = true;
         self.last_estimate = smoothed.clone();
         smoothed
     }
@@ -370,6 +381,22 @@ mod tests {
         let estimate = estimator.analyze_frame(&rgba, 16, 16);
 
         assert!(estimate.ambient_intensity > 0.5);
+    }
+
+    #[test]
+    fn the_first_estimate_is_the_pictures_own() {
+        // However much is smoothed, a dark room is dark at once, and again
+        // after a reset.
+        let mut estimator = LightingEstimator::with_smoothing(0.9);
+        estimator.analysis_interval = 1;
+        let dark = create_test_rgba(15, 15, 15, 16, 16);
+        let light = create_test_rgba(220, 220, 220, 16, 16);
+        assert!(estimator.analyze_frame(&dark, 16, 16).ambient_intensity < 0.1);
+        // The next is smoothed as ever.
+        let next = estimator.analyze_frame(&light, 16, 16).ambient_intensity;
+        assert!(next < 0.3, "{next}");
+        estimator.reset();
+        assert!(estimator.analyze_frame(&light, 16, 16).ambient_intensity > 0.7);
     }
 
     #[test]

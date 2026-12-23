@@ -65,6 +65,15 @@ impl CameraIntrinsics {
         }
     }
 
+    /// Intrinsics from what a page gives, the frame taken to be twice as far
+    /// across and down as its middle: `None` unless both focal lengths are
+    /// positive and all four values are finite.
+    pub fn checked(fx: f64, fy: f64, cx: f64, cy: f64) -> Option<Self> {
+        let finite = [fx, fy, cx, cy].iter().all(|value| value.is_finite());
+        (finite && fx > 0.0 && fy > 0.0)
+            .then(|| Self::new(fx, fy, cx, cy, (cx * 2.0) as u32, (cy * 2.0) as u32))
+    }
+
     /// Create camera intrinsics from field of view (typical webcam).
     ///
     /// # Arguments

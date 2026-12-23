@@ -4,8 +4,6 @@
 //! - FAST corner detection with non-maximum suppression
 //! - ORB descriptors (256-bit binary) for feature matching
 //! - Descriptor matching with cross-check and ratio test
-//!
-//! Optimized for WebAssembly performance targeting <5ms for 640x480 frames.
 
 mod descriptor;
 mod fast;

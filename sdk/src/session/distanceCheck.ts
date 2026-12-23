@@ -31,7 +31,7 @@
  */
 
 import type { ARCameraPicture } from './types';
-import type { Vec3 } from './world';
+import { rotate, type Vec3 } from './world';
 
 /** At least this many sightings before the code is placed. */
 export const CHECK_LEAST_SIGHTINGS = 10;
@@ -168,15 +168,6 @@ export function seenCode(reading: QrReading, readerWidth = 1): SeenCode | null {
   const widthsAway = Math.hypot(reading.pose_tx, reading.pose_ty, reading.pose_tz) / readerWidth;
   if (!middle || !(widthsAway > 0) || !Number.isFinite(widthsAway)) return null;
   return { corners, middle, widthsAway, px: reading.size_pixels, text: reading.text };
-}
-
-function rotate(q: ArrayLike<number>, v: Vec3): Vec3 {
-  const [x, y, z, w] = [q[0], q[1], q[2], q[3]];
-  // v + 2 w (q x v) + 2 q x (q x v)
-  const tx = 2 * (y * v[2] - z * v[1]);
-  const ty = 2 * (z * v[0] - x * v[2]);
-  const tz = 2 * (x * v[1] - y * v[0]);
-  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
 }
 
 function between(a: ArrayLike<number>, b: ArrayLike<number>): number {

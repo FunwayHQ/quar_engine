@@ -116,6 +116,12 @@ export class ARSession {
   private aimBeforePanel: ARHit | null = null;
   private isRunning = false;
   private starting = false;
+  /** The start under way, for whoever asks to end it, or asks for another. */
+  private startUnderWay: Promise<void> | null = null;
+  /** Why the start under way is not to go on: ended by the page or the person, or failed, before it was done. */
+  private stopped: { err: unknown } | null = null;
+  /** Counts the starts: what one end still has to do is not done to the start after it. */
+  private run = 0;
   private lastTime: number | null = null;
   /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
   private drawing = false;
@@ -177,7 +183,10 @@ export class ARSession {
         this.resets.call();
       },
       rescaled: (factor) => this.rescales.call(factor),
-      ended: () => this.stopLoop(true),
+      ended: () => {
+        if (this.starting) this.stopStarting(new ARSessionError('The AR view was closed before it had started.'));
+        else this.stopLoop(true);
+      },
       // Not the end of a drag or a pinch (`Gestures`), which the browser's
       // AR also makes a select of.
       select: () => selectGate(this).offer(performance.now(), () => this.selects.call()),
@@ -280,10 +289,26 @@ export class ARSession {
    * the motion sensors only from inside one. On 'auto', if the browser's
    * AR does not start (refused, or not there after all), the engine runs
    * instead: read `backend` afterwards.
+   *
+   * Resolves once the session runs. Rejects where it does not: refused,
+   * failed, or ended meanwhile (`end()`, or the person closing the AR view
+   * as it opened); the camera is then let go.
    */
-  async start(): Promise<void> {
-    if (this.isRunning || this.starting) return;
+  start(): Promise<void> {
+    if (this.isRunning) return Promise.resolve();
+    if (this.startUnderWay) return this.startUnderWay;
+    // Asked for at once: nothing is awaited before the browser is.
+    const under = this.startNow().finally(() => {
+      this.startUnderWay = null;
+    });
+    this.startUnderWay = under;
+    return under;
+  }
+
+  private async startNow(): Promise<void> {
     this.starting = true;
+    this.stopped = null;
+    this.run += 1;
     this.lastTime = null;
     const { renderer } = this.options;
     // The loop is set before the browser's AR begins: Three.js then runs it
@@ -294,7 +319,7 @@ export class ARSession {
       try {
         await this.backendInUse.start();
       } catch (err) {
-        const fallback = this.fallbackFrom(this.backendInUse.name);
+        const fallback = this.stopped ? null : this.fallbackFrom(this.backendInUse.name);
         if (!fallback) throw err;
         console.warn(
           fallback === 'engine'
@@ -305,11 +330,17 @@ export class ARSession {
         this.backendInUse = this.makeBackend(fallback);
         await this.backendInUse.start();
       }
+      const stopped = this.stopped as { err: unknown } | null;
+      if (stopped) throw stopped.err;
       this.isRunning = true;
       this.startedAt = performance.now();
     } catch (err) {
+      const stopped = this.stopped as { err: unknown } | null;
+      // What had started is let go, the camera above all.
+      await this.backendInUse.end().catch(() => undefined);
+      this.capture.ended();
       if (!this.pageLoop) renderer.setAnimationLoop(null);
-      throw err;
+      throw stopped ? stopped.err : err;
     } finally {
       this.starting = false;
     }
@@ -333,11 +364,29 @@ export class ARSession {
     return this.options.loop === 'page';
   }
 
-  /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
+  /** The start under way is not to go on: it is undone as soon as its back end has answered, and `start()` rejects with `err`. */
+  private stopStarting(err: unknown): void {
+    this.stopped ??= { err };
+    this.drawing = false;
+  }
+
+  /**
+   * Stop: the camera and the browser's AR are let go. `onEnd` callbacks are
+   * called. While the session is still starting (the browser may be asking
+   * for the camera), it is ended as soon as that has been answered, and
+   * `start()` rejects.
+   */
   async end(): Promise<void> {
+    if (this.starting) {
+      this.stopStarting(new ARSessionError('The session was ended before it had started.'));
+      await this.startUnderWay?.catch(() => undefined);
+      return;
+    }
     if (!this.isRunning) return;
+    const { run } = this;
     await this.backendInUse.end();
-    this.stopLoop(true);
+    // (A page may have started it again as it heard of the end.)
+    if (this.run === run) this.stopLoop(true);
   }
 
   private stopLoop(tell: boolean): void {
@@ -352,6 +401,10 @@ export class ARSession {
   }
 
   private fail(err: unknown): void {
+    if (this.starting) {
+      this.stopStarting(err);
+      return;
+    }
     this.backendInUse.end().catch(() => undefined);
     this.stopLoop(false);
     if (this.errors.size) this.errors.call(err);
@@ -402,7 +455,7 @@ export class ARSession {
 
   private frameBegins(time: number, xrFrame: XRFrame | null): boolean {
     this.drawing = false;
-    if (!this.isRunning && !this.starting) return false;
+    if (this.stopped || (!this.isRunning && !this.starting)) return false;
     const backend = this.backendInUse;
     try {
       const tracked = backend.update(time, xrFrame);

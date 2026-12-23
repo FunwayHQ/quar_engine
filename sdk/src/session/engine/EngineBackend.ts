@@ -47,7 +47,8 @@ import { pictureSizeFor } from '../picture';
 import { coverFieldOfViewY } from '../../utils/CoordinateSystem';
 import { Levelling, flipYZ, type Vec3 } from '../world';
 import { EngineAnchors } from './anchors';
-import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, type VideoFrameInfo } from './camera';
+import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, watchCamera, type VideoFrameInfo } from './camera';
+import { watchStage } from '../stage';
 import { FrameGrabber, coverRect } from './frames';
 import { TrackerWorker } from './remote';
 import { Thumbnails, type Grey } from './videoframe';
@@ -82,6 +83,13 @@ const MOST_THUMBNAILS = 20;
  * before the newest camera frame is shown as it is (a worker held up).
  */
 const BACKDROP_PATIENCE_MS = 400;
+/**
+ * A camera that has given no frame for this long, while the page has drawn
+ * this many (so that it is not the page that was held up), shows nothing to
+ * track: the tracking is lost until it does.
+ */
+const SILENT_MS = 2000;
+const SILENT_DRAWS = 20;
 
 /** The engine's surfaces, in the session's world. */
 export function surfacesInWorld(surfaces: Surface[], levelling: Levelling): ARSurface[] {
@@ -256,6 +264,14 @@ export class EngineBackend implements Backend {
   private readonly levelling = new Levelling();
   private stopFrames: (() => void) | null = null;
   private stopResize: (() => void) | null = null;
+  private stopWatching: (() => void) | null = null;
+  private stopSizing: (() => void) | null = null;
+  /** The stage as the scene was last fitted to it. */
+  private stageSize = { width: 0, height: 0 };
+  /** The stage may have another size since: looked at before the next frame is drawn. */
+  private stageChanged = false;
+  /** Frames drawn since the camera last gave one. */
+  private drawnSinceCamera = 0;
   private readonly fitToStage = () => this.fit();
   private readonly anchors = new EngineAnchors(this.levelling);
   private surfacesCache: ARSurface[] = [];
@@ -340,8 +356,8 @@ export class EngineBackend implements Backend {
   async start(): Promise<void> {
     // The sensors first, while the tap that started this still counts:
     // iOS grants them only from inside one.
-    this.motion = await watchMotion();
-    this.orientation = await watchOrientation();
+    // (Both at once: they ask for one permission between them.)
+    [this.motion, this.orientation] = await Promise.all([watchMotion(), watchOrientation()]);
     const { video, stream } = this.wantsWorker() ? await this.startWithWorker() : await this.startOnPage();
     this.video = video;
     this.stream = stream;
@@ -364,7 +380,12 @@ export class EngineBackend implements Backend {
       this.makeTracker();
       this.host.reset();
     });
+    this.stopWatching = watchCamera(video, stream, (err) => this.host.error(err));
     window.addEventListener('resize', this.fitToStage);
+    this.stopSizing = watchStage(this.options.stage, () => {
+      this.stageChanged = true;
+    });
+    this.frameCameAt = performance.now();
     this.stopFrames = onVideoFrame(
       video,
       (at, metadata) => this.track(at, metadata),
@@ -424,7 +445,11 @@ export class EngineBackend implements Backend {
     this.stopFrames = null;
     this.stopResize?.();
     this.stopResize = null;
+    this.stopWatching?.();
+    this.stopWatching = null;
     window.removeEventListener('resize', this.fitToStage);
+    this.stopSizing?.();
+    this.stopSizing = null;
     stopCamera(this.stream);
     this.stream = null;
     this.backdrop?.dispose();
@@ -449,6 +474,14 @@ export class EngineBackend implements Backend {
 
   update(): boolean {
     const { backdrop, video } = this;
+    if (this.stageChanged) {
+      // Before the frame is drawn, not after: a canvas given a size is blank.
+      this.stageChanged = false;
+      const { width, height } = this.options.stage.getBoundingClientRect();
+      if (width !== this.stageSize.width || height !== this.stageSize.height) this.fit();
+    }
+    this.drawnSinceCamera += 1;
+    if (this.posed && this.drawnSinceCamera > SILENT_DRAWS && performance.now() - this.frameCameAt > SILENT_MS) this.tracking = 'lost';
     if (backdrop && video) {
       // A tracker that has not answered for a while (a worker held up)
       // leaves the newest camera frame shown as it is, rather than a picture
@@ -580,6 +613,7 @@ export class EngineBackend implements Backend {
     const { renderer, camera, stage } = this.options;
     const { width, height } = stage.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
+    this.stageSize = { width, height };
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
@@ -628,6 +662,7 @@ export class EngineBackend implements Backend {
   private track(at: number, metadata: VideoFrameInfo | null): void {
     const { grabber, tracker, remote } = this;
     this.frameCameAt = performance.now();
+    this.drawnSinceCamera = 0;
     if (!grabber || !this.made) return;
     // Every camera frame, tracked or not, for modules that look at the video.
     this.videoAt = Math.max(frameTime(at, metadata), this.lastVideoAt + 1);
@@ -874,7 +909,7 @@ export class EngineBackend implements Backend {
     if (!grabber || !this.made || !this.posed) return null;
     // From a point of the stage to a pixel of the frames the tracker is
     // given: the picture covers the stage, centred.
-    const { width, height } = this.options.stage.getBoundingClientRect();
+    const { width, height } = this.stageSize;
     if (width <= 0 || height <= 0) return null;
     const rect = coverRect(grabber.width, grabber.height, width, height);
     const px = (x * width - rect.x) / rect.scale;

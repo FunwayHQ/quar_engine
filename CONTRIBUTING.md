@@ -69,7 +69,7 @@ You need:
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install wasm-pack
+cargo install wasm-pack --version 0.13.1 --locked
 ```
 
 `make setup` does the same and also installs the SDK's dependencies.
@@ -86,8 +86,7 @@ cargo fmt --check
 
 # Rebuild the module that the demos load, the SDK's AR session as the demos
 # load it (docs/assets/quar-sdk.js), then the pages (or: make site)
-wasm-pack build --target web --release --out-dir docs/pkg
-gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+sh scripts/build-engine.sh docs/pkg
 (cd sdk && npm run build:site)
 python3 scripts/build-site.py
 
@@ -115,11 +114,12 @@ python3 -m http.server 8080 --directory docs
 
 A phone only gives camera access to a secure page. To test on a phone on the
 same network, use the bundled HTTPS server, which creates a self-signed
-certificate (the phone will warn about it once):
+certificate (the phone will warn about it once). It hands out `docs/` and
+nothing else of your checkout:
 
 ```bash
 python3 serve-https.py
-# then open https://<your computer's address>:8443/docs/ on the phone
+# then open https://<your computer's address>:8443/ on the phone
 ```
 
 ## What a change to the engine needs
@@ -158,7 +158,7 @@ fails with a type mismatch as soon as any code calls `f64::ln()` or its like.
 Give such an export another name with `#[wasm_bindgen(js_name = ...)]`, as
 `src/lib.rs` does for its console helpers.
 
-**An eye on the size.** The module is about 255 KB compressed. CI prints the
+**An eye on the size.** The module is about 325 KB compressed. CI prints the
 size; say so in the pull request if your change moves it noticeably.
 
 ## What a change to the demos needs

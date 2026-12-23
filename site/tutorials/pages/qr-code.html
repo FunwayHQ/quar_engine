@@ -197,14 +197,16 @@
     // [look]
     function lookIn(picture) {
       // Which way up to look: Android's AR does not say.
-      const { seen, turned, trusted } = way.look(picture);
+      const { seen, turned } = way.look(picture);
       reader.set_intrinsics(
         picture.fx, picture.fy, picture.cx, picture.cy);
       const codes = reader.detect(seen.data, seen.width, seen.height);
+      // Only a code that reads: of one that does not, the tilt has
+      // not been measured.
       const code = (codes || []).find(
-        (c) => c.has_pose && (c.decoded || trusted)) || null;
+        (c) => c.has_pose && c.decoded) || null;
       // A code that reads says the picture was the right way up.
-      way.found(picture, turned, Boolean(code && code.decoded));
+      way.found(picture, turned, Boolean(code));
       return code;
     }
     // [/look]

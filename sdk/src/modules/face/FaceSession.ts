@@ -23,7 +23,7 @@
 import type * as ThreeModule from 'three';
 import type { Object3D, PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
 import { SessionCapture, canRecord, type Composer } from '../../session/capture';
-import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera } from '../../session/engine/camera';
+import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, watchCamera } from '../../session/engine/camera';
 import { ARSessionError } from '../../session/errors';
 import type { ARCameraFrame, ARPhotoOptions, ARRecording, ARRecordingOptions } from '../../session/types';
 import { ModelLoad, type MediaPipeFiles } from '../mediapipe';
@@ -86,6 +86,9 @@ export class FaceSession {
   private loadError: unknown = null;
   /** While the processor is being tried after the graphics chip failed. */
   private switching = false;
+  /** The end was asked for while the camera was being asked for (`end`), or the session is closed. */
+  private endAsked = false;
+  private closed = false;
 
   private video: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
@@ -158,6 +161,10 @@ export class FaceSession {
       this.coming = load.load();
       this.coming.then(
         (landmarker) => {
+          if (this.closed) {
+            landmarker.close();
+            return;
+          }
           this.landmarker = landmarker;
           if (this.isRunning && this.current === 'loading') this.current = 'searching';
           load.settle('ready');
@@ -217,9 +224,15 @@ export class FaceSession {
       (this.load as ModelLoad<Landmarker>).make('cpu').then(
         (cpu) => {
           this.switching = false;
-          this.landmarker = cpu;
+          if (this.closed) cpu.close();
+          else this.landmarker = cpu;
         },
-        (failed) => this.fail(failed)
+        (failed) => {
+          // Neither runs it: another start says so, rather than wait for it.
+          this.switching = false;
+          this.loadError = failed;
+          this.fail(failed);
+        }
       );
       return;
     }
@@ -245,10 +258,16 @@ export class FaceSession {
    */
   async start(): Promise<void> {
     if (this.isRunning || this.starting) return;
+    if (this.closed) throw new ARSessionError('This face session is closed: make another.');
     this.starting = true;
+    this.endAsked = false;
     try {
       // First, while the tap still counts.
       const { video, stream } = await startCamera({ facingMode: this.facing, width: 1280, height: 720 });
+      if (this.endAsked) {
+        stopCamera(stream);
+        throw new ARSessionError('The session was ended before it had started.');
+      }
       if (this.loadError) {
         stopCamera(stream);
         throw this.loadError;
@@ -256,6 +275,7 @@ export class FaceSession {
       this.video = video;
       this.stream = stream;
       this.begin(video);
+      this.stops.push(watchCamera(video, stream, (err) => this.fail(err)));
     } finally {
       this.starting = false;
     }
@@ -336,11 +356,31 @@ export class FaceSession {
     this.frameAspect = frameWidth / frameHeight;
   }
 
-  /** Stop the camera; the model stays loaded for another start. */
+  /**
+   * Stop the camera; the model stays loaded for another start (`close` lets
+   * it go too). While the camera is still being asked for, it is stopped as
+   * soon as it is granted, and `start()` rejects.
+   */
   async end(): Promise<void> {
+    if (this.starting) this.endAsked = true;
     if (!this.isRunning) return;
     this.stopLoop();
     this.ends.call();
+  }
+
+  /** Stop for good: the camera, and the model with the memory it takes. A page that goes on without the session calls this. */
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.end();
+    const { landmarker } = this;
+    this.landmarker = null;
+    try {
+      landmarker?.close();
+    } catch {
+      // It failed already.
+    }
+    this.attached.clear();
   }
 
   private stopLoop(): void {

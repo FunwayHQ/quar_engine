@@ -430,10 +430,17 @@ impl Gyro {
         if values.iter().any(|v| !v.is_finite()) {
             return;
         }
-        // Readings must arrive in order; a stray earlier one is dropped.
+        // Readings must arrive in order; a stray earlier one is dropped. One
+        // earlier than everything kept is by another clock (a second
+        // recording on the same tracker, or a stray stamp far ahead before
+        // it), and the record begins again with it: dropped, it and all that
+        // followed went unheard for good.
         if let Some(last) = self.readings.back() {
             if t_ms <= last.t_ms {
-                return;
+                if t_ms > last.t_ms - KEEP_MS {
+                    return;
+                }
+                self.readings.clear();
             }
         }
         self.readings.push_back(Reading {

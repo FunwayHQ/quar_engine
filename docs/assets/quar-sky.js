@@ -50,6 +50,7 @@ class LastSecond {
         this.times = [];
         this.values = [];
     }
+    /** Something happened at `time`; `value` null where it happened but does not count towards the average. */
     note(time, value = 0) {
         this.times.push(time);
         this.values.push(value);
@@ -65,7 +66,8 @@ class LastSecond {
     }
     /** The average value. */
     average() {
-        return this.values.length ? this.values.reduce((sum, v) => sum + v, 0) / this.values.length : 0;
+        const counted = this.values.filter((v) => v !== null);
+        return counted.length ? counted.reduce((sum, v) => sum + v, 0) / counted.length : 0;
     }
     clear() {
         this.times.length = 0;
@@ -1362,6 +1364,8 @@ class Sky {
         this.lastLook = -Infinity;
         /** When the last look began (page time). */
         this.lastLookAt = -Infinity;
+        /** Whether the model has looked at all where it runs now. */
+        this.warm = false;
         /** When the last camera frame came (page time), to let go of the view when frames stop. */
         this.lastCameraFrame = -Infinity;
         this.looks = new LastSecond();
@@ -1381,6 +1385,7 @@ class Sky {
         this.smoothing = Math.max(0, Math.min(1, options.smoothing ?? 0.5));
         this.every = typeof options.every === 'number' && options.every >= 0 ? options.every : null;
         this.factory = options.segmenter ?? loadSkySegmenter;
+        this.chosen = (options.delegate ?? 'auto') === 'auto';
         this.load = new ModelLoad({
             name: 'sky',
             files: mediapipe,
@@ -1556,7 +1561,10 @@ class Sky {
             this.modelFailed(segmenter, err);
             return false;
         }
-        this.looks.note(performance.now(), performance.now() - began);
+        // (The first look sets the model up as well: counted, it kept the next
+        // one waiting for three times as long.)
+        this.looks.note(performance.now(), this.warm ? performance.now() - began : null);
+        this.warm = true;
         if (result.width !== framing.modelWidth || result.height !== framing.modelHeight)
             return false;
         this.view.take({ sky: result.sky, classes: result.classes, framing, time: frame.time }, this.smoothing);
@@ -1589,12 +1597,20 @@ class Sky {
     /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the sky is given up. */
     modelFailed(segmenter, err) {
         const delegate = segmenter.delegate;
-        this.portrait?.close();
-        this.wide?.close();
+        for (const model of [this.portrait, this.wide]) {
+            try {
+                model?.close();
+            }
+            catch {
+                // It failed already.
+            }
+        }
         this.portrait = null;
         this.wide = null;
         this.wideComing = false;
-        if (delegate === 'gpu') {
+        this.looks.clear();
+        this.warm = false;
+        if (delegate === 'gpu' && this.chosen) {
             console.warn('The sky model failed on the graphics chip, so it runs on the processor.', err);
             this.switching = true;
             this.load.make('cpu').then((next) => {
@@ -1605,8 +1621,7 @@ class Sky {
                     this.portrait = next;
             }, (failed) => {
                 this.switching = false;
-                this.failure = failed;
-                this.tell(failed);
+                this.giveUp(failed);
             });
             return;
         }
@@ -1614,8 +1629,14 @@ class Sky {
     }
     /** Stop looking for the sky, saying why. */
     giveUp(err) {
-        this.portrait?.close();
-        this.wide?.close();
+        for (const model of [this.portrait, this.wide]) {
+            try {
+                model?.close();
+            }
+            catch {
+                // It failed already.
+            }
+        }
         this.portrait = null;
         this.wide = null;
         this.failure = err;
@@ -1745,6 +1766,8 @@ class SkyMask {
         this.viewData = new Uint8Array(VIEW_SIZE * VIEW_SIZE * 2);
         this.mapData = new Uint8Array(MAP_WIDTH * MAP_HEIGHT * 2);
         this.viewVersion = -1;
+        /** The materials drawn through it already. */
+        this.masked = new WeakSet();
         this.mapVersion = -1;
         this.shape = '';
         const view = new THREE.DataTexture(this.viewData, VIEW_SIZE, VIEW_SIZE, THREE.RGFormat, THREE.UnsignedByteType);
@@ -1822,6 +1845,11 @@ class SkyMask {
         if (material.isShaderMaterial) {
             throw new ARSessionError('A ShaderMaterial is drawn through the sky by including the mask\'s GLSL (SKY_GLSL) and its uniforms, and multiplying by quarSkyAt(direction).');
         }
+        // Once is enough, however many meshes share it: a second time would put
+        // the same GLSL in again, and it would no longer compile.
+        if (this.masked.has(material))
+            return;
+        this.masked.add(material);
         const uniforms = this.uniforms;
         const before = material.onBeforeCompile;
         const key = material.customProgramCacheKey;
@@ -2213,7 +2241,6 @@ function registerSkyAFrame(aframe, options) {
         init() {
             this.on = null;
             this.masked = new WeakSet();
-            this.seen = -1;
         },
         tick() {
             const found = madeFor(this.el);
@@ -2224,13 +2251,11 @@ function registerSkyAFrame(aframe, options) {
                 this.masked = new WeakSet();
             }
             // Every mesh under the entity, models loaded later included.
-            let count = 0;
             this.el.object3D.traverse((object) => {
                 const mesh = object;
                 if (!mesh.isMesh)
                     return;
                 for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-                    count += 1;
                     if (this.masked.has(material))
                         continue;
                     this.masked.add(material);
@@ -2242,7 +2267,6 @@ function registerSkyAFrame(aframe, options) {
                     }
                 }
             });
-            this.seen = count;
         },
     };
     aframe.registerComponent('quar-sky', scene);

@@ -174,8 +174,9 @@ function disabledOf(el: Element): boolean {
   return Boolean(el.closest('fieldset[disabled]'));
 }
 
+/** Whether a button is on: a toggle's `aria-pressed`, a switch's `aria-checked`; null for one that is neither. */
 function pressedOf(el: Element): boolean | null {
-  const pressed = el.getAttribute('aria-pressed');
+  const pressed = el.getAttribute(el.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed');
   return pressed === null ? null : pressed === 'true';
 }
 
@@ -243,7 +244,7 @@ export function readPanel(roots: Iterable<Element>): PanelItem[] {
       else items.push({ kind: 'buttons', caption: parent && parent.getAttribute('role') === 'group' ? nameOfGroup(parent) : null, buttons: [button] });
       return;
     }
-    if (el.getAttribute('role') === 'switch') {
+    if (el.getAttribute('role') === 'switch' && !(el instanceof HTMLInputElement)) {
       items.push({ kind: 'toggle', el: el as HTMLElement, label: nameOf(el), on: el.getAttribute('aria-checked') === 'true', disabled: disabledOf(el) });
       return;
     }

@@ -43,6 +43,13 @@ const KEEP_ASKED_MS = 1000;
 /** The most hands followed. */
 export const MOST_HANDS = 2;
 
+/**
+ * The model looks for no more than two thirds of the page's time: what is
+ * left draws, and hands the page the motion sensors' readings. A look that
+ * takes 20 ms still has every frame of a camera that gives 30 a second.
+ */
+const BUSY_SHARE = 1.5;
+
 /** Hands are let go when no camera frame has come for this long (the session ended, or the camera stalled)... */
 const STALE_MS = 500;
 /**
@@ -214,6 +221,13 @@ export class Hands {
   private armMs = 0;
   private nextId = 1;
   private lastLook = -Infinity;
+  /** When the last look began (page time), and whether the model has looked at all where it runs now. */
+  private lastLookAt = -Infinity;
+  private warm = false;
+  /** The least time between two looks, in milliseconds, where the page gives one. */
+  private readonly every: number | null;
+  /** Whether where the model runs was left to the module (`delegate: 'auto'`). */
+  private readonly chosen: boolean;
   /** When the last camera frame came (page time), to let go of hands when frames stop. */
   private lastCameraFrame = -Infinity;
   private readonly looks = new LastSecond();
@@ -234,6 +248,8 @@ export class Hands {
     this.smoothing = Math.max(0, Math.min(1, options.smoothing ?? 0.5));
     this.fitArms = options.forearm ?? true;
     this.factory = options.landmarker ?? loadHandLandmarker;
+    this.chosen = (options.delegate ?? 'auto') === 'auto';
+    this.every = typeof options.every === 'number' && options.every >= 0 ? options.every : null;
     this.load = new ModelLoad<HandLandmarker>({
       name: 'hand',
       files: mediapipe,
@@ -433,11 +449,12 @@ export class Hands {
       }
       this.lastCameraFrame = time;
       const landmarker = this.landmarker;
-      if (landmarker && !this.switching) {
+      if (landmarker && !this.switching && this.due(time)) {
         // MediaPipe needs its times to grow from one frame to the next.
         const at = Math.max(frame.time, this.lastLook + 1);
         this.lastLook = at;
         const began = performance.now();
+        this.lastLookAt = began;
         let result: HandModelResult | null = null;
         try {
           result = landmarker.detect(frame.image, at);
@@ -445,7 +462,9 @@ export class Hands {
           this.modelFailed(landmarker, err);
         }
         if (result) {
-          this.looks.note(performance.now(), performance.now() - began);
+          // (The first look sets the model up as well: it says nothing of the next.)
+          this.looks.note(performance.now(), this.warm ? performance.now() - began : null);
+          this.warm = true;
           this.take(result, frame, at, time);
           looked = true;
         }
@@ -467,11 +486,22 @@ export class Hands {
     this.frames.callSafely({ time, looked, hands: this.found });
   }
 
+  /** Whether the model may look again: not while it would take more than its share of the page's time. */
+  private due(time: number): boolean {
+    return time - this.lastLookAt >= (this.every ?? BUSY_SHARE * this.looks.average());
+  }
+
   /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the hands are given up. */
   private modelFailed(landmarker: HandLandmarker, err: unknown): void {
     this.landmarker = null;
-    landmarker.close();
-    if (landmarker.delegate === 'gpu') {
+    this.looks.clear();
+    this.warm = false;
+    try {
+      landmarker.close();
+    } catch {
+      // It failed already.
+    }
+    if (landmarker.delegate === 'gpu' && this.chosen) {
       console.warn('The hand model failed on the graphics chip, so it runs on the processor.', err);
       this.switching = true;
       this.load.make('cpu').then(
@@ -482,14 +512,23 @@ export class Hands {
         },
         (failed) => {
           this.switching = false;
-          this.failure = failed;
-          this.tell(failed);
+          this.giveUp(failed);
         }
       );
       return;
     }
-    this.failure = new ARSessionError('The hand model stopped working. Reload the page to try again.', err);
-    this.tell(this.failure);
+    this.giveUp(new ARSessionError('The hand model stopped working. Reload the page to try again.', err));
+  }
+
+  /** No hand is found from here on: what was on one is let go, and the page is told why. */
+  private giveUp(err: unknown): void {
+    this.failure = err;
+    this.followed = [];
+    this.lost = [];
+    this.found = [];
+    this.kept = {};
+    this.load.settle('failed');
+    this.tell(err);
   }
 
   private tell(err: unknown): void {

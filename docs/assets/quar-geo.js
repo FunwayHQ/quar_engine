@@ -1003,12 +1003,17 @@ class Geo {
         this.lastAccuracy = null;
         this.lastError = null;
         this.solved = null;
+        /** Fixes worse than this, in metres, are heard and left out: a place so roughly known puts nothing. */
+        this.worstAccuracy = WORST_FIX_M;
         // -- Inside -----------------------------------------------------------------
         this.listening = [];
         this.session = options.session;
         this.standIn = options.standIn ?? null;
         this.ease = options.ease ?? 0.6;
         this.stops.push(this.session.onFrame(() => this.frame()), this.session.onReset(() => this.forget()), this.session.onRescale((factor) => this.rescaled(factor)), this.session.onEnd(() => this.stop()));
+        // A session that stops on an error does not say it has ended.
+        if (this.session.onError)
+            this.stops.push(this.session.onError(() => this.stop()));
     }
     /** Made before the tap, as the session is. */
     static create(options) {
@@ -1307,6 +1312,9 @@ class Geo {
             this.setState('refused');
         else if (error.code === 2 && this.fixesHeard === 0)
             this.setState('unavailable');
+        // Out of time: allowed, and no fix yet. The browser goes on trying.
+        else if (error.code === 3 && this.status === 'asking')
+            this.setState('waiting');
     }
     setState(state) {
         if (state === this.status)
@@ -1421,7 +1429,12 @@ class Geo {
                 this.forget();
             this.levelledBefore = this.session.levelled;
         }
-        const pose = this.pose(now);
+        // Lost, the camera stands where it was last known to be, turned as it was
+        // then: a compass that goes on turning says nothing against it.
+        const lost = this.session.tracking === 'lost';
+        if (lost)
+            this.compassQueue = [];
+        const pose = lost ? null : this.pose(now);
         if (pose) {
             this.history.push(pose);
             while (this.history.length && this.history[0].time < now - HISTORY_MS)

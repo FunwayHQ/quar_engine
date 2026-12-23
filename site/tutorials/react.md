@@ -187,4 +187,4 @@ On Android, over a USB cable, Chrome's port forwarding serves `npm run dev` to t
 
 The site's tests build this project from the zip, as you would, and run it in the made-up room and on the QUAR engine. They run the finished page on the site, built from the same files, in the made-up room, on the QUAR engine and on an emulated phone with Android's AR. QUAR's own React demos, sticky notes and a room planner, are written the same way. None of them has been tried on a phone yet.
 
-Next, the last one: the QUAR engine by itself, without the session, and recording a session to report a tracking problem.
+Next: a game on your table, in React too.

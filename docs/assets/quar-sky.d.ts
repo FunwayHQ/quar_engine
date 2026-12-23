@@ -97,6 +97,16 @@ type Vec3 = [number, number, number];
 type Quat = [number, number, number, number];
 
 /**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+declare class ARSessionError extends Error {
+    /** What went wrong underneath, if anything did. */
+    readonly cause?: unknown;
+    constructor(message: string, cause?: unknown);
+}
+
+/**
  * What an AR session reports, the same on both back ends.
  *
  * Everything is in the session's world (see `world.ts`): Y up, the origin
@@ -580,6 +590,10 @@ declare class Sky {
     private lastLook;
     /** When the last look began (page time). */
     private lastLookAt;
+    /** Whether the model has looked at all where it runs now. */
+    private warm;
+    /** Whether where the model runs was left to the module (`delegate: 'auto'`). */
+    private readonly chosen;
     /** When the last camera frame came (page time), to let go of the view when frames stop. */
     private lastCameraFrame;
     private readonly looks;
@@ -717,6 +731,8 @@ declare class SkyMask {
     private readonly viewData;
     private readonly mapData;
     private viewVersion;
+    /** The materials drawn through it already. */
+    private readonly masked;
     private mapVersion;
     private shape;
     private readonly stop;
@@ -827,16 +843,6 @@ declare function aframeSkyMask(scene: Element): Promise<SkyMask>;
  * second call changes nothing.
  */
 declare function registerSkyAFrame(aframe: AFrameLike, options: AFrameSkyOptions): void;
-
-/**
- * An error whose message is written for the person holding the phone: it
- * says what happened and what to do, and can be shown as it is.
- */
-declare class ARSessionError extends Error {
-    /** What went wrong underneath, if anything did. */
-    readonly cause?: unknown;
-    constructor(message: string, cause?: unknown);
-}
 
 export { ARSessionError, GROUND_CLASSES, MAP_HEIGHT, MAP_WIDTH, MODEL_LONG, MODEL_SHORT, MOST_SQUEEZE, SKY_AFRAME_COMPONENTS, SKY_CLASSES, SKY_GLSL, Sky, SkyLayer, SkyMap, SkyMask, SkyView, aframeSky, aframeSkyMask, chooseFraming, fetchBytes, hasWasmSimd, hasWebGL2, landscapeModel, lengthToRead, loadSkySegmenter, modelPictureSize, registerSkyAFrame, uprightTurn };
 export type { AFrameSkyOptions, ARCameraFrame, BytesProgress, Framing, MediaPipeFiles, ModelDelegate, ModelLoading, SkyCamera, SkyDetails, SkyFrame, SkyLayerOptions, SkyLook, SkyMaskOptions, SkyOptions, SkySegmentation, SkySegmenter, SkySegmenterFactory, SkySegmenterOptions, SkyUniforms, Turn };

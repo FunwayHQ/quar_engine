@@ -28,22 +28,42 @@ pub fn non_maximum_suppression(keypoints: &[KeyPoint], radius: u32) -> Vec<KeyPo
     let mut sorted: Vec<KeyPoint> = keypoints.to_vec();
     sorted.sort();
 
-    let mut result = Vec::with_capacity(sorted.len() / 2);
-    let mut suppressed = vec![false; sorted.len()];
+    // A corner is kept unless a stronger one kept already lies within the
+    // radius. Those kept are filed in cells at least as wide as the radius,
+    // so that only the nine cells about a corner need looking at: compared
+    // with every one kept, the 20,000 corners of a detailed picture took
+    // seconds.
+    const NONE: u32 = u32::MAX;
+    let cell = radius.max(8);
+    let (right, bottom) = sorted
+        .iter()
+        .fold((0, 0), |(x, y), kp| (kp.x.max(x), kp.y.max(y)));
+    let (cols, rows) = ((right / cell + 1) as usize, (bottom / cell + 1) as usize);
+    // The last one kept in each cell, and for each one kept, the one kept
+    // before it in the same cell.
+    let mut last = vec![NONE; cols * rows];
+    let mut before: Vec<u32> = Vec::with_capacity(sorted.len() / 2);
+    let mut result: Vec<KeyPoint> = Vec::with_capacity(sorted.len() / 2);
 
-    for i in 0..sorted.len() {
-        if suppressed[i] {
-            continue;
-        }
-
-        let kp = &sorted[i];
-        result.push(*kp);
-
-        // Suppress all weaker keypoints within radius
-        for j in (i + 1)..sorted.len() {
-            if !suppressed[j] && (kp.distance_squared(&sorted[j]) as u64) <= radius_squared {
-                suppressed[j] = true;
+    for kp in &sorted {
+        let (col, row) = ((kp.x / cell) as usize, (kp.y / cell) as usize);
+        let mut suppressed = false;
+        'cells: for r in row.saturating_sub(1)..(row + 2).min(rows) {
+            for c in col.saturating_sub(1)..(col + 2).min(cols) {
+                let mut at = last[r * cols + c];
+                while at != NONE {
+                    if result[at as usize].distance_squared(kp) as u64 <= radius_squared {
+                        suppressed = true;
+                        break 'cells;
+                    }
+                    at = before[at as usize];
+                }
             }
+        }
+        if !suppressed {
+            before.push(last[row * cols + col]);
+            last[row * cols + col] = result.len() as u32;
+            result.push(*kp);
         }
     }
 
@@ -160,6 +180,44 @@ mod tests {
         let keypoints = vec![KeyPoint::new(10, 10, 1.0)];
         let result = non_maximum_suppression(&keypoints, 3);
         assert_eq!(result.len(), 1);
+    }
+
+    #[test]
+    fn keeps_the_corners_that_comparing_each_with_all_would_keep() {
+        // Every corner against every one kept, strongest first.
+        let plainly = |keypoints: &[KeyPoint], radius: u32| {
+            let mut sorted = keypoints.to_vec();
+            sorted.sort();
+            let mut kept: Vec<KeyPoint> = Vec::new();
+            for kp in sorted {
+                if kept
+                    .iter()
+                    .all(|k| k.distance_squared(&kp) > radius * radius)
+                {
+                    kept.push(kp);
+                }
+            }
+            kept
+        };
+        let mut seed = 99u32;
+        let mut next = |below: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 8) % below
+        };
+        for radius in [1, 2, 7, 8, 9, 30, 500] {
+            // Scores from a handful of values, so that many are alike.
+            let corners: Vec<KeyPoint> = (0..1500)
+                .map(|_| KeyPoint::new(next(320), next(200), next(40) as f32))
+                .collect();
+            let (kept, expected) = (
+                non_maximum_suppression(&corners, radius),
+                plainly(&corners, radius),
+            );
+            assert_eq!(kept.len(), expected.len(), "radius {radius}");
+            for (a, b) in kept.iter().zip(&expected) {
+                assert_eq!((a.x, a.y, a.score), (b.x, b.y, b.score), "radius {radius}");
+            }
+        }
     }
 
     #[test]

@@ -110,6 +110,7 @@ three: yes
     let lastSeen = -Infinity;
     let sceneDistance = 1.5;
     let lookedAt = -Infinity;
+    let lookTook = 0; // how long the last look took, in ms
     let levelled = false;
     let shown = performance.now();
     let lookMs = 0;
@@ -326,7 +327,8 @@ three: yes
       // Followed from the last look where it was found there; looked for
       // afresh otherwise.
       const found = detector.track(seen.data, seen.width, seen.height) || [];
-      lookMs += performance.now() - began;
+      lookTook = performance.now() - began;
+      lookMs += lookTook;
       lookCount += 1;
       const best = found.find((f) => f.has_pose && (trusted || f.num_inliers >= TELLS_THE_WAY)) || null;
       way.found(cameraPicture, turned, Boolean(best && best.num_inliers >= TELLS_THE_WAY));
@@ -347,7 +349,10 @@ three: yes
             marker.visible = false;
           }
         }
-        const due = session.backend !== 'webxr' || now - lookedAt >= LOOK_EVERY_MS;
+        // On the engine it is followed in every frame tracked, and while it
+        // is still looked for (several times the work) for no more than a
+        // third of the time.
+        const due = now - lookedAt >= (session.backend === 'webxr' ? LOOK_EVERY_MS : detector.following_count() ? 0 : 3 * lookTook);
         const cameraPicture = due ? session.cameraPicture() : null;
         if (cameraPicture) {
           lookedAt = now;

@@ -132,8 +132,11 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Slow phones.** On a Galaxy A51 the engine took 55 to 58 ms a frame on
   the page (8 to 9 frames a second); an iPhone takes 3 to 5 ms. The session
   runs the engine in a worker on Chromium's browsers (Chrome, Samsung
-  Internet) so that the page keeps its sensor readings coming, but that has
-  not been tried on the phone. The camera's picture is drawn in step with
+  Internet) so that the page keeps its sensor readings coming: on that phone
+  60 a second came where there had been 5 or 6, and the gyroscope came into
+  use, but only 5 frames a second were tracked, and what was placed drifted
+  (2026-12-16, the engine asked for in the address). The engine takes less
+  than half as long a frame since 2026-12-23, not yet tried there. The camera's picture is drawn in step with
   the scene, so where the engine falls behind the camera the picture moves
   at the engine's pace.
 - **No light estimate.** Light is estimated on the browser's AR only.
@@ -153,13 +156,15 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 
 ## Neither back end
 
-- Nothing is kept between visits or shared between phones: no saved
-  anchors, maps or scenes, no multi-user AR.
-- No body tracking, no depth of the real scene, so real things do not
-  hide virtual ones (a page can draw a stand-in for a known real object
+- Nothing is shared between phones: no multi-user AR. On a phone nothing is
+  kept between visits either: no saved anchors, maps or scenes. (A Meta Quest
+  keeps anchors: `keep` and `bringBack`, tried only in an emulator.)
+- No body tracking. On a phone, no depth of the real scene, so real things do
+  not hide virtual ones (a page can draw a stand-in for a known real object
   into the depth buffer only, as QUAR's bottle label demo does; the face
   and hands modules hide what is behind a head or a hand, and the sky
-  module draws only where the sky is).
+  module draws only where the sky is). On a Meta Quest `RoomOccluder` hides
+  them behind the room the headset knows, tried only in an emulator.
 - Gaussian splats are drawn on QUAR's site by World Labs' Spark 2.4.0
   (MIT), hosted with it, in a demo and a tutorial (2026-12-18): a splat in
   PLY or SPZ stood on the floor, moved, turned and sized with `Gestures`

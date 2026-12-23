@@ -50,6 +50,7 @@ class LastSecond {
         this.times = [];
         this.values = [];
     }
+    /** Something happened at `time`; `value` null where it happened but does not count towards the average. */
     note(time, value = 0) {
         this.times.push(time);
         this.values.push(value);
@@ -65,7 +66,8 @@ class LastSecond {
     }
     /** The average value. */
     average() {
-        return this.values.length ? this.values.reduce((sum, v) => sum + v, 0) / this.values.length : 0;
+        const counted = this.values.filter((v) => v !== null);
+        return counted.length ? counted.reduce((sum, v) => sum + v, 0) / counted.length : 0;
     }
     clear() {
         this.times.length = 0;
@@ -2980,6 +2982,12 @@ const loadHandLandmarker = async (options) => {
 const KEEP_ASKED_MS = 1000;
 /** The most hands followed. */
 const MOST_HANDS = 2;
+/**
+ * The model looks for no more than two thirds of the page's time: what is
+ * left draws, and hands the page the motion sensors' readings. A look that
+ * takes 20 ms still has every frame of a camera that gives 30 a second.
+ */
+const BUSY_SHARE = 1.5;
 /** Hands are let go when no camera frame has come for this long (the session ended, or the camera stalled)... */
 const STALE_MS = 500;
 /**
@@ -3101,6 +3109,9 @@ class Hands {
         this.armMs = 0;
         this.nextId = 1;
         this.lastLook = -Infinity;
+        /** When the last look began (page time), and whether the model has looked at all where it runs now. */
+        this.lastLookAt = -Infinity;
+        this.warm = false;
         /** When the last camera frame came (page time), to let go of hands when frames stop. */
         this.lastCameraFrame = -Infinity;
         this.looks = new LastSecond();
@@ -3119,6 +3130,8 @@ class Hands {
         this.smoothing = Math.max(0, Math.min(1, options.smoothing ?? 0.5));
         this.fitArms = options.forearm ?? true;
         this.factory = options.landmarker ?? loadHandLandmarker;
+        this.chosen = (options.delegate ?? 'auto') === 'auto';
+        this.every = typeof options.every === 'number' && options.every >= 0 ? options.every : null;
         this.load = new ModelLoad({
             name: 'hand',
             files: mediapipe,
@@ -3315,11 +3328,12 @@ class Hands {
             }
             this.lastCameraFrame = time;
             const landmarker = this.landmarker;
-            if (landmarker && !this.switching) {
+            if (landmarker && !this.switching && this.due(time)) {
                 // MediaPipe needs its times to grow from one frame to the next.
                 const at = Math.max(frame.time, this.lastLook + 1);
                 this.lastLook = at;
                 const began = performance.now();
+                this.lastLookAt = began;
                 let result = null;
                 try {
                     result = landmarker.detect(frame.image, at);
@@ -3328,7 +3342,9 @@ class Hands {
                     this.modelFailed(landmarker, err);
                 }
                 if (result) {
-                    this.looks.note(performance.now(), performance.now() - began);
+                    // (The first look sets the model up as well: it says nothing of the next.)
+                    this.looks.note(performance.now(), this.warm ? performance.now() - began : null);
+                    this.warm = true;
                     this.take(result, frame, at, time);
                     looked = true;
                 }
@@ -3351,11 +3367,22 @@ class Hands {
         this.follow();
         this.frames.callSafely({ time, looked, hands: this.found });
     }
+    /** Whether the model may look again: not while it would take more than its share of the page's time. */
+    due(time) {
+        return time - this.lastLookAt >= (this.every ?? BUSY_SHARE * this.looks.average());
+    }
     /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the hands are given up. */
     modelFailed(landmarker, err) {
         this.landmarker = null;
-        landmarker.close();
-        if (landmarker.delegate === 'gpu') {
+        this.looks.clear();
+        this.warm = false;
+        try {
+            landmarker.close();
+        }
+        catch {
+            // It failed already.
+        }
+        if (landmarker.delegate === 'gpu' && this.chosen) {
             console.warn('The hand model failed on the graphics chip, so it runs on the processor.', err);
             this.switching = true;
             this.load.make('cpu').then((next) => {
@@ -3366,13 +3393,21 @@ class Hands {
                     this.landmarker = next;
             }, (failed) => {
                 this.switching = false;
-                this.failure = failed;
-                this.tell(failed);
+                this.giveUp(failed);
             });
             return;
         }
-        this.failure = new ARSessionError('The hand model stopped working. Reload the page to try again.', err);
-        this.tell(this.failure);
+        this.giveUp(new ARSessionError('The hand model stopped working. Reload the page to try again.', err));
+    }
+    /** No hand is found from here on: what was on one is let go, and the page is told why. */
+    giveUp(err) {
+        this.failure = err;
+        this.followed = [];
+        this.lost = [];
+        this.found = [];
+        this.kept = {};
+        this.load.settle('failed');
+        this.tell(err);
     }
     tell(err) {
         if (this.errors.size)
@@ -3751,6 +3786,9 @@ class HandOccluder {
                 continue;
             part.geometry.dispose();
             part.material.dispose();
+            // (An instanced mesh has a buffer of its own for its matrices.)
+            if (part === this.bones || part === this.ends)
+                part.dispose();
         }
     }
 }

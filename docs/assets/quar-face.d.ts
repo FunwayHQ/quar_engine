@@ -23,6 +23,16 @@ type Vec3$1 = [number, number, number];
 type Quat$1 = [number, number, number, number];
 
 /**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+declare class ARSessionError extends Error {
+    /** What went wrong underneath, if anything did. */
+    readonly cause?: unknown;
+    constructor(message: string, cause?: unknown);
+}
+
+/**
  * What an AR session reports, the same on both back ends.
  *
  * Everything is in the session's world (see `world.ts`): Y up, the origin
@@ -504,6 +514,9 @@ declare class FaceSession {
     private loadError;
     /** While the processor is being tried after the graphics chip failed. */
     private switching;
+    /** The end was asked for while the camera was being asked for (`end`), or the session is closed. */
+    private endAsked;
+    private closed;
     private video;
     private stream;
     private picture;
@@ -560,8 +573,14 @@ declare class FaceSession {
     private begin;
     /** Size the drawing to the stage, and the camera's view to the picture as shown. */
     private fit;
-    /** Stop the camera; the model stays loaded for another start. */
+    /**
+     * Stop the camera; the model stays loaded for another start (`close` lets
+     * it go too). While the camera is still being asked for, it is stopped as
+     * soon as it is granted, and `start()` rejects.
+     */
     end(): Promise<void>;
+    /** Stop for good: the camera, and the model with the memory it takes. A page that goes on without the session calls this. */
+    close(): Promise<void>;
     private stopLoop;
     private fail;
     private loop;
@@ -668,6 +687,10 @@ declare class FaceMesh {
     private readonly geometry;
     private readonly positions;
     private readonly lift;
+    /** The points it was last laid on: a face followed between two camera frames has the same ones. */
+    private laidOn;
+    /** The material, where it is the mesh's own. */
+    private readonly own;
     constructor(THREE: Three, { material, closeEyes, closeMouth, lift }?: FaceMeshOptions);
     /** Lay the mesh on `face` (hidden if it is null). */
     update(face: Face | null): void;
@@ -819,16 +842,6 @@ declare function aframeFaceSession(scene: Element): Promise<FaceSession>;
  * before A-Frame starts the scene; a second call changes nothing.
  */
 declare function registerFaceAFrame(aframe: AFrameLike, options: AFrameFaceOptions): void;
-
-/**
- * An error whose message is written for the person holding the phone: it
- * says what happened and what to do, and can be shown as it is.
- */
-declare class ARSessionError extends Error {
-    /** What went wrong underneath, if anything did. */
-    readonly cause?: unknown;
-    constructor(message: string, cause?: unknown);
-}
 
 export { ARSessionError, EYE_TRIANGLES, FACE_AFRAME_COMPONENTS, FACE_PARTS, FACE_POINTS, FACE_POINTS_WITH_IRISES, FACE_TRIANGLES, FaceMesh, FaceOccluder, FaceSession, HEAD_SHAPE, MEDIAPIPE_FIELD_OF_VIEW, MOST_FACES, MOUTH_TRIANGLES, aframeFaceSession, canonicalPoint, canonicalUv, coverCrop, facePoints, hasWasmSimd, hasWebGL2, loadMediaPipe, poseFromMatrix, registerFaceAFrame, stageFieldOfView };
 export type { AFrameFaceOptions, ARPhotoOptions, ARRecording, ARRecordingOptions, BytesProgress, Face, FaceAttachment, FaceCapabilities, FaceDelegate, FaceDetails, FaceFrame, FaceLoading, FaceMeshOptions, FaceOccluderOptions, FaceSessionOptions, FaceState, Landmarker, LandmarkerFactory, LandmarkerOptions, MediaPipeFiles, ModelPoint, ModelResult, PicturePoint, Quat, Vec3 };

@@ -8,10 +8,10 @@
  * Everything is in the plan's axes and metres, under `root`, which the page
  * puts down, turns and sizes. `world` holds the dusk that falls over the view.
  */
-import { BRIDGES, CITY, SQUARES, TOWER, groundAt, seeded } from './quar-quaylight-plan.js?v=90c2eb7757';
-import { Soup, buildArches, buildGround, buildHouses, buildLandmarks, buildLeaf, buildPiers, buildQuays, buildSmall, light, LEAF_TURN, STONE } from './quar-quaylight-build.js?v=90c2eb7757';
-import { SHAPES, loadShape, pigeon, walker } from './quar-quaylight-boats.js?v=90c2eb7757';
-import { DAY, darkAt } from './quar-quaylight-life.js?v=90c2eb7757';
+import { BRIDGES, CITY, SQUARES, TOWER, groundAt, seeded } from './quar-quaylight-plan.js?v=f011672b9c';
+import { Soup, buildArches, buildGround, buildHouses, buildLandmarks, buildLeaf, buildPiers, buildQuays, buildSmall, light, LEAF_TURN, STONE } from './quar-quaylight-build.js?v=f011672b9c';
+import { SHAPES, loadShape, pigeon, walker } from './quar-quaylight-boats.js?v=f011672b9c';
+import { DAY, darkAt } from './quar-quaylight-life.js?v=f011672b9c';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;

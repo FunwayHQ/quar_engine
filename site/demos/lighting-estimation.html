@@ -62,9 +62,10 @@ three: yes
       ambient.intensity = 0.4 + light.ambient_intensity * 1.6;
       sun.color.setRGB(r, g, b);
       sun.intensity = light.directional_intensity * 3;
-      // The estimate is the direction the light travels; the lamp sits the other way.
+      // The estimate points at the bright side of the picture, X right and Y
+      // down. The lamp goes there, on the viewer's side of the ball.
       const [dx, dy, dz] = light.directional_direction;
-      sun.position.set(-dx * 5, -dy * 5, -dz * 5);
+      sun.position.set(dx * 5, -dy * 5, -dz * 5);
 
       setText('ambient', `${Math.round(light.ambient_intensity * 100)}%`);
       setText('direct', `${Math.round(light.directional_intensity * 100)}%`);
@@ -81,6 +82,8 @@ three: yes
       // Lighting needs colour and brightness, not detail: a small frame is plenty.
       grabber = new FrameGrabber(video, 320);
       estimator = engine.LightingEstimatorHandle.with_smoothing(0.85);
+      // Every frame it is given, ten a second: left to itself it looks at one in six.
+      estimator.set_analysis_interval(1);
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);

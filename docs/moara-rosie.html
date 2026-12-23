@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Moara Roșie, the Red Mill of Chișinău", "description": "Moara Roșie, a ruined steam mill in Chișinău, rebuilt in AR: lay it over the real walls or stand it on your table, slide back to 1902, look inside. In Romanian, Russian and English.", "url": "https://engine.quar.pro/moara-rosie.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
+  <link rel="stylesheet" href="assets/quar.css?v=f011672b9c">
   <style>
     .readout-values > div:not(:first-child) { flex: none; }
 
@@ -445,19 +445,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=90c2eb7757" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, setState, prepareSession, wireSessionStart, wireCapture, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor, prepareGeo, startWithGeo, showGeoDetails,
-    } from './assets/quar-demo.js?v=90c2eb7757';
-    import { Gestures, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=90c2eb7757';
-    import { MillShow, millMark, MILL } from './assets/quar-mill.js?v=90c2eb7757';
-    import { MILL_AT, NEAR_M, MARKS, sideSeen, placeFrom, nudged, between, placeByMap, inWorld, dayOf, clockAt } from './assets/quar-mill-place.js?v=90c2eb7757';
-    import { WORDS, CARDS, OUTSIDE, WITHIN, sharedWords, firstLanguage } from './assets/quar-mill-words.js?v=90c2eb7757';
-    import { MillSounds } from './assets/quar-mill-sounds.js?v=90c2eb7757';
+    } from './assets/quar-demo.js?v=f011672b9c';
+    import { Gestures, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=f011672b9c';
+    import { MillShow, millMark, MILL } from './assets/quar-mill.js?v=f011672b9c';
+    import { MILL_AT, NEAR_M, MARKS, sideSeen, placeFrom, nudged, between, placeByMap, inWorld, dayOf, clockAt } from './assets/quar-mill-place.js?v=f011672b9c';
+    import { WORDS, CARDS, OUTSIDE, WITHIN, sharedWords, firstLanguage } from './assets/quar-mill-words.js?v=f011672b9c';
+    import { MillSounds } from './assets/quar-mill-sounds.js?v=f011672b9c';
 
     /** On the engine, where no level ground has been found: the floor this far below where the phone started, in the session's units. */
     const ASSUMED_FLOOR = 1.2;

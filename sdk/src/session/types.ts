@@ -234,8 +234,8 @@ export interface ARCapabilities {
   /**
    * A photo of the AR view can be taken (`photo()`): the camera's picture
    * with the scene drawn over it. On the engine always; on WebXR where the
-   * page asked for the camera's picture (`cameraPicture`) and the browser
-   * granted camera access.
+   * page asked for photos (`capture`) or for the camera's picture
+   * (`cameraPicture`), and the browser granted camera access.
    */
   photo: boolean;
   /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */
@@ -367,13 +367,15 @@ export interface ARPressTaker {
   /**
    * How far along `ray` it is met, in the session's units, or null where the
    * ray passes it by. A ray that meets it nearer than anything in the room
-   * aims at it (`ARSession.hitTest()` is then null, and the drawn ray stops
-   * there: `metAlong`).
+   * aims at it: the drawn ray stops there (`metAlong`), and
+   * `ARSession.hitTest()` keeps where it last aimed in the room.
    */
   meets?(ray: ARPointer): number | null;
   /**
    * A trigger pulled, a hand pinched, along `ray`: true to take the press
-   * for itself, from now until it ends.
+   * for itself, from now until it ends. A phone's tap comes here only where
+   * the page is not shown over the AR view (`can.overlay`): elsewhere the
+   * page hears the finger itself.
    */
   pressStart(ray: ARPointer): boolean;
   /**

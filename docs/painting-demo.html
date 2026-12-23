@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A picture that comes alive", "description": "An animated picture in AR, in the phone's browser: a painted harbour at dusk comes alive behind its frame, deep as a window, and its gulls fly out into the room.", "url": "https://engine.quar.pro/painting-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
+  <link rel="stylesheet" href="assets/quar.css?v=f011672b9c">
 </head>
 <body class="demo">
   <script>
@@ -102,16 +102,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=90c2eb7757" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=90c2eb7757';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=90c2eb7757';
-    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=90c2eb7757';
+    } from './assets/quar-demo.js?v=f011672b9c';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=f011672b9c';
+    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=f011672b9c';
 
     // Longest side of the painting as registered: it is found from about a
     // fifth of the camera's picture up to filling it.
@@ -139,6 +139,7 @@
     let lastSeen = -Infinity;
     let sceneDistance = 1.5;
     let lookedAt = -Infinity;
+    let lookTook = 0; // how long the last look took, in ms
     let levelled = false;
     let shown = performance.now();
     let lastFrame = performance.now();
@@ -202,7 +203,8 @@
       lastTurned = turned;
       const began = performance.now();
       const found = detector.track(seen.data, seen.width, seen.height) || [];
-      lookMs += performance.now() - began;
+      lookTook = performance.now() - began;
+      lookMs += lookTook;
       lookCount += 1;
       const best = found.find((f) => f.has_pose && (trusted || f.num_inliers >= TELLS_THE_WAY)) || null;
       way.found(cameraPicture, turned, Boolean(best && best.num_inliers >= TELLS_THE_WAY));
@@ -226,7 +228,10 @@
             harbour.hide();
           }
         }
-        const due = session.backend !== 'webxr' || now - lookedAt >= LOOK_EVERY_MS;
+        // On the engine it is followed in every frame tracked, and while it
+        // is still looked for (several times the work) for no more than a
+        // third of the time.
+        const due = now - lookedAt >= (session.backend === 'webxr' ? LOOK_EVERY_MS : detector.following_count() ? 0 : 3 * lookTook);
         const cameraPicture = due ? session.cameraPicture() : null;
         if (cameraPicture) {
           lookedAt = now;

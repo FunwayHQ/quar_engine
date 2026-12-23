@@ -50,6 +50,70 @@ impl FBTrackResult {
 /// Largest supported window side, in pixels.
 const MAX_WINDOW: u32 = 31;
 
+/// Sides of the patch taken in the earlier picture: the window and a pixel
+/// about it.
+const MAX_PATCH_SIDE: usize = MAX_WINDOW as usize + 2;
+
+/// `n` by `n` samples of a picture a pixel apart, at the columns `x_of(i)`
+/// and the rows `y_of(j)`, each exactly what `GrayImage::get_pixel_bilinear`
+/// gives there: the same arithmetic in the same order, so that a recording
+/// replays to the last bit.
+///
+/// Where a column falls between pixels depends on nothing but its x, and
+/// where a row falls on nothing but its y, so both are worked out once and
+/// whole rows are read together. Pixel by pixel, sampling took four fifths
+/// of the engine's time; so a typical frame took 13.8 ms where it now takes
+/// 5.0 (WebAssembly under Node on a laptop, 480x360).
+#[inline(always)]
+fn sample_window(
+    img: &GrayImage,
+    n: usize,
+    x_of: impl Fn(usize) -> f32,
+    y_of: impl Fn(usize) -> f32,
+    out: &mut [f32],
+) {
+    let mut x0 = [0i32; MAX_PATCH_SIDE];
+    let mut fx = [0.0f32; MAX_PATCH_SIDE];
+    let mut y0 = [0i32; MAX_PATCH_SIDE];
+    let mut fy = [0.0f32; MAX_PATCH_SIDE];
+    for i in 0..n {
+        let (x, y) = (x_of(i), y_of(i));
+        x0[i] = x.floor() as i32;
+        fx[i] = x - x0[i] as f32;
+        y0[i] = y.floor() as i32;
+        fy[i] = y - y0[i] as f32;
+    }
+    let (width, height) = (img.width as i32, img.height as i32);
+    // The columns are a pixel apart, but for one that rounding put in the
+    // next pixel: that window is read pixel by pixel, as one that reaches
+    // beyond the picture is.
+    let in_step = (0..n).all(|i| x0[i] == x0[0] + i as i32);
+    let inside =
+        x0[0] >= 0 && y0[..n].iter().all(|&y| y >= 0 && y + 1 < height) && x0[n - 1] + 1 < width;
+    if !(in_step && inside) {
+        for j in 0..n {
+            for i in 0..n {
+                out[j * n + i] = img.get_pixel_bilinear(x_of(i), y_of(j));
+            }
+        }
+        return;
+    }
+    let (left, stride) = (x0[0] as usize, img.width as usize);
+    let fx = &fx[..n];
+    for j in 0..n {
+        let at = y0[j] as usize * stride + left;
+        let above = &img.data[at..at + n + 1];
+        let below = &img.data[at + stride..at + stride + n + 1];
+        let row = &mut out[j * n..(j + 1) * n];
+        let v = fy[j];
+        for i in 0..n {
+            let top = above[i] as f32 * (1.0 - fx[i]) + above[i + 1] as f32 * fx[i];
+            let bottom = below[i] as f32 * (1.0 - fx[i]) + below[i + 1] as f32 * fx[i];
+            row[i] = top * (1.0 - v) + bottom * v;
+        }
+    }
+}
+
 /// Convergence tolerance at coarse pyramid levels, as a multiple of the
 /// tolerance used at full resolution.
 const COARSE_LEVEL_EPSILON_FACTOR: f32 = 5.0;
@@ -350,7 +414,31 @@ impl LucasKanadeTracker {
         initial_flow: Point2,
         epsilon: f32,
     ) -> Option<(Point2, f32)> {
-        let half_win = (self.window_size / 2) as i32;
+        // The window the engine uses has code of its own, its loops of a
+        // length known beforehand.
+        if self.window_size == 15 {
+            self.track_in_window::<15>(prev, curr, point, initial_flow, epsilon)
+        } else {
+            self.track_in_window::<0>(prev, curr, point, initial_flow, epsilon)
+        }
+    }
+
+    /// As `track_at_level`, for a window `SIDE` pixels across (0: as wide as
+    /// the tracker was made with).
+    fn track_in_window<const SIDE: usize>(
+        &self,
+        prev: &GrayImage,
+        curr: &GrayImage,
+        point: Point2,
+        initial_flow: Point2,
+        epsilon: f32,
+    ) -> Option<(Point2, f32)> {
+        let window_side = if SIDE > 0 {
+            SIDE
+        } else {
+            self.window_size as usize
+        };
+        let half_win = (window_side / 2) as i32;
         let px = point.x;
         let py = point.y;
 
@@ -375,16 +463,15 @@ impl LucasKanadeTracker {
         // five), and the gradient pass is close to half of the tracker's cost.
         //
         // Fixed-size stack buffers; MAX_WINDOW bounds window_size at creation.
-        const MAX_PATCH_SIDE: usize = MAX_WINDOW as usize + 2;
-        let side = (2 * half_win + 3) as usize;
+        let side = window_side + 2;
         let mut patch = [0.0f32; MAX_PATCH_SIDE * MAX_PATCH_SIDE];
-        for j in 0..side {
-            let y = py + (j as i32 - half_win - 1) as f32;
-            for i in 0..side {
-                let x = px + (i as i32 - half_win - 1) as f32;
-                patch[j * side + i] = prev.get_pixel_bilinear(x, y);
-            }
-        }
+        sample_window(
+            prev,
+            side,
+            |i| px + (i as i32 - half_win - 1) as f32,
+            |j| py + (j as i32 - half_win - 1) as f32,
+            &mut patch,
+        );
 
         const MAX_GRADIENT_BUF: usize = (MAX_WINDOW * MAX_WINDOW) as usize;
         let mut gradients = [(0.0f32, 0.0f32, 0.0f32); MAX_GRADIENT_BUF];
@@ -413,6 +500,11 @@ impl LucasKanadeTracker {
         // Inverse of structure tensor
         let inv_det = 1.0 / det;
 
+        // The window in the current picture, where the flow so far has it.
+        let gradients = &gradients[..window_side * window_side];
+        let mut window = [0.0f32; MAX_GRADIENT_BUF];
+        let window = &mut window[..window_side * window_side];
+
         // Iterative refinement
         let mut flow = initial_flow;
 
@@ -421,21 +513,17 @@ impl LucasKanadeTracker {
             let mut bx = 0.0f32;
             let mut by = 0.0f32;
 
-            let mut idx = 0;
-            for dy in -half_win..=half_win {
-                for dx in -half_win..=half_win {
-                    let x = px + dx as f32;
-                    let y = py + dy as f32;
-
-                    let (gx, gy, prev_val) = gradients[idx];
-                    let curr_val = curr.get_pixel_bilinear(x + flow.x, y + flow.y);
-                    let dt = curr_val - prev_val;
-
-                    bx += gx * dt;
-                    by += gy * dt;
-
-                    idx += 1;
-                }
+            sample_window(
+                curr,
+                window_side,
+                |i| px + (i as i32 - half_win) as f32 + flow.x,
+                |j| py + (j as i32 - half_win) as f32 + flow.y,
+                window,
+            );
+            for (&(gx, gy, prev_val), &curr_val) in gradients.iter().zip(window.iter()) {
+                let dt = curr_val - prev_val;
+                bx += gx * dt;
+                by += gy * dt;
             }
 
             // Solve for flow update: [ixx ixy; ixy iyy] * [u; v] = -[bx; by]
@@ -464,22 +552,19 @@ impl LucasKanadeTracker {
 
         // Compute final error (sum of squared differences)
         let mut error = 0.0f32;
-        let mut idx = 0;
-        for dy in -half_win..=half_win {
-            for dx in -half_win..=half_win {
-                let x = px + dx as f32;
-                let y = py + dy as f32;
-
-                let (_, _, prev_val) = gradients[idx];
-                let curr_val = curr.get_pixel_bilinear(x + flow.x, y + flow.y);
-                let diff = curr_val - prev_val;
-                error += diff * diff;
-
-                idx += 1;
-            }
+        sample_window(
+            curr,
+            window_side,
+            |i| px + (i as i32 - half_win) as f32 + flow.x,
+            |j| py + (j as i32 - half_win) as f32 + flow.y,
+            window,
+        );
+        for (&(_, _, prev_val), &curr_val) in gradients.iter().zip(window.iter()) {
+            let diff = curr_val - prev_val;
+            error += diff * diff;
         }
 
-        let pixel_count = (self.window_size * self.window_size) as f32;
+        let pixel_count = (window_side * window_side) as f32;
         let avg_error = (error / pixel_count).sqrt();
 
         Some((flow, avg_error))
@@ -653,6 +738,32 @@ mod tests {
             }
         }
         GrayImage::new(data, width, height)
+    }
+
+    #[test]
+    fn whole_rows_give_what_single_pixels_do_to_the_bit() {
+        let img = blobs(97, 61, 0);
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            ((seed >> 8) % 100_000) as f32 / 100_000.0
+        };
+        // Within the picture, across each of its edges and beyond it.
+        for round in 0..2000 {
+            let n = [3, 15, 17, 33][round % 4];
+            let (left, top) = (next() * 140.0 - 30.0, next() * 100.0 - 30.0);
+            let (dx, dy) = (next() * 4.0 - 2.0, next() * 4.0 - 2.0);
+            let x_of = |i: usize| left + i as f32 + dx;
+            let y_of = |j: usize| top + j as f32 + dy;
+            let mut out = vec![0.0f32; n * n];
+            sample_window(&img, n, x_of, y_of, &mut out);
+            for j in 0..n {
+                for i in 0..n {
+                    let one = img.get_pixel_bilinear(x_of(i), y_of(j));
+                    assert_eq!(out[j * n + i].to_bits(), one.to_bits(), "{left} {top} {n}");
+                }
+            }
+        }
     }
 
     #[test]

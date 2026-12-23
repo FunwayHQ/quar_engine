@@ -97,6 +97,16 @@ type Vec3$1 = [number, number, number];
 type Quat$1 = [number, number, number, number];
 
 /**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+declare class ARSessionError extends Error {
+    /** What went wrong underneath, if anything did. */
+    readonly cause?: unknown;
+    constructor(message: string, cause?: unknown);
+}
+
+/**
  * What an AR session reports, the same on both back ends.
  *
  * Everything is in the session's world (see `world.ts`): Y up, the origin
@@ -719,6 +729,12 @@ interface HandsOptions {
     /** Where the model runs: 'auto' (the graphics chip where the browser has WebGL 2, else the processor, and the processor if the graphics chip fails), 'gpu' or 'cpu'. */
     delegate?: 'auto' | ModelDelegate;
     /**
+     * The least time between two looks, in milliseconds. Unless given, the
+     * model looks at every new camera frame while it takes little time, and
+     * less often where it takes long: never more than two thirds of the time.
+     */
+    every?: number;
+    /**
      * How much a hand is steadied from look to look, 0 to 1 (0.5 unless
      * given): its wrist and its turn by a Kalman filter that trusts where the
      * wrist is seen across the picture far more than how far off it is and
@@ -824,6 +840,13 @@ declare class Hands {
     private armMs;
     private nextId;
     private lastLook;
+    /** When the last look began (page time), and whether the model has looked at all where it runs now. */
+    private lastLookAt;
+    private warm;
+    /** The least time between two looks, in milliseconds, where the page gives one. */
+    private readonly every;
+    /** Whether where the model runs was left to the module (`delegate: 'auto'`). */
+    private readonly chosen;
     /** When the last camera frame came (page time), to let go of hands when frames stop. */
     private lastCameraFrame;
     private readonly looks;
@@ -884,8 +907,12 @@ declare class Hands {
     /** Stop looking for hands, and let the model go. Whatever is attached stays where it is, hidden. */
     close(): void;
     private frame;
+    /** Whether the model may look again: not while it would take more than its share of the page's time. */
+    private due;
     /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the hands are given up. */
     private modelFailed;
+    /** No hand is found from here on: what was on one is let go, and the page is told why. */
+    private giveUp;
     private tell;
     /** The hands of a look (at `time`, as the model was told; `now` on the page's clock), each followed on from the last look where it can be. */
     private take;
@@ -1000,16 +1027,6 @@ declare function aframeHands(scene: Element): Promise<Hands>;
  * starts the scene; a second call changes nothing.
  */
 declare function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOptions): void;
-
-/**
- * An error whose message is written for the person holding the phone: it
- * says what happened and what to do, and can be shown as it is.
- */
-declare class ARSessionError extends Error {
-    /** What went wrong underneath, if anything did. */
-    readonly cause?: unknown;
-    constructor(message: string, cause?: unknown);
-}
 
 export { ARSessionError, ArmFollower, FINGERTIPS, FOREARM_RADII, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, findForearm, forearmLines, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, linesAlong, loadHandLandmarker, locateForearm, measureForearm, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, skinColour, straightArm, turn };
 export type { AFrameHandsOptions, ARCameraFrame, ArmAxis, ArmLine, BytesProgress, Forearm, ForearmFound, ForearmLine, ForearmReading, ForearmWidth, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, PictureLine, Pixels, Quat, Vec3 };

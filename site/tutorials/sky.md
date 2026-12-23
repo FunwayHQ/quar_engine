@@ -80,7 +80,7 @@ The model needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later)
 
 Open the page on a phone, outdoors or at a window, and point it at the sky. Turn away and back: the sky found stays where it was. Point the phone above a roof, and press "Bring the Moon here".
 
-What has been tried: neither QUAR's sky demo, on the same module, nor this finished page has been tried on a phone yet. The site's tests run the page in a desktop browser, its camera showing a park's panorama, and check that the sky is found where the panorama has it.
+What has been tried: QUAR's sky demo, on the same module, was seen on a phone once, at dusk in a park, where the sky was found through bare trees and came out blotchy round their branches; this finished page has not been tried on a phone yet. The site's tests run the page in a desktop browser, its camera showing a park's panorama, and check that the sky is found where the panorama has it.
 
 <!-- page: sky.html -->
 

@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A frame on a picture</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=90c2eb7757" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
   <style>
     html, body {
@@ -62,7 +62,7 @@
     import {
       ARSession, Coaching, PictureWay, TargetAnchor,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=90c2eb7757';
+    } from '../../assets/quar-sdk.js?v=f011672b9c';
 
     const $ = (id) => document.getElementById(id);
 
@@ -76,9 +76,9 @@
     let loading = null;
     function loadEngine() {
       loading ??= (async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=90c2eb7757');
+        const engine = await import('../../pkg/quar_engine.js?v=f011672b9c');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=90c2eb7757',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f011672b9c',
         });
         return engine;
       })();
@@ -189,7 +189,7 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: loadEngine,
-      engineWorker: '../../assets/quar-engine-worker.js?v=90c2eb7757',
+      engineWorker: '../../assets/quar-engine-worker.js?v=f011672b9c',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       cameraPicture: 'needed',
@@ -212,6 +212,7 @@
     let placed = false;
     let lastSeen = -Infinity;
     let lookedAt = -Infinity;
+    let lookTook = 0; // in milliseconds
     let levelled = false;
     let sceneDistance = 1.5;
     let lastTurned = null;
@@ -262,12 +263,17 @@
           marker.visible = false;
         }
       }
-      const due = session.backend !== 'webxr'
-        || now - lookedAt >= LOOK_EVERY_MS;
-      const picture = due ? session.cameraPicture() : null;
+      // On the engine it is followed in every frame; while it is still
+      // looked for, which is more work, for a third of the time at most.
+      const wait = finder.following_count() ? 0 : 3 * lookTook;
+      const every = session.backend === 'webxr' ? LOOK_EVERY_MS : wait;
+      const picture = now - lookedAt >= every
+        ? session.cameraPicture() : null;
       if (picture) {
         lookedAt = now;
-        see(picture, lookIn(picture), now);
+        const found = lookIn(picture);
+        lookTook = performance.now() - now;
+        see(picture, found, now);
       }
       showHint();
     });

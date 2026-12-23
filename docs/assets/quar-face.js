@@ -86,6 +86,7 @@ class Recording {
         this.canvas = null;
         this.recorder = null;
         this.track = null;
+        this.stream = null;
         this.chunks = [];
         this.began = null;
         this.ended = null;
@@ -160,13 +161,14 @@ class Recording {
             else {
                 this.track = track;
             }
+            this.stream = stream;
             const recorder = new MediaRecorder(stream, { mimeType: this.type, videoBitsPerSecond: this.bits });
             recorder.ondataavailable = (event) => {
                 if (event.data && event.data.size > 0)
                     this.chunks.push(event.data);
             };
             recorder.onerror = (event) => this.fail(event.error ?? event);
-            // A piece every second: what was recorded is kept if the page goes.
+            // A piece every second: no one buffer of the whole recording is needed.
             recorder.start(1000);
             this.recorder = recorder;
             this.canvas = canvas;
@@ -204,10 +206,16 @@ class Recording {
             this.finished = new Promise((resolve, reject) => {
                 const done = () => {
                     const type = recorder.mimeType || this.type;
-                    if (this.chunks.length === 0)
+                    const { chunks } = this;
+                    // The video is the page's from here on: nothing of it is kept.
+                    this.chunks = [];
+                    this.stream?.getTracks().forEach((each) => each.stop());
+                    this.stream = null;
+                    this.canvas = null;
+                    if (chunks.length === 0)
                         reject(new ARSessionError('The browser made no video of the recording.', this.failure ?? undefined));
                     else
-                        resolve(new Blob(this.chunks, { type }));
+                        resolve(new Blob(chunks, { type }));
                 };
                 if (recorder.state === 'inactive') {
                     // Stopped already (an error, or the session ended): its last piece
@@ -362,6 +370,38 @@ async function startCamera(options = {}) {
     }
     return { video, stream };
 }
+/**
+ * Watch over a camera that runs. Another app or a call may take it: the
+ * browser then ends its track for good (`onGone` is told, once), or mutes it
+ * for a while, and some leave the video paused when it is back, or when the
+ * page is shown again: it is played on. Returns a function that stops
+ * watching.
+ */
+function watchCamera(video, stream, onGone) {
+    const tracks = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+    const playOn = () => {
+        if (video.paused && !document.hidden)
+            void Promise.resolve(video.play()).catch(() => undefined);
+    };
+    const stop = () => {
+        for (const track of tracks) {
+            track.removeEventListener?.('ended', gone);
+            track.removeEventListener?.('unmute', playOn);
+        }
+        document.removeEventListener('visibilitychange', playOn);
+    };
+    const gone = () => {
+        stop();
+        onGone(new ARSessionError('The camera stopped: another app or a call may have taken it. Start again to go on.'));
+    };
+    for (const track of tracks) {
+        // (Not told of a track this page stops itself.)
+        track.addEventListener?.('ended', gone);
+        track.addEventListener?.('unmute', playOn);
+    }
+    document.addEventListener('visibilitychange', playOn);
+    return stop;
+}
 /** Stop every track of a camera stream. */
 function stopCamera(stream) {
     if (stream)
@@ -491,6 +531,7 @@ class LastSecond {
         this.times = [];
         this.values = [];
     }
+    /** Something happened at `time`; `value` null where it happened but does not count towards the average. */
     note(time, value = 0) {
         this.times.push(time);
         this.values.push(value);
@@ -506,7 +547,8 @@ class LastSecond {
     }
     /** The average value. */
     average() {
-        return this.values.length ? this.values.reduce((sum, v) => sum + v, 0) / this.values.length : 0;
+        const counted = this.values.filter((v) => v !== null);
+        return counted.length ? counted.reduce((sum, v) => sum + v, 0) / counted.length : 0;
     }
     clear() {
         this.times.length = 0;
@@ -1046,6 +1088,9 @@ class FaceSession {
         this.loadError = null;
         /** While the processor is being tried after the graphics chip failed. */
         this.switching = false;
+        /** The end was asked for while the camera was being asked for (`end`), or the session is closed. */
+        this.endAsked = false;
+        this.closed = false;
         this.video = null;
         this.stream = null;
         this.picture = null;
@@ -1127,6 +1172,10 @@ class FaceSession {
         if (!this.coming) {
             this.coming = load.load();
             this.coming.then((landmarker) => {
+                if (this.closed) {
+                    landmarker.close();
+                    return;
+                }
                 this.landmarker = landmarker;
                 if (this.isRunning && this.current === 'loading')
                     this.current = 'searching';
@@ -1184,8 +1233,16 @@ class FaceSession {
             }
             this.load.make('cpu').then((cpu) => {
                 this.switching = false;
-                this.landmarker = cpu;
-            }, (failed) => this.fail(failed));
+                if (this.closed)
+                    cpu.close();
+                else
+                    this.landmarker = cpu;
+            }, (failed) => {
+                // Neither runs it: another start says so, rather than wait for it.
+                this.switching = false;
+                this.loadError = failed;
+                this.fail(failed);
+            });
             return;
         }
         this.fail(err);
@@ -1207,10 +1264,17 @@ class FaceSession {
     async start() {
         if (this.isRunning || this.starting)
             return;
+        if (this.closed)
+            throw new ARSessionError('This face session is closed: make another.');
         this.starting = true;
+        this.endAsked = false;
         try {
             // First, while the tap still counts.
             const { video, stream } = await startCamera({ facingMode: this.facing, width: 1280, height: 720 });
+            if (this.endAsked) {
+                stopCamera(stream);
+                throw new ARSessionError('The session was ended before it had started.');
+            }
             if (this.loadError) {
                 stopCamera(stream);
                 throw this.loadError;
@@ -1218,6 +1282,7 @@ class FaceSession {
             this.video = video;
             this.stream = stream;
             this.begin(video);
+            this.stops.push(watchCamera(video, stream, (err) => this.fail(err)));
         }
         finally {
             this.starting = false;
@@ -1291,12 +1356,34 @@ class FaceSession {
         this.picture.repeat.set(repeat[0], repeat[1]);
         this.frameAspect = frameWidth / frameHeight;
     }
-    /** Stop the camera; the model stays loaded for another start. */
+    /**
+     * Stop the camera; the model stays loaded for another start (`close` lets
+     * it go too). While the camera is still being asked for, it is stopped as
+     * soon as it is granted, and `start()` rejects.
+     */
     async end() {
+        if (this.starting)
+            this.endAsked = true;
         if (!this.isRunning)
             return;
         this.stopLoop();
         this.ends.call();
+    }
+    /** Stop for good: the camera, and the model with the memory it takes. A page that goes on without the session calls this. */
+    async close() {
+        if (this.closed)
+            return;
+        this.closed = true;
+        await this.end();
+        const { landmarker } = this;
+        this.landmarker = null;
+        try {
+            landmarker?.close();
+        }
+        catch {
+            // It failed already.
+        }
+        this.attached.clear();
     }
     stopLoop() {
         this.isRunning = false;
@@ -1572,6 +1659,8 @@ class FaceSession {
  */
 class FaceMesh {
     constructor(THREE, { material, closeEyes = false, closeMouth = false, lift = 0 } = {}) {
+        /** The points it was last laid on: a face followed between two camera frames has the same ones. */
+        this.laidOn = null;
         const geometry = new THREE.BufferGeometry();
         const positions = new THREE.BufferAttribute(new Float32Array(FACE_POINTS * 3), 3);
         positions.setUsage(THREE.DynamicDrawUsage);
@@ -1587,7 +1676,8 @@ class FaceMesh {
         this.geometry = geometry;
         this.positions = positions;
         this.lift = lift;
-        this.object = new THREE.Mesh(geometry, material ?? new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        this.own = material ? null : new THREE.MeshBasicMaterial({ color: 0xffffff });
+        this.object = new THREE.Mesh(geometry, material ?? this.own);
         // It moves every frame: its bounds are never known in advance.
         this.object.frustumCulled = false;
         this.object.visible = false;
@@ -1598,6 +1688,11 @@ class FaceMesh {
             this.object.visible = false;
             return;
         }
+        if (this.laidOn === face.points) {
+            this.object.visible = true;
+            return;
+        }
+        this.laidOn = face.points;
         const array = this.positions.array;
         array.set(face.points.subarray(0, FACE_POINTS * 3));
         this.positions.needsUpdate = true;
@@ -1611,6 +1706,7 @@ class FaceMesh {
     }
     dispose() {
         this.geometry.dispose();
+        this.own?.dispose();
     }
 }
 /**
@@ -1666,6 +1762,9 @@ class FaceOccluder {
     dispose() {
         this.surface?.dispose();
         this.head?.geometry.dispose();
+        for (const part of [this.surface?.object, this.head])
+            if (part)
+                part.material.dispose();
     }
 }
 
@@ -1835,6 +1934,7 @@ function registerFaceAFrame(aframe, options) {
         sceneOnly: true,
         init() {
             this.session = null;
+            this.gone = false;
             this.time = 0;
             const scene = this.el;
             const entry = waitingFor(scene);
@@ -1870,6 +1970,11 @@ function registerFaceAFrame(aframe, options) {
                 });
             };
             make().then((session) => {
+                if (this.gone) {
+                    // Removed from the scene while it was being made.
+                    session.close().catch(() => undefined);
+                    return;
+                }
                 this.session = session;
                 made.set(scene, session);
                 keepSceneSession(scene, session);
@@ -1892,12 +1997,13 @@ function registerFaceAFrame(aframe, options) {
         },
         remove() {
             const session = this.session;
+            this.gone = true;
             this.session = null;
             made.delete(this.el);
             waiting.delete(this.el);
             keepSceneSession(this.el, null);
             if (session)
-                session.end().catch(() => undefined);
+                session.close().catch(() => undefined);
         },
     };
     const anchor = {

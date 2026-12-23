@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# The jobs only read the repository. (The actions below are named by commit:
+# a tag can be moved to other code by whoever holds the action's repository.)
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -26,15 +31,16 @@ jobs:
         os: [ubuntu-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, 2026-12-23
         with:
+          toolchain: stable
           components: rustfmt, clippy
 
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -58,18 +64,19 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, 2026-12-23
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
 
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -78,7 +85,7 @@ jobs:
           key: ${{ runner.os }}-cargo-wasm-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Build WASM (release)
-        run: wasm-pack build --target web --release --out-dir pkg
+        run: sh scripts/build-engine.sh pkg
 
       - name: Check binary size
         run: |
@@ -90,7 +97,9 @@ jobs:
 
       # The demo pages are built from site/, and every page refers to its
       # scripts and to the engine by a version tag, so that a browser never
-      # pairs a new page with stale cached files. Both must be up to date.
+      # pairs a new page with stale cached files. Both must be up to date, and
+      # the engine committed in docs/pkg built from the sources committed with
+      # it (it notes their hash).
       - name: Check that the site is built
         run: python3 scripts/build-site.py --check
 
@@ -101,7 +110,7 @@ jobs:
         run: QUAR_PKG=pkg node --test tests/wasm/engine.test.mjs
 
       - name: Upload WASM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wasm-pkg
           path: pkg/
@@ -113,10 +122,10 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
           cache: 'npm'
@@ -154,14 +163,19 @@ jobs:
       # site/react and site/tutorials/projects, and the npm package's own
       # files are copied for that tutorial's zip (docs/assets/quar-engine/).
       # All of them committed have to be the build of the sources committed
-      # with them.
+      # with them: after the build nothing in docs/assets may have changed.
       - name: Check that the site's bundles of the session, the optional modules and the React pages are built
         working-directory: sdk
         run: |
           npm run build:site
-          BUILT="../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts ../docs/assets/quar-face.js ../docs/assets/quar-face.d.ts ../docs/assets/quar-hands.js ../docs/assets/quar-hands.d.ts ../docs/assets/quar-sky.js ../docs/assets/quar-sky.d.ts ../docs/assets/quar-geo.js ../docs/assets/quar-geo.d.ts ../docs/assets/quar-sticky-notes.js ../docs/assets/quar-room-planner.js ../docs/assets/quar-tutorial-sticky-notes.js ../docs/assets/quar-engine"
-          git diff --exit-code -- $BUILT
-          test -z "$(git status --porcelain -- $BUILT)"
+          git diff --exit-code -- ../docs/assets
+          test -z "$(git status --porcelain -- ../docs/assets)"
+
+      - name: Upload the SDK's build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sdk-dist
+          path: sdk/dist/
 
   # The published site (docs/): the landing page and every demo in a headless
   # browser with a fake camera, QR and picture detection through a canvas
@@ -189,7 +203,7 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install the test runner
         working-directory: tests/site
@@ -218,24 +232,30 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Download WASM artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: wasm-pkg
           path: pkg/
+
+      - name: Download the SDK's build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sdk-dist
+          path: sdk/dist/
 
       - name: Create release artifact
         run: |
           mkdir -p release
           cp -r pkg release/wasm
-          cp -r sdk/dist release/sdk 2>/dev/null || echo "SDK not built"
+          cp -r sdk/dist release/sdk
           cp README.md release/
           tar -czvf quar-engine-${{ github.sha }}.tar.gz release/
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: quar-engine-release
           path: quar-engine-*.tar.gz

@@ -270,7 +270,7 @@ describe('the layer Three.js draws through on the browser\'s AR', () => {
   /** What the browser offered Three.js while it was handed the session (which then fails here). */
   async function offeredWith(extra: Partial<ARSessionOptions>) {
     const end = jest.fn(() => Promise.resolve());
-    browserWithAR(true, () => Promise.resolve({ end }));
+    browserWithAR(true, () => Promise.resolve({ end, addEventListener: jest.fn(), removeEventListener: jest.fn() }));
     const { renderer, options: given } = options({ prefer: 'webxr', ...extra });
     let offered: { layers: boolean; projection: boolean } | null = null;
     renderer.xr.setSession = jest.fn(() => {

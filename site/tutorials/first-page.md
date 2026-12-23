@@ -8,7 +8,7 @@ By the end of this tutorial you will have a page that opens the phone's camera a
 
 ## Get the starter
 
-The starter is a folder with QUAR in it, and Three.js, and the finished page of every tutorial.
+The starter is a folder with QUAR in it, and Three.js, and the finished pages of most of the tutorials.
 
 <!-- starter -->
 
@@ -64,7 +64,7 @@ So a cube at `(0, -0.3, -1)` floats a metre ahead of where the phone started, an
 
 <!-- code: first-page.html#cube -->
 
-> On Android's own AR the world is in metres. On the QUAR engine it is in the engine's own units until the phone has moved enough for the engine to measure distances; until then a unit is roughly a metre. [Tutorial 5](coaching-and-measuring.html) is about this.
+> On Android's own AR the world is in metres. On the QUAR engine it is in the engine's own units until the phone has moved enough for the engine to measure distances; until then a unit is roughly a metre. The tutorial on [coaching and real sizes](coaching-and-measuring.html) is about this.
 
 ## The session
 

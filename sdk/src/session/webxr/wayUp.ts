@@ -18,7 +18,7 @@
  * uses for what it finds by reading QR codes and pictures: the same fact.
  */
 
-import type { Quat } from '../world';
+import { rotate, type Quat } from '../world';
 
 /** Where what was found is kept on the device. */
 export const WAY_UP_KEY = 'quar-camera-picture';
@@ -150,16 +150,6 @@ export function shiftBetween(before: GreyPicture, after: GreyPicture, reach = WA
   const across = between(unlikeness(before, after, fine.dx - 1, fine.dy), fine.cost, unlikeness(before, after, fine.dx + 1, fine.dy));
   const down = between(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
   return { dx: fine.dx + across, dy: fine.dy + down, clear };
-}
-
-/** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
-function rotate(q: Quat, v: [number, number, number]): [number, number, number] {
-  const [x, y, z, w] = q;
-  // t = 2 (q.xyz × v); v' = v + w t + q.xyz × t
-  const tx = 2 * (y * v[2] - z * v[1]);
-  const ty = 2 * (z * v[0] - x * v[2]);
-  const tz = 2 * (x * v[1] - y * v[0]);
-  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
 }
 
 /**

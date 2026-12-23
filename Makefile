@@ -1,7 +1,7 @@
 # QUAR Engine - Makefile
 # Build automation for Rust/WASM and TypeScript SDK
 
-.PHONY: all build build-dev build-release test test-pkg test-site lint clean setup serve help site pages
+.PHONY: all build build-dev build-release test test-pkg test-site test-skill lint clean setup serve help site pages
 
 # Default target
 all: build
@@ -40,8 +40,7 @@ build-profile:
 # version tags that tie the pages to the files they load
 site:
 	@echo "Building the engine into docs/pkg..."
-	wasm-pack build --target web --release --out-dir docs/pkg
-	gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+	sh scripts/build-engine.sh docs/pkg
 	cd sdk && npm run build:site
 	python3 scripts/build-site.py
 
@@ -63,11 +62,6 @@ test:
 	@echo "Running Rust tests..."
 	cargo test
 
-# Run WASM tests in headless browser
-test-wasm:
-	@echo "Running WASM tests..."
-	wasm-pack test --headless --chrome
-
 # Test the WASM package the demos load (docs/pkg) under Node
 test-pkg:
 	@echo "Testing the built WASM package..."
@@ -78,13 +72,18 @@ test-site:
 	@echo "Testing the site in a headless browser..."
 	cd tests/site && npx playwright test
 
+# Test the plugin for Claude Code and Codex
+test-skill:
+	@echo "Testing the plugin..."
+	node --test tests/skill/get-quar.test.mjs tests/skill/skill.test.mjs
+
 # Run SDK tests
 test-sdk:
 	@echo "Running SDK tests..."
 	cd sdk && npm test
 
 # Run all tests
-test-all: test test-wasm test-sdk
+test-all: test test-pkg test-sdk test-skill
 
 # Format code
 fmt:
@@ -119,12 +118,10 @@ clean:
 	rm -rf sdk/dist/
 	rm -rf sdk/node_modules/
 
-# Serve the test page (requires a local HTTP server)
-serve: build-dev
-	@echo "Starting development server..."
-	@echo "Open http://localhost:8080/sdk/index.html in your browser"
-	@which python3 > /dev/null && python3 -m http.server 8080 || \
-		(which npx > /dev/null && npx serve -l 8080 .)
+# Serve the site as it stands in docs/ (on a phone: python3 serve-https.py)
+serve:
+	@echo "Open http://localhost:8080/ in your browser"
+	python3 -m http.server 8080 --directory docs
 
 # Watch for changes and rebuild (requires cargo-watch)
 watch:
@@ -144,8 +141,9 @@ size: build-release
 	@echo "Gzipped size:"
 	@gzip -c pkg/quar_engine_bg.wasm 2>/dev/null | wc -c | awk '{printf "%.2f KB\n", $$1/1024}' || echo "Build first"
 
-# Run all checks (for CI)
-ci: fmt-check lint test build-release size
+# What CI checks, but for the site's tests in the browser (make test-site)
+ci: fmt-check lint test typecheck-sdk lint-sdk test-sdk test-pkg test-skill
+	python3 scripts/build-site.py --check
 
 # Help
 help:
@@ -159,20 +157,24 @@ help:
 	@echo "  make build-dev    - Build development WASM"
 	@echo "  make build-sdk    - Build TypeScript SDK"
 	@echo "  make build-all    - Build WASM and SDK"
+	@echo "  make site         - Build the engine, the SDK's bundles and the pages into docs/"
+	@echo "  make pages        - The same without the engine"
 	@echo ""
 	@echo "Test:"
 	@echo "  make test         - Run Rust unit tests"
-	@echo "  make test-wasm    - Run WASM tests in browser"
+	@echo "  make test-pkg     - Test the built engine in docs/pkg"
+	@echo "  make test-site    - Test the site in a headless browser (over an hour)"
+	@echo "  make test-skill   - Test the plugin"
 	@echo "  make test-sdk     - Run SDK tests"
-	@echo "  make test-all     - Run all tests"
+	@echo "  make test-all     - Run all of these but the site's"
 	@echo ""
 	@echo "Quality:"
 	@echo "  make fmt          - Format code"
 	@echo "  make lint         - Run linter"
-	@echo "  make ci           - Run all CI checks"
+	@echo "  make ci           - Run what CI checks, but for the site's tests"
 	@echo ""
 	@echo "Development:"
-	@echo "  make serve        - Start dev server"
+	@echo "  make serve        - Serve the site at http://localhost:8080/"
 	@echo "  make watch        - Watch and rebuild"
 	@echo "  make docs         - Generate documentation"
 	@echo ""

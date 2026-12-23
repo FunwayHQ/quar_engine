@@ -44,6 +44,7 @@ import { ARSessionError } from '../errors';
 import { canRecord } from '../capture';
 import { intrinsicsFrom, pictureSizeFor } from '../picture';
 import { conjugate, multiply, normalizeQuat, outsideOutline, rotate, turnHarmonics, unit, type Quat, type Vec3 } from '../world';
+import { isThePages } from '../thePages';
 import { CameraTextureReader } from './CameraTextureReader';
 import { withoutProjectionLayers } from './layers';
 import { WAY_UP_LONGEST, WayUp, greyOf } from './wayUp';
@@ -294,7 +295,7 @@ export class WebXRBackend implements Backend {
   /** Presses taken by something drawn in the view, by the source pressing. */
   private readonly taken = new Map<XRInputSource, TakenPress>();
   /** Each plane's number, and how it stood when it was last reported. */
-  private readonly planes = new WeakMap<XRPlane, { id: number; time: number; at: Placement; version: number }>();
+  private readonly planes = new WeakMap<XRPlane, { id: number; time: number; at: Placement; version: number; report: ARSurface | null }>();
   private nextPlaneId = 1;
   private surfacesCache: ARSurface[] = [];
   private surfacesFrame = -1;
@@ -324,19 +325,25 @@ export class WebXRBackend implements Backend {
   private captureTarget: WebGLRenderTarget | null = null;
   private captureCamera: PerspectiveCamera | null = null;
   private capturePixels = new Uint8Array(0);
+  private captureImage: ImageData | null = null;
+  /** The view's projection as it was when the lines of sight were asked for: across and down. */
+  private seenBy: [number, number] = [0, 0];
   private readonly onEnd = () => this.ended();
   private readonly onInputs = (event: XRInputSourcesChangeEvent) => this.inputsChanged(event.added, event.removed);
   /**
    * A controller or a hand that acts becomes the one aimed with, before the
    * page hears of it; and the press is offered first to what is drawn in the
-   * view (a panel of the page's controls), which may take it.
+   * view (a panel of the page's controls), which may take it. Not a
+   * phone's tap where the page is shown over the view: the page has heard
+   * that finger itself, and would do what it asks for twice.
    */
   private readonly onSelectStart = (event: XRInputSourceEvent) => {
     const source = event.inputSource;
     const ray = this.rayOf(source, event.frame);
     // A press a panel takes leaves the aim with the hand it was with: one
     // hand can aim at the room while the other presses Place on the panel.
-    if (ray && this.host.pressStart(ray)) {
+    const heard = source.targetRayMode === 'screen' && this.can.overlay;
+    if (ray && !heard && this.host.pressStart(ray)) {
       this.taken.set(source, { id: ray.id, selected: false });
       return;
     }
@@ -363,10 +370,7 @@ export class WebXRBackend implements Backend {
   };
   /** Taps on the page's own controls are not taps on the AR view. */
   private readonly onBeforeSelect = (event: Event) => {
-    const target = event.target as Element | null;
-    if (target && typeof target.closest === 'function' && target.closest('button, a, input, select, textarea, label, details, [role="button"], [data-xr-ui]')) {
-      event.preventDefault();
-    }
+    if (isThePages(event.target)) event.preventDefault();
   };
 
   constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {}
@@ -398,6 +402,21 @@ export class WebXRBackend implements Backend {
       throw new ARSessionError('The browser did not start its AR view.', err);
     }
     this.session = session;
+    // Heard from the first: the person may close the view as it opens.
+    session.addEventListener('end', this.onEnd);
+    const mustBeOpen = () => {
+      if (this.session !== session) throw new ARSessionError('The AR view was closed before it had started.');
+    };
+    /** The view let go of again, by this page: no news to anyone. */
+    const giveUp = async () => {
+      session.removeEventListener('end', this.onEnd);
+      await session.end().catch(() => undefined);
+      this.session = null;
+      this.space = null;
+      this.viewerSpace = null;
+      this.lightProbe = null;
+      renderer.xr.enabled = false;
+    };
     try {
       renderer.xr.enabled = true;
       renderer.xr.setReferenceSpaceType('local');
@@ -405,11 +424,19 @@ export class WebXRBackend implements Backend {
       // projection layers (`layers.ts`).
       const draw = () => renderer.xr.setSession(session as unknown as Parameters<typeof renderer.xr.setSession>[0]);
       await (this.options.projectionLayers === true ? draw() : withoutProjectionLayers(draw));
+      mustBeOpen();
+      // From here on after Three.js's own: as the session ends it puts its
+      // size and its loop back, and only then does the page hear of it.
+      session.removeEventListener('end', this.onEnd);
+      session.addEventListener('end', this.onEnd);
       this.space = renderer.xr.getReferenceSpace();
-      this.viewerSpace = await session.requestReferenceSpace('viewer');
+      const viewer = await session.requestReferenceSpace('viewer');
+      mustBeOpen();
+      this.viewerSpace = viewer;
     } catch (err) {
-      await session.end().catch(() => undefined);
-      this.session = null;
+      const closed = this.session !== session;
+      await giveUp();
+      if (closed) throw new ARSessionError('The AR view was closed before it had started.', err);
       throw new ARSessionError('The browser started its AR view but the scene could not be drawn in it.', err);
     }
 
@@ -446,18 +473,15 @@ export class WebXRBackend implements Backend {
     if (picture === 'needed' && !this.can.cameraPicture) {
       // Granted, but not to be read here (no WebGL 2): the page cannot do
       // without it, and on 'auto' the engine runs instead.
-      await session.end().catch(() => undefined);
-      this.session = null;
-      this.space = null;
-      this.viewerSpace = null;
-      renderer.xr.enabled = false;
+      await giveUp();
       throw new ARSessionError('The browser\'s AR does not hand its camera picture to this page.');
     }
     if (this.can.light && withLight.requestLightProbe) {
-      this.lightProbe = await withLight.requestLightProbe().catch(() => null);
-      if (!this.lightProbe) this.can = { ...this.can, light: false };
+      const probe = await withLight.requestLightProbe().catch(() => null);
+      mustBeOpen();
+      this.lightProbe = probe;
+      if (!probe) this.can = { ...this.can, light: false };
     }
-    session.addEventListener('end', this.onEnd);
     session.addEventListener('select', this.onSelect);
     session.addEventListener('selectstart', this.onSelectStart);
     session.addEventListener('selectend', this.onSelectEnd);
@@ -475,7 +499,8 @@ export class WebXRBackend implements Backend {
     // The browser ends the session and says so ('end'), which lets go of
     // the rest; ending it twice is an error, which there is no need for.
     await session.end().catch(() => undefined);
-    this.ended();
+    // (Another may have begun as the page heard of the end.)
+    if (this.session === session) this.ended();
   }
 
   private ended(): void {
@@ -515,6 +540,8 @@ export class WebXRBackend implements Backend {
     this.captureTarget?.dispose();
     this.captureTarget = null;
     this.captureCamera = null;
+    this.capturePixels = new Uint8Array(0);
+    this.captureImage = null;
     this.lightProbe = null;
     this.lastLight = null;
     this.surfacesCache = [];
@@ -538,7 +565,10 @@ export class WebXRBackend implements Backend {
     this.turns.addOrientation(time, this.viewer.q);
     const view = pose.views[0];
     this.view = view ?? null;
-    if (view) this.unproject = invert4(view.projectionMatrix);
+    if (view) {
+      this.unproject = invert4(view.projectionMatrix);
+      this.noteView(view.projectionMatrix);
+    }
 
     // The camera as the page sees it in its callbacks. (Three.js puts the
     // views' own poses on it again when it draws; A-Frame's Three.js puts
@@ -709,7 +739,12 @@ export class WebXRBackend implements Backend {
     const context = canvas.getContext('2d');
     if (!context) return false;
     // The drawing's first row is its bottom.
-    const image = context.createImageData(size.width, size.height);
+    // (Kept from one frame to the next: a recording asks for one in each, 5 MB at a phone camera's size.)
+    let image = this.captureImage;
+    if (!image || image.width !== size.width || image.height !== size.height) {
+      image = context.createImageData(size.width, size.height);
+      this.captureImage = image;
+    }
     const row = size.width * 4;
     for (let y = 0; y < size.height; y += 1) image.data.set(pixels.subarray((size.height - 1 - y) * row, (size.height - y) * row), y * row);
     context.putImageData(image, 0, 0);
@@ -799,6 +834,25 @@ export class WebXRBackend implements Backend {
       // frame's render target as before.
       renderer.resetState();
       renderer.setRenderTarget(target);
+    }
+  }
+
+  /**
+   * The view as it is now. Turned between portrait and landscape, it sees
+   * other ways through the same points of the screen: the lines of sight
+   * asked for through them are let go, to be asked for afresh. The middle's
+   * stays the middle's.
+   */
+  private noteView(projection: ArrayLike<number>): void {
+    const [across, down] = this.seenBy;
+    // (A lens that focuses changes its view by a little: that is no other view.)
+    const near = (now: number, then: number) => Math.abs(now - then) < 0.05 * Math.abs(now);
+    if (near(projection[0], across) && near(projection[5], down)) return;
+    this.seenBy = [projection[0], projection[5]];
+    for (const [key, sight] of this.sights) {
+      if (key === MIDDLE) continue;
+      sight.source?.cancel();
+      this.sights.delete(key);
     }
   }
 
@@ -1004,15 +1058,21 @@ export class WebXRBackend implements Backend {
       // browser may move without counting it a change: either makes it new.
       let known = this.planes.get(plane);
       if (!known) {
-        known = { id: this.nextPlaneId, time: plane.lastChangedTime, at, version: 0 };
+        known = { id: this.nextPlaneId, time: plane.lastChangedTime, at, version: 0, report: null };
         this.nextPlaneId += 1;
         this.planes.set(plane, known);
       } else if (known.time !== plane.lastChangedTime || moved(known.at, at)) {
         known.time = plane.lastChangedTime;
         known.at = at;
         known.version += 1;
+        known.report = null;
       }
       const id = known.id;
+      if (known.report) {
+        // As it was: nothing of it is worked out again.
+        found.push(known.report);
+        continue;
+      }
       // The polygon lies in the plane's own X-Z plane; a closing corner
       // that repeats the first is left out.
       const corners = plane.polygon.map((point) => [point.x, point.y, point.z] as Vec3);
@@ -1035,7 +1095,7 @@ export class WebXRBackend implements Backend {
         area += a[0] * b[2] - b[0] * a[2];
       }
       const normal = rotate(at.q, [0, 1, 0]);
-      found.push({
+      known.report = {
         id,
         upright: plane.orientation ? plane.orientation === 'vertical' : Math.abs(normal[1]) < 0.5,
         floor: false,
@@ -1045,7 +1105,8 @@ export class WebXRBackend implements Backend {
         area: Math.abs(area) / 2,
         changed: known.version,
         label: plane.semanticLabel ? String(plane.semanticLabel).toLowerCase() : null,
-      });
+      };
+      found.push(known.report);
     }
     // The floor: the one the browser calls the floor, or else the lowest
     // level surface facing up, well below where the phone started.
@@ -1053,7 +1114,7 @@ export class WebXRBackend implements Backend {
     const floor = named || found
       .filter((surface) => !surface.upright && surface.normal[1] > 0.9 && surface.centre[1] < -FLOOR_BELOW)
       .sort((a, b) => a.centre[1] - b.centre[1])[0];
-    if (floor) floor.floor = true;
+    for (const surface of found) surface.floor = surface === floor;
     this.surfacesCache = found;
     return found;
   }

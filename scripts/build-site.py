@@ -55,6 +55,7 @@ import pathlib
 import re
 import sys
 
+import engine_sources
 import measuring_sheet
 import site_architecture
 import site_compare
@@ -355,6 +356,11 @@ def count_texts(tutorials):
 
 def main():
     check_only = "--check" in sys.argv[1:]
+    behind = engine_sources.problem()
+    if behind:
+        print(behind)
+        if check_only:
+            return 1
     try:
         generated = demo_pages()
     except (SourceError, site_found.FoundError) as error:

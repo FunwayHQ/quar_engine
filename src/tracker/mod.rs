@@ -2,12 +2,17 @@
 //! JavaScript) and the pieces it is built from.
 //!
 //! Connected to the tracker: optical flow on image pyramids, the relative
-//! pose solvers (`five_point`, `essential_pure`, `rotation_fit`),
-//! triangulation, the gyroscope (`gyro`), the accelerometer's measure of
-//! metres (`metres`) and output smoothing (`pose_filter`).
+//! pose solvers (`five_point`, `essential_pure`, `rotation_fit`), the map and
+//! the pose fitted to it (`map`, `map_pose`), finding the place again
+//! (`describe`, `pnp`), a correction spread along the walk (`pose_graph`),
+//! the gyroscope (`gyro`), which way is up (`up`), the floors, table tops and
+//! walls (`surfaces`), the accelerometer's measure of metres (`metres`) and
+//! output smoothing (`pose_filter`). `homography` serves the QR codes and the
+//! image targets.
 //!
 //! Present as modules with their own unit tests, but not used by the
-//! tracker: `imu_preintegration`, `kalman`, `stabilization`, `robust`.
+//! tracker: `essential`, `imu_preintegration`, `kalman`, `robust`,
+//! `stabilization`, `triangulation`.
 
 mod describe;
 pub mod essential;
@@ -70,18 +75,28 @@ pub struct Tracker6DoFHandle {
 
 #[wasm_bindgen]
 impl Tracker6DoFHandle {
-    /// Create a new 6DoF tracker.
+    /// Create a new 6DoF tracker for frames of this size. Throws for a size
+    /// of nothing, as a video's is until its first frame has come.
     #[wasm_bindgen(constructor)]
-    pub fn new(width: u32, height: u32) -> Tracker6DoFHandle {
-        Tracker6DoFHandle {
-            tracker: Tracker6DoF::new(width, height),
+    pub fn new(width: u32, height: u32) -> Result<Tracker6DoFHandle, JsError> {
+        if width == 0 || height == 0 {
+            return Err(JsError::new(
+                "A tracker is made for frames of a size: wait until the video has one (its loadedmetadata event).",
+            ));
         }
+        Ok(Tracker6DoFHandle {
+            tracker: Tracker6DoF::new(width, height),
+        })
     }
 
     /// Process a frame and return the 6DoF pose `{ rotation: [x, y, z, w],
     /// translation: [x, y, z] }`: the camera's orientation and position in
     /// the world (camera-to-world), in the frame of the first camera with
     /// X right, Y down, Z forward.
+    ///
+    /// Null for a frame whose bytes are fewer than its size asks for. A
+    /// frame of another size than the ones before (a phone turned on its
+    /// side) begins tracking again.
     #[wasm_bindgen]
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> JsValue {
         match self.tracker.process_frame(rgba, width, height) {
@@ -734,6 +749,8 @@ struct LandingInfo {
 
 impl Default for Tracker6DoFHandle {
     fn default() -> Self {
-        Self::new(640, 480)
+        Self {
+            tracker: Tracker6DoF::new(640, 480),
+        }
     }
 }

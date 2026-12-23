@@ -23,7 +23,6 @@
 //! `scale`): the map has no other unit.
 
 use super::linalg::{jacobi_eigen_symmetric, Vec3};
-use std::collections::BTreeMap;
 
 /// A point belongs to a surface if it lies within this of its plane, at
 /// most. A surface whose own points lie flatter than that is held to its
@@ -313,8 +312,8 @@ fn fit_plane(points: &[SurfacePoint], members: &[u32]) -> Option<Plane> {
 pub(crate) fn each_place_once(points: &[SurfacePoint], scale: f64) -> Vec<SurfacePoint> {
     let within = SAME_PLACE * scale;
     let cell = within.max(1e-12);
-    let mut taken: BTreeMap<(i32, i32, i32), Vec<Vec3>> = BTreeMap::new();
-    let mut kept = Vec::with_capacity(points.len());
+    let mut taken = Cells::for_points(points.len());
+    let mut kept: Vec<SurfacePoint> = Vec::with_capacity(points.len());
     // The well-placed ones first, so that it is they that stay.
     for settled in [true, false] {
         for point in points.iter().filter(|point| point.settled == settled) {
@@ -323,19 +322,18 @@ pub(crate) fn each_place_once(points: &[SurfacePoint], scale: f64) -> Vec<Surfac
             'cells: for dx in -1..=1 {
                 for dy in -1..=1 {
                     for dz in -1..=1 {
-                        if let Some(others) = taken.get(&(x + dx, y + dy, z + dz)) {
-                            if others.iter().any(|other| {
-                                other.sub(&point.position).norm_squared() <= within * within
-                            }) {
-                                there = true;
-                                break 'cells;
-                            }
+                        if taken.of((x + dx, y + dy, z + dz)).any(|other| {
+                            let other = &kept[other as usize].position;
+                            other.sub(&point.position).norm_squared() <= within * within
+                        }) {
+                            there = true;
+                            break 'cells;
                         }
                     }
                 }
             }
             if !there {
-                taken.entry((x, y, z)).or_default().push(point.position);
+                taken.file((x, y, z), kept.len() as u32);
                 kept.push(*point);
             }
         }
@@ -417,20 +415,69 @@ fn fit(points: &[SurfacePoint], members: &[u32], up: &Vec3) -> Option<Plane> {
     ))
 }
 
+/// Numbers filed under the cells of a grid without end. (An ordered tree of
+/// lists took most of a look's time once the map held a thousand points.)
+struct Cells {
+    /// The entry filed last under each of the slots the cells are strewn
+    /// over (a power of two of them).
+    last: Vec<u32>,
+    /// Every entry: its cell, its number, and the entry filed before it
+    /// under the same slot.
+    filed: Vec<((i32, i32, i32), u32, u32)>,
+}
+
+impl Cells {
+    /// Room for so many entries.
+    fn for_points(count: usize) -> Self {
+        Self {
+            last: vec![NOBODY; (2 * count.max(4)).next_power_of_two()],
+            filed: Vec::with_capacity(count),
+        }
+    }
+
+    fn slot(&self, cell: (i32, i32, i32)) -> usize {
+        let mixed = (cell.0 as u32)
+            .wrapping_mul(0x9E37_79B1)
+            .wrapping_add(cell.1 as u32)
+            .wrapping_mul(0x85EB_CA77)
+            .wrapping_add(cell.2 as u32)
+            .wrapping_mul(0xC2B2_AE3D);
+        (mixed ^ (mixed >> 15)) as usize & (self.last.len() - 1)
+    }
+
+    fn file(&mut self, cell: (i32, i32, i32), number: u32) {
+        let slot = self.slot(cell);
+        self.filed.push((cell, number, self.last[slot]));
+        self.last[slot] = self.filed.len() as u32 - 1;
+    }
+
+    /// The numbers filed under a cell, the latest first.
+    fn of(&self, cell: (i32, i32, i32)) -> impl Iterator<Item = u32> + '_ {
+        let mut at = self.last[self.slot(cell)];
+        std::iter::from_fn(move || {
+            while at != NOBODY {
+                let (theirs, number, before) = self.filed[at as usize];
+                at = before;
+                if theirs == cell {
+                    return Some(number);
+                }
+            }
+            None
+        })
+    }
+}
+
 /// The points, sorted into cells of a grid for finding neighbours.
 struct Grid {
     cell: f64,
-    cells: BTreeMap<(i32, i32, i32), Vec<u32>>,
+    cells: Cells,
 }
 
 impl Grid {
     fn new(points: &[SurfacePoint], cell: f64) -> Self {
-        let mut cells: BTreeMap<(i32, i32, i32), Vec<u32>> = BTreeMap::new();
+        let mut cells = Cells::for_points(points.len());
         for (index, point) in points.iter().enumerate() {
-            cells
-                .entry(Self::cell_of(&point.position, cell))
-                .or_default()
-                .push(index as u32);
+            cells.file(Self::cell_of(&point.position, cell), index as u32);
         }
         Self { cell, cells }
     }
@@ -452,12 +499,10 @@ impl Grid {
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
-                    if let Some(cell) = self.cells.get(&(x + dx, y + dy, z + dz)) {
-                        for &index in cell {
-                            let apart = points[index as usize].position.sub(position);
-                            if apart.norm_squared() <= within {
-                                found.push(index);
-                            }
+                    for index in self.cells.of((x + dx, y + dy, z + dz)) {
+                        let apart = points[index as usize].position.sub(position);
+                        if apart.norm_squared() <= within {
+                            found.push(index);
                         }
                     }
                 }
@@ -1162,16 +1207,13 @@ fn upright_beginning(
             if length < apart {
                 continue;
             }
-            let on_it: Vec<usize> = places
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| {
-                    (((p.0 - a.0) * run_n - (p.1 - a.1) * run_e) / length).abs() <= within
-                })
-                .map(|(k, _)| k)
-                .collect();
-            if on_it.len() > best.len() {
-                best = on_it;
+            let on_it = |p: &(f64, f64, f64, u32)| {
+                (((p.0 - a.0) * run_n - (p.1 - a.1) * run_e) / length).abs() <= within
+            };
+            // Counted first, and written down only where they are the most.
+            if places.iter().filter(|p| on_it(p)).count() > best.len() {
+                best.clear();
+                best.extend((0..places.len()).filter(|&k| on_it(&places[k])));
             }
         }
     }

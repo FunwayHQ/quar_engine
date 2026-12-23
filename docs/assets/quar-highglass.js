@@ -9,16 +9,16 @@
  * Everything is in the plan's axes and metres, under `root`, which the page
  * puts down, turns and sizes. `world` holds the dusk that falls over the view.
  */
-import { CITY, PAD, seeded, street } from './quar-highglass-plan.js?v=90c2eb7757';
+import { CITY, PAD, seeded, street } from './quar-highglass-plan.js?v=f011672b9c';
 import {
   WORDS, buildAirship, buildBridges, buildCars, buildFish, buildGround, buildInside, buildLift, buildPads, buildPerson, buildRail, buildRing,
   buildSigns, buildTower, buildTree, streetTrees,
-} from './quar-highglass-build.js?v=90c2eb7757';
-import { CITY_GLSL, PAINT, ROOMS, SHEEN, f } from './quar-highglass-paint.js?v=90c2eb7757';
-import { KINDS, PAINTS, darkAt } from './quar-highglass-life.js?v=90c2eb7757';
-import { RoomMap } from './quar-quickgleam-metal.js?v=90c2eb7757';
-import { compiled } from './quar-compile.js?v=90c2eb7757';
-import { Soup, light } from './quar-soup.js?v=90c2eb7757';
+} from './quar-highglass-build.js?v=f011672b9c';
+import { CITY_GLSL, PAINT, ROOMS, SHEEN, f } from './quar-highglass-paint.js?v=f011672b9c';
+import { KINDS, PAINTS, darkAt } from './quar-highglass-life.js?v=f011672b9c';
+import { RoomMap } from './quar-quickgleam-metal.js?v=f011672b9c';
+import { compiled } from './quar-compile.js?v=f011672b9c';
+import { Soup, light } from './quar-soup.js?v=f011672b9c';
 
 export { RoomMap };
 

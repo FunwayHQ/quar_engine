@@ -574,9 +574,17 @@ impl Metres {
         if linear.is_none() && with_gravity.is_none() {
             return;
         }
-        // Readings must arrive in order; a stray earlier one is dropped.
-        if self.readings.back().is_some_and(|last| t_ms <= last.t_ms) {
-            return;
+        // Readings must arrive in order; a stray earlier one is dropped, and
+        // one earlier than everything kept begins the record again: it is by
+        // another clock (see `Gyro::push`).
+        if let Some(last) = self.readings.back() {
+            if t_ms <= last.t_ms {
+                if t_ms > last.t_ms - KEEP_MS {
+                    return;
+                }
+                self.readings.clear();
+                self.since_quiet = 0;
+            }
         }
         let angle = screen_angle_deg.to_radians();
         if self.lever.screen_angle != Some(angle) {

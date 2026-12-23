@@ -21,8 +21,8 @@
  * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=90c2eb7757';
-import { LoadingDots } from './quar-demo.js?v=90c2eb7757';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=f011672b9c';
+import { LoadingDots } from './quar-demo.js?v=f011672b9c';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];

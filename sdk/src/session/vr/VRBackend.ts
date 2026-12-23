@@ -200,16 +200,27 @@ export class VRBackend implements Backend {
       throw new ARSessionError('The browser did not start its VR view.', err);
     }
     this.session = session;
+    // Heard from the first: the person may close the view as it opens.
+    session.addEventListener('end', this.onEnd);
+    const mustBeOpen = () => {
+      if (this.session !== session) throw new ARSessionError('The VR view was closed before it had started.');
+    };
     try {
       renderer.xr.enabled = true;
       renderer.xr.setReferenceSpaceType('local');
       // The older single layer: the room is drawn into its framebuffer.
       await withoutProjectionLayers(() => renderer.xr.setSession(session as unknown as Parameters<typeof renderer.xr.setSession>[0]));
+      mustBeOpen();
+      // From here on after Three.js's own: as the session ends it puts its
+      // size and its loop back, and only then does the page hear of it.
+      session.removeEventListener('end', this.onEnd);
+      session.addEventListener('end', this.onEnd);
       let space = renderer.xr.getReferenceSpace();
       // The room's floor on the real one where the browser knows where that
       // is: the session's origin then stands 1.5 m above the floor, under
       // where the head was, facing the way it faced.
       const floor = await session.requestReferenceSpace('local-floor').catch(() => null);
+      mustBeOpen();
       this.floorKnown = false;
       if (floor && typeof XRRigidTransform === 'function') {
         space = floor.getOffsetReferenceSpace(new XRRigidTransform({ x: 0, y: -FLOOR_Y, z: 0 }));
@@ -220,10 +231,15 @@ export class VRBackend implements Backend {
       this.painter = new RoomPainter(renderer.getContext());
       renderer.resetState();
     } catch (err) {
+      const closed = this.session !== session;
+      session.removeEventListener('end', this.onEnd);
       await session.end().catch(() => undefined);
+      this.painter?.dispose();
+      this.painter = null;
       this.session = null;
       this.space = null;
       renderer.xr.enabled = false;
+      if (closed) throw new ARSessionError('The VR view was closed before it had started.', err);
       throw new ARSessionError('The browser started its VR view but the room could not be drawn in it.', err);
     }
     // The room is drawn first in each frame; the scene's colour clear would wipe it.
@@ -232,7 +248,6 @@ export class VRBackend implements Backend {
     this.finding.reset();
     this.frames = 0;
     this.lastTime = null;
-    session.addEventListener('end', this.onEnd);
     session.addEventListener('select', this.onSelect);
     session.addEventListener('selectstart', this.onSelectStart);
     session.addEventListener('selectend', this.onSelectEnd);
@@ -244,7 +259,8 @@ export class VRBackend implements Backend {
     const session = this.session;
     if (!session) return;
     await session.end().catch(() => undefined);
-    this.ended();
+    // (Another may have begun as the page heard of the end.)
+    if (this.session === session) this.ended();
   }
 
   private ended(): void {

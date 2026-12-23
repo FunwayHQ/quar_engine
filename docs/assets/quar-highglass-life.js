@@ -5,7 +5,7 @@
  * fog. No Three.js: Node can run it. Metres and seconds, in the city's axes
  * (quar-highglass-plan.js).
  */
-import { CITY, PAD, RING, every, lengthOf, seeded } from './quar-highglass-plan.js?v=90c2eb7757';
+import { CITY, PAD, RING, every, lengthOf, seeded } from './quar-highglass-plan.js?v=f011672b9c';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;

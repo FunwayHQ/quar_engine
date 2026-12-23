@@ -74,17 +74,17 @@ interface CompatibilityResult {
  * WebXR both hand them out. Nothing here needs Three.js.
  */
 /** A point or a direction, `[x, y, z]`. */
-type Vec3$3 = [number, number, number];
+type Vec3$2 = [number, number, number];
 /** A rotation, as a unit quaternion `[x, y, z, w]`. */
-type Quat$1 = [number, number, number, number];
+type Quat = [number, number, number, number];
 /**
  * From the engine's axes (X right, Y down, Z forward) to a scene's (X
  * right, Y up, Z towards the viewer): Y and Z change sign. The same rule
  * takes a scene's axes back to the engine's.
  */
-declare function flipYZ(v: ArrayLike<number>): Vec3$3;
+declare function flipYZ(v: ArrayLike<number>): Vec3$2;
 /** A turn in the engine's axes as the same turn in a scene's, and back. */
-declare function flipYZQuat(q: ArrayLike<number>): Quat$1;
+declare function flipYZQuat(q: ArrayLike<number>): Quat;
 /**
  * How the engine's world is turned to make the session's.
  *
@@ -103,9 +103,9 @@ declare function flipYZQuat(q: ArrayLike<number>): Quat$1;
  */
 declare class Levelling {
     /** Scene axes to the session's world. */
-    turn: Quat$1;
+    turn: Quat;
     /** The session's world to scene axes. */
-    back: Quat$1;
+    back: Quat;
     /** Up, in scene axes, that the turn was made for. */
     private up;
     /**
@@ -122,15 +122,15 @@ declare class Levelling {
      */
     levelBy(upScene: ArrayLike<number>): boolean;
     /** A point or direction of the engine's world, in the session's world. */
-    fromEngine(v: ArrayLike<number>): Vec3$3;
+    fromEngine(v: ArrayLike<number>): Vec3$2;
     /** A turn of the engine's world (a pose's rotation), in the session's world. */
-    fromEngineQuat(q: ArrayLike<number>): Quat$1;
+    fromEngineQuat(q: ArrayLike<number>): Quat;
     /** A point or direction of the session's world, in the engine's. */
-    toEngine(v: Vec3$3): Vec3$3;
+    toEngine(v: Vec3$2): Vec3$2;
     /** A turn in the session's world as the same turn in scene axes. */
-    toScene(q: Quat$1): Quat$1;
+    toScene(q: Quat): Quat;
     /** A turn in scene axes, in the session's world. */
-    fromScene(q: Quat$1): Quat$1;
+    fromScene(q: Quat): Quat;
 }
 /**
  * How something hangs on a wall: `{ across, plumb, out }`, unit vectors at
@@ -142,9 +142,9 @@ declare class Levelling {
  * none.
  */
 declare function wallAxes(normal: ArrayLike<number>, up: ArrayLike<number>): {
-    across: Vec3$3;
-    plumb: Vec3$3;
-    out: Vec3$3;
+    across: Vec3$2;
+    plumb: Vec3$2;
+    out: Vec3$2;
 } | null;
 /**
  * How far `point` lies outside an outline, measured in the outline's own
@@ -920,6 +920,16 @@ declare function createTracker6DoF(wasmModule: {
 }, options: Tracker6DoFOptions): Tracker6DoF;
 
 /**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+declare class ARSessionError extends Error {
+    /** What went wrong underneath, if anything did. */
+    readonly cause?: unknown;
+    constructor(message: string, cause?: unknown);
+}
+
+/**
  * The camera, as the engine back end uses it: a visible video behind a
  * transparent canvas, and a callback for every new frame with the time the
  * frame was captured.
@@ -930,6 +940,7 @@ declare function createTracker6DoF(wasmModule: {
  * `requestVideoFrameCallback` gives a steadier capture time than the moment
  * the page happens to be told.
  */
+
 /** A message for the person holding the phone, from what `getUserMedia` threw. */
 declare function cameraErrorMessage(err: unknown): string;
 interface CameraOptions {
@@ -1373,8 +1384,8 @@ interface ARCapabilities {
     /**
      * A photo of the AR view can be taken (`photo()`): the camera's picture
      * with the scene drawn over it. On the engine always; on WebXR where the
-     * page asked for the camera's picture (`cameraPicture`) and the browser
-     * granted camera access.
+     * page asked for photos (`capture`) or for the camera's picture
+     * (`cameraPicture`), and the browser granted camera access.
      */
     photo: boolean;
     /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */
@@ -1444,9 +1455,9 @@ type ARTrackingState = 'starting' | 'tracking' | 'limited' | 'lost';
 /** What a line of sight lands on. */
 interface ARHit {
     /** Where, in the session's world. */
-    position: Vec3$3;
+    position: Vec3$2;
     /** The way the surface faces there: a unit vector. */
-    normal: Vec3$3;
+    normal: Vec3$2;
     /** Upright (a wall, a door) rather than level (a floor, a table top). */
     upright: boolean;
     /** How far from the camera, in the session's units. */
@@ -1472,9 +1483,9 @@ interface ARHit {
  */
 interface ARPointer {
     /** Where its ray starts, in the session's world. */
-    origin: Vec3$3;
+    origin: Vec3$2;
     /** The way it points: a unit vector in the world. */
-    direction: Vec3$3;
+    direction: Vec3$2;
     /** The hand it is held in or is: 'left', 'right', or 'none' where the browser does not say. */
     hand: 'left' | 'right' | 'none';
     /**
@@ -1499,13 +1510,15 @@ interface ARPressTaker {
     /**
      * How far along `ray` it is met, in the session's units, or null where the
      * ray passes it by. A ray that meets it nearer than anything in the room
-     * aims at it (`ARSession.hitTest()` is then null, and the drawn ray stops
-     * there: `metAlong`).
+     * aims at it: the drawn ray stops there (`metAlong`), and
+     * `ARSession.hitTest()` keeps where it last aimed in the room.
      */
     meets?(ray: ARPointer): number | null;
     /**
      * A trigger pulled, a hand pinched, along `ray`: true to take the press
-     * for itself, from now until it ends.
+     * for itself, from now until it ends. A phone's tap comes here only where
+     * the page is not shown over the AR view (`can.overlay`): elsewhere the
+     * page hears the finger itself.
      */
     pressStart(ray: ARPointer): boolean;
     /**
@@ -1525,9 +1538,9 @@ interface ARSurface {
     /** The floor: the lowest level surface found below the phone (or the one the browser calls the floor). */
     floor: boolean;
     /** Its middle. */
-    centre: Vec3$3;
+    centre: Vec3$2;
     /** The way it faces: a unit vector (up, for a floor). */
-    normal: Vec3$3;
+    normal: Vec3$2;
     /** Its outline: corners in order, flat `[x1, y1, z1, x2, ...]`. */
     outline: number[];
     /** The area inside the outline, in square units. */
@@ -1540,11 +1553,11 @@ interface ARSurface {
 /** A box in the room: a thing the browser knows by its bounds (a table, a couch). */
 interface ARBox {
     /** Its middle, in the session's world. */
-    centre: Vec3$3;
+    centre: Vec3$2;
     /** How it is turned: from its own axes into the world's. */
-    rotation: Quat$1;
+    rotation: Quat;
     /** How large it is along its own x, y and z, in the session's units. */
-    size: Vec3$3;
+    size: Vec3$2;
 }
 /**
  * Something solid in the room, as the browser's AR knows it: on a Meta
@@ -1559,9 +1572,9 @@ interface ARMesh {
     /** The room's own mesh, rather than one thing in it. */
     room: boolean;
     /** Where its own axes stand in the session's world. */
-    position: Vec3$3;
+    position: Vec3$2;
     /** How its own axes are turned in the session's world. */
-    rotation: Quat$1;
+    rotation: Quat;
     /** Its corners in its own axes, flat `[x1, y1, z1, x2, ...]`. */
     vertices: Float32Array;
     /** Its triangles: three corners each, by their number in `vertices`. */
@@ -1580,9 +1593,9 @@ interface ARKeptThing {
 /** The light in the room, as the browser's AR estimates it. */
 interface ARLight {
     /** Towards the strongest light, a unit vector; null if none stands out. */
-    direction: Vec3$3 | null;
+    direction: Vec3$2 | null;
     /** Its colour and strength (linear RGB). */
-    intensity: Vec3$3;
+    intensity: Vec3$2;
     /** The light from everywhere else, as nine spherical harmonics coefficients of RGB (27 numbers), as Three.js's `LightProbe` takes them. */
     harmonics: number[] | null;
 }
@@ -1698,12 +1711,12 @@ interface ARCameraPicture {
     cx: number;
     cy: number;
     /** Where the camera was, in the session's world. */
-    position: Vec3$3;
+    position: Vec3$2;
     /**
      * How it was turned: from the camera's own axes (X right, Y up, looking
      * along -Z, as a Three.js camera's) to the world's.
      */
-    rotation: Quat$1;
+    rotation: Quat;
     /**
      * Whether the picture is known to come the right way up. The engine reads
      * it from the camera itself: true. A browser's AR does not say which way up
@@ -1741,9 +1754,9 @@ interface ARCameraFrame {
     cx: number;
     cy: number;
     /** Where the camera was, in the session's world. */
-    position: Vec3$3;
+    position: Vec3$2;
     /** How it was turned: from the camera's own axes (X right, Y up, looking along -Z, as a Three.js camera's) to the world's. */
-    rotation: Quat$1;
+    rotation: Quat;
     /** When it was taken, in milliseconds on the page's clock; later for each new frame. */
     time: number;
 }
@@ -1780,8 +1793,8 @@ interface SeeingCamera {
 }
 /** A line of sight: from where, and which way (one long), in the session's world. */
 interface ARSightLine {
-    origin: Vec3$3;
-    direction: Vec3$3;
+    origin: Vec3$2;
+    direction: Vec3$2;
 }
 /**
  * The line of sight from `camera` through the point (`x`, `y`) of the stage,
@@ -1847,6 +1860,12 @@ declare class ARSession {
     private aimBeforePanel;
     private isRunning;
     private starting;
+    /** The start under way, for whoever asks to end it, or asks for another. */
+    private startUnderWay;
+    /** Why the start under way is not to go on: ended by the page or the person, or failed, before it was done. */
+    private stopped;
+    /** Counts the starts: what one end still has to do is not done to the start after it. */
+    private run;
     private lastTime;
     /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
     private drawing;
@@ -1922,8 +1941,13 @@ declare class ARSession {
      * the motion sensors only from inside one. On 'auto', if the browser's
      * AR does not start (refused, or not there after all), the engine runs
      * instead: read `backend` afterwards.
+     *
+     * Resolves once the session runs. Rejects where it does not: refused,
+     * failed, or ended meanwhile (`end()`, or the person closing the AR view
+     * as it opened); the camera is then let go.
      */
     start(): Promise<void>;
+    private startNow;
     /**
      * What runs where `name` did not start: on 'auto', the engine after the
      * browser's AR, the made-up room on the page after its VR view (a page
@@ -1932,7 +1956,14 @@ declare class ARSession {
     private fallbackFrom;
     /** Whether the page runs the frame loop (`loop: 'page'`). */
     private get pageLoop();
-    /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
+    /** The start under way is not to go on: it is undone as soon as its back end has answered, and `start()` rejects with `err`. */
+    private stopStarting;
+    /**
+     * Stop: the camera and the browser's AR are let go. `onEnd` callbacks are
+     * called. While the session is still starting (the browser may be asking
+     * for the camera), it is ended as soon as that has been answered, and
+     * `start()` rejects.
+     */
     end(): Promise<void>;
     private stopLoop;
     private fail;
@@ -2106,7 +2137,7 @@ declare class ARSession {
     /** The surface taken for the floor, if one has been found. */
     get floor(): ARSurface | null;
     /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
-    get up(): Vec3$3;
+    get up(): Vec3$2;
     /**
      * How far `position` lies above the floor, along up, in the session's
      * units (metres where `units` is 'metres'): about 0 on the floor, 0.7 or
@@ -2206,16 +2237,6 @@ declare class ARSession {
 }
 
 /**
- * An error whose message is written for the person holding the phone: it
- * says what happened and what to do, and can be shown as it is.
- */
-declare class ARSessionError extends Error {
-    /** What went wrong underneath, if anything did. */
-    readonly cause?: unknown;
-    constructor(message: string, cause?: unknown);
-}
-
-/**
  * What the A-Frame components of the AR session and of the optional modules
  * (faces) share: what they need of A-Frame, and how a scene is readied for a
  * session that moves its camera and draws in its frame loop.
@@ -2255,7 +2276,7 @@ interface AFrameScene extends AFrameEntity {
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Six components:
+ * scene is drawn) and tock (after). Seven components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
@@ -2369,8 +2390,8 @@ declare class SurfaceOutlines {
     /** The surface taken for the floor at the last update, if any: its id, middle and normal (which points up). */
     floor: {
         id: number;
-        centre: Vec3$3;
-        normal: Vec3$3;
+        centre: Vec3$2;
+        normal: Vec3$2;
     } | null;
     constructor(THREE: Three$3, { level, floor, upright, fill }?: SurfaceColours);
     update(surfaces: readonly ARSurface[]): void;
@@ -2973,7 +2994,7 @@ interface GestureSession {
     readonly backend: ARBackendName;
     readonly running: boolean;
     readonly scaleFrom: ARScaleFrom;
-    readonly up: Vec3$3;
+    readonly up: Vec3$2;
     readonly surfaces: ARSurface[];
     readonly stage: HTMLElement;
     hitTest(x?: number, y?: number): ARHit | null;
@@ -3027,8 +3048,8 @@ interface GestureOptions {
  * take it.
  */
 interface ThingBox {
-    min: Vec3$3;
-    max: Vec3$3;
+    min: Vec3$2;
+    max: Vec3$2;
 }
 /** What fingers did: moved it (one finger, a mouse drag), turned and sized it (two), turned it (Shift and a drag, `turnBy`), sized it (the wheel, `setShare`, `sizeBy`). */
 type GestureKind = 'move' | 'pinch' | 'turn' | 'size';
@@ -3066,8 +3087,6 @@ declare function between(a: {
     angle: number;
     distance: number;
 };
-/** Is an element the page's own control, a press on which is not the view's? */
-declare function isThePages(target: EventTarget | null): boolean;
 /**
  * The share of real size that `start` becomes when sized by `ratio` (how
  * many times further apart the fingers are than when the pinch began). The
@@ -3248,6 +3267,13 @@ declare class Gestures {
     /** Growing into its new size ends there at once. */
     private grown;
 }
+
+/**
+ * What of a press is the page's own: one on its buttons, links and fields,
+ * which the view leaves alone (it neither turns, nor places, nor drags).
+ */
+/** Whether a press on `target` is the page's own (a button, a link, a field, anything inside `[data-xr-ui]`). */
+declare function isThePages(target: EventTarget | null): boolean;
 
 /**
  * Coaching: what the person holding the phone should do next, from how the
@@ -3697,8 +3723,6 @@ declare function turnedOver(picture: ARCameraPicture): ARCameraPicture;
  * which use them as they are here.
  */
 
-type Vec3$2 = [number, number, number];
-type Quat = [number, number, number, number];
 /** A frame in which the target was seen, as `TargetAnchor` keeps it. */
 interface TargetSighting {
     /** Where the camera was, in the world's units. */
@@ -3935,9 +3959,9 @@ interface DistanceMeasure {
     /** Why the code has not been placed yet: too few sightings, or too little moving about it; null once placed. */
     waitingFor: 'sightings' | 'opening' | null;
     /** Its middle, placed in the session's world. */
-    middle: Vec3$3 | null;
+    middle: Vec3$2 | null;
     /** Its corners placed (top left, top right, bottom right, bottom left); null until all four are. */
-    corners: Vec3$3[] | null;
+    corners: Vec3$2[] | null;
     /** The lengths of its four sides there, from the top left round; and their mean, its width in the world's units. */
     sides: number[] | null;
     width: number | null;
@@ -3972,7 +3996,7 @@ declare function whereLinesMeet(lines: ReadonlyArray<{
     from: ArrayLike<number>;
     along: ArrayLike<number>;
 }>): {
-    point: Vec3$3;
+    point: Vec3$2;
     kept: number;
     opening: number;
 } | null;
@@ -4142,7 +4166,7 @@ declare function shiftBetween(before: GreyPicture, after: GreyPicture, reach?: n
  * is straight ahead now was in the picture before, seen from where it is now.
  * Null for a turn of more than 60 degrees.
  */
-declare function shiftFromTurn(before: Quat$1, now: Quat$1, fx: number, fy: number): Shift | null;
+declare function shiftFromTurn(before: Quat, now: Quat, fx: number, fy: number): Shift | null;
 
 /**
  * Things kept on the engine's anchors, in the session's world.
@@ -4290,7 +4314,10 @@ declare class FrameGrabber {
     } | null;
     private readonly ctx;
     private gl;
+    /** WebGL has been set up for reading, or given up: with the first frame read, since a grabber whose frames a worker reads needs none. */
+    private setUp;
     constructor(video: HTMLVideoElement, maxSide?: number);
+    private setUpWebgl;
     /** The current camera frame as ImageData (`width` x `height`). */
     grab(): ImageData;
     /** Keep to one way from here on. */
@@ -4335,9 +4362,11 @@ interface GyroReporter {
     gyro_waiting_for?(): string;
 }
 /**
- * Ask for the motion and orientation sensors, once. iOS grants them only
- * from inside a tap and asks the person; elsewhere there is nothing to ask.
- * Resolves to whether the sensors may be used.
+ * Ask for the motion and orientation sensors. iOS grants them only from
+ * inside a tap and asks the person; elsewhere there is nothing to ask.
+ * Resolves to whether the sensors may be used. Once granted it is not asked
+ * again; a refusal (a start that was not in a tap, say) is asked about anew
+ * with the next call.
  */
 declare function requestSensorAccess(): Promise<boolean>;
 /** How far the screen is turned from the device's natural position, in degrees. */
@@ -4611,7 +4640,11 @@ type ToWorker =
     generation: number;
     factor: number;
 }
-/** Keep a place on an anchor; `id` is the page's own number for it. */
+/**
+ * Keep a place on an anchor; `id` is the page's own number for it, and
+ * `scale` the tracker's `get_scale()` as the page last heard it, which
+ * the place is given in: the world may have been made larger since.
+ */
  | {
     type: 'place';
     generation: number;
@@ -4619,6 +4652,7 @@ type ToWorker =
     x: number;
     y: number;
     z: number;
+    scale?: number;
 } | {
     type: 'remove';
     generation: number;
@@ -6673,7 +6707,7 @@ type LightingEventType = 'lightingUpdated' | 'confidenceChanged';
  *   createAmbientLight: (color, intensity) => new THREE.AmbientLight(color, intensity),
  *   createDirectionalLight: (color, intensity, dir) => {
  *     const light = new THREE.DirectionalLight(color, intensity);
- *     light.position.set(-dir.x * 10, -dir.y * 10, -dir.z * 10);
+ *     light.position.set(dir.x * 10, -dir.y * 10, -dir.z * 10);
  *     return light;
  *   },
  *   updateAmbientLight: (light, color, intensity) => {
@@ -6683,7 +6717,7 @@ type LightingEventType = 'lightingUpdated' | 'confidenceChanged';
  *   updateDirectionalLight: (light, color, intensity, dir) => {
  *     light.color.setHex(color);
  *     light.intensity = intensity;
- *     light.position.set(-dir.x * 10, -dir.y * 10, -dir.z * 10);
+ *     light.position.set(dir.x * 10, -dir.y * 10, -dir.z * 10);
  *   },
  * });
  *

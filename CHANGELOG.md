@@ -40,11 +40,108 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **The AR session, looked through line by line** (2026-12-23, the start of
+  a review of the whole project). Each of these has a test that fails on the
+  code before it, unless it says otherwise.
+  - **Ended or closed while it was starting, a session went on by itself.**
+    `end()` now stops it as soon as the browser has granted it, and
+    `start()` rejects; closing the AR view before it has opened no longer
+    starts the engine in its place; a second `start()` gives the first
+    one's promise; a start that fails lets the camera go.
+  - **A camera taken away left a frozen picture.** The page is told
+    (`onError`), a video the browser paused is played on when the page is
+    back, and the tracking reads 'lost' after two seconds without a frame.
+  - **A phone's tap on something placed counted twice on the browser's own
+    AR**, once as the page's press and once as the browser's select: a car's
+    door opened and closed again. Where the page is shown over the view, the
+    press is the page's alone.
+  - **Things kept between visits on a Quest were forgotten in another
+    room**, and one moved while it was being kept could lose its place.
+  - **On a slow phone, a thing put down in the frame that changed the
+    world's size** went to the wrong place, and kept the wrong size.
+  - A refused motion sensor is asked for again at the next tap; the sensors
+    are listened to only while a tracker wants them; lines of sight asked
+    for before the phone was turned on its side are asked for afresh; a
+    recording's pieces are let go once the video is made; the panel in a
+    headset's view shows whether a switch is on.
+- **The optional modules, the same way** (2026-12-23).
+  - **The lighting demo lit its ball from the wrong side**: a lamp on the
+    right of the picture lit the left (and so did the SDK's
+    `LightingManager`). It also looked afresh less than twice a second
+    where it says ten times.
+  - A face session ended while the camera was being asked for left the
+    camera on; it tells the page when the camera is taken away; `close()`,
+    new, lets the model and its memory go; and where neither the graphics
+    chip nor the processor runs the model, the next start says why instead
+    of waiting for good.
+  - **The hands model takes at most two thirds of the page's time** (it took
+    all of it on a slow phone, whose motion sensors then went unheard); a
+    model that fails for good lets go of what was on the hands.
+  - The sky's first look, which sets the model up, no longer makes the
+    second wait three times as long; a material shared by two things drawn
+    through the sky no longer fails to compile.
+  - **The location module stops asking where the phone is when the session
+    is refused or fails**; says so where the phone gives only a rough
+    location; goes on waiting where the first fix is slow; and hears no
+    compass against a pose that is lost.
+  - In React, a canvas replaced by another in the same moment took the new
+    one's session with it, and what stood in a `<Held>` that was taken off
+    the page stayed held (the site's test holds that one).
+  - A failed load of the engine (the network gone for a moment) is tried
+    again at the next start instead of failing for good.
+  - The SDK's README says what has been tried on which phone as it stands
+    today, and that the four modules are not in the npm package.
+
 - The arrow on the ground that points the way (the solar system on your
   street, the treasure hunt, the notes left at a place) no longer shows its
   far sides through its near ones: it was drawn with the depth test off to
   stand over everything, and now keeps a depth of its own, in front of
   everything else.
+- **The engine, the same way** (2026-12-23).
+  - **A frame costs less than half of what it did**: following the points from
+    frame to frame reads whole rows of the picture where it read single
+    pixels, and the suppression of weaker corners looks only at the corners
+    near by. In Node on a laptop the landing page's room takes typically
+    5.5 ms a frame where it took 13.3, its first frame 7 where it took 37 to
+    50, and every pose is the same to the last digit.
+  - **A sheet of QR codes is read whole.** The patterns of codes side by side
+    make right angles as good as each code's own: of four codes two by two one
+    or two were read, of six none to two. Now all are, up to eight.
+  - **A bare wall is no longer taken for a QR code.** The camera's noise on it
+    made finder patterns of a sort, and fifty of sixty such pictures were
+    handed out as a code that could not be read; the QR anchor could stand its
+    tower there. A code that cannot be read is reported only where its timing
+    patterns are plainly seen, and the QR anchor, its tutorial and the
+    README's examples place things only on codes that read.
+  - After a hole in the gyroscope's readings (a page held up for a moment) the
+    gyroscope is back in use within a few frames, where it could be out of use
+    until the next keyframe; readings by a clock that starts again are heard.
+  - A frame of another size, or with fewer bytes than its size asks for, is let
+    pass or tracked afresh, where it stopped the tracker for good; a tracker
+    for pictures of no size says that the video has none yet; and a lens that
+    cannot be is refused (`set_intrinsics` of the QR and picture detectors now
+    says whether it was taken).
+  - Points followed while a part of the map was moved keep their first
+    sighting in step with it. The first estimate of the light is the
+    picture's own, not mixed with a guess made without looking.
+  - The WebAssembly no longer holds the paths of the machine it was built on
+    (`scripts/build-engine.sh`), and CI finds out an engine changed in `src/`
+    and not built again for the site.
+- **The sky demo's storm flashes less** (2026-12-23). A bolt could flash four
+  times within a second, and WCAG 2.3.1 allows three, for people whom flashing
+  light can give a fit. Now it flashes once or twice, the second time weaker;
+  where less motion is asked for the clouds light up slowly and faintly
+  instead; and the start screen says that the storm flashes.
+- **`serve-https.py` hands out the site alone** (2026-12-23). It served the
+  whole checkout to the local network, the key of its certificate and the git
+  history with it.
+- **A picture is looked for in no more than a third of the time** on the
+  engine, in the image target and painting demos and the picture tutorial: a
+  slow phone's page was held up in every frame until it was found.
+- **The README's Quick Start keeps the picture's shape** (2026-12-23). It drew
+  every camera picture into 640 by 480, which squashes a phone held upright
+  and gives a wrong lens. Its table of demos and its limits say what has been
+  tried on a phone as the demos' own pages do.
 - **Quickgleam's metal reflects the real room where the tracker runs in a
   worker** (2026-12-22; Chromium's browsers on the QUAR engine). It looked at
   the camera's frame only in the frames in which a tracked pose came, and in a

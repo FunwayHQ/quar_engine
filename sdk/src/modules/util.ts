@@ -38,9 +38,10 @@ export class Callbacks<T extends unknown[]> {
 /** Times over the last second, for a readout. */
 export class LastSecond {
   private readonly times: number[] = [];
-  private readonly values: number[] = [];
+  private readonly values: Array<number | null> = [];
 
-  note(time: number, value = 0): void {
+  /** Something happened at `time`; `value` null where it happened but does not count towards the average. */
+  note(time: number, value: number | null = 0): void {
     this.times.push(time);
     this.values.push(value);
     while (this.times.length && this.times[0] < time - 1000) {
@@ -57,7 +58,8 @@ export class LastSecond {
 
   /** The average value. */
   average(): number {
-    return this.values.length ? this.values.reduce((sum, v) => sum + v, 0) / this.values.length : 0;
+    const counted = this.values.filter((v): v is number => v !== null);
+    return counted.length ? counted.reduce((sum, v) => sum + v, 0) / counted.length : 0;
   }
 
   clear(): void {

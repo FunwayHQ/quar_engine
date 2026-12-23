@@ -349,6 +349,15 @@ class WalkedSession implements GeoSession {
   onEnd() {
     return () => undefined;
   }
+  tracking = 'tracking';
+  private errors = new Set<(err: unknown) => void>();
+  onError(callback: (err: unknown) => void) {
+    this.errors.add(callback);
+    return () => this.errors.delete(callback);
+  }
+  fail(err: unknown) {
+    for (const callback of this.errors) callback(err);
+  }
   frame() {
     for (const callback of this.frames) callback({ tracked: true });
   }
@@ -490,6 +499,58 @@ describe('Geo', () => {
     expect(geo.state).toBe('refused');
     expect(geo.details.error).toBe('User denied Geolocation');
     expect(geo.toWorld(origin)).toBeNull();
+  });
+
+  it('stops asking where the phone is when the session stops on an error', async () => {
+    const session = new WalkedSession();
+    const geo = await Geo.create({ session });
+    geo.start();
+    expect(watcher).not.toBeNull();
+    session.fail(new Error('The camera was taken away'));
+    expect(watcher).toBeNull();
+    expect(geo.state).toBe('off');
+  });
+
+  it('goes on waiting where the browser runs out of time before the first fix', async () => {
+    let tell: PositionErrorCallback = () => undefined;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        watchPosition(_success: PositionCallback, failure: PositionErrorCallback) {
+          tell = failure;
+          return 1;
+        },
+        clearWatch() {},
+      },
+    });
+    const geo = await Geo.create({ session: new WalkedSession() });
+    geo.start();
+    expect(geo.state).toBe('asking');
+    tell({ code: 3, message: 'Timeout expired' } as GeolocationPositionError);
+    expect(geo.state).toBe('waiting');
+  });
+
+  it('hears nothing against a pose that is only the last one known', async () => {
+    const session = new WalkedSession();
+    const geo = await Geo.create({ session });
+    geo.start();
+    const decl = declination(origin.latitude, origin.longitude);
+    for (let i = 0; i < 100; i += 1) {
+      clock = 1000 + i * 50;
+      compass(-session.yaw + decl);
+      if (i % 20 === 0) fix(park(origin, 0).placeOf(0, 0), 5);
+      session.frame();
+    }
+    const before = geo.details;
+    // Lost, the phone goes on turning while the view stands as it was.
+    session.tracking = 'lost';
+    for (let i = 100; i < 200; i += 1) {
+      clock = 1000 + i * 50;
+      compass(-(i - 100) + decl);
+      session.frame();
+    }
+    expect(geo.details.compassReadings).toBeLessThanOrEqual(before.compassReadings);
+    expect(Math.abs(wrap180(Math.atan2(geo.north![0], -geo.north![2]) / RAD))).toBeLessThan(2);
   });
 
   it('forgets what it measured when the world starts afresh', async () => {

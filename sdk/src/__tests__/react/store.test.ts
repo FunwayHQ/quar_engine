@@ -133,6 +133,21 @@ describe('the React layer\'s store', () => {
     expect(store.getState().session).toBeNull();
   });
 
+  it('keeps the session of a canvas made in the same breath as the one before it goes', async () => {
+    const store = createAR();
+    const letGo = store.attach(canvasParts().parts);
+    await settle();
+    // Another canvas at once (a key changed): the first one's session goes, the second's stays.
+    letGo();
+    store.attach(canvasParts().parts);
+    await settle();
+    await settle();
+    expect(made).toHaveLength(2);
+    expect(made[0].session.end).toHaveBeenCalled();
+    expect(made[1].session.end).not.toHaveBeenCalled();
+    expect(store.getState().session).toBe(made[1].session);
+  });
+
   it('asks the session to start in the same task as the tap', async () => {
     const store = createAR();
     store.attach(canvasParts().parts);

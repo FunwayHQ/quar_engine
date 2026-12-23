@@ -26,11 +26,14 @@ export interface GeoSession {
   readonly scaleFrom: 'metres' | 'height' | 'scene';
   readonly phoneHeight: number | null;
   readonly turnRate: number | null;
+  /** How tracking stands: while it is 'lost' the camera's place and turn are the last known, and nothing is measured against them. */
+  readonly tracking?: string;
   readonly floor: { centre: Vec3 } | null;
   onFrame(callback: (frame: { tracked: boolean }) => void): () => void;
   onReset(callback: () => void): () => void;
   onRescale(callback: (factor: number) => void): () => void;
   onEnd(callback: () => void): () => void;
+  onError?(callback: (err: unknown) => void): () => void;
   lineOfSight(x: number, y: number): GeoSightLine | null;
 }
 

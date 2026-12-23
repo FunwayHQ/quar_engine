@@ -180,6 +180,12 @@ function passStringToWasm0(arg, malloc, realloc) {
     return ptr;
 }
 
+function takeFromExternrefTable0(idx) {
+    const value = wasm.__wbindgen_externrefs.get(idx);
+    wasm.__externref_table_dealloc(idx);
+    return value;
+}
+
 let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
 cachedTextDecoder.decode();
 const MAX_SAFARI_DECODE_BYTES = 2146435072;
@@ -856,13 +862,18 @@ export class ImageTargetDetectorHandle {
      * * `fy` - Focal length Y (pixels)
      * * `cx` - Principal point X
      * * `cy` - Principal point Y
+     *
+     * Returns false, changing nothing, unless both focal lengths are
+     * positive and all four values are finite.
      * @param {number} fx
      * @param {number} fy
      * @param {number} cx
      * @param {number} cy
+     * @returns {boolean}
      */
     set_intrinsics(fx, fy, cx, cy) {
-        wasm.imagetargetdetectorhandle_set_intrinsics(this.__wbg_ptr, fx, fy, cx, cy);
+        const ret = wasm.imagetargetdetectorhandle_set_intrinsics(this.__wbg_ptr, fx, fy, cx, cy);
+        return ret !== 0;
     }
     /**
      * Get the number of registered templates.
@@ -1381,13 +1392,18 @@ export class QrDetectorHandle {
      * * `fy` - Focal length Y (pixels)
      * * `cx` - Principal point X
      * * `cy` - Principal point Y
+     *
+     * Returns false, changing nothing, unless both focal lengths are
+     * positive and all four values are finite.
      * @param {number} fx
      * @param {number} fy
      * @param {number} cx
      * @param {number} cy
+     * @returns {boolean}
      */
     set_intrinsics(fx, fy, cx, cy) {
-        wasm.qrdetectorhandle_set_intrinsics(this.__wbg_ptr, fx, fy, cx, cy);
+        const ret = wasm.imagetargetdetectorhandle_set_intrinsics(this.__wbg_ptr, fx, fy, cx, cy);
+        return ret !== 0;
     }
     /**
      * Debug: Get detailed pattern info as JSON.
@@ -1996,6 +2012,10 @@ export class Tracker6DoFHandle {
      * translation: [x, y, z] }`: the camera's orientation and position in
      * the world (camera-to-world), in the frame of the first camera with
      * X right, Y down, Z forward.
+     *
+     * Null for a frame whose bytes are fewer than its size asks for. A
+     * frame of another size than the ones before (a phone turned on its
+     * side) begins tracking again.
      * @param {Uint8Array} rgba
      * @param {number} width
      * @param {number} height
@@ -2350,13 +2370,17 @@ export class Tracker6DoFHandle {
         return v1;
     }
     /**
-     * Create a new 6DoF tracker.
+     * Create a new 6DoF tracker for frames of this size. Throws for a size
+     * of nothing, as a video's is until its first frame has come.
      * @param {number} width
      * @param {number} height
      */
     constructor(width, height) {
         const ret = wasm.tracker6dofhandle_new(width, height);
-        this.__wbg_ptr = ret >>> 0;
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0] >>> 0;
         Tracker6DoFHandleFinalization.register(this, this.__wbg_ptr, this);
         return this;
     }

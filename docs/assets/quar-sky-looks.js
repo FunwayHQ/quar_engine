@@ -29,7 +29,7 @@
  * (`bringHere`).
  */
 
-import { LoadingDots } from './quar-demo.js?v=90c2eb7757';
+import { LoadingDots } from './quar-demo.js?v=f011672b9c';
 
 /** The groups and their parts, in the order the page offers them. */
 export const SKY_GROUPS = {
@@ -1669,13 +1669,20 @@ function jagged(a, b, depth, roughness, random, side) {
 
 /**
  * Lightning: now and then a bolt from the clouds behind the roofs, or a
- * flash within the clouds, in two to four strokes. Its light is told to
- * the sky (`flash`), which lights the clouds and the street.
+ * flash within the clouds, in one stroke or two. Its light is told to the
+ * sky (`flash`), which lights the clouds and the street.
+ *
+ * Light that flashes more than three times in a second can bring on a fit in
+ * someone with photosensitive epilepsy (WCAG 2.3.1). Real lightning often
+ * does; this never flashes more than twice in a second, the second time
+ * weaker, and where less motion is asked for (`calm`) it does not flash at
+ * all: the clouds light up slowly, faintly, and go dark again.
  */
 class Lightning {
-  constructor(THREE, mask, parent) {
+  constructor(THREE, mask, parent, { calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false } = {}) {
     this.THREE = THREE;
     this.parent = parent;
+    this.calm = calm;
     this.material = new THREE.ShaderMaterial({
       uniforms: { ...mask.uniforms, uFlicker: { value: 0 } },
       vertexShader: /* glsl */ `
@@ -1762,11 +1769,14 @@ class Lightning {
     this.direction = unit(plus(top, bottom));
   }
 
-  /** The light of the strokes at `t`, 0 to about 1.5. */
+  /** The light of the strokes at `t`, 0 to about 1. */
   flash(t) {
     let sum = 0;
     for (const [at, strength] of this.strokes) {
-      if (t >= at) sum += strength * Math.exp(-(t - at) / 0.07);
+      if (t < at) continue;
+      // Struck and dying away; or, calm, coming up over a second and going over two.
+      if (this.calm) sum += 0.3 * strength * smoothstep(0, 1, t - at) * (1 - smoothstep(1.2, 3.2, t - at));
+      else sum += strength * Math.exp(-(t - at) / 0.07);
     }
     return sum;
   }
@@ -1778,8 +1788,9 @@ class Lightning {
       if (withBolt) this.bolt(heading);
       else this.direction = along(heading.az + (r() * 2 - 1) * 60 * DEG, (15 + r() * 25) * DEG);
       this.strokes = [[t, 1]];
-      const count = 1 + Math.floor(r() * 3);
-      for (let n = 1; n <= count; n += 1) this.strokes.push([t + n * (0.06 + r() * 0.1), 0.5 + r() * 0.5]);
+      // Now and then a second stroke, once the first has gone dark: weaker,
+      // and never a third.
+      if (!this.calm && r() < 0.6) this.strokes.push([t + 0.22 + r() * 0.16, 0.35 + r() * 0.25]);
       this.boltShown = withBolt;
       this.next = t + 3.5 + r() * 8;
     }

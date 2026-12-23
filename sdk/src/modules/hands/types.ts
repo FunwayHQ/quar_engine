@@ -126,6 +126,12 @@ export interface HandsOptions {
   /** Where the model runs: 'auto' (the graphics chip where the browser has WebGL 2, else the processor, and the processor if the graphics chip fails), 'gpu' or 'cpu'. */
   delegate?: 'auto' | ModelDelegate;
   /**
+   * The least time between two looks, in milliseconds. Unless given, the
+   * model looks at every new camera frame while it takes little time, and
+   * less often where it takes long: never more than two thirds of the time.
+   */
+  every?: number;
+  /**
    * How much a hand is steadied from look to look, 0 to 1 (0.5 unless
    * given): its wrist and its turn by a Kalman filter that trusts where the
    * wrist is seen across the picture far more than how far off it is and

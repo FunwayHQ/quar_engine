@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Sky effects", "description": "Turn the real sky into a starry night with the Moon, snow, a storm or a rainbow, or fill it with balloons and lanterns, in the browser: QUAR's sky module on 8th Wall's sky model.", "url": "https://engine.quar.pro/sky-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=90c2eb7757">
+  <link rel="stylesheet" href="assets/quar.css?v=f011672b9c">
   <style>
     /* Which group: three choices in a row, one chosen, as the face and
        hands demos choose a look. Each is a radio button laid over its own
@@ -288,20 +288,20 @@
       </div>
       <button class="btn btn-primary" type="button" id="start-btn">Start the camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Uses the camera. The picture is looked at on this device and sent nowhere. The sky model and what runs it, about 6 MB, come the first time.</p>
+      <p class="start-note">Uses the camera. The picture is looked at on this device and sent nowhere. The sky model and what runs it, about 6 MB, come the first time. The storm has flashes of lightning, never more than two in a second.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=90c2eb7757" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f011672b9c" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=90c2eb7757';
-    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=90c2eb7757';
+    } from './assets/quar-demo.js?v=f011672b9c';
+    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=f011672b9c';
 
     let prepared = null;
 
@@ -323,7 +323,7 @@
       meteors: 'Watch for shooting stars: one every few seconds.',
       planet: 'A ringed planet and three of its moons, where you point.',
       snow: 'Snow falls, and settles on the ground the model finds over a minute or so.',
-      storm: 'Rain and lightning. The flashes light up the street.',
+      storm: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Rain, and now and then the clouds light up slowly.' : 'Rain and lightning: now and then a flash or two lights up the street.',
       rainbow: 'The clouds clear, and a rainbow arches over the roofs ahead.',
       flying: 'Things fly behind roofs and trees. Bring here puts them where you point.',
       balloons: 'Five balloons drift with the wind. Their burners flare now and then.',

@@ -123,6 +123,8 @@ export class SkyMask {
   private readonly viewData = new Uint8Array(VIEW_SIZE * VIEW_SIZE * 2);
   private readonly mapData = new Uint8Array(MAP_WIDTH * MAP_HEIGHT * 2);
   private viewVersion = -1;
+  /** The materials drawn through it already. */
+  private readonly masked = new WeakSet<Material>();
   private mapVersion = -1;
   private shape = '';
   private readonly stop: () => void;
@@ -209,6 +211,10 @@ export class SkyMask {
     if ((material as ShaderMaterial).isShaderMaterial) {
       throw new ARSessionError('A ShaderMaterial is drawn through the sky by including the mask\'s GLSL (SKY_GLSL) and its uniforms, and multiplying by quarSkyAt(direction).');
     }
+    // Once is enough, however many meshes share it: a second time would put
+    // the same GLSL in again, and it would no longer compile.
+    if (this.masked.has(material)) return;
+    this.masked.add(material);
     const uniforms = this.uniforms;
     const before = material.onBeforeCompile;
     const key = material.customProgramCacheKey;

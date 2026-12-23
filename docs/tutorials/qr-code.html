@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A tower on a QR code", "description": "The camera's picture, the engine's QR code reader, and a tower standing on the code at its real size, which stays when the code is gone.", "url": "https://engine.quar.pro/tutorials/qr-code.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 12, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=90c2eb7757">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=90c2eb7757">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=90c2eb7757">
+  <link rel="stylesheet" href="../assets/quar.css?v=f011672b9c">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=f011672b9c">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=f011672b9c">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -84,14 +84,16 @@ reader.set_qr_size(CODE_SIZE);</code></pre></figure>
 <p>Android's AR does not say which way up its picture comes. <code>PictureWay</code> from QUAR looks at it one way and the other in turn until a code reads, keeps the way that read on the phone, and from then on looks that way:</p>
 <figure class="cut"><figcaption>qr-code.html</figcaption><pre class="code" tabindex="0"><code>function lookIn(picture) {
   <span class="note">// Which way up to look: Android's AR does not say.</span>
-  const { seen, turned, trusted } = way.look(picture);
+  const { seen, turned } = way.look(picture);
   reader.set_intrinsics(
     picture.fx, picture.fy, picture.cx, picture.cy);
   const codes = reader.detect(seen.data, seen.width, seen.height);
+  <span class="note">// Only a code that reads: of one that does not, the tilt has</span>
+  <span class="note">// not been measured.</span>
   const code = (codes || []).find(
-    (c) =&gt; c.has_pose &amp;&amp; (c.decoded || trusted)) || null;
+    (c) =&gt; c.has_pose &amp;&amp; c.decoded) || null;
   <span class="note">// A code that reads says the picture was the right way up.</span>
-  way.found(picture, turned, Boolean(code &amp;&amp; code.decoded));
+  way.found(picture, turned, Boolean(code));
   return code;
 }</code></pre></figure>
 <h2 id="a-place-in-the-world">A place in the world</h2>
@@ -242,7 +244,7 @@ scene.add(camera);</code></pre></figure>
   $('hint').hidden = words === '';
 }</code></pre></figure>
 <h2 id="when-the-world-is-put-in-metres">When the world is put in metres</h2>
-<p>On the QUAR engine the world is put in metres once the phone has been moved side to side for a few seconds (<a href="coaching-and-measuring.html">tutorial 5</a>). The anchor and the page's guess go with it. A held tower is moved and scaled by the session:</p>
+<p>On the QUAR engine the world is put in metres once the phone has been moved side to side for a few seconds (see <a href="coaching-and-measuring.html">coaching and measuring</a>). The anchor and the page's guess go with it. A held tower is moved and scaled by the session:</p>
 <figure class="cut"><figcaption>qr-code.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The engine has put its world in metres, every position in it made</span>
 <span class="note">// `factor` times larger. What the page keeps in the world's units</span>
 <span class="note">// goes with it. A held tower is moved and scaled by the session.</span>
@@ -434,14 +436,16 @@ session.onRescale((factor) =&gt; {
 
     function lookIn(picture) {
       <span class="note">// Which way up to look: Android's AR does not say.</span>
-      const { seen, turned, trusted } = way.look(picture);
+      const { seen, turned } = way.look(picture);
       reader.set_intrinsics(
         picture.fx, picture.fy, picture.cx, picture.cy);
       const codes = reader.detect(seen.data, seen.width, seen.height);
+      <span class="note">// Only a code that reads: of one that does not, the tilt has</span>
+      <span class="note">// not been measured.</span>
       const code = (codes || []).find(
-        (c) =&gt; c.has_pose &amp;&amp; (c.decoded || trusted)) || null;
+        (c) =&gt; c.has_pose &amp;&amp; c.decoded) || null;
       <span class="note">// A code that reads says the picture was the right way up.</span>
-      way.found(picture, turned, Boolean(code &amp;&amp; code.decoded));
+      way.found(picture, turned, Boolean(code));
       return code;
     }
 

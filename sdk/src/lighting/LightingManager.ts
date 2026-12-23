@@ -86,7 +86,7 @@ export type LightingEventType = 'lightingUpdated' | 'confidenceChanged';
  *   createAmbientLight: (color, intensity) => new THREE.AmbientLight(color, intensity),
  *   createDirectionalLight: (color, intensity, dir) => {
  *     const light = new THREE.DirectionalLight(color, intensity);
- *     light.position.set(-dir.x * 10, -dir.y * 10, -dir.z * 10);
+ *     light.position.set(dir.x * 10, -dir.y * 10, -dir.z * 10);
  *     return light;
  *   },
  *   updateAmbientLight: (light, color, intensity) => {
@@ -96,7 +96,7 @@ export type LightingEventType = 'lightingUpdated' | 'confidenceChanged';
  *   updateDirectionalLight: (light, color, intensity, dir) => {
  *     light.color.setHex(color);
  *     light.intensity = intensity;
- *     light.position.set(-dir.x * 10, -dir.y * 10, -dir.z * 10);
+ *     light.position.set(dir.x * 10, -dir.y * 10, -dir.z * 10);
  *   },
  * });
  *
@@ -371,9 +371,11 @@ export function createThreeLightingCallbacks(THREE: {
     },
     createDirectionalLight: (color: number, intensity: number, direction: Vec3) => {
       const light = new THREE.DirectionalLight(color, intensity);
-      // Position light opposite to direction (light shines toward origin)
+      // The direction points at the bright side of the picture, X right and Y
+      // down: up is the other way for the light. (It stays on the viewer's
+      // side, in the camera's own axes.)
       if (light.position) {
-        light.position.x = -direction.x * 10;
+        light.position.x = direction.x * 10;
         light.position.y = -direction.y * 10;
         light.position.z = -direction.z * 10;
       }
@@ -400,7 +402,7 @@ export function createThreeLightingCallbacks(THREE: {
         light.intensity = intensity;
       }
       if (light.position) {
-        light.position.x = -direction.x * 10;
+        light.position.x = direction.x * 10;
         light.position.y = -direction.y * 10;
         light.position.z = -direction.z * 10;
       }

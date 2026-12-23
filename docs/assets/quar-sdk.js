@@ -86,6 +86,7 @@ class Recording {
         this.canvas = null;
         this.recorder = null;
         this.track = null;
+        this.stream = null;
         this.chunks = [];
         this.began = null;
         this.ended = null;
@@ -160,13 +161,14 @@ class Recording {
             else {
                 this.track = track;
             }
+            this.stream = stream;
             const recorder = new MediaRecorder(stream, { mimeType: this.type, videoBitsPerSecond: this.bits });
             recorder.ondataavailable = (event) => {
                 if (event.data && event.data.size > 0)
                     this.chunks.push(event.data);
             };
             recorder.onerror = (event) => this.fail(event.error ?? event);
-            // A piece every second: what was recorded is kept if the page goes.
+            // A piece every second: no one buffer of the whole recording is needed.
             recorder.start(1000);
             this.recorder = recorder;
             this.canvas = canvas;
@@ -204,10 +206,16 @@ class Recording {
             this.finished = new Promise((resolve, reject) => {
                 const done = () => {
                     const type = recorder.mimeType || this.type;
-                    if (this.chunks.length === 0)
+                    const { chunks } = this;
+                    // The video is the page's from here on: nothing of it is kept.
+                    this.chunks = [];
+                    this.stream?.getTracks().forEach((each) => each.stop());
+                    this.stream = null;
+                    this.canvas = null;
+                    if (chunks.length === 0)
                         reject(new ARSessionError('The browser made no video of the recording.', this.failure ?? undefined));
                     else
-                        resolve(new Blob(this.chunks, { type }));
+                        resolve(new Blob(chunks, { type }));
                 };
                 if (recorder.state === 'inactive') {
                     // Stopped already (an error, or the session ended): its last piece
@@ -403,6 +411,12 @@ class Keeper {
         this.key = key;
         /** The name each thing brought back or kept goes by, in this session. */
         this.names = new Map();
+        /** What the page keeps with each name, in this session: the record may not be written yet. */
+        this.data = new Map();
+        /** How often each name has been asked to be kept: only the last asking still counts. */
+        this.asked = new Map();
+        /** The last asking under each name, for those before it that it took the place of. */
+        this.last = new Map();
         /** One change at a time: a thing held again while it is being kept waits its turn. */
         this.queue = Promise.resolve();
     }
@@ -451,22 +465,41 @@ class Keeper {
             if (its === name && other !== object)
                 this.names.delete(other);
         this.names.set(object, name);
-        return this.serial(() => this.keepNow(object, name, data));
+        this.data.set(name, data);
+        const turn = (this.asked.get(name) ?? 0) + 1;
+        this.asked.set(name, turn);
+        const result = this.serial(() => this.keepNow(object, name, data, turn)).then((kept) => (kept === 'again' ? this.last.get(name) ?? false : kept));
+        this.last.set(name, result);
+        return result;
     }
-    async keepNow(object, name, data) {
+    /**
+     * Keep `object` where it is held now. 'again' where it has been asked for
+     * once more since (it was moved meanwhile): that asking keeps it.
+     */
+    async keepNow(object, name, data, turn) {
         const backend = this.backend();
-        if (!backend.keepAnchor || !backend.holds(object) || this.names.get(object) !== name)
+        const wanted = () => this.asked.get(name) === turn && this.names.get(object) === name && backend === this.backend() && backend.holds(object);
+        const unwanted = () => (this.names.get(object) === name && (this.asked.get(name) ?? 0) > turn ? 'again' : false);
+        if (!backend.keepAnchor)
             return false;
+        if (!wanted())
+            return unwanted();
         const old = this.read()[name] ?? null;
         let kept = await backend.keepAnchor(object);
         // At the browser's limit, perhaps: anchors no page wrote down make room first.
-        if (!kept && (await this.freeOrphans(backend)))
+        if (!kept && wanted() && (await this.freeOrphans(backend)) && wanted())
             kept = await backend.keepAnchor(object);
+        // Let go, moved again or the session over while its anchor was being
+        // made: that is no word of the browser's, and what was kept stands.
+        if (!kept && !wanted())
+            return unwanted();
         if (!kept && old) {
             // At the browser's limit, perhaps: the thing's old anchor makes room.
             await backend.forgetAnchor?.(old.handle);
             kept = await backend.keepAnchor(object);
             if (!kept) {
+                if (!wanted() && unwanted())
+                    return 'again';
                 const records = this.read();
                 delete records[name];
                 this.write(records);
@@ -477,7 +510,7 @@ class Keeper {
             return false;
         const records = this.read();
         const before = records[name];
-        records[name] = { handle: kept.handle, relative: kept.relative, data: data ?? null };
+        records[name] = { handle: kept.handle, relative: kept.relative, data: (this.data.has(name) ? this.data.get(name) : data) ?? null };
         this.write(records);
         if (before && before.handle !== kept.handle)
             await backend.forgetAnchor?.(before.handle);
@@ -515,6 +548,9 @@ class Keeper {
     }
     /** What the page keeps with a thing kept, changed without moving it. */
     setData(name, data) {
+        // (One being kept is written down with this.)
+        if (this.data.has(name))
+            this.data.set(name, data);
         const records = this.read();
         const record = records[name];
         if (!record)
@@ -534,8 +570,10 @@ class Keeper {
             const known = !handles || handles.includes(record.handle);
             const back = known && (await backend.bringBack(object, record));
             if (!back) {
-                // The browser no longer keeps it (another room, its data cleared).
-                if (handles) {
+                // The browser no longer keeps it (its data was cleared): neither does
+                // the page. One it keeps and cannot give back here (another room,
+                // perhaps) stays written down for where it stands.
+                if (!known) {
                     const records = this.read();
                     delete records[name];
                     this.write(records);
@@ -546,6 +584,7 @@ class Keeper {
                 if (its === name && other !== object)
                     this.names.delete(other);
             this.names.set(object, name);
+            this.data.set(name, record.data ?? null);
             return true;
         });
     }
@@ -554,6 +593,7 @@ class Keeper {
         for (const [object, its] of this.names)
             if (its === name)
                 this.names.delete(object);
+        this.data.delete(name);
         return this.serial(async () => {
             const records = this.read();
             const record = records[name];
@@ -569,7 +609,7 @@ class Keeper {
         const name = this.names.get(object);
         if (name === undefined)
             return;
-        const data = this.read()[name]?.data ?? null;
+        const data = this.data.has(name) ? this.data.get(name) : this.read()[name]?.data ?? null;
         void this.keep(object, name, data);
     }
     /** The name `object` is kept under, in this session; null if none. */
@@ -579,6 +619,8 @@ class Keeper {
     /** The session ended: what it held is no longer followed. */
     ended() {
         this.names.clear();
+        this.data.clear();
+        this.last.clear();
     }
 }
 
@@ -748,7 +790,7 @@ function coverFieldOfViewY(frameWidth, frameHeight, viewWidth, viewHeight, field
  * WebXR both hand them out. Nothing here needs Three.js.
  */
 /** The rotation that turns by `b` first and then by `a`. */
-function multiply$1(a, b) {
+function multiply(a, b) {
     return [
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
         a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -757,12 +799,15 @@ function multiply$1(a, b) {
     ];
 }
 /** The opposite turn. */
-function conjugate$1(q) {
+function conjugate(q) {
     return [-q[0], -q[1], -q[2], q[3]];
 }
 /** `v` turned by `q`. */
-function rotate$3(q, v) {
-    const [x, y, z, w] = q;
+function rotate(q, v) {
+    const x = q[0];
+    const y = q[1];
+    const z = q[2];
+    const w = q[3];
     const tx = 2 * (y * v[2] - z * v[1]);
     const ty = 2 * (z * v[0] - x * v[2]);
     const tz = 2 * (x * v[1] - y * v[0]);
@@ -782,7 +827,7 @@ function rotate$3(q, v) {
  */
 function turnHarmonics(q, harmonics) {
     const out = Array.from(harmonics);
-    const r = (v) => rotate$3(q, v);
+    const r = (v) => rotate(q, v);
     // Three.js's basis constants for the second band.
     const a = 1.092548;
     const b = 0.315392;
@@ -943,29 +988,29 @@ class Levelling {
         // The rotation with right, up and back as its axes takes the session's
         // world to the scene; the levelling is the other way about.
         this.back = fromBasis(right, up, back);
-        this.turn = conjugate$1(this.back);
+        this.turn = conjugate(this.back);
         this.up = up;
         return true;
     }
     /** A point or direction of the engine's world, in the session's world. */
     fromEngine(v) {
-        return rotate$3(this.turn, flipYZ(v));
+        return rotate(this.turn, flipYZ(v));
     }
     /** A turn of the engine's world (a pose's rotation), in the session's world. */
     fromEngineQuat(q) {
-        return normalizeQuat(multiply$1(this.turn, flipYZQuat(q)));
+        return normalizeQuat(multiply(this.turn, flipYZQuat(q)));
     }
     /** A point or direction of the session's world, in the engine's. */
     toEngine(v) {
-        return flipYZ(rotate$3(this.back, v));
+        return flipYZ(rotate(this.back, v));
     }
     /** A turn in the session's world as the same turn in scene axes. */
     toScene(q) {
-        return normalizeQuat(multiply$1(this.back, q));
+        return normalizeQuat(multiply(this.back, q));
     }
     /** A turn in scene axes, in the session's world. */
     fromScene(q) {
-        return normalizeQuat(multiply$1(this.turn, q));
+        return normalizeQuat(multiply(this.turn, q));
     }
 }
 /** `v` without its part along the unit vector `u`. */
@@ -1126,7 +1171,7 @@ class EngineAnchors {
             object.position.set(p[0], p[1], p[2]);
             // How the world has been turned under the anchor since (none, as a
             // rule), and then the object's own turn.
-            const q = this.levelling.fromScene(multiply$1(flipYZQuat(pose.rotation), entry.turned));
+            const q = this.levelling.fromScene(multiply(flipYZQuat(pose.rotation), entry.turned));
             object.quaternion.set(q[0], q[1], q[2], q[3]);
             // The world made larger under the anchor since: the object with it.
             // Only the change is applied, so that a page may size the object
@@ -1213,6 +1258,38 @@ async function startCamera(options = {}) {
         throw new ARSessionError('The camera started but its picture could not be shown. Reload the page and try again.', err);
     }
     return { video, stream };
+}
+/**
+ * Watch over a camera that runs. Another app or a call may take it: the
+ * browser then ends its track for good (`onGone` is told, once), or mutes it
+ * for a while, and some leave the video paused when it is back, or when the
+ * page is shown again: it is played on. Returns a function that stops
+ * watching.
+ */
+function watchCamera(video, stream, onGone) {
+    const tracks = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+    const playOn = () => {
+        if (video.paused && !document.hidden)
+            void Promise.resolve(video.play()).catch(() => undefined);
+    };
+    const stop = () => {
+        for (const track of tracks) {
+            track.removeEventListener?.('ended', gone);
+            track.removeEventListener?.('unmute', playOn);
+        }
+        document.removeEventListener('visibilitychange', playOn);
+    };
+    const gone = () => {
+        stop();
+        onGone(new ARSessionError('The camera stopped: another app or a call may have taken it. Start again to go on.'));
+    };
+    for (const track of tracks) {
+        // (Not told of a track this page stops itself.)
+        track.addEventListener?.('ended', gone);
+        track.addEventListener?.('unmute', playOn);
+    }
+    document.addEventListener('visibilitychange', playOn);
+    return stop;
 }
 /** Stop every track of a camera stream. */
 function stopCamera(stream) {
@@ -1302,6 +1379,20 @@ function frameTime(at, metadata) {
     const captured = metadata ? metadata.captureTime : undefined;
     // A capture time on some other clock would be worse than none.
     return typeof captured === 'number' && captured <= at + 50 && captured >= at - 500 ? captured : at;
+}
+
+/**
+ * The stage's size, followed. A stage may change size without the window
+ * doing so (a panel opened beside it), and one that is hidden while the
+ * session starts has none until it is shown.
+ */
+/** Call `changed` whenever `stage` has another size. Returns a function that stops. Nothing where the browser cannot say. */
+function watchStage(stage, changed) {
+    if (typeof ResizeObserver === 'undefined')
+        return () => undefined;
+    const observer = new ResizeObserver(changed);
+    observer.observe(stage);
+    return () => observer.disconnect();
 }
 
 /**
@@ -1427,6 +1518,8 @@ class FrameGrabber {
         /** While both ways are on trial: how long each took, frame by frame. */
         this.trial = null;
         this.gl = null;
+        /** WebGL has been set up for reading, or given up: with the first frame read, since a grabber whose frames a worker reads needs none. */
+        this.setUp = false;
         const { width, height } = processingSize(video.videoWidth, video.videoHeight, maxSide);
         this.width = width;
         this.height = height;
@@ -1437,8 +1530,11 @@ class FrameGrabber {
         if (!ctx)
             throw new Error('No 2D canvas');
         this.ctx = ctx;
+    }
+    setUpWebgl() {
+        this.setUp = true;
         try {
-            this.gl = new GlFrameReader(video, width, height);
+            this.gl = new GlFrameReader(this.video, this.width, this.height);
             this.trial = { frames: 0, canvas: [], webgl: [] };
         }
         catch {
@@ -1447,6 +1543,8 @@ class FrameGrabber {
     }
     /** The current camera frame as ImageData (`width` x `height`). */
     grab() {
+        if (!this.setUp)
+            this.setUpWebgl();
         if (!this.trial)
             return this.way === 'webgl' ? this.throughWebgl() || this.throughCanvas() : this.throughCanvas();
         const way = this.trial.frames % 2 === 0 ? 'canvas' : 'webgl';
@@ -1472,6 +1570,8 @@ class FrameGrabber {
     }
     /** Keep to one way from here on. */
     settle(way) {
+        if (!this.setUp)
+            this.setUpWebgl();
         this.way = way === 'webgl' && this.gl ? 'webgl' : 'canvas';
         this.trial = null;
         if (this.way === 'canvas' && this.gl) {
@@ -1481,6 +1581,7 @@ class FrameGrabber {
     }
     /** Let go of the graphics context, if one is held. */
     free() {
+        this.setUp = true;
         if (this.gl) {
             this.gl.free();
             this.gl = null;
@@ -1652,6 +1753,16 @@ class TrackerWorker {
         if (message.type !== 'result' || message.generation !== this.generation)
             return;
         this.busy = false;
+        // The world made larger with this frame: what was placed since the last
+        // one, and is not in this answer, with it.
+        const larger = this.latest && this.latest.scale > 0 && message.scale > 0 ? message.scale / this.latest.scale : 1;
+        if (larger !== 1) {
+            for (const { anchor } of this.placed.values()) {
+                const [x, y, z] = anchor.position;
+                anchor.position = [x * larger, y * larger, z * larger];
+                anchor.scale = (anchor.scale ?? 1) * larger;
+            }
+        }
         this.latest = message;
         if (message.turned)
             this.turnKnown = true;
@@ -1798,7 +1909,7 @@ class TrackerWorker {
             return undefined;
         const id = this.nextAnchor;
         this.nextAnchor += 1;
-        this.post({ type: 'place', generation: this.generation, id, x, y, z });
+        this.post({ type: 'place', generation: this.generation, id, x, y, z, scale: this.latest?.scale });
         // Until the worker's answer lists it, as the engine on the page gives an
         // anchor until its next frame: where it was placed, the world neither
         // turned under it nor made larger since, on the part of the map the
@@ -2740,9 +2851,11 @@ class TurnMeter {
  */
 let sensorAccess = null;
 /**
- * Ask for the motion and orientation sensors, once. iOS grants them only
- * from inside a tap and asks the person; elsewhere there is nothing to ask.
- * Resolves to whether the sensors may be used.
+ * Ask for the motion and orientation sensors. iOS grants them only from
+ * inside a tap and asks the person; elsewhere there is nothing to ask.
+ * Resolves to whether the sensors may be used. Once granted it is not asked
+ * again; a refusal (a start that was not in a tap, say) is asked about anew
+ * with the next call.
  */
 function requestSensorAccess() {
     if (!sensorAccess) {
@@ -2759,7 +2872,12 @@ function requestSensorAccess() {
                 }));
             }
         }
-        sensorAccess = Promise.all(asks).then((answers) => answers.every((answer) => answer === 'granted'));
+        sensorAccess = Promise.all(asks).then((answers) => {
+            const granted = answers.every((answer) => answer === 'granted');
+            if (!granted)
+                sensorAccess = null;
+            return granted;
+        });
     }
     return sensorAccess;
 }
@@ -2822,6 +2940,9 @@ function accelerationReading(event, now = performance.now()) {
 }
 let orientationWatcher = null;
 let motionWatcher = null;
+/** Has the window's events heard by each watcher (asking for the sensors where it must), once `watch...` has made it. */
+let hearOrientation = null;
+let hearMotion = null;
 /** The orientation watcher, if `watchOrientation` has been called on this page. */
 function currentOrientationWatcher() {
     return orientationWatcher;
@@ -2838,26 +2959,34 @@ function currentMotionWatcher() {
  * readings, as does anything passed to `feed`.
  */
 async function watchOrientation() {
-    if (orientationWatcher)
+    if (orientationWatcher) {
+        // Asked for again after a refusal, and heard again after an end.
+        await hearOrientation?.();
         return orientationWatcher;
+    }
     const sinks = new Set();
     const listeners = [];
     const watcher = {
         readings: 0,
         feed(sink) {
             sinks.add(sink);
+            if (granted)
+                window.addEventListener('deviceorientation', heard);
         },
         unfeed(sink) {
             sinks.delete(sink);
+            // Nobody left to tell: the events (60 a second) are not listened to.
+            if (sinks.size === 0 && listeners.length === 0)
+                window.removeEventListener('deviceorientation', heard);
         },
         onEvent(callback) {
             listeners.push(callback);
+            if (granted)
+                window.addEventListener('deviceorientation', heard);
         },
     };
-    orientationWatcher = watcher;
-    if (typeof window === 'undefined' || !window.DeviceOrientationEvent || !(await requestSensorAccess()))
-        return watcher;
-    window.addEventListener('deviceorientation', (event) => {
+    let granted = false;
+    const heard = (event) => {
         const reading = orientationReading(event);
         let fed = false;
         if (reading) {
@@ -2875,7 +3004,18 @@ async function watchOrientation() {
         }
         for (const callback of listeners)
             callback(event, reading, fed);
-    });
+    };
+    hearOrientation = async () => {
+        if (typeof window === 'undefined' || !window.DeviceOrientationEvent)
+            return;
+        if (!granted)
+            granted = await requestSensorAccess();
+        // (A listener given twice is heard once.)
+        if (granted)
+            window.addEventListener('deviceorientation', heard);
+    };
+    orientationWatcher = watcher;
+    await hearOrientation();
     return watcher;
 }
 /**
@@ -2922,8 +3062,11 @@ function gyroLabel(status, waiting = '') {
  * time (`trackFrame`), so that the engine knows when each was taken.
  */
 async function watchMotion() {
-    if (motionWatcher)
+    if (motionWatcher) {
+        // Asked for again after a refusal, and heard again after an end.
+        await hearMotion?.();
         return motionWatcher;
+    }
     const sinks = new Set();
     const listeners = [];
     const arrivals = []; // when the last readings were handed on, on the page's clock
@@ -2933,12 +3076,19 @@ async function watchMotion() {
         readings: 0,
         feed(sink) {
             sinks.add(sink);
+            if (granted)
+                window.addEventListener('devicemotion', heard);
         },
         unfeed(sink) {
             sinks.delete(sink);
+            // Nobody left to tell: the events (60 a second) are not listened to.
+            if (sinks.size === 0 && listeners.length === 0)
+                window.removeEventListener('devicemotion', heard);
         },
         onEvent(callback) {
             listeners.push(callback);
+            if (granted)
+                window.addEventListener('devicemotion', heard);
         },
         status(tracker) {
             return watcher.readings > 0 && tracker ? tracker.gyro_status() : 'none';
@@ -2968,10 +3118,8 @@ async function watchMotion() {
             return turns.held(now);
         },
     };
-    motionWatcher = watcher;
-    if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess()))
-        return watcher;
-    window.addEventListener('devicemotion', (event) => {
+    let granted = false;
+    const heard = (event) => {
         // One time and one screen angle for everything the event says.
         const now = performance.now();
         const reading = rotationReading(event, now);
@@ -3011,7 +3159,18 @@ async function watchMotion() {
         }
         for (const callback of listeners)
             callback(event, reading, fed, handed ? { t: handed.t, angle: handed.angle } : null);
-    });
+    };
+    hearMotion = async () => {
+        if (typeof window === 'undefined' || !window.DeviceMotionEvent)
+            return;
+        if (!granted)
+            granted = await requestSensorAccess();
+        // (A listener given twice is heard once.)
+        if (granted)
+            window.addEventListener('devicemotion', heard);
+    };
+    motionWatcher = watcher;
+    await hearMotion();
     return watcher;
 }
 
@@ -3204,6 +3363,13 @@ const MOST_THUMBNAILS = 20;
  * before the newest camera frame is shown as it is (a worker held up).
  */
 const BACKDROP_PATIENCE_MS = 400;
+/**
+ * A camera that has given no frame for this long, while the page has drawn
+ * this many (so that it is not the page that was held up), shows nothing to
+ * track: the tracking is lost until it does.
+ */
+const SILENT_MS = 2000;
+const SILENT_DRAWS = 20;
 /** The engine's surfaces, in the session's world. */
 function surfacesInWorld(surfaces, levelling) {
     return surfaces.map((surface) => {
@@ -3356,6 +3522,14 @@ class EngineBackend {
         this.levelling = new Levelling();
         this.stopFrames = null;
         this.stopResize = null;
+        this.stopWatching = null;
+        this.stopSizing = null;
+        /** The stage as the scene was last fitted to it. */
+        this.stageSize = { width: 0, height: 0 };
+        /** The stage may have another size since: looked at before the next frame is drawn. */
+        this.stageChanged = false;
+        /** Frames drawn since the camera last gave one. */
+        this.drawnSinceCamera = 0;
         this.fitToStage = () => this.fit();
         this.anchors = new EngineAnchors(this.levelling);
         this.surfacesCache = [];
@@ -3432,8 +3606,8 @@ class EngineBackend {
     async start() {
         // The sensors first, while the tap that started this still counts:
         // iOS grants them only from inside one.
-        this.motion = await watchMotion();
-        this.orientation = await watchOrientation();
+        // (Both at once: they ask for one permission between them.)
+        [this.motion, this.orientation] = await Promise.all([watchMotion(), watchOrientation()]);
         const { video, stream } = this.wantsWorker() ? await this.startWithWorker() : await this.startOnPage();
         this.video = video;
         this.stream = stream;
@@ -3457,7 +3631,12 @@ class EngineBackend {
             this.makeTracker();
             this.host.reset();
         });
+        this.stopWatching = watchCamera(video, stream, (err) => this.host.error(err));
         window.addEventListener('resize', this.fitToStage);
+        this.stopSizing = watchStage(this.options.stage, () => {
+            this.stageChanged = true;
+        });
+        this.frameCameAt = performance.now();
         this.stopFrames = onVideoFrame(video, (at, metadata) => this.track(at, metadata), (err) => this.host.error(err));
     }
     /** The engine on the page, then the camera. */
@@ -3512,7 +3691,11 @@ class EngineBackend {
         this.stopFrames = null;
         this.stopResize?.();
         this.stopResize = null;
+        this.stopWatching?.();
+        this.stopWatching = null;
         window.removeEventListener('resize', this.fitToStage);
+        this.stopSizing?.();
+        this.stopSizing = null;
         stopCamera(this.stream);
         this.stream = null;
         this.backdrop?.dispose();
@@ -3536,6 +3719,16 @@ class EngineBackend {
     }
     update() {
         const { backdrop, video } = this;
+        if (this.stageChanged) {
+            // Before the frame is drawn, not after: a canvas given a size is blank.
+            this.stageChanged = false;
+            const { width, height } = this.options.stage.getBoundingClientRect();
+            if (width !== this.stageSize.width || height !== this.stageSize.height)
+                this.fit();
+        }
+        this.drawnSinceCamera += 1;
+        if (this.posed && this.drawnSinceCamera > SILENT_DRAWS && performance.now() - this.frameCameAt > SILENT_MS)
+            this.tracking = 'lost';
         if (backdrop && video) {
             // A tracker that has not answered for a while (a worker held up)
             // leaves the newest camera frame shown as it is, rather than a picture
@@ -3669,6 +3862,7 @@ class EngineBackend {
         const { width, height } = stage.getBoundingClientRect();
         if (width <= 0 || height <= 0)
             return;
+        this.stageSize = { width, height };
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
@@ -3717,6 +3911,7 @@ class EngineBackend {
     track(at, metadata) {
         const { grabber, tracker, remote } = this;
         this.frameCameAt = performance.now();
+        this.drawnSinceCamera = 0;
         if (!grabber || !this.made)
             return;
         // Every camera frame, tracked or not, for modules that look at the video.
@@ -3970,7 +4165,7 @@ class EngineBackend {
             return null;
         // From a point of the stage to a pixel of the frames the tracker is
         // given: the picture covers the stage, centred.
-        const { width, height } = this.options.stage.getBoundingClientRect();
+        const { width, height } = this.stageSize;
         if (width <= 0 || height <= 0)
             return null;
         const rect = coverRect(grabber.width, grabber.height, width, height);
@@ -4106,6 +4301,17 @@ async function withoutProjectionLayers(act) {
         for (const [prototype, key, descriptor] of hidden)
             Object.defineProperty(prototype, key, descriptor);
     }
+}
+
+/**
+ * What of a press is the page's own: one on its buttons, links and fields,
+ * which the view leaves alone (it neither turns, nor places, nor drags).
+ */
+/** Elements a press on which is the page's, not the view's. */
+const THE_PAGES = 'button, a, input, select, textarea, label, details, summary, [role="button"], [contenteditable], [data-xr-ui]';
+/** Whether a press on `target` is the page's own (a button, a link, a field, anything inside `[data-xr-ui]`). */
+function isThePages(target) {
+    return typeof Element !== 'undefined' && target instanceof Element && Boolean(target.closest(THE_PAGES));
 }
 
 /**
@@ -4432,15 +4638,6 @@ function shiftBetween(before, after, reach = WAY_UP_REACH) {
     const down = between$2(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
     return { dx: fine.dx + across, dy: fine.dy + down, clear };
 }
-/** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
-function rotate$2(q, v) {
-    const [x, y, z, w] = q;
-    // t = 2 (q.xyz × v); v' = v + w t + q.xyz × t
-    const tx = 2 * (y * v[2] - z * v[1]);
-    const ty = 2 * (z * v[0] - x * v[2]);
-    const tz = 2 * (x * v[1] - y * v[0]);
-    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
-}
 /**
  * The shift of a picture the right way up between a view turned `before` and
  * one turned `now` (each from the camera's axes, X right, Y up, looking along
@@ -4459,7 +4656,7 @@ function shiftFromTurn(before, now, fx, fy) {
         bw * nw + bx * nx + by * ny + bz * nz,
     ];
     // Straight ahead now, in the view before.
-    const [x, y, z] = rotate$2(relative, [0, 0, -1]);
+    const [x, y, z] = rotate(relative, [0, 0, -1]);
     if (z > -0.5)
         return null;
     // It was (fx x / -z) right of the middle and (fy y / -z) above it; it is
@@ -4635,12 +4832,12 @@ const placementOf$1 = (transform) => ({
 });
 /** `a` followed by `b`: the placement of something placed at `b` relative to `a`. */
 const chain = (a, b) => ({
-    p: add(a.p, rotate$3(a.q, b.p)),
-    q: normalizeQuat(multiply$1(a.q, b.q)),
+    p: add(a.p, rotate(a.q, b.p)),
+    q: normalizeQuat(multiply(a.q, b.q)),
 });
 const inverse = (a) => {
-    const q = conjugate$1(a.q);
-    const p = rotate$3(q, a.p);
+    const q = conjugate(a.q);
+    const p = rotate(q, a.p);
     return { p: [-p[0], -p[1], -p[2]], q };
 };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -4781,19 +4978,25 @@ class WebXRBackend {
         this.captureTarget = null;
         this.captureCamera = null;
         this.capturePixels = new Uint8Array(0);
+        this.captureImage = null;
+        /** The view's projection as it was when the lines of sight were asked for: across and down. */
+        this.seenBy = [0, 0];
         this.onEnd = () => this.ended();
         this.onInputs = (event) => this.inputsChanged(event.added, event.removed);
         /**
          * A controller or a hand that acts becomes the one aimed with, before the
          * page hears of it; and the press is offered first to what is drawn in the
-         * view (a panel of the page's controls), which may take it.
+         * view (a panel of the page's controls), which may take it. Not a
+         * phone's tap where the page is shown over the view: the page has heard
+         * that finger itself, and would do what it asks for twice.
          */
         this.onSelectStart = (event) => {
             const source = event.inputSource;
             const ray = this.rayOf(source, event.frame);
             // A press a panel takes leaves the aim with the hand it was with: one
             // hand can aim at the room while the other presses Place on the panel.
-            if (ray && this.host.pressStart(ray)) {
+            const heard = source.targetRayMode === 'screen' && this.can.overlay;
+            if (ray && !heard && this.host.pressStart(ray)) {
                 this.taken.set(source, { id: ray.id, selected: false });
                 return;
             }
@@ -4822,10 +5025,8 @@ class WebXRBackend {
         };
         /** Taps on the page's own controls are not taps on the AR view. */
         this.onBeforeSelect = (event) => {
-            const target = event.target;
-            if (target && typeof target.closest === 'function' && target.closest('button, a, input, select, textarea, label, details, [role="button"], [data-xr-ui]')) {
+            if (isThePages(event.target))
                 event.preventDefault();
-            }
         };
     }
     get ready() {
@@ -4856,6 +5057,22 @@ class WebXRBackend {
             throw new ARSessionError('The browser did not start its AR view.', err);
         }
         this.session = session;
+        // Heard from the first: the person may close the view as it opens.
+        session.addEventListener('end', this.onEnd);
+        const mustBeOpen = () => {
+            if (this.session !== session)
+                throw new ARSessionError('The AR view was closed before it had started.');
+        };
+        /** The view let go of again, by this page: no news to anyone. */
+        const giveUp = async () => {
+            session.removeEventListener('end', this.onEnd);
+            await session.end().catch(() => undefined);
+            this.session = null;
+            this.space = null;
+            this.viewerSpace = null;
+            this.lightProbe = null;
+            renderer.xr.enabled = false;
+        };
         try {
             renderer.xr.enabled = true;
             renderer.xr.setReferenceSpaceType('local');
@@ -4863,12 +5080,21 @@ class WebXRBackend {
             // projection layers (`layers.ts`).
             const draw = () => renderer.xr.setSession(session);
             await (this.options.projectionLayers === true ? draw() : withoutProjectionLayers(draw));
+            mustBeOpen();
+            // From here on after Three.js's own: as the session ends it puts its
+            // size and its loop back, and only then does the page hear of it.
+            session.removeEventListener('end', this.onEnd);
+            session.addEventListener('end', this.onEnd);
             this.space = renderer.xr.getReferenceSpace();
-            this.viewerSpace = await session.requestReferenceSpace('viewer');
+            const viewer = await session.requestReferenceSpace('viewer');
+            mustBeOpen();
+            this.viewerSpace = viewer;
         }
         catch (err) {
-            await session.end().catch(() => undefined);
-            this.session = null;
+            const closed = this.session !== session;
+            await giveUp();
+            if (closed)
+                throw new ARSessionError('The AR view was closed before it had started.', err);
             throw new ARSessionError('The browser started its AR view but the scene could not be drawn in it.', err);
         }
         const enabled = Array.isArray(session.enabledFeatures) ? session.enabledFeatures : null;
@@ -4903,19 +5129,16 @@ class WebXRBackend {
         if (picture === 'needed' && !this.can.cameraPicture) {
             // Granted, but not to be read here (no WebGL 2): the page cannot do
             // without it, and on 'auto' the engine runs instead.
-            await session.end().catch(() => undefined);
-            this.session = null;
-            this.space = null;
-            this.viewerSpace = null;
-            renderer.xr.enabled = false;
+            await giveUp();
             throw new ARSessionError('The browser\'s AR does not hand its camera picture to this page.');
         }
         if (this.can.light && withLight.requestLightProbe) {
-            this.lightProbe = await withLight.requestLightProbe().catch(() => null);
-            if (!this.lightProbe)
+            const probe = await withLight.requestLightProbe().catch(() => null);
+            mustBeOpen();
+            this.lightProbe = probe;
+            if (!probe)
                 this.can = { ...this.can, light: false };
         }
-        session.addEventListener('end', this.onEnd);
         session.addEventListener('select', this.onSelect);
         session.addEventListener('selectstart', this.onSelectStart);
         session.addEventListener('selectend', this.onSelectEnd);
@@ -4933,7 +5156,9 @@ class WebXRBackend {
         // The browser ends the session and says so ('end'), which lets go of
         // the rest; ending it twice is an error, which there is no need for.
         await session.end().catch(() => undefined);
-        this.ended();
+        // (Another may have begun as the page heard of the end.)
+        if (this.session === session)
+            this.ended();
     }
     ended() {
         const session = this.session;
@@ -4977,6 +5202,8 @@ class WebXRBackend {
         this.captureTarget?.dispose();
         this.captureTarget = null;
         this.captureCamera = null;
+        this.capturePixels = new Uint8Array(0);
+        this.captureImage = null;
         this.lightProbe = null;
         this.lastLight = null;
         this.surfacesCache = [];
@@ -5000,8 +5227,10 @@ class WebXRBackend {
         this.turns.addOrientation(time, this.viewer.q);
         const view = pose.views[0];
         this.view = view ?? null;
-        if (view)
+        if (view) {
             this.unproject = invert4(view.projectionMatrix);
+            this.noteView(view.projectionMatrix);
+        }
         // The camera as the page sees it in its callbacks. (Three.js puts the
         // views' own poses on it again when it draws; A-Frame's Three.js puts
         // them on the camera entity, which is then the pose target.)
@@ -5178,7 +5407,12 @@ class WebXRBackend {
         if (!context)
             return false;
         // The drawing's first row is its bottom.
-        const image = context.createImageData(size.width, size.height);
+        // (Kept from one frame to the next: a recording asks for one in each, 5 MB at a phone camera's size.)
+        let image = this.captureImage;
+        if (!image || image.width !== size.width || image.height !== size.height) {
+            image = context.createImageData(size.width, size.height);
+            this.captureImage = image;
+        }
         const row = size.width * 4;
         for (let y = 0; y < size.height; y += 1)
             image.data.set(pixels.subarray((size.height - 1 - y) * row, (size.height - y) * row), y * row);
@@ -5274,6 +5508,26 @@ class WebXRBackend {
             renderer.setRenderTarget(target);
         }
     }
+    /**
+     * The view as it is now. Turned between portrait and landscape, it sees
+     * other ways through the same points of the screen: the lines of sight
+     * asked for through them are let go, to be asked for afresh. The middle's
+     * stays the middle's.
+     */
+    noteView(projection) {
+        const [across, down] = this.seenBy;
+        // (A lens that focuses changes its view by a little: that is no other view.)
+        const near = (now, then) => Math.abs(now - then) < 0.05 * Math.abs(now);
+        if (near(projection[0], across) && near(projection[5], down))
+            return;
+        this.seenBy = [projection[0], projection[5]];
+        for (const [key, sight] of this.sights) {
+            if (key === MIDDLE)
+                continue;
+            sight.source?.cancel();
+            this.sights.delete(key);
+        }
+    }
     /** The line of sight through a point of the screen, asked for the first time it is wanted. */
     sight(x, y) {
         const key = `${x.toFixed(3)} ${y.toFixed(3)}`;
@@ -5342,7 +5596,7 @@ class WebXRBackend {
                 continue;
             const { p, q } = placementOf$1(pose.transform);
             // A hit test result's Y axis is the surface's normal.
-            const normal = rotate$3(q, [0, 1, 0]);
+            const normal = rotate(q, [0, 1, 0]);
             const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
             return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: this.surfaceUnder(p), points: null };
         }
@@ -5414,7 +5668,7 @@ class WebXRBackend {
         const at = placementOf$1(pose.transform);
         // A target ray points along its space's -Z (the turn is of unit length).
         const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
-        const ray = { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand, id };
+        const ray = { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand, id };
         if (source.targetRayMode === 'transient-pointer')
             ray.transient = true;
         return ray;
@@ -5487,7 +5741,7 @@ class WebXRBackend {
             // browser may move without counting it a change: either makes it new.
             let known = this.planes.get(plane);
             if (!known) {
-                known = { id: this.nextPlaneId, time: plane.lastChangedTime, at, version: 0 };
+                known = { id: this.nextPlaneId, time: plane.lastChangedTime, at, version: 0, report: null };
                 this.nextPlaneId += 1;
                 this.planes.set(plane, known);
             }
@@ -5495,8 +5749,14 @@ class WebXRBackend {
                 known.time = plane.lastChangedTime;
                 known.at = at;
                 known.version += 1;
+                known.report = null;
             }
             const id = known.id;
+            if (known.report) {
+                // As it was: nothing of it is worked out again.
+                found.push(known.report);
+                continue;
+            }
             // The polygon lies in the plane's own X-Z plane; a closing corner
             // that repeats the first is left out.
             const corners = plane.polygon.map((point) => [point.x, point.y, point.z]);
@@ -5508,7 +5768,7 @@ class WebXRBackend {
             const outline = [];
             const centre = [0, 0, 0];
             for (const corner of corners) {
-                const p = add(at.p, rotate$3(at.q, corner));
+                const p = add(at.p, rotate(at.q, corner));
                 outline.push(p[0], p[1], p[2]);
                 centre[0] += p[0] / corners.length;
                 centre[1] += p[1] / corners.length;
@@ -5519,8 +5779,8 @@ class WebXRBackend {
                 const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
                 area += a[0] * b[2] - b[0] * a[2];
             }
-            const normal = rotate$3(at.q, [0, 1, 0]);
-            found.push({
+            const normal = rotate(at.q, [0, 1, 0]);
+            known.report = {
                 id,
                 upright: plane.orientation ? plane.orientation === 'vertical' : Math.abs(normal[1]) < 0.5,
                 floor: false,
@@ -5530,7 +5790,8 @@ class WebXRBackend {
                 area: Math.abs(area) / 2,
                 changed: known.version,
                 label: plane.semanticLabel ? String(plane.semanticLabel).toLowerCase() : null,
-            });
+            };
+            found.push(known.report);
         }
         // The floor: the one the browser calls the floor, or else the lowest
         // level surface facing up, well below where the phone started.
@@ -5538,8 +5799,8 @@ class WebXRBackend {
         const floor = named || found
             .filter((surface) => !surface.upright && surface.normal[1] > 0.9 && surface.centre[1] < -0.3)
             .sort((a, b) => a.centre[1] - b.centre[1])[0];
-        if (floor)
-            floor.floor = true;
+        for (const surface of found)
+            surface.floor = surface === floor;
         this.surfacesCache = found;
         return found;
     }
@@ -5579,7 +5840,7 @@ class WebXRBackend {
             }
             if (!known.report) {
                 const { box } = known;
-                const inWorld = box ? { centre: add(at.p, rotate$3(at.q, box.centre)), rotation: [...at.q], size: [...box.size] } : null;
+                const inWorld = box ? { centre: add(at.p, rotate(at.q, box.centre)), rotation: [...at.q], size: [...box.size] } : null;
                 known.report = {
                     id: known.id,
                     label: known.label,
@@ -5789,7 +6050,7 @@ class WebXRBackend {
         const turn = pose ? placementOf$1(pose.transform).q : [0, 0, 0, 1];
         const d = estimate.primaryLightDirection;
         const i = estimate.primaryLightIntensity;
-        const direction = d ? unit(rotate$3(turn, [d.x, d.y, d.z])) : null;
+        const direction = d ? unit(rotate(turn, [d.x, d.y, d.z])) : null;
         this.lastLight = {
             direction,
             intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
@@ -6966,16 +7227,28 @@ class VRBackend {
             throw new ARSessionError('The browser did not start its VR view.', err);
         }
         this.session = session;
+        // Heard from the first: the person may close the view as it opens.
+        session.addEventListener('end', this.onEnd);
+        const mustBeOpen = () => {
+            if (this.session !== session)
+                throw new ARSessionError('The VR view was closed before it had started.');
+        };
         try {
             renderer.xr.enabled = true;
             renderer.xr.setReferenceSpaceType('local');
             // The older single layer: the room is drawn into its framebuffer.
             await withoutProjectionLayers(() => renderer.xr.setSession(session));
+            mustBeOpen();
+            // From here on after Three.js's own: as the session ends it puts its
+            // size and its loop back, and only then does the page hear of it.
+            session.removeEventListener('end', this.onEnd);
+            session.addEventListener('end', this.onEnd);
             let space = renderer.xr.getReferenceSpace();
             // The room's floor on the real one where the browser knows where that
             // is: the session's origin then stands 1.5 m above the floor, under
             // where the head was, facing the way it faced.
             const floor = await session.requestReferenceSpace('local-floor').catch(() => null);
+            mustBeOpen();
             this.floorKnown = false;
             if (floor && typeof XRRigidTransform === 'function') {
                 space = floor.getOffsetReferenceSpace(new XRRigidTransform({ x: 0, y: -FLOOR_Y, z: 0 }));
@@ -6987,10 +7260,16 @@ class VRBackend {
             renderer.resetState();
         }
         catch (err) {
+            const closed = this.session !== session;
+            session.removeEventListener('end', this.onEnd);
             await session.end().catch(() => undefined);
+            this.painter?.dispose();
+            this.painter = null;
             this.session = null;
             this.space = null;
             renderer.xr.enabled = false;
+            if (closed)
+                throw new ARSessionError('The VR view was closed before it had started.', err);
             throw new ARSessionError('The browser started its VR view but the room could not be drawn in it.', err);
         }
         // The room is drawn first in each frame; the scene's colour clear would wipe it.
@@ -6999,7 +7278,6 @@ class VRBackend {
         this.finding.reset();
         this.frames = 0;
         this.lastTime = null;
-        session.addEventListener('end', this.onEnd);
         session.addEventListener('select', this.onSelect);
         session.addEventListener('selectstart', this.onSelectStart);
         session.addEventListener('selectend', this.onSelectEnd);
@@ -7011,7 +7289,9 @@ class VRBackend {
         if (!session)
             return;
         await session.end().catch(() => undefined);
-        this.ended();
+        // (Another may have begun as the page heard of the end.)
+        if (this.session === session)
+            this.ended();
     }
     ended() {
         const session = this.session;
@@ -7138,7 +7418,7 @@ class VRBackend {
         if (!viewer)
             return null;
         const local = this.directionThrough(x, y);
-        return local ? this.landingAlong(viewer.p, rotate$3(viewer.q, local)) : null;
+        return local ? this.landingAlong(viewer.p, rotate(viewer.q, local)) : null;
     }
     aim() {
         const ray = this.pointer();
@@ -7183,7 +7463,7 @@ class VRBackend {
         }
         const at = placementOf(pose.transform);
         const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
-        const ray = { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand, id };
+        const ray = { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand, id };
         if (source.targetRayMode === 'transient-pointer')
             ray.transient = true;
         return ray;
@@ -7304,8 +7584,6 @@ const DOWN = ['KeyQ'];
 const UP = ['KeyE'];
 const HURRY = ['ShiftLeft', 'ShiftRight'];
 const WALKING_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...DOWN, ...UP, ...HURRY]);
-/** Elements a press on which is the page's, not the view's. */
-const THE_PAGES$1 = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
 function editing(target) {
     if (!(target instanceof Element))
         return false;
@@ -7322,15 +7600,13 @@ class PreviewControls {
         this.pitch = 0;
         /** Radians of turn for each pixel dragged: set so that the room keeps up with the pointer. */
         this.turnPerPixel = 0.002;
-        /** Whether the person has looked round or walked yet. */
-        this.moved = false;
         this.keys = new Set();
         /** The press under way; `taken` where the gestures helper has it, and the view does not turn. */
         this.drag = null;
         this.press = (event) => {
             if (event.button !== 0 || this.drag)
                 return;
-            if (event.target instanceof Element && event.target.closest(THE_PAGES$1))
+            if (isThePages(event.target))
                 return;
             this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now(), taken: eventTaken(event) };
             try {
@@ -7355,8 +7631,6 @@ class PreviewControls {
             // The room is dragged: to the right, and the view turns left.
             this.yaw += dx * this.turnPerPixel;
             this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
-            if (drag.travelled >= CLICK_PX)
-                this.moved = true;
         };
         this.lift = (event) => {
             const drag = this.drag;
@@ -7367,7 +7641,7 @@ class PreviewControls {
                 this.clicked();
         };
         this.roll = (event) => {
-            if (eventTaken(event) || (event.target instanceof Element && event.target.closest(THE_PAGES$1)))
+            if (eventTaken(event) || isThePages(event.target))
                 return;
             event.preventDefault();
             // Lines, pages or pixels; up (away from the person) is forward.
@@ -7411,15 +7685,6 @@ class PreviewControls {
         window.removeEventListener('blur', this.letGo);
         this.letGo();
     }
-    /** Back to where the view began. */
-    home() {
-        this.position[0] = 0;
-        this.position[1] = 0;
-        this.position[2] = 0;
-        this.yaw = 0;
-        this.pitch = 0;
-        this.moved = false;
-    }
     /** Walk for `seconds` with the keys held. */
     step(seconds) {
         const held = (codes) => (codes.some((code) => this.keys.has(code)) ? 1 : 0);
@@ -7436,7 +7701,6 @@ class PreviewControls {
         this.position[2] += (-cos * forward - sin * side) * pace;
         this.position[1] += rise * RISE * seconds;
         this.keepInside(before);
-        this.moved = true;
     }
     /** The way the view faces: turned left by `yaw`, then up by `pitch`. */
     quaternion() {
@@ -7453,7 +7717,6 @@ class PreviewControls {
         this.position[0] -= Math.sin(this.yaw) * metres;
         this.position[2] -= Math.cos(this.yaw) * metres;
         this.keepInside(before);
-        this.moved = true;
     }
     /** Keep the eye in the room, above the floor, and out of the table, which it came at from `before`. */
     keepInside(before) {
@@ -7529,6 +7792,10 @@ class PreviewBackend {
         this.projection = new Float32Array(16);
         this.viewProjection = new Float32Array(16);
         this.fitToStage = () => this.fit();
+        this.stopSizing = null;
+        /** The stage as the drawing was last fitted to it, and whether it may have another size since. */
+        this.stageSize = { width: 0, height: 0 };
+        this.stageChanged = false;
         this.can = {
             surfaces: true,
             anchors: true,
@@ -7563,6 +7830,9 @@ class PreviewBackend {
         this.frames = 0;
         this.lastTime = null;
         window.addEventListener('resize', this.fitToStage);
+        this.stopSizing = watchStage(this.options.stage, () => {
+            this.stageChanged = true;
+        });
         this.fit();
         this.place(controls);
         this.started = true;
@@ -7570,6 +7840,8 @@ class PreviewBackend {
     }
     async end() {
         window.removeEventListener('resize', this.fitToStage);
+        this.stopSizing?.();
+        this.stopSizing = null;
         this.controls?.detach();
         this.controls = null;
         this.painter?.dispose();
@@ -7585,6 +7857,13 @@ class PreviewBackend {
             return false;
         const seconds = this.lastTime === null ? 0 : Math.min(0.1, Math.max(0, (time - this.lastTime) / 1000));
         this.lastTime = time;
+        if (this.stageChanged) {
+            // Before the frame is drawn, not after: a canvas given a size is blank.
+            this.stageChanged = false;
+            const { width, height } = this.options.stage.getBoundingClientRect();
+            if (width !== this.stageSize.width || height !== this.stageSize.height)
+                this.fit();
+        }
         controls.step(seconds);
         this.place(controls);
         // The room as the page's camera sees it: its projection, and the pose just put on it.
@@ -7614,6 +7893,7 @@ class PreviewBackend {
         const { width, height } = stage.getBoundingClientRect();
         if (width <= 0 || height <= 0)
             return;
+        this.stageSize = { width, height };
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         // 70 degrees along the longer side, as a phone's camera sees.
@@ -7636,7 +7916,7 @@ class PreviewBackend {
         const ndcY = 1 - 2 * y;
         const along = [(ndcX + p[8]) / p[0], (ndcY + p[9]) / p[5], -1];
         const length = Math.hypot(along[0], along[1], along[2]);
-        const direction = rotate$3(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
+        const direction = rotate(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
         return { origin: [...controls.position], direction };
     }
     hitTest(x, y) {
@@ -7838,6 +8118,12 @@ class ARSession {
         this.aimBeforePanel = null;
         this.isRunning = false;
         this.starting = false;
+        /** The start under way, for whoever asks to end it, or asks for another. */
+        this.startUnderWay = null;
+        /** Why the start under way is not to go on: ended by the page or the person, or failed, before it was done. */
+        this.stopped = null;
+        /** Counts the starts: what one end still has to do is not done to the start after it. */
+        this.run = 0;
         this.lastTime = null;
         /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
         this.drawing = false;
@@ -7852,7 +8138,12 @@ class ARSession {
                 this.resets.call();
             },
             rescaled: (factor) => this.rescales.call(factor),
-            ended: () => this.stopLoop(true),
+            ended: () => {
+                if (this.starting)
+                    this.stopStarting(new ARSessionError('The AR view was closed before it had started.'));
+                else
+                    this.stopLoop(true);
+            },
             // Not the end of a drag or a pinch (`Gestures`), which the browser's
             // AR also makes a select of.
             select: () => selectGate(this).offer(performance.now(), () => this.selects.call()),
@@ -7946,11 +8237,27 @@ class ARSession {
      * the motion sensors only from inside one. On 'auto', if the browser's
      * AR does not start (refused, or not there after all), the engine runs
      * instead: read `backend` afterwards.
+     *
+     * Resolves once the session runs. Rejects where it does not: refused,
+     * failed, or ended meanwhile (`end()`, or the person closing the AR view
+     * as it opened); the camera is then let go.
      */
-    async start() {
-        if (this.isRunning || this.starting)
-            return;
+    start() {
+        if (this.isRunning)
+            return Promise.resolve();
+        if (this.startUnderWay)
+            return this.startUnderWay;
+        // Asked for at once: nothing is awaited before the browser is.
+        const under = this.startNow().finally(() => {
+            this.startUnderWay = null;
+        });
+        this.startUnderWay = under;
+        return under;
+    }
+    async startNow() {
         this.starting = true;
+        this.stopped = null;
+        this.run += 1;
         this.lastTime = null;
         const { renderer } = this.options;
         // The loop is set before the browser's AR begins: Three.js then runs it
@@ -7963,7 +8270,7 @@ class ARSession {
                 await this.backendInUse.start();
             }
             catch (err) {
-                const fallback = this.fallbackFrom(this.backendInUse.name);
+                const fallback = this.stopped ? null : this.fallbackFrom(this.backendInUse.name);
                 if (!fallback)
                     throw err;
                 console.warn(fallback === 'engine'
@@ -7972,13 +8279,20 @@ class ARSession {
                 this.backendInUse = this.makeBackend(fallback);
                 await this.backendInUse.start();
             }
+            const stopped = this.stopped;
+            if (stopped)
+                throw stopped.err;
             this.isRunning = true;
             this.startedAt = performance.now();
         }
         catch (err) {
+            const stopped = this.stopped;
+            // What had started is let go, the camera above all.
+            await this.backendInUse.end().catch(() => undefined);
+            this.capture.ended();
             if (!this.pageLoop)
                 renderer.setAnimationLoop(null);
-            throw err;
+            throw stopped ? stopped.err : err;
         }
         finally {
             this.starting = false;
@@ -8002,12 +8316,30 @@ class ARSession {
     get pageLoop() {
         return this.options.loop === 'page';
     }
-    /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
+    /** The start under way is not to go on: it is undone as soon as its back end has answered, and `start()` rejects with `err`. */
+    stopStarting(err) {
+        this.stopped ?? (this.stopped = { err });
+        this.drawing = false;
+    }
+    /**
+     * Stop: the camera and the browser's AR are let go. `onEnd` callbacks are
+     * called. While the session is still starting (the browser may be asking
+     * for the camera), it is ended as soon as that has been answered, and
+     * `start()` rejects.
+     */
     async end() {
+        if (this.starting) {
+            this.stopStarting(new ARSessionError('The session was ended before it had started.'));
+            await this.startUnderWay?.catch(() => undefined);
+            return;
+        }
         if (!this.isRunning)
             return;
+        const { run } = this;
         await this.backendInUse.end();
-        this.stopLoop(true);
+        // (A page may have started it again as it heard of the end.)
+        if (this.run === run)
+            this.stopLoop(true);
     }
     stopLoop(tell) {
         const wasRunning = this.isRunning;
@@ -8022,6 +8354,10 @@ class ARSession {
             this.ends.call();
     }
     fail(err) {
+        if (this.starting) {
+            this.stopStarting(err);
+            return;
+        }
         this.backendInUse.end().catch(() => undefined);
         this.stopLoop(false);
         if (this.errors.size)
@@ -8070,7 +8406,7 @@ class ARSession {
     }
     frameBegins(time, xrFrame) {
         this.drawing = false;
-        if (!this.isRunning && !this.starting)
+        if (this.stopped || (!this.isRunning && !this.starting))
             return false;
         const backend = this.backendInUse;
         try {
@@ -8953,8 +9289,9 @@ function disabledOf(el) {
         return true;
     return Boolean(el.closest('fieldset[disabled]'));
 }
+/** Whether a button is on: a toggle's `aria-pressed`, a switch's `aria-checked`; null for one that is neither. */
 function pressedOf(el) {
-    const pressed = el.getAttribute('aria-pressed');
+    const pressed = el.getAttribute(el.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed');
     return pressed === null ? null : pressed === 'true';
 }
 /** The words a slider shows: its `output`'s, its `aria-valuetext`, or its value. */
@@ -9028,7 +9365,7 @@ function readPanel(roots) {
                 items.push({ kind: 'buttons', caption: parent && parent.getAttribute('role') === 'group' ? nameOfGroup(parent) : null, buttons: [button] });
             return;
         }
-        if (el.getAttribute('role') === 'switch') {
+        if (el.getAttribute('role') === 'switch' && !(el instanceof HTMLInputElement)) {
             items.push({ kind: 'toggle', el: el, label: nameOf(el), on: el.getAttribute('aria-checked') === 'true', disabled: disabledOf(el) });
             return;
         }
@@ -9978,7 +10315,7 @@ class SurfaceOutlines {
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Six components:
+ * scene is drawn) and tock (after). Seven components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
@@ -10449,8 +10786,6 @@ const LEVEL_ENOUGH = 0.7;
  * distance is not.
  */
 const SAME_LEVEL = 0.1;
-/** Elements a press on which is the page's, not the view's: as the browser's AR and the preview have them. */
-const THE_PAGES = 'button, a, input, select, textarea, label, details, summary, [role="button"], [contenteditable], [data-xr-ui]';
 /** Whether a press that moved `moved` pixels and lifted after `ms` milliseconds is a tap. */
 function isTap(moved, ms) {
     return moved < TAP_PX && ms < TAP_MS;
@@ -10462,10 +10797,6 @@ function turnBetween(from, to) {
 /** From one finger to the other on the screen: the angle (radians, clockwise, since the screen's y goes down) and the distance. */
 function between$1(a, b) {
     return { angle: Math.atan2(b.y - a.y, b.x - a.x), distance: Math.hypot(b.x - a.x, b.y - a.y) };
-}
-/** Is an element the page's own control, a press on which is not the view's? */
-function isThePages(target) {
-    return typeof Element !== 'undefined' && target instanceof Element && Boolean(target.closest(THE_PAGES));
 }
 /**
  * The share of real size that `start` becomes when sized by `ratio` (how
@@ -10825,7 +11156,7 @@ class Gestures {
         this.cancel();
         const sight = this.session.lineOfSight(0.5, 0.5);
         const axis = this.axisTowards(object, sight ? sight.origin : [0, 0, 0]);
-        const q = normalizeQuat(multiply$1(about(axis, (degrees * Math.PI) / 180), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
+        const q = normalizeQuat(multiply(about(axis, (degrees * Math.PI) / 180), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
         object.quaternion.set(q[0], q[1], q[2], q[3]);
         // The session keeps what it holds turned as it was when it was held.
         if (this.session.running)
@@ -10854,7 +11185,7 @@ class Gestures {
         }
         object.updateWorldMatrix(true, true);
         const at = [object.position.x, object.position.y, object.position.z];
-        const back = conjugate$1([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]);
+        const back = conjugate([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]);
         const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
         const min = [Infinity, Infinity, Infinity];
         const max = [-Infinity, -Infinity, -Infinity];
@@ -10865,7 +11196,7 @@ class Gestures {
                 for (const y of [own.min.y, own.max.y]) {
                     for (const z of [own.min.z, own.max.z]) {
                         const world = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
-                        const inThing = rotate$3(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
+                        const inThing = rotate(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
                         for (let i = 0; i < 3; i += 1) {
                             const v = inThing[i] / scale[i];
                             min[i] = Math.min(min[i], v);
@@ -10966,13 +11297,13 @@ class Gestures {
         const q = [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w];
         const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
         const at = [object.position.x, object.position.y, object.position.z];
-        const middle = rotate$3(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
+        const middle = rotate(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
         const distance = Math.hypot(at[0] + middle[0] - sight.origin[0], at[1] + middle[1] - sight.origin[1], at[2] + middle[2] - sight.origin[2]);
         const margin = distance * Math.tan(Math.min(0.5, GRAB_MARGIN_PX * perPixel));
         // The line of sight in the thing's own axes, before its scale.
-        const back = conjugate$1(q);
-        const o = rotate$3(back, [sight.origin[0] - at[0], sight.origin[1] - at[1], sight.origin[2] - at[2]]);
-        const d = rotate$3(back, sight.direction);
+        const back = conjugate(q);
+        const o = rotate(back, [sight.origin[0] - at[0], sight.origin[1] - at[1], sight.origin[2] - at[2]]);
+        const d = rotate(back, sight.direction);
         const own = (v) => [v[0] / scale[0], v[1] / scale[1], v[2] / scale[2]];
         const grown = (v, sign) => [0, 1, 2].map((i) => v[i] + (sign * margin) / Math.abs(scale[i]));
         return meetsBox(own(o), own(d), grown(box.min, -1), grown(box.max, 1));
@@ -10981,7 +11312,7 @@ class Gestures {
     normalOfThing(object) {
         if (this.options.on === 'level')
             return this.session.up;
-        return rotate$3([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w], [0, 0, 1]);
+        return rotate([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w], [0, 0, 1]);
     }
     /** The axis to turn about, pointing at the camera. */
     axisTowards(object, eye) {
@@ -11060,7 +11391,7 @@ class Gestures {
             return;
         const width = Math.max(1, this.session.stage.getBoundingClientRect().width);
         const angle = (gesture.sign * 2 * Math.PI * (finger.x - gesture.x0)) / width;
-        const q = normalizeQuat(multiply$1(about(gesture.axis, angle), gesture.q0));
+        const q = normalizeQuat(multiply(about(gesture.axis, angle), gesture.q0));
         object.quaternion.set(q[0], q[1], q[2], q[3]);
         this.tell('change', 'turn');
     }
@@ -11108,7 +11439,7 @@ class Gestures {
             gesture.sizing = Math.sign(spread) * PINCH_DEAD;
         const sized = gesture.sizing === null ? 0 : spread - gesture.sizing;
         // Clockwise on the screen is clockwise as seen: the other way about an axis that points at the eye.
-        const q = normalizeQuat(multiply$1(about(gesture.axis, -twisted), gesture.q0));
+        const q = normalizeQuat(multiply(about(gesture.axis, -twisted), gesture.q0));
         object.quaternion.set(q[0], q[1], q[2], q[3]);
         this.applyShare(sizedShare(gesture.share0, Math.exp(sized), this.options).share);
         this.tell('change', 'pinch');
@@ -11148,7 +11479,7 @@ class Gestures {
             // Onto another wall: turned to face out of it, plumb as before.
             const out = this.normalOfThing(object);
             if (dot(out, landing.normal) < 0.9998) {
-                const q = normalizeQuat(multiply$1(turnFromTo(out, landing.normal, this.session.up), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
+                const q = normalizeQuat(multiply(turnFromTo(out, landing.normal, this.session.up), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
                 object.quaternion.set(q[0], q[1], q[2], q[3]);
                 // Grabbed off its middle, it would stand off the new wall: grabbed by its base from here on.
                 if (gesture.ray)
@@ -11241,13 +11572,13 @@ class Gestures {
         const q = [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w];
         const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
         const at = [object.position.x, object.position.y, object.position.z];
-        const middle = rotate$3(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
+        const middle = rotate(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
         const distance = Math.hypot(at[0] + middle[0] - ray.origin[0], at[1] + middle[1] - ray.origin[1], at[2] + middle[2] - ray.origin[2]);
         const margin = distance * Math.tan((GRAB_MARGIN_DEG * Math.PI) / 180);
         // The ray in the thing's own axes, before its scale; its direction keeps its length, so that what is met is a distance in the world.
-        const back = conjugate$1(q);
-        const o = rotate$3(back, [ray.origin[0] - at[0], ray.origin[1] - at[1], ray.origin[2] - at[2]]);
-        const d = rotate$3(back, ray.direction);
+        const back = conjugate(q);
+        const o = rotate(back, [ray.origin[0] - at[0], ray.origin[1] - at[1], ray.origin[2] - at[2]]);
+        const d = rotate(back, ray.direction);
         const scaled = (v, sign) => [0, 1, 2].map((i) => v[i] * Math.abs(scale[i]) + sign * margin);
         const met = entersBox(o, d, scaled(box.min, -1), scaled(box.max, 1));
         return met === 0 ? null : met;
@@ -11677,28 +12008,6 @@ class Coaching extends SettledAdvice {
  * These came from the site's demos (the QR anchor and the image target),
  * which use them as they are here.
  */
-/** `v` turned by the quaternion `q` = [x, y, z, w]. */
-function rotate$1(q, v) {
-    const x = q[0];
-    const y = q[1];
-    const z = q[2];
-    const w = q[3];
-    const tx = 2 * (y * v[2] - z * v[1]);
-    const ty = 2 * (z * v[0] - x * v[2]);
-    const tz = 2 * (x * v[1] - y * v[0]);
-    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
-}
-function multiply(a, b) {
-    return [
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-    ];
-}
-function conjugate(q) {
-    return [-q[0], -q[1], -q[2], q[3]];
-}
 function distance(a, b) {
     return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
@@ -11801,7 +12110,7 @@ class TargetAnchor {
         // Where the camera is as the target has it: in the target's own axes,
         // in metres.
         const back = [-targetPosition[0], -targetPosition[1], -targetPosition[2]];
-        const fromTarget = rotate$1(conjugate(targetRotation), back);
+        const fromTarget = rotate(conjugate(targetRotation), back);
         const away = Math.hypot(targetPosition[0], targetPosition[1], targetPosition[2]);
         const last = this.sightings[this.sightings.length - 1];
         // Sightings are kept a couple of centimetres apart, forty at most.
@@ -11815,7 +12124,7 @@ class TargetAnchor {
         // is known any scale puts it in the right place on screen for this very
         // frame; a good guess keeps it near its place as the camera travels.
         const scale = this.units();
-        const offset = rotate$1(cameraRotation, [targetPosition[0] * scale, targetPosition[1] * scale, targetPosition[2] * scale]);
+        const offset = rotate(cameraRotation, [targetPosition[0] * scale, targetPosition[1] * scale, targetPosition[2] * scale]);
         this.position = [cameraPosition[0] + offset[0], cameraPosition[1] + offset[1], cameraPosition[2] + offset[2]];
         this.rotation = multiply(cameraRotation, targetRotation);
         return this.unitsPerMetre !== null;
@@ -12026,14 +12335,6 @@ function seenCode(reading, readerWidth = 1) {
     if (!middle || !(widthsAway > 0) || !Number.isFinite(widthsAway))
         return null;
     return { corners, middle, widthsAway, px: reading.size_pixels, text: reading.text };
-}
-function rotate(q, v) {
-    const [x, y, z, w] = [q[0], q[1], q[2], q[3]];
-    // v + 2 w (q x v) + 2 q x (q x v)
-    const tx = 2 * (y * v[2] - z * v[1]);
-    const ty = 2 * (z * v[0] - x * v[2]);
-    const tz = 2 * (x * v[1] - y * v[0]);
-    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
 }
 function between(a, b) {
     return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -12278,6 +12579,7 @@ function serveTracker(engine, scope = self) {
     let tracker = null;
     let generation = -1;
     /** The page's number for each anchor, and the engine's. */
+    /** The engine's number for each of the page's anchors, and how much larger the world had been made than the page knew when it placed it. */
     const anchors = new Map();
     let surfacesSent = '';
     /** How this tracker's camera frames are turned, once that is told, and what they noted of it then. */
@@ -12308,14 +12610,14 @@ function serveTracker(engine, scope = self) {
             hits.push({ x, y, landing: live.hit_test(x, y) ?? null });
         }
         const placed = [];
-        for (const [id, engineId] of anchors) {
+        for (const [id, { engineId, larger }] of anchors) {
             const where = live.anchor_pose(engineId);
             if (where) {
                 placed.push({
                     id,
                     position: Array.from(where.position),
                     rotation: Array.from(where.rotation),
-                    scale: typeof where.scale === 'number' ? where.scale : 1,
+                    scale: (typeof where.scale === 'number' ? where.scale : 1) * larger,
                     located: where.located,
                 });
             }
@@ -12436,17 +12738,21 @@ function serveTracker(engine, scope = self) {
             case 'place': {
                 if (!tracker || message.generation !== generation)
                     return;
-                const engineId = tracker.place_anchor(message.x, message.y, message.z);
+                // The page may have placed it while the frame that resized the world
+                // was here: its place, and the size of what stands on it, follow.
+                const now = tracker.get_scale();
+                const larger = message.scale && message.scale > 0 && now > 0 ? now / message.scale : 1;
+                const engineId = tracker.place_anchor(message.x * larger, message.y * larger, message.z * larger);
                 if (typeof engineId === 'number')
-                    anchors.set(message.id, engineId);
+                    anchors.set(message.id, { engineId, larger });
                 return;
             }
             case 'remove': {
                 if (!tracker || message.generation !== generation)
                     return;
-                const engineId = anchors.get(message.id);
-                if (engineId !== undefined)
-                    tracker.remove_anchor(engineId);
+                const known = anchors.get(message.id);
+                if (known)
+                    tracker.remove_anchor(known.engineId);
                 anchors.delete(message.id);
                 return;
             }

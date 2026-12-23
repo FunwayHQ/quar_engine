@@ -74,8 +74,12 @@ export type ToWorker =
    * between frames, as the page has decided (sized by the phone's height).
    */
   | { type: 'rescale'; generation: number; factor: number }
-  /** Keep a place on an anchor; `id` is the page's own number for it. */
-  | { type: 'place'; generation: number; id: number; x: number; y: number; z: number }
+  /**
+   * Keep a place on an anchor; `id` is the page's own number for it, and
+   * `scale` the tracker's `get_scale()` as the page last heard it, which
+   * the place is given in: the world may have been made larger since.
+   */
+  | { type: 'place'; generation: number; id: number; x: number; y: number; z: number; scale?: number }
   | { type: 'remove'; generation: number; id: number }
   /** Let the tracker go. */
   | { type: 'end' };
@@ -194,7 +198,8 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
   let tracker: WasmTracker6DoF | null = null;
   let generation = -1;
   /** The page's number for each anchor, and the engine's. */
-  const anchors = new Map<number, number>();
+  /** The engine's number for each of the page's anchors, and how much larger the world had been made than the page knew when it placed it. */
+  const anchors = new Map<number, { engineId: number; larger: number }>();
   let surfacesSent = '';
   /** How this tracker's camera frames are turned, once that is told, and what they noted of it then. */
   let turn: { turn: Turn; noted: Turn; studio: boolean } | null = null;
@@ -229,14 +234,14 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
       hits.push({ x, y, landing: live.hit_test(x, y) ?? null });
     }
     const placed: AnchorState[] = [];
-    for (const [id, engineId] of anchors) {
+    for (const [id, { engineId, larger }] of anchors) {
       const where = live.anchor_pose(engineId);
       if (where) {
         placed.push({
           id,
           position: Array.from(where.position),
           rotation: Array.from(where.rotation),
-          scale: typeof where.scale === 'number' ? where.scale : 1,
+          scale: (typeof where.scale === 'number' ? where.scale : 1) * larger,
           located: where.located,
         });
       }
@@ -354,14 +359,18 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
         return;
       case 'place': {
         if (!tracker || message.generation !== generation) return;
-        const engineId = tracker.place_anchor(message.x, message.y, message.z);
-        if (typeof engineId === 'number') anchors.set(message.id, engineId);
+        // The page may have placed it while the frame that resized the world
+        // was here: its place, and the size of what stands on it, follow.
+        const now = tracker.get_scale();
+        const larger = message.scale && message.scale > 0 && now > 0 ? now / message.scale : 1;
+        const engineId = tracker.place_anchor(message.x * larger, message.y * larger, message.z * larger);
+        if (typeof engineId === 'number') anchors.set(message.id, { engineId, larger });
         return;
       }
       case 'remove': {
         if (!tracker || message.generation !== generation) return;
-        const engineId = anchors.get(message.id);
-        if (engineId !== undefined) tracker.remove_anchor(engineId);
+        const known = anchors.get(message.id);
+        if (known) tracker.remove_anchor(known.engineId);
         anchors.delete(message.id);
         return;
       }

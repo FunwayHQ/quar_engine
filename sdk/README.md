@@ -139,7 +139,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 |---|---|
 | `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr`, `preview` (a made-up room at a desk, below) or `vr` (the same room all round, in a headset's VR view, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `cameraSize` (the longer side of the picture asked of the camera, 1280 at 16:9: smaller is cheaper to read on a slow phone, and softer to look at), `engineWorker` (a worker script that runs the tracker off the page's main thread, below), `engineThread` (`auto`, `page` or `worker`) and `phoneHeight` (how high the phone is held above the floor, in metres, which sizes the engine's world once it has found the floor: below). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
 | `ARSession.supportsWebXR()`, `ARSession.supportsVR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own, and whether it has a VR view (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine`, `?tracking=webxr`, `?tracking=preview` or `?tracking=vr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
-| `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
+| `start()`, `end()`, `running` | Start, from a tap; stop. `end()` while it is still starting stops it as soon as the browser has granted it, and `start()` rejects; so it does where the person closes the AR view before it has opened. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
 | `backend`, `units`, `can` | `engine`, `webxr`, `preview` (the made-up room, below) or `vr` (that room in VR, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, worldSpace, photo, video, meshes, roomSetup, keep }` (`worldSpace`: a headset, where nothing of the page is over the view; `meshes`, `roomSetup` and `keep`: a headset's own room, below). |
 | `scaleFrom`, `phoneHeight` | What sizes go by: `metres`; `height` (the engine, sized by the floor it found and `phoneHeight`); or `scene` (the engine's own units, the typical point of the scene 1.5 away). `phoneHeight` is the height the page gave, or null; set it as the session runs (a positive number, else the height is left aside) and the engine's world is sized again with the next frame in which the floor is found. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
@@ -517,7 +517,8 @@ its anchor: it is put where it stood once the browser finds the anchor
 (`located`). `setKeptData` changes the data, and `forget(name)` lets the
 anchor go. What is kept is written in `localStorage` under the page's path
 (`keepAs` to share it between pages). At the limit, anchors the site kept
-that no page wrote down are let go first.
+that no page wrote down are let go first. A thing kept in one room stays
+written down while the page is opened in another.
 
 ```typescript
 // Placed: kept for next time, with its colour.
@@ -543,9 +544,9 @@ pressed, its sounds heard); everything else only on IWER's Meta Quest 3,
 with its controllers. Hands are taken the same way and have not been
 tried. Pointers
 that last only as long as a pinch (gaze and pinch, as on Apple Vision Pro)
-press the panel while the pinch lasts (not tried, not even in an emulator);
-the middle of the view is the aim in the room there, and a pinch elsewhere
-is still `onSelect`.
+press the panel while the pinch lasts; the middle of the view is the aim in
+the room there, and a pinch elsewhere is still `onSelect`. That has been
+tried only in the VR view below, on an emulated headset.
 
 ### At a desk: the made-up room
 
@@ -614,7 +615,7 @@ It has been tried only on an emulated headset (IWER), never on a Vision Pro.
 ### A-Frame
 
 A-Frame draws with Three.js, so the same session runs in an A-Frame scene,
-through five components (tried with A-Frame 1.8):
+through seven components (tried with A-Frame 1.8):
 
 ```html
 <a-scene embedded quar-ar="capture: true" quar-pointer xr-mode-ui="enabled: false"
@@ -662,7 +663,8 @@ placeButton.onclick = () => {
 names the components. A-Frame 1.8 draws with its own copy of Three.js
 (r184), and the session works with it as with the r187 the site hosts. The
 site's A-Frame demo runs in the site's tests on the engine and on the
-browser's AR through IWER. It has not been tried on a phone.
+browser's AR through IWER, and works on the two phones it has been tried on,
+an iPhone and a Galaxy A51 (2026-12-15, by eye).
 
 ### React Three Fiber: `quar-engine/react`
 
@@ -770,7 +772,9 @@ export default defineConfig({
 The site's React demos (sticky notes on walls, and a room planner) and the
 tutorial's page are built from React sources by `npm run build:site`
 (`build-react-demos.mjs`, Vite), with Three.js and the session left to the
-page's import map. None of it has been tried on a phone yet.
+page's import map. Both demos work on an iPhone, on the engine (2026-12-18,
+by eye); neither has been tried on Android, nor the tutorial's page on a
+phone.
 
 ### QR codes in the camera's picture
 
@@ -789,7 +793,7 @@ session.onFrame(({ tracked }) => {
   const picture = tracked ? session.cameraPicture() : null;
   if (!picture) return;
   detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
-  const code = (detector.detect(picture.data, picture.width, picture.height) ?? []).find((c) => c.has_pose);
+  const code = (detector.detect(picture.data, picture.width, picture.height) ?? []).find((c) => c.has_pose && c.decoded);
   if (!code) return;
   // The code as the camera sees it, in metres: the engine's camera axes
   // (Y down, Z ahead) turned to a Three.js camera's, then into the world.
@@ -835,12 +839,12 @@ session.onRescale((factor) => anchor.rescaled(factor));
 session.onFrame(({ tracked }) => {
   const picture = tracked ? session.cameraPicture() : null;
   if (!picture) return;
-  const { seen, turned, trusted } = way.look(picture);
+  const { seen, turned } = way.look(picture);
   detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
   const code = (detector.detect(seen.data, seen.width, seen.height) ?? [])
-    .find((c) => c.has_pose && (c.decoded || trusted));
+    .find((c) => c.has_pose && c.decoded);
   // A code that reads says the picture was the right way up.
-  way.found(picture, turned, Boolean(code?.decoded));
+  way.found(picture, turned, Boolean(code));
   if (!code) return;
   // The code as the camera saw it, from the engine's camera axes (Y down,
   // Z ahead) to a Three.js camera's.
@@ -933,12 +937,15 @@ What still differs between the two, by design or by what the browser gives:
   `units` stays `assumed`, `onRescale` is called), and again for another
   floor (the real one, where a table top was taken for it first) or another
   height. Those sizes are as right as the height, and the measure from the
-  phone's motion replaces them. The measure has been checked live twice, on
-  an iPhone: the tutorials' measuring tape read a bank card (85.6 mm) about
-  7% short and an A4 sheet 6.4% short. The way the engine works it out was
-  then changed (2026-12-17; on recordings from that iPhone it now comes out
-  0.2 to 6% larger), which has not yet been tried on a phone. The height
-  has not been tried on a phone either.
+  phone's motion replaces them. The measure has been checked live three
+  times, on an iPhone, with the tutorials' measuring tape: a bank card
+  (85.6 mm) read about 7% short, an A4 sheet 6.4% short, and, once the way
+  the engine works it out had been changed (2026-12-17), the A4 sheet 11 to
+  13% long, a little differently at each marking. In simulation that is what
+  a phone turned as it is swayed does, its accelerometer sitting a few
+  centimetres from its camera; the engine has found where the accelerometer
+  sits and allowed for it since 2026-12-19, which has not yet been tried on a
+  phone. The height has not been measured on one either.
 - **Level.** WebXR's world is level from the start. The engine's is
   levelled once the orientation sensor has been heard from (`levelled`).
   Before that, up is the screen's up as it was at the start.
@@ -1231,6 +1238,16 @@ The field of view has to be about right: 70 degrees along the longer side
 suits a phone's main camera. Assuming a lens ten degrees too narrow makes
 the pose several times shakier.
 
+## The optional modules
+
+Faces, hands, the sky and places on a map are four modules beside the
+session, each a file of its own with its declarations. **They are not in the
+npm package**: take `quar-face.js`, `quar-hands.js`, `quar-sky.js` or
+`quar-geo.js`, and the `.d.ts` beside it, from `docs/assets/` of this
+repository, or from the downloads of the site's
+[tutorials](https://engine.quar.pro/tutorials/), which hold MediaPipe and the
+models too, and put them beside your page.
+
 ## Faces: an optional module
 
 `quar-face.js` is a file of its own, built from `src/modules/face/` by
@@ -1338,6 +1355,9 @@ startButton.onclick = () => session.start(); // from a tap: the camera first
 - **What it needs**: WebAssembly with SIMD (Safari 16.4 or later, Chrome 91
   or later). Elsewhere `start()` rejects with a message for the person
   holding the phone, as it does where the camera is refused.
+- **`end()`** stops the camera and keeps the model for another start;
+  **`close()`** lets the model and its memory go as well, for a page that
+  goes on without the session.
 - **`loop: 'page'`**, with `beforeDraw(time)` and `afterDraw(time)`, for a
   page that runs its own frame loop, as A-Frame does.
 
@@ -1375,7 +1395,8 @@ startButton.onclick = () => faceSession.start(); // from a tap
 `FACE_AFRAME_COMPONENTS` names them. The site's face demo
 (`docs/face-demo.html`) and these components run in the site's tests in
 headless Chromium, with a drawn head as the front camera and MediaPipe on
-the processor. None of it has been tried on a phone.
+the processor. The demo has been seen working on an iPhone and on Android
+(2026-12-15, by eye); these components have not been tried on a phone.
 
 ## Hands: an optional module
 
@@ -1520,8 +1541,10 @@ startButton.onclick = () => session.start(); // the hands follow it
   `details`, `loading`, `onLoading`, `modelSize` where the server
   compresses the files: 7,819,105 for this model). `details` gives the
   model's time a frame, how many camera frames it looked at in the last
-  second, and how many hands it found. `close()` stops looking and lets the
-  model go.
+  second, and how many hands it found. The model looks for no more than two
+  thirds of the page's time, so that a slow phone's page is left some
+  (`every` sets the least time between two looks, in milliseconds, instead).
+  `close()` stops looking and lets the model go.
 
 In A-Frame, three components, on the scene's own session (`quar-ar` or
 `quar-face`):
@@ -1558,8 +1581,10 @@ found.onFrame(({ hands }) => console.log(hands.length, 'hands'));
 `HANDS_AFRAME_COMPONENTS` names them. The site's hands demo
 (`docs/hands-demo.html`) and these components run in the site's tests in
 headless Chromium, with a drawn hand as the camera's picture and MediaPipe
-on the processor. The demo has been tried on a phone three times (the main
-README says how it went); these components have not been.
+on the processor. The demo has been tried on a phone five times (the main
+README says how it went), and Duskjar, a game in which a pinch catches
+fireflies, works on an iPhone (2026-12-22); these components have not been
+tried on one.
 
 ## The sky: an optional module
 
@@ -1711,7 +1736,8 @@ found.onFrame(({ share }) => console.log(Math.round(share * 100), '% sky'));
 scene's mask for materials of the page's own. The site's sky demo
 (`docs/sky-demo.html`) and these components run in the site's tests in
 headless Chromium, with a real park's panorama as the camera's picture and
-MediaPipe on the processor. Neither has been tried on a phone.
+MediaPipe on the processor. The demo has been seen on a phone once, at dusk
+in a park (2026-12-16, by eye); these components have not been.
 
 ## Places on a map: an optional module
 
@@ -1754,10 +1780,15 @@ geo.place(flag, { latitude: 51.4779, longitude: -0.0015, above: 0.2 });
 // From the tap: the session first, and the location beside it, without
 // waiting (the browser asks the person whether the page may know where
 // they are).
-startButton.onclick = () => {
+startButton.onclick = async () => {
   const started = session.start();
   geo.start();
-  return started;
+  try {
+    await started;
+  } catch (err) {
+    geo.stop(); // refused: the page does not go on asking where the person is
+    startError.textContent = (err as Error).message;
+  }
 };
 
 session.onFrame(() => {
@@ -1972,8 +2003,8 @@ and WebXR need HTTPS (or localhost).
 
 ## Requirements
 
-- Node.js 18 or newer to build and test
-- Three.js 0.150 or newer (a peer dependency; only its types are used at
+- Node.js 20.19 or newer (or 22.12 or newer) to build and test
+- Three.js 0.156 or newer (a peer dependency; only its types are used at
   build time). The site runs release 187 (160 until 2026-12-14).
 
 ## License

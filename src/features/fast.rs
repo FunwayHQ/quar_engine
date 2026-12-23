@@ -65,6 +65,11 @@ impl FastDetector {
     /// Vector of detected keypoints with positions and scores.
     pub fn detect(&self, grayscale: &[u8], width: u32, height: u32) -> Vec<KeyPoint> {
         let mut keypoints = Vec::new();
+        // No corners in a picture that is not all there. (Read past its end,
+        // it stopped the engine's object for good.)
+        if grayscale.len() < width as usize * height as usize {
+            return keypoints;
+        }
         let w = width as i32;
         let h = height as i32;
 

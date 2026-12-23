@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A picture, or a label round a bottle", "description": "The engine finds a picture of your choice in the camera's picture and follows it. A frame is laid on it, or a band round a bottle it is wrapped round.", "url": "https://engine.quar.pro/tutorials/picture.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 13, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=90c2eb7757">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=90c2eb7757">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=90c2eb7757">
+  <link rel="stylesheet" href="../assets/quar.css?v=f011672b9c">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=f011672b9c">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=f011672b9c">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -125,6 +125,7 @@ const coaching = new Coaching(session, {
 let placed = false;
 let lastSeen = -Infinity;
 let lookedAt = -Infinity;
+let lookTook = 0; <span class="note">// in milliseconds</span>
 let levelled = false;
 let sceneDistance = 1.5;
 let lastTurned = null;</code></pre></figure>
@@ -464,6 +465,7 @@ if (ACROSS === 0) {
     let placed = false;
     let lastSeen = -Infinity;
     let lookedAt = -Infinity;
+    let lookTook = 0; <span class="note">// in milliseconds</span>
     let levelled = false;
     let sceneDistance = 1.5;
     let lastTurned = null;
@@ -514,12 +516,17 @@ if (ACROSS === 0) {
           marker.visible = false;
         }
       }
-      const due = session.backend !== 'webxr'
-        || now - lookedAt &gt;= LOOK_EVERY_MS;
-      const picture = due ? session.cameraPicture() : null;
+      <span class="note">// On the engine it is followed in every frame; while it is still</span>
+      <span class="note">// looked for, which is more work, for a third of the time at most.</span>
+      const wait = finder.following_count() ? 0 : 3 * lookTook;
+      const every = session.backend === 'webxr' ? LOOK_EVERY_MS : wait;
+      const picture = now - lookedAt &gt;= every
+        ? session.cameraPicture() : null;
       if (picture) {
         lookedAt = now;
-        see(picture, lookIn(picture), now);
+        const found = lookIn(picture);
+        lookTook = performance.now() - now;
+        see(picture, found, now);
       }
       showHint();
     });

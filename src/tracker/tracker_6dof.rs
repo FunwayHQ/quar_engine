@@ -187,6 +187,13 @@ struct Anchor {
 /// second at thirty frames a second).
 const SURFACES_INTERVAL: u32 = 6;
 
+/// After a hole in the gyroscope's readings a keyframe is begun, so that its
+/// record of the turn since the keyframe has no gap in it, but never sooner
+/// than this many frames after the last one: where the page is handed too
+/// few readings, there is a hole every few frames, and keyframes that came
+/// one upon another would never see the camera travel.
+const KEYFRAME_AFTER_A_HOLE: u32 = 6;
+
 /// The gyroscope leads the optical flow through a brisk turn: each followed
 /// point is looked for from where the gyroscope's turn since the frame
 /// before takes it (`track_with_pyramids_from`), not from where it was. The
@@ -692,7 +699,16 @@ impl Tracker6DoF {
     /// The returned pose is the camera's orientation and position in the
     /// world (camera-to-world), expressed in the frame of the first camera:
     /// X right, Y down, Z forward.
+    ///
+    /// `None`, with nothing changed, for a frame with no size or with fewer
+    /// bytes than its size asks for. A frame of another size than the ones
+    /// before (a phone turned on its side) begins tracking again, with the
+    /// lens fitted to it: what was known in the old frame's pixels does not
+    /// hold in the new one's.
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
+        if !self.takes_frame(rgba, width, height) {
+            return None;
+        }
         self.estimate_frame(rgba, width, height)?;
         // The accelerometer's account of the motion is held against the
         // picture's, and once the two agree well enough the world is put in
@@ -707,6 +723,31 @@ impl Tracker6DoF {
             .smoother
             .update_with(&estimate, self.scale, self.gyro_turn.as_ref());
         Some(self.shown_pose)
+    }
+
+    /// Whether a frame can be tracked at all, the camera made to fit it
+    /// where its size is not the last one's.
+    fn takes_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> bool {
+        let bytes = width as usize * height as usize * 4;
+        if bytes == 0 || rgba.len() < bytes {
+            return false;
+        }
+        let camera = &self.camera;
+        if (width, height) != (camera.width, camera.height) {
+            // The same lens: its focal length goes with the longer side,
+            // which a camera's sensor keeps however the phone is held.
+            let larger = width.max(height) as f64 / camera.width.max(camera.height).max(1) as f64;
+            let fitted = CameraIntrinsics::new(
+                camera.fx * larger,
+                camera.fy * larger,
+                camera.cx * width as f64 / camera.width.max(1) as f64,
+                camera.cy * height as f64 / camera.height.max(1) as f64,
+                width,
+                height,
+            );
+            self.set_camera(fitted);
+        }
+        true
     }
 
     /// Hand the frame just placed to the measure of metres, and put the
@@ -867,6 +908,11 @@ impl Tracker6DoF {
         height: u32,
         time_ms: f64,
     ) -> Option<Pose3D> {
+        // (First: a frame of another size begins tracking again, and with it
+        // the clock.)
+        if !self.takes_frame(rgba, width, height) {
+            return None;
+        }
         self.frame_time_ms = time_ms.is_finite().then_some(time_ms);
         self.process_frame(rgba, width, height)
     }
@@ -1731,6 +1777,18 @@ impl Tracker6DoF {
                     if let (Some(keyframe_ms), Some(time_ms)) = (self.keyframe_time_ms, frame_ms) {
                         self.gyro_since_keyframe = self.gyro.turn_between(keyframe_ms, time_ms);
                     }
+                    // Readings that only came late are all there by now. A
+                    // hole stays one: the turn since the keyframe is lost
+                    // for good, and the gyroscope would sit out the rest of
+                    // the keyframe, a second and more. Once it says again
+                    // how the phone turned from one frame to the next,
+                    // tracking goes on from a keyframe of its own.
+                    if self.gyro_since_keyframe.is_none()
+                        && gyro_turn.is_some()
+                        && self.frame_count >= self.keyframe_frame + KEYFRAME_AFTER_A_HOLE
+                    {
+                        gyro_begins = true;
+                    }
                 }
                 self.gyro_in_use = in_use;
 
@@ -2265,21 +2323,8 @@ impl Tracker6DoF {
             track.first_seen = None;
         }
     }
-
-    // ==================== VIO Methods ====================
-
-    // ==================== Accelerometer Methods ====================
-
-    // ==================== Stabilization Methods ====================
-
-    // ==================== Gravity Alignment Methods ====================
-
-    // ==================== Bundle Adjustment Methods ====================
-
-    // ==================== Loop Closure Methods ====================
 }
 
-/// Compute angle difference between two quaternions in radians.
 /// Convert quaternion [x, y, z, w] to a 3x3 rotation matrix.
 fn quaternion_to_mat3(q: &[f32; 4]) -> Mat3 {
     let x = q[0] as f64;

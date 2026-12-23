@@ -156,7 +156,7 @@ Each tone rises from almost nothing in 5 ms and dies away exponentially. A tone 
 
 ## What React costs
 
-React, React DOM and React Three Fiber come to 121 KB, compressed as a web server sends them; QUAR's React layer adds 2 KB, and this game's own code 4 KB. The page loads Three.js (186 KB) and QUAR's session (117 KB) as well, as any page made with QUAR does, and the engine (315 KB) where it does the tracking. Written with Three.js alone, the same game would download about a fifth less.
+React, React DOM and React Three Fiber come to 121 KB, compressed as a web server sends them; QUAR's React layer adds 2 KB, and this game's own code 4 KB. The page loads Three.js (186 KB) and QUAR's session (150 KB) as well, as any page made with QUAR does, and the engine (325 KB) where it does the tracking. Written with Three.js alone, the same game would download about a fifth less.
 
 ## On a phone
 

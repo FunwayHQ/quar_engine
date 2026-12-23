@@ -11,6 +11,7 @@
 import { FLOOR_Y, ROOM, TABLE } from './room';
 import type { Quat, Vec3 } from '../world';
 import { eventTaken } from '../gate';
+import { isThePages } from '../thePages';
 
 /** Walking pace, and how fast the eye rises or sinks, in metres a second. */
 const WALK = 1.2;
@@ -35,9 +36,6 @@ const UP = ['KeyE'];
 const HURRY = ['ShiftLeft', 'ShiftRight'];
 const WALKING_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...DOWN, ...UP, ...HURRY]);
 
-/** Elements a press on which is the page's, not the view's. */
-const THE_PAGES = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
-
 function editing(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest('input, select, textarea, [contenteditable]'));
@@ -51,8 +49,6 @@ export class PreviewControls {
   pitch = 0;
   /** Radians of turn for each pixel dragged: set so that the room keeps up with the pointer. */
   turnPerPixel = 0.002;
-  /** Whether the person has looked round or walked yet. */
-  moved = false;
   private readonly keys = new Set<string>();
   /** The press under way; `taken` where the gestures helper has it, and the view does not turn. */
   private drag: { id: number; x: number; y: number; travelled: number; at: number; taken: boolean } | null = null;
@@ -82,16 +78,6 @@ export class PreviewControls {
     this.letGo();
   }
 
-  /** Back to where the view began. */
-  home(): void {
-    this.position[0] = 0;
-    this.position[1] = 0;
-    this.position[2] = 0;
-    this.yaw = 0;
-    this.pitch = 0;
-    this.moved = false;
-  }
-
   /** Walk for `seconds` with the keys held. */
   step(seconds: number): void {
     const held = (codes: string[]) => (codes.some((code) => this.keys.has(code)) ? 1 : 0);
@@ -107,7 +93,6 @@ export class PreviewControls {
     this.position[2] += (-cos * forward - sin * side) * pace;
     this.position[1] += rise * RISE * seconds;
     this.keepInside(before);
-    this.moved = true;
   }
 
   /** The way the view faces: turned left by `yaw`, then up by `pitch`. */
@@ -126,7 +111,6 @@ export class PreviewControls {
     this.position[0] -= Math.sin(this.yaw) * metres;
     this.position[2] -= Math.cos(this.yaw) * metres;
     this.keepInside(before);
-    this.moved = true;
   }
 
   /** Keep the eye in the room, above the floor, and out of the table, which it came at from `before`. */
@@ -157,7 +141,7 @@ export class PreviewControls {
 
   private readonly press = (event: PointerEvent): void => {
     if (event.button !== 0 || this.drag) return;
-    if (event.target instanceof Element && event.target.closest(THE_PAGES)) return;
+    if (isThePages(event.target)) return;
     this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now(), taken: eventTaken(event) };
     try {
       this.stage.setPointerCapture(event.pointerId);
@@ -179,7 +163,6 @@ export class PreviewControls {
     // The room is dragged: to the right, and the view turns left.
     this.yaw += dx * this.turnPerPixel;
     this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
-    if (drag.travelled >= CLICK_PX) this.moved = true;
   };
 
   private readonly lift = (event: PointerEvent): void => {
@@ -190,7 +173,7 @@ export class PreviewControls {
   };
 
   private readonly roll = (event: WheelEvent): void => {
-    if (eventTaken(event) || (event.target instanceof Element && event.target.closest(THE_PAGES))) return;
+    if (eventTaken(event) || isThePages(event.target)) return;
     event.preventDefault();
     // Lines, pages or pixels; up (away from the person) is forward.
     const per = event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;

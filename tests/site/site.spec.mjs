@@ -4418,10 +4418,13 @@ test.describe('sticky notes on walls (React)', () => {
     expect(now.notes[0].placed).toBe(true);
     expect(Math.hypot(...now.notes[0].position.map((v, i) => v - stuck.position[i]))).toBeLessThan(1e-4);
 
-    // The second thrown away.
+    // The second thrown away, and held no longer.
+    const held = () => page.evaluate(() => window.quarDemo.session.held.length);
+    expect(await held()).toBe(2);
     await page.getByRole('button', { name: 'Throw away: Water the plants' }).click();
     await expect(items).toHaveCount(1);
     await expect(page.locator('#stuck')).toHaveText('1');
+    await expect.poll(held).toBe(1);
 
     // Walking about, it stays on the wall where it was stuck.
     const before = (await notesNow(page)).notes[0].position;
@@ -19680,6 +19683,44 @@ test.describe('the sky', () => {
     expect(storm.sky.colour).toBeLessThan(plain.sky.colour * 0.5);
     await page.waitForFunction(() => window.quarDemo.looks.flash > 0.5, null, { timeout: 30_000, polling: 16 });
     await page.screenshot({ path: testInfo.outputPath('storm.png') });
+    // Light that flashes more than three times in a second can bring on a
+    // fit (WCAG 2.3.1): ten minutes of the storm's, and what it does where
+    // less motion is asked for.
+    const lightning = await page.evaluate(() => {
+      const { looks, THREE, mask } = window.quarDemo;
+      const Lightning = looks.lightning.constructor;
+      return [false, true].map((calm) => {
+        const storm = new Lightning(THREE, mask, new THREE.Group(), { calm });
+        const ups = [];
+        let bolts = 0;
+        let most = 0;
+        let steepest = 0;
+        let before = 0;
+        let low = 0;
+        let rising = false;
+        for (let t = 0; t < 600; t += 1 / 60) {
+          const light = storm.update(t, 1, { az: 0, el: 0.3 });
+          if (light > low + 0.1 && !rising) { rising = true; ups.push(t); }
+          if (rising && light < before - 0.02) { rising = false; low = light; }
+          if (!rising) low = Math.min(low, light);
+          steepest = Math.max(steepest, light - before);
+          most = Math.max(most, light);
+          before = light;
+        }
+        bolts = ups.length;
+        const inASecond = Math.max(...ups.map((at) => ups.filter((t) => t >= at && t < at + 1).length));
+        storm.mesh?.geometry.dispose();
+        return { calm, bolts, inASecond, most, steepest };
+      });
+    });
+    console.log(`lightning: ${rounded(lightning)}`);
+    expect(lightning[0].bolts).toBeGreaterThan(60);
+    expect(lightning[0].inASecond).toBeLessThanOrEqual(2);
+    expect(lightning[0].most).toBeLessThan(1.1);
+    // Calm: no more than a third as bright, and coming up slowly.
+    expect(lightning[1].inASecond).toBe(1);
+    expect(lightning[1].most).toBeLessThan(0.35);
+    expect(lightning[1].steepest).toBeLessThan(0.02);
 
     // The rainbow: the clouds clear.
     await page.check('#part-rainbow');
@@ -28672,6 +28713,42 @@ test.describe('the tutorials: photos, A-Frame, the engine by itself', () => {
     expect(unlike).toBeLessThan(12);
     expect(unlike).toBeLessThan(unlikeness(shown, kept, true) / 2);
     expect(problems).toEqual([]);
+  });
+});
+
+test.describe('lighting estimation', () => {
+  test('lights its ball from the side of the picture the light is on', async ({ page }) => {
+    // A dark room with a lamp, right of the middle or left of it, high or low.
+    await page.addInitScript(() => {
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [640, 480];
+      const g = canvas.getContext('2d');
+      window.lampAt = [560, 90];
+      setInterval(() => {
+        const [x, y] = window.lampAt;
+        const glow = g.createRadialGradient(x, y, 20, x, y, 520);
+        glow.addColorStop(0, 'rgb(255, 250, 240)');
+        glow.addColorStop(1, 'rgb(20, 20, 24)');
+        g.fillStyle = glow;
+        g.fillRect(0, 0, 640, 480);
+      }, 33);
+      navigator.mediaDevices.getUserMedia = async () => canvas.captureStream(30);
+    });
+    await page.goto('/lighting-estimation.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#readout')).toBeVisible();
+    // How much lighter the ball is on its right than on its left, and at its top than at its foot.
+    const ball = async () => {
+      const box = await page.locator('#stage').boundingBox();
+      const [x, y, r] = [box.width / 2, box.height / 2, box.height * 0.13];
+      const spot = (dx, dy) => [x + dx * r - 14, y + dy * r - 14, x + dx * r + 14, y + dy * r + 14];
+      const seen = await stageColours(page, { right: spot(1, 0), left: spot(-1, 0), top: spot(0, -1), foot: spot(0, 1) });
+      const light = ({ r, g, b }) => r + g + b;
+      return { across: light(seen.right) - light(seen.left), up: light(seen.top) - light(seen.foot) };
+    };
+    await expect.poll(async () => { const { across, up } = await ball(); return across > 15 && up > 15; }, { timeout: 20_000 }).toBe(true);
+    await page.evaluate(() => { window.lampAt = [80, 400]; });
+    await expect.poll(async () => { const { across, up } = await ball(); return across < -15 && up < -15; }, { timeout: 20_000 }).toBe(true);
   });
 });
 

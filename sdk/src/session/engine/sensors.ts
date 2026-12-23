@@ -39,9 +39,11 @@ export interface GyroReporter {
 let sensorAccess: Promise<boolean> | null = null;
 
 /**
- * Ask for the motion and orientation sensors, once. iOS grants them only
- * from inside a tap and asks the person; elsewhere there is nothing to ask.
- * Resolves to whether the sensors may be used.
+ * Ask for the motion and orientation sensors. iOS grants them only from
+ * inside a tap and asks the person; elsewhere there is nothing to ask.
+ * Resolves to whether the sensors may be used. Once granted it is not asked
+ * again; a refusal (a start that was not in a tap, say) is asked about anew
+ * with the next call.
  */
 export function requestSensorAccess(): Promise<boolean> {
   if (!sensorAccess) {
@@ -61,7 +63,11 @@ export function requestSensorAccess(): Promise<boolean> {
         );
       }
     }
-    sensorAccess = Promise.all(asks).then((answers) => answers.every((answer) => answer === 'granted'));
+    sensorAccess = Promise.all(asks).then((answers) => {
+      const granted = answers.every((answer) => answer === 'granted');
+      if (!granted) sensorAccess = null;
+      return granted;
+    });
   }
   return sensorAccess;
 }
@@ -208,6 +214,9 @@ export interface MotionWatcher {
 
 let orientationWatcher: OrientationWatcher | null = null;
 let motionWatcher: MotionWatcher | null = null;
+/** Has the window's events heard by each watcher (asking for the sensors where it must), once `watch...` has made it. */
+let hearOrientation: (() => Promise<void>) | null = null;
+let hearMotion: (() => Promise<void>) | null = null;
 
 /** The orientation watcher, if `watchOrientation` has been called on this page. */
 export function currentOrientationWatcher(): OrientationWatcher | null {
@@ -227,25 +236,31 @@ export function currentMotionWatcher(): MotionWatcher | null {
  * readings, as does anything passed to `feed`.
  */
 export async function watchOrientation(): Promise<OrientationWatcher> {
-  if (orientationWatcher) return orientationWatcher;
+  if (orientationWatcher) {
+    // Asked for again after a refusal, and heard again after an end.
+    await hearOrientation?.();
+    return orientationWatcher;
+  }
   const sinks = new Set<OrientationSink>();
   const listeners: Array<(event: DeviceOrientationEvent, reading: SensorReading | null, fed: boolean) => void> = [];
   const watcher: OrientationWatcher = {
     readings: 0,
     feed(sink) {
       sinks.add(sink);
+      if (granted) window.addEventListener('deviceorientation', heard);
     },
     unfeed(sink) {
       sinks.delete(sink);
+      // Nobody left to tell: the events (60 a second) are not listened to.
+      if (sinks.size === 0 && listeners.length === 0) window.removeEventListener('deviceorientation', heard);
     },
     onEvent(callback) {
       listeners.push(callback);
+      if (granted) window.addEventListener('deviceorientation', heard);
     },
   };
-  orientationWatcher = watcher;
-  if (typeof window === 'undefined' || !window.DeviceOrientationEvent || !(await requestSensorAccess())) return watcher;
-
-  window.addEventListener('deviceorientation', (event) => {
+  let granted = false;
+  const heard = (event: DeviceOrientationEvent) => {
     const reading = orientationReading(event);
     let fed = false;
     if (reading) {
@@ -260,7 +275,15 @@ export async function watchOrientation(): Promise<OrientationWatcher> {
       if (fed) watcher.readings += 1;
     }
     for (const callback of listeners) callback(event, reading, fed);
-  });
+  };
+  hearOrientation = async () => {
+    if (typeof window === 'undefined' || !window.DeviceOrientationEvent) return;
+    if (!granted) granted = await requestSensorAccess();
+    // (A listener given twice is heard once.)
+    if (granted) window.addEventListener('deviceorientation', heard);
+  };
+  orientationWatcher = watcher;
+  await hearOrientation();
   return watcher;
 }
 
@@ -309,7 +332,11 @@ export function gyroLabel(status: string, waiting = ''): string {
  * time (`trackFrame`), so that the engine knows when each was taken.
  */
 export async function watchMotion(): Promise<MotionWatcher> {
-  if (motionWatcher) return motionWatcher;
+  if (motionWatcher) {
+    // Asked for again after a refusal, and heard again after an end.
+    await hearMotion?.();
+    return motionWatcher;
+  }
   const sinks = new Set<MotionSink>();
   const listeners: MotionListener[] = [];
   const arrivals: number[] = []; // when the last readings were handed on, on the page's clock
@@ -319,12 +346,16 @@ export async function watchMotion(): Promise<MotionWatcher> {
     readings: 0,
     feed(sink) {
       sinks.add(sink);
+      if (granted) window.addEventListener('devicemotion', heard);
     },
     unfeed(sink) {
       sinks.delete(sink);
+      // Nobody left to tell: the events (60 a second) are not listened to.
+      if (sinks.size === 0 && listeners.length === 0) window.removeEventListener('devicemotion', heard);
     },
     onEvent(callback) {
       listeners.push(callback);
+      if (granted) window.addEventListener('devicemotion', heard);
     },
     status(tracker) {
       return watcher.readings > 0 && tracker ? tracker.gyro_status() : 'none';
@@ -351,10 +382,8 @@ export async function watchMotion(): Promise<MotionWatcher> {
       return turns.held(now);
     },
   };
-  motionWatcher = watcher;
-  if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess())) return watcher;
-
-  window.addEventListener('devicemotion', (event) => {
+  let granted = false;
+  const heard = (event: DeviceMotionEvent) => {
     // One time and one screen angle for everything the event says.
     const now = performance.now();
     const reading = rotationReading(event, now);
@@ -388,6 +417,14 @@ export async function watchMotion(): Promise<MotionWatcher> {
       }
     }
     for (const callback of listeners) callback(event, reading, fed, handed ? { t: handed.t, angle: handed.angle } : null);
-  });
+  };
+  hearMotion = async () => {
+    if (typeof window === 'undefined' || !window.DeviceMotionEvent) return;
+    if (!granted) granted = await requestSensorAccess();
+    // (A listener given twice is heard once.)
+    if (granted) window.addEventListener('devicemotion', heard);
+  };
+  motionWatcher = watcher;
+  await hearMotion();
   return watcher;
 }

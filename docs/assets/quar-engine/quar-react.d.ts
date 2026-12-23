@@ -1,4 +1,4 @@
-import { ARSessionOptions, ARSession, ARHit, ARFrame, CoachingOptions, CoachingAdvice } from './quar-sdk';
+import { ARSessionOptions, ARSession, ARHit, ARFrame, CoachingOptions, CoachingAdvice } from './quar-sdk.js';
 import * as THREE from 'three';
 import { WebGLRenderer, Scene, Camera } from 'three';
 import * as react from 'react';

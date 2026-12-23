@@ -94,9 +94,12 @@ export function Held({ ref, onLocated, paused = false, ...props }: HeldProps) {
     const g = group.current;
     if (g && !isPaused()) store.session?.release(g);
   }, [store, place]);
-  useEffect(() => () => {
+  useEffect(() => {
+    // Noted now: React has taken the ref away by the time this is cleaned up.
     const g = group.current;
-    if (g) store.session?.release(g);
+    return () => {
+      if (g) store.session?.release(g);
+    };
   }, [store]);
   useARFrame((_frame, session) => {
     const g = group.current;

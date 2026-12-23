@@ -67,8 +67,12 @@ pub struct DetectedQr {
     pub tilt_measured: bool,
 }
 
-/// At most this many candidate symbols are read in a frame.
+/// At most this many candidate symbols are read in a frame, and at most
+/// this many are looked at for whether they are worth reading (far cheaper:
+/// their finder patterns measured, and the timing patterns between them
+/// looked for).
 const MAX_CANDIDATES_READ: usize = 12;
+const MAX_CANDIDATES_LOOKED_AT: usize = 240;
 
 /// QR code detector.
 pub struct QrDetector {
@@ -122,34 +126,57 @@ impl QrDetector {
             return Vec::new();
         }
 
-        // Three patterns may pass for a symbol in more than one way when a
-        // fourth, false one is about. Reading decides: the candidates are
-        // tried best-looking first, and one that reads is a symbol, whose
-        // patterns no other candidate may then use.
-        let scored = self.finder_detector.all_qr_candidates(&patterns);
+        // Three patterns may pass for a symbol in more than one way when
+        // others are about: a false one, or those of the symbols beside it,
+        // which sit just as squarely. Reading decides: one that reads is a
+        // symbol, whose patterns no other candidate may then use. The
+        // smallest are tried first, since three patterns of one symbol lie
+        // closer together than those of three; and only those with the
+        // timing patterns between them that every symbol has.
+        let mut scored = self.finder_detector.all_qr_candidates(&patterns);
+        scored.sort_by(|a, b| {
+            let (a, b) = (a.1.size_pixels, b.1.size_pixels);
+            a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+        });
         let mut used = vec![false; patterns.len()];
         let mut found = Vec::new();
         let mut unread = Vec::new();
-        for (indices, candidate) in scored.into_iter().take(MAX_CANDIDATES_READ) {
+        let (mut looked_at, mut read) = (0, 0);
+        for (indices, candidate) in scored {
             if indices.iter().any(|&i| used[i]) {
                 continue;
             }
-            let qr = self.candidate_to_detected(&gray, width, height, &candidate);
+            if looked_at >= MAX_CANDIDATES_LOOKED_AT || read >= MAX_CANDIDATES_READ {
+                break;
+            }
+            looked_at += 1;
+            let Some(symbol) = grid::look_at(&gray, width, height, &candidate) else {
+                continue;
+            };
+            if symbol.worth_reading() {
+                read += 1;
+            }
+            let reading = symbol.read(candidate.corners);
+            let certain = symbol.certain();
+            let qr = self.candidate_to_detected(&candidate, reading);
             if qr.decoded.is_some() {
                 for &i in &indices {
                     used[i] = true;
                 }
                 found.push(qr);
-            } else {
-                unread.push((indices, candidate.facing, qr));
+            } else if certain && candidate.facing && qr.confidence >= 0.5 {
+                unread.push((indices, candidate.quality, qr));
             }
         }
         // Of the rest, those whose patterns sit as a symbol facing the
-        // camera would have them are reported unread (a symbol too large
-        // or too small in the picture to be read). Three patterns that only
-        // look like a symbol at a steep angle are not believed.
-        for (indices, facing, qr) in unread {
-            if !facing || qr.confidence < 0.5 || indices.iter().any(|&i| used[i]) {
+        // camera would have them, with its timing patterns plainly between
+        // them, are reported unread (a symbol too large or too damaged to
+        // be read), the best-looking first. Three patterns that only look
+        // like a symbol at a steep angle are not believed, nor are any that
+        // the noise on a bare wall makes.
+        unread.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (indices, _, qr) in unread {
+            if indices.iter().any(|&i| used[i]) {
                 continue;
             }
             for &i in &indices {
@@ -160,16 +187,9 @@ impl QrDetector {
         found
     }
 
-    /// Convert a QR candidate to a DetectedQr: read it if it can be read,
-    /// and work out its pose from the corners that gives.
-    fn candidate_to_detected(
-        &self,
-        gray: &[u8],
-        width: u32,
-        height: u32,
-        candidate: &QrCandidate,
-    ) -> DetectedQr {
-        let reading = grid::read_symbol(gray, width, height, candidate);
+    /// What is handed out for a candidate as it was read: its pose is
+    /// worked out from the corners that gave.
+    fn candidate_to_detected(&self, candidate: &QrCandidate, reading: grid::Reading) -> DetectedQr {
         let corners = reading.corners;
         let pose = self.estimate_pose(&corners);
 
@@ -385,12 +405,16 @@ impl QrDetectorHandle {
     /// * `fy` - Focal length Y (pixels)
     /// * `cx` - Principal point X
     /// * `cy` - Principal point Y
+    ///
+    /// Returns false, changing nothing, unless both focal lengths are
+    /// positive and all four values are finite.
     #[wasm_bindgen]
-    pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) {
-        let width = (cx * 2.0) as u32;
-        let height = (cy * 2.0) as u32;
-        self.detector
-            .set_intrinsics(CameraIntrinsics::new(fx, fy, cx, cy, width, height));
+    pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) -> bool {
+        let Some(intrinsics) = CameraIntrinsics::checked(fx, fy, cx, cy) else {
+            return false;
+        };
+        self.detector.set_intrinsics(intrinsics);
+        true
     }
 
     /// Detect QR codes in a camera frame.

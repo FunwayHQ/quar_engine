@@ -107,4 +107,4 @@ This page needs a real camera: the made-up room is the session's, and this page 
 
 <!-- page: engine.html -->
 
-That is the last tutorial. The [SDK's reference](https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md) has the rest of what the session does, and the [demos](../#demos) show more of it.
+The two that are left are about having an assistant build the page: [Claude](with-claude.html), or [Codex and ChatGPT](with-codex.html). The [SDK's reference](https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md) has the rest of what the session does, and the [demos](../#demos) show more of it.
