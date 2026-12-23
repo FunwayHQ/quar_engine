@@ -6,7 +6,7 @@ description: The architecture of QUAR Engine: its tracker in Rust, run as WebAss
 published: 2026-12-20
 checked: 2026-12-21
 ---
-<p>QUAR comes in two parts. <strong>The engine</strong> is a tracker written in Rust and compiled to one WebAssembly module, 318 KB as the site sends it. It takes the camera's frames and the phone's sensor readings, and gives back where the camera is, a map of the room, the floors, tables and walls in it, and places that stay put. <strong>The SDK</strong> is TypeScript round it, made into the package <code>quar-engine</code>: an AR session that a page is written against once, and that runs on the engine, on the browser's own AR where the phone or headset has it, or in a made-up room at a desk.</p>
+<p>QUAR comes in two parts. <strong>The engine</strong> is a tracker written in Rust and compiled to one WebAssembly module, about {{size: engine}} as the site sends it. It takes the camera's frames and the phone's sensor readings, and gives back where the camera is, a map of the room, the floors, tables and walls in it, and places that stay put. <strong>The SDK</strong> is TypeScript round it, made into the package <code>quar-engine</code>: an AR session that a page is written against once, and that runs on the engine, on the browser's own AR where the phone or headset has it, or in a made-up room at a desk.</p>
 
 <p>In the drawings QUAR's own parts are outlined in violet, the engine's filled, and other projects' and the browser's in grey; a dashed box is optional, occasional or still to come. In the first drawing an arrow points from what uses to what is used; in the others it follows the work. The landing page tells some of this more gently, in <a href="../#how">how a frame becomes a pose</a>.</p>
 
@@ -85,10 +85,6 @@ checked: 2026-12-21
 <p><code>wasm-pack</code> builds the crate into <code>docs/pkg/</code>, and rollup builds the SDK into <code>docs/assets/quar-sdk.js</code>, one file with no imports, which the demos, the tutorials and the skill's starter pages load. The SDK's type check fails if a wrapper's idea of the engine no longer fits the engine's own types, so the two cannot drift apart unnoticed.</p>
 
 <p>The site is GitHub Pages, serving <code>docs/</code> as it is committed. The tutorials' zips are put together in the reader's browser from the site's own files, so that what a reader downloads is what the tutorials run. The plugin for Claude Code and Codex has <code>get-quar.mjs</code> copy the bundle, the engine and Three.js (and A-Frame, if asked) into a site's folder, all from one commit; the optional modules come with the tutorials' downloads. The package <code>quar-engine</code> is packed with the engine in it, and has not been published to npm yet: the React tutorial's project carries it as a folder meanwhile.</p>
-
-<h2 id="kept-apart">In the repository, not connected</h2>
-
-<p>Some of the crate is library code, with tests of its own, that the tracker does not call: bundle adjustment (<code>src/optimization/</code>), IMU preintegration, a Kalman filter, a position stabiliser and RANSAC filtering of optical flow. A local bundle adjustment over the last five keyframes was tried at each new keyframe and left out: it gained nothing measurable on the simulated rooms or the recordings from a phone.</p>
 
 <h2 id="read-more">Where to read more</h2>
 

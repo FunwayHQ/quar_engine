@@ -44,7 +44,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 - **All of it is open source.** The engine, world tracking included, and the SDK are under the MIT licence.
 - **One page, two ways of tracking.** On an iPhone a page runs on QUAR's own engine. On an Android phone with Google's ARCore it runs on the browser's own AR (WebXR), in real metres, and on other phones on QUAR's engine again. The page is written once.
-- **Small.** The engine is about 320 KB of WebAssembly, gzipped. A page that places things also loads QUAR's AR session (about 140 KB) and Three.js (about 185 KB).
+- **Small.** The engine is about {{size: engine}} of WebAssembly, gzipped. A page that places things also loads QUAR's AR session (about {{size: session}}) and Three.js (about {{size: three}}).
 - **QR codes and pictures.** A QR code is read and located, so that something can stand on it at its real size; a picture is found and followed, flat or wrapped round a bottle or a cup.
 - **Places on a map.** An optional module stands things at a latitude and longitude on the ground the engine has found, and keeps them there as the person walks: new, and not yet tried on a phone.
 - **Three.js and A-Frame**, or the engine by itself, driven by any page: it takes camera frames and gives back the camera's pose.

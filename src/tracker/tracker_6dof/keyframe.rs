@@ -8,6 +8,10 @@ use super::*;
 /// Fewest inlier matches for a relative-pose estimate to be trusted.
 pub(super) const MIN_POSE_INLIERS: usize = 8;
 
+/// Fewer matches with the keyframe than this say nothing of how the camera
+/// moved since it.
+const MIN_KEYFRAME_MATCHES: usize = 8;
+
 /// A keyframe is replaced once its points have moved by this fraction of the
 /// image width (median), whether through rotation or translation.
 pub(super) const KEYFRAME_SHIFT_FRACTION: f32 = 0.12;
@@ -169,24 +173,9 @@ impl Tracker6DoF {
         norm2: &[Vec2],
     ) -> Option<(RelativeMotion, Vec<usize>)> {
         let threshold = self.ransac_threshold_normalized();
-        let (e, inlier_indices): (Mat3, Vec<usize>) = if self.config.use_5point {
-            // 5-point: also valid for planar scenes
-            compute_essential_5pt_ransac(norm1, norm2, self.config.ransac_iterations, threshold)?
-        } else {
-            let (e, mask) = compute_essential_ransac(
-                norm1,
-                norm2,
-                threshold,
-                self.config.ransac_iterations,
-                0.99,
-            )?;
-            let indices = mask
-                .iter()
-                .enumerate()
-                .filter_map(|(i, &is_inlier)| if is_inlier { Some(i) } else { None })
-                .collect();
-            (e, indices)
-        };
+        // Five points: also valid for planar scenes.
+        let (e, inlier_indices) =
+            compute_essential_5pt_ransac(norm1, norm2, self.config.ransac_iterations, threshold)?;
 
         // The camera's own motion moves every static point in view. A model
         // explained by only a handful of matches, or by fewer than half of
@@ -324,8 +313,7 @@ impl Tracker6DoF {
             }
         };
 
-        let min_kf_points = if self.config.use_5point { 8 } else { 12 };
-        let enough = kf_matched.len() >= min_kf_points;
+        let enough = kf_matched.len() >= MIN_KEYFRAME_MATCHES;
         let norm_kf = self.normalize_points(&kf_matched);
         let norm_curr = self.normalize_points(&curr_kf_points);
 
@@ -602,7 +590,7 @@ impl Tracker6DoF {
         let image_shift = median_displacement(&kf_matched, &curr_kf_points);
         let shift_limit =
             KEYFRAME_SHIFT_FRACTION * self.camera.width.max(self.camera.height) as f32;
-        let lost_many = kf_matched.len() < min_kf_points * 2
+        let lost_many = kf_matched.len() < MIN_KEYFRAME_MATCHES * 2
             || kf_matched.len() * 2 < self.keyframe_point_count;
         let too_old = self.frame_count.saturating_sub(self.keyframe_frame) > KEYFRAME_MAX_AGE;
         // And when it could not be matched at all. A keyframe taken while

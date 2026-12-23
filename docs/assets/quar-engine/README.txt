@@ -14,9 +14,9 @@ has:
 Both back ends report one world (Y up along gravity, the origin where the
 phone was at the start). They give the same kinds of floors, table tops and
 walls and the same hit tests, and both keep what is placed where it was put.
-Below the session are the engine's own wrappers: the 6DoF tracker, the
-motion sensors, light estimation and the worker. For React, `quar-engine/react`
-runs the session in React Three Fiber's `<Canvas>` (below).
+Below the session are the engine's own wrappers: the 6DoF tracker and light
+estimation. For React, `quar-engine/react` runs the session in React Three
+Fiber's `<Canvas>` (below).
 
 The package is **`quar-engine`**, and it is **not on npm yet**. Packed
 (`npm pack`, below), it carries the engine as well: `quar-engine/load` loads
@@ -1206,9 +1206,9 @@ if (kept) {
 ```
 
 An iPhone hands a page its motion and orientation sensors only if the page
-asks from inside a tap (`DeviceMotionEvent.requestPermission()` and
-`DeviceOrientationEvent.requestPermission()`). `IMUManager` below does the
-asking and the feeding, and so does the session.
+asks from inside a tap. `requestSensorAccess()` asks for both, and has to be
+the first thing the tap's handler awaits; elsewhere there is nothing to ask,
+and it resolves to true. The session does the asking and the feeding itself.
 
 | Member | What it is |
 |---|---|
@@ -1858,45 +1858,6 @@ recognised from the place itself.
 
 ## Modules
 
-### IMU (`imu/`)
-
-```typescript
-import { IMUManager } from 'quar-engine';
-
-const imu = new IMUManager({ sampleRate: 60, enableFiltering: true });
-
-// On iOS 13+, from a user gesture.
-if (await imu.requestPermission()) {
-  await imu.start();
-}
-
-// For the tracker: the gyroscope and the accelerometer as the browser
-// reports them, and the orientation sensor, from which it learns which way
-// is up.
-const stopFeed = imu.feedTracker(tracker);
-
-// For anything else: device axes, SI units, filtered, bias taken off.
-imu.onReading((reading) => {
-  console.log(reading.rotationRate, reading.accelerationIncludingGravity);
-});
-```
-
-Browsers disagree about which axis each rotation rate is about. The standard
-has `alpha` about Z, `beta` about X and `gamma` about Y; WebKit (every
-browser on an iPhone) reports them about X, Y and Z, and gives
-`accelerationIncludingGravity` the opposite sign. `IMUManager` reads them as
-the standard has them until it is told otherwise: `imu.setAxisOrder(order)`,
-with what the tracker found (`tracker.gyroAxisOrder`).
-
-`requestPermission` asks for the motion sensor and, in the same tap, for
-the orientation sensor; what it returns is about the motion sensor.
-
-- `IMUManager` - `requestPermission`, `start`, `stop`, `calibrate`,
-  `onReading`, `onRawRotationRate`, `onRawAcceleration`, `onRawOrientation`, `feedTracker`,
-  `setAxisOrder`, `getLatestReading`, `getBuffer`, `destroy`
-- `LowPassFilter`, `Vector3Filter`, `IMUFilter`, `ComplementaryFilter`,
-  `RingBuffer`, `IMURingBuffer`
-
 ### Lighting (`lighting/`)
 
 ```typescript
@@ -1918,57 +1879,6 @@ lighting.update(frame);
 - `LightingManager` - lights in a scene that follow the estimate
 - `LightingEstimator` - the estimate alone: `analyzeFrame`, `getEstimate`
 - `colorTemperatureToRgb`, `rgbToHex`
-
-### Worker (`worker/`)
-
-The tracker in a Web Worker, with frames passed through a
-`SharedArrayBuffer` where the page is cross-origin isolated and as
-transferred buffers otherwise.
-
-```typescript
-import { WorkerBridge } from 'quar-engine';
-
-const bridge = new WorkerBridge({
-  wasmPath: new URL('./pkg/quar_engine.js', location.href).href,
-  width: 640,
-  height: 360,
-  workerConfig: { fieldOfView: 70, smoothing: 0 }, // the tracker's settings
-});
-bridge.onPose(({ pose, trackedPoints, gyroStatus }) => {
-  // pose is in the engine's axes: CoordinateUtils.cvToThreePosition / Quaternion
-});
-await bridge.init();
-
-const stopFeed = imu.feedTracker(bridge); // the bridge takes gyroscope readings too
-bridge.submitFrame(frame, captureTime);   // false if the worker is still busy
-bridge.updateConfig({ sceneDistance: 2 }); // settings can change while it runs
-```
-
-- `WorkerBridge` - `init`, `submitFrame`, `pushRotationRate`, `updateConfig`,
-  `reset`, `terminate`, `onPose`, `onError`, `onMetrics`
-- `SharedFrameBuffer`, `TransferableFrameBuffer`, `isWorkerPipelineAvailable`
-
-### Performance (`performance/`)
-
-- `FrameTimer` - per-stage timing of a frame, with statistics
-- `AdaptiveQuality` - steps a quality level down and up with the frame time
-- `PerformanceDashboard` - an on-page panel fed by the two
-
-### Debug (`debug/`)
-
-```typescript
-import { DebugOverlay } from 'quar-engine';
-
-const overlay = new DebugOverlay({ showFPS: true, showStats: true, showSurfaces: true });
-overlay.setTracker(tracker);
-overlay.setSurfaceCount(() => tracker.getSurfaceCount());
-document.body.appendChild(overlay.element);
-overlay.startAutoUpdate();
-```
-
-Shows the frame rate, tracked points, mapped points in use, how the last
-frame was explained, the gyroscope's status, the scene distance and how many
-surfaces have been found.
 
 ### Utilities (`utils/`, exported as `CoordinateUtils`)
 
@@ -1995,8 +1905,8 @@ const { supported, camera, wasm, imu, worker, sharedBuffer } = checkCompatibilit
 ```
 
 `supported` means the camera and WebAssembly are there, which is what the
-engine cannot do without. The motion sensor, Web Workers and
-`SharedArrayBuffer` are used where available. Whether the browser has AR of
+engine cannot do without. The motion sensors and a worker are used where
+available; shared memory is only reported. Whether the browser has AR of
 its own is a separate question, `ARSession.supportsWebXR()`, because the
 browser has to be asked and answers later. The camera, the motion sensor
 and WebXR need HTTPS (or localhost).

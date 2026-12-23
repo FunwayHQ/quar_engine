@@ -29,11 +29,6 @@ build-release:
 build: build-release
 	@echo "Build complete! Output in ./pkg/"
 
-# Build with profiling enabled
-build-profile:
-	@echo "Building WASM with profiling..."
-	wasm-pack build --target web --release --out-dir pkg -- --features profiling
-
 # Rebuild what GitHub Pages serves: the engine in docs/pkg and its gzip
 # copy, the SDK's session as the demos load it (docs/assets/quar-sdk.js),
 # the demo pages from their sources in site/, the example copies, and the

@@ -591,7 +591,7 @@ All notable changes to QUAR Engine are documented in this file.
     and boats that ride higher under the arches.
   - Its sounds, the bell and an accordion's waltz of its own are made as they
     play. Not yet tried on Android or a headset.
-- **Mogsworth, a cat in your room** (2026-12-22; asked for by a friend: a
+- **Mogsworth, a cat in your room** (2026-12-22; the wish: a
   high end cat that stays in the room, eats, uses his tray and puts his paws
   on the furniture). Nothing of him is downloaded: his skin, fur, movements
   and voice are made in a worker as the page opens.
@@ -2404,7 +2404,50 @@ All notable changes to QUAR Engine are documented in this file.
     and is let go once the arm is taken away too). **Not yet seen on a
     phone.**
 
+### Removed
+
+- **Engine code that nothing used** (2026-12-23), about 11,500 lines, tests
+  included: bundle adjustment (`src/optimization/`), IMU preintegration, the
+  Kalman filter, position stabilisation, robust flow filtering, the DLT
+  triangulation and the older essential-matrix wrapper, the arena allocator
+  and frame pool, the adaptive quality controller, the profiler, the error
+  types, forward-backward optical flow, the general descriptor matchers and
+  the 8-point way of tracking. None of it was reached by the tracker, the
+  detectors, the SDK or the site.
+  - No longer exported to JavaScript: `EngineConfig`, `Pose3D` (the class),
+    `greet`, `console_log` / `console_warn` / `console_error`,
+    `get_performance_now`, `get_grayscale`, `count_features`,
+    `detect_features` (`detect_features_advanced` stays),
+    `extract_features_with_descriptors`, `match_features`,
+    `AdaptiveConfig`, `AdaptiveHandle`, `QualitySettings`, `QualityLevel`,
+    `FrameTiming`, `BreakdownReport`, `TimingReport`, and
+    `QrDetectorHandle`'s `debug_*` functions and `get_qr_size`.
+  - The WebAssembly is 710 KB, 285 KB gzipped (796 and 325 before), under
+    the 300 KB aimed for. Eight recordings from a phone replay to the same
+    poses, to the last digit.
+- **Four folders of the SDK that nothing used** (2026-12-23): `worker/`
+  (`WorkerBridge`, `AetherWorker`, the shared frame buffers), `imu/`
+  (`IMUManager`, the filters and ring buffers), `performance/`
+  (`FrameTimer`, `AdaptiveQuality`, `PerformanceDashboard`) and `debug/`
+  (`DebugOverlay`). The session does what the first two did, and does it
+  right: the review found the bridge queueing frames without end, the IMU
+  manager listening twice when started twice, and the overlay showing zeros.
+  A page that drives the engine's tracker by itself asks for the sensors
+  with `requestSensorAccess()` and hands their readings over raw, as the
+  README shows.
+
 ### Changed
+
+- **`CLAUDE.md` is short again** (2026-12-23): 12 KB of what binds, where it
+  had grown to 628 KB. The long accounts went to `documentation/`
+  (`ENGINE.md`, `SESSION.md`, `MODULES.md`, `DEMOS.md`, `SITE.md`,
+  `TESTS.md`, `VIDEOS.md`, `LIMITS.md`, `HISTORY.md`), as they stood.
+- **The site's bundles are sent minified** (2026-12-23): `quar-sdk.js` is 65
+  KB gzipped where it was 150, `quar-hands.js` 21 (51), `quar-face.js` 23
+  (37), `quar-sky.js` 13 (28) and `quar-geo.js` 9 (19). Their declarations
+  (`.d.ts`), with every comment, stay beside them. What a page says of its
+  own size is written by the build from the files themselves
+  (`{{size: engine}}` in a source).
 
 - **The light from all round is turned into the session's world**
   (2026-12-18). On the browser's AR, `session.light.harmonics` came as the
@@ -3259,7 +3302,7 @@ Nothing is published on crates.io or npm.
   - In space, the arm is put on the plane through the camera and that line, at the wrist's depth, bent from straight on as little as the picture allows: one camera cannot see a bend towards it or away from it. A bend of more than 80 degrees is not believed.
   - The width is measured along that line, and again along the middle of the edges found there, up to three rounds. Failing all three guesses, it is measured straight on, as before.
 - **Followed from look to look** (`ArmFollower`), in the hand's own axes, so that the hand moving or turning does not move it:
-  - A reading is taken only where one of the two before it, from the last second, agrees with it within 10 degrees and 1 cm. One alone could be anything that looks like an arm once: the first frame of the user's video gave one 65 degrees off.
+  - A reading is taken only where one of the two before it, from the last second, agrees with it within 10 degrees and 1 cm. One alone could be anything that looks like an arm once: the first frame of a phone's video gave one 65 degrees off.
   - The two together are taken in by half, or whole where they are 12 degrees or 2 cm from the line kept, and the arm goes over to the new line in a quarter of a second. Readings come five times a second, and stepping at each showed: 12 degrees at once, on the video.
   - The line is kept 2 s after it was last taken, then goes back to straight on over a second. It goes on being read after the arm's width is set.
 - **What a hand reports** (`Hand.forearm`): besides `radii` and `measured`, `position` (where the arm's middle line passes the wrist), `rotation` (the arm's axes: y along the arm towards the hand, z out on the palm's side, x across) and `seen` (whether the line was taken in the last 2 s). Until the arm has been seen they are the wrist and the hand's own axes.
@@ -3268,7 +3311,7 @@ Nothing is published on crates.io or npm.
   - `HandOccluder`'s forearm;
   - the demo's watch, now on `at: 'forearm'`, and Points' arm and band. Points' hint adds ", bent 15° at the wrist" or ", straight at the wrist" once the arm's line has been seen;
   - the band of the hands tutorial, on `at: 'forearm'`.
-- **On the user's video** (an iPhone 13 Pro, the left hand palm up, turned over and back), through the module on this machine at 30 looks a second (403 frames, a hand in 400):
+- **On a video from a phone** (an iPhone 13 Pro, one hand palm up, turned over and back), through the module on this machine at 30 looks a second (403 frames, a hand in 400):
   - Found afresh in single frames in 301, bent 4.4 degrees typically (178 within 5 degrees, 4 over 25).
   - Followed in 330, the first 0.37 s in. Within 2.4 degrees in the picture of a fresh find typically, 7.5 at the 90th percentile. Bent 5.1 degrees typically, 24.8 at most.
   - The largest change from one frame to the next is 4.8 degrees (12.1 before the glide). A change of the bend is followed about half a second late.
@@ -3384,7 +3427,7 @@ effects to the roster", then "Maybe hands and faces in a separate zip?".
   - What the picture is sure of, across it, is trusted far more than what it is not: the distance and the tilt. A still hand is smoothed most.
   - A look far from what is expected (4 spreads in distance, 5 in turn) is not believed, unless four running, over 200 ms, say the same.
   - `smoothing` (0.5 unless given) sets how strong it is, and 0 turns it off. The fingers keep their "1 euro" filter, and the wrist is drawn as filtered.
-  - On the user's video, at 30 looks a second (medians, before → after):
+  - On a video from a phone, at 30 looks a second (medians, before → after):
     - the wrist across the picture: 2.5 → 0.9 px;
     - its distance: 1.1% → 0.11%;
     - the palm's tilt: 1.5 → 0.3 degrees, and its turn about the line of sight 0.46 → 0.13 degrees;
@@ -3393,7 +3436,7 @@ effects to the roster", then "Maybe hands and faces in a separate zip?".
   - It is set when four readings of the last two seconds, taken over half a second at least, agree within 10% of their middle.
   - It is never measured again while the hand is followed, nor when the hand is found again within 3 s near where it was lost. A new hand starts from an average arm: the 10 s memory of each side's arm and the easing are gone.
   - It is kept between 0.8 and 1.25 times an average arm's width.
-    - On the video the arm read 1.19 to 1.33 with the palm up and 1.47 to 1.73 with the back up. The card photo made it about 1.1.
+    - On the video the arm read 1.19 to 1.33 with the palm up and 1.47 to 1.73 with the back up. A photo beside a card of known size made it about 1.1.
     - Drawn over the frames, the readings with the back up had caught the wrist widening into the hand, where a loose sleeve covered the arm further back.
   - Measures come every 200 ms, or 20 times as long as the last one took, now up to 600 ms (`measureEvery`). Four must fit in the two seconds kept: a device on which a measure took over 33 ms would never have set the arm, and a unit test failed under load that way.
   - On the video the arm is set 0.6 s in, at 1.25 (1.33 without the bound), and stays there.
@@ -3477,8 +3520,7 @@ railway with the trains running around. Stylish and high end."
 
 ### The strap fitted to the arm in the picture, and a hand's side kept steady (2026-12-15)
 
-- **From the phone.** The second photo had the watch's strap on the wrist but narrower than it, and the user chose to have it fitted to the wrist seen. After the Points look went up they sent a video (an iPhone 13 Pro; a left hand held palm up, turned over and back) and a photo of a left hand lying back up on a table beside a card of standard size (85.6 mm wide). Both were looked at on this machine only, and neither is kept.
-  - The card, 85.6 mm wide, gave a measure. The hand was 6% nearer than placed, its palm about 9% smaller than an average one, and the wrist about 6.1 cm across, against the 5.8 cm of the average arm the watch was made for.
+- **From the phone.** The second photo had the watch's strap on the wrist but narrower than it, and the user chose to have it fitted to the wrist seen. It was worked out on a video from an iPhone 13 Pro (one hand held palm up, turned over and back) and a photo of a hand beside a card of known size, which put the hand 6% nearer than placed.
   - In the video, while the palm faced the camera, the arm in the picture was 1.2 to 1.35 times as wide as an average arm placed at the wrist.
   - The model called the left hand a right one twice, for a moment each time.
 - **The forearm measured in the picture** (`sdk/src/modules/hands/forearm.ts`, `Hand.forearm`):
@@ -3493,7 +3535,7 @@ railway with the trains running around. Stylish and high end."
   - **`Hand.forearm`** is `{ radii, measured }`: an average arm's half-width and half-thickness (`FOREARM_RADII`, 29 and 21 mm), made as many times larger as measured.
     - It makes up for a hand placed too far or too near, as well as for the arm itself. Placed too far, an average arm there would be seen narrower, and the arm is measured as much wider.
   - **Cost**: 0.6 to 2 ms a measure on this machine (7.5 ms the first time). It reads a picture of at most 80 px across: on the engine from the video itself, on the browser's AR from the camera's picture. `forearm: false` turns it off.
-  - **On the user's video**: measured in 44 of 64 looks with a hand. It read 1.21 to 1.35 with the palm up, and 1.46 to 1.66 with the back of the hand up. Drawn over the frames, the edges it found lie on the arm's outline.
+  - **On that video**: measured in 44 of 64 looks with a hand. It read 1.21 to 1.35 with the palm up, and 1.46 to 1.66 with the back of the hand up. Drawn over the frames, the edges it found lie on the arm's outline.
 - **What goes round the arm**:
   - `HandOccluder` hides the forearm as wide as it was measured.
   - The demo's watch is made as many times larger, about the wrist, its case with its strap. It stays in proportion to the arm in the picture, and a hand placed too far still gets a watch as large as it should be.
@@ -3502,7 +3544,7 @@ railway with the trains running around. Stylish and high end."
   - The model's word on left or right is weighed over the last second and a half, and a hand changes side only when the balance is clearly for the other.
   - A hand lost and found again near where it was, within 3 s, keeps its side, with a new number.
   - `sideScore` is now how sure that balance is.
-  - Played through the demo at its own speed on this machine, the user's video had its hand called a right one in 12 of 96 samples before, and in none after, under one number throughout.
+  - Played through the demo at its own speed on this machine, the video had its hand called a right one in 12 of 96 samples before, and in none after, under one number throughout.
 - **The demo**:
   - Points draws the arm as wide as it was measured, with the band where the strap goes.
   - Its hint adds the arm: "…, its arm 1.3 times as wide as an average one." (or "its arm not yet measured").
@@ -3518,11 +3560,11 @@ railway with the trains running around. Stylish and high end."
   - Site tests (still 145):
     - The hands tests hold the arm measured to within 15% of how wide the drawn arm is seen from the camera: 1.00 to 1.11 over three runs, on hands held up, lying tilted away, and on the browser's AR. The drawn forearm is as wide as an average arm but thinner (12 mm against 21), so seen from a side it is narrower, and the test allows for that.
     - Points' arm as measured, the watch made as much larger, the hint's arm against the hand's, and "More"'s row.
-- **Not tried on a phone yet**. The measure, the watch it sizes and the steady side have been run only on this machine, on drawn hands and on the user's video and photo: one person's arm.
+- **Not tried on a phone yet**. The measure, the watch it sizes and the steady side have been run only on this machine, on drawn hands and on one video and photo.
 
 ### The hands demo shows what it finds (2026-12-15)
 
-- **Asked for from a phone**: "Can we make a version with the detected hand visible? I want to see what it detects". The request came after a second photo of the watch, on a left hand held palm up.
+- **Asked for from a phone**: "Can we make a version with the detected hand visible? I want to see what it detects". The request came after a second photo of the watch, on a hand held palm up.
   - The photo was taken with the hands placed afresh (below). Run here, the strap's ring as the new placing puts it spans 580 to 792 px of the photo's height, and the phone's strap 567 to 815 px with its own thickness. The placing before would have put it at 539 to 832.
   - The strap was on the wrist now, with its buckle on the inside, but narrower than the wrist.
 - **A fourth look, "Points"** (`HandPoints` in `docs/assets/quar-hands-looks.js`), shows:
@@ -3531,7 +3573,7 @@ railway with the trains running around. Stylish and high end."
   - **The forearm**: the arm the watch is laid round, as it is placed, see-through, 12 cm back from the wrist. A band marks where the watch's strap goes.
   - **The hint**: where the hand is, in numbers: "Right hand, 46 cm away, its palm 10° from facing the camera."
 - **Run on the two photos from the phone**, on this machine only:
-  - On the palm-up photo the forearm as placed is about two thirds as wide as the arm in the picture. The user says the wrist is of ordinary size, so the hand is placed further off than it is, and everything drawn on it comes out smaller.
+  - On the palm-up photo the forearm as placed is about two thirds as wide as the arm in the picture. The hand is most likely placed further off than it is, and everything drawn on it comes out smaller.
   - On a drawn hand in the site tests the forearm as placed matches the drawn one.
 - **What the site says**: the README, the landing page, `llms.txt`, the questions and the comparison with 8th Wall said the new placing had not been seen on a phone. They now say hands were tried twice: off the wrist the first time, on the wrist but drawn narrower than it the second.
 - **Tests**: the main hands site test (still 145 in all) now also checks the new look:
@@ -3544,7 +3586,7 @@ railway with the trains running around. Stylish and high end."
 
 ### Hands placed afresh: the watch on the wrist, at its size (2026-12-15)
 
-- **From a phone**, the first report on hands (which phone and browser were not said): a photo of the hands demo's watch on a left hand lying back up, seen at a slant, and the words "Watches are not on the wrist and the size is inadequate".
+- **From a phone**, the first report on hands (which phone and browser were not said): a photo of the hands demo's watch on a hand lying back up, seen at a slant, and the words "Watches are not on the wrist and the size is inadequate".
 - **Why.** MediaPipe gives each hand twice: its 21 points as seen in the picture, and its idea of the hand's shape in metres. Until now that shape was only moved onto the points' lines of sight, never turned. But the model sees a tilted hand as more nearly facing the camera than it is, and flatter. On drawn hands lying tilted away, the palm came out turned 25 degrees towards the camera typically (48 at worst), and the hand up to 58% further off than it was. The watch stands on the hand's own axes, so it stood off the wrist; further off, it was drawn smaller.
 - **Now, in three steps** (`handInCamera`, with the fitting in the new `modules/hands/fit.ts`):
   1. The model's shape, seen along the line of sight to the palm (the model looks at the hand as if it were straight ahead), is turned and moved onto where the points were seen. That gives a first distance.
@@ -3979,8 +4021,8 @@ can generate it once and just replay it".
 
 ### The beating heart (2026-12-14)
 
-Asked for the same day, as the next demo for the professor the lungs were
-made for: "Lets start with the beating heart, high end, like the lungs".
+Asked for the same day: "Lets start with the beating heart, high end, like
+the lungs".
 
 - **`heart-demo.html`**, in the lungs demo's mould: a heart on an
   anatomical stand, stood on level ground under the ring (or put in front

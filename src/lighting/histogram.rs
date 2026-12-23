@@ -69,33 +69,6 @@ pub fn histogram_std_dev(hist: &[u32; 256], mean: f32) -> f32 {
     variance.sqrt() as f32
 }
 
-/// Compute histogram percentile value.
-///
-/// # Arguments
-/// * `hist` - 256-bin histogram
-/// * `percentile` - Percentile to find (0.0-1.0)
-///
-/// # Returns
-/// Intensity value at the given percentile (0-255)
-pub fn histogram_percentile(hist: &[u32; 256], percentile: f32) -> u8 {
-    let total: u64 = hist.iter().map(|&c| c as u64).sum();
-    if total == 0 {
-        return 0;
-    }
-
-    let target = (total as f64 * percentile as f64) as u64;
-    let mut cumulative: u64 = 0;
-
-    for (i, &count) in hist.iter().enumerate() {
-        cumulative += count as u64;
-        if cumulative >= target {
-            return i as u8;
-        }
-    }
-
-    255
-}
-
 /// Compute histogram confidence based on spread.
 ///
 /// Narrow histograms (low std dev) indicate uniform lighting with high confidence.
@@ -192,33 +165,6 @@ mod tests {
         let mean = histogram_mean(&hist);
         let std_dev = histogram_std_dev(&hist, mean);
         assert!(std_dev > 100.0); // High spread
-    }
-
-    #[test]
-    fn test_histogram_percentile_median() {
-        let data: Vec<u8> = (0..=255).collect();
-        let hist = compute_histogram(&data);
-        let median = histogram_percentile(&hist, 0.5);
-        assert!(median >= 126 && median <= 128);
-    }
-
-    #[test]
-    fn test_histogram_percentile_extremes() {
-        let data: Vec<u8> = (0..=255).collect();
-        let hist = compute_histogram(&data);
-
-        let p10 = histogram_percentile(&hist, 0.1);
-        assert!(p10 < 30);
-
-        let p90 = histogram_percentile(&hist, 0.9);
-        assert!(p90 > 225);
-    }
-
-    #[test]
-    fn test_histogram_percentile_empty() {
-        let hist = [0u32; 256];
-        let p = histogram_percentile(&hist, 0.5);
-        assert_eq!(p, 0);
     }
 
     #[test]

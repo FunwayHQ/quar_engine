@@ -25,7 +25,7 @@
   <sub>The demos as they run in their made-up room on a computer (<code>?tracking=preview</code>), not filmed on a phone.</sub>
 </p>
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 325 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 285 KB gzipped), and runs entirely on the device.
 
 Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
 
@@ -61,11 +61,6 @@ Working, and checked against simulated scenes with known answers:
 - **Places on a map, an optional module** - `quar-geo.js`, a fourth file of its own, lays the AR session's world on the map: the phone's GPS (`watchPosition`) and compass (`deviceorientationabsolute`, or Safari's `webkitCompassHeading`), magnetic north put right to true north with the World Magnetic Model, paired with the poses the session tracked at the same moments; things kept at places glide as the fit gets better, and a walk of some metres between fixes says which way north is better than a compass near steel can. `geo.place(thing, { latitude, longitude })` stands a thing at a place on the ground the engine has found (on the engine the world's size is fitted against the GPS as well, held to the session's own measure as far as that deserves: metres from the accelerometer, the phone's height, or a guess), `toPlace` gives a place's latitude and longitude, `distanceTo` and `bearingTo` how far and which way. A page that does not load it never asks for the location. Three demos (signposts to cities, notes left at a place, a treasure hunt) and a tutorial. Checked in headless Chromium with the GPS and the compass emulated, on the engine, on the emulated WebXR phone and in the desktop preview, where it stands in for both. Not yet tried on a phone or out of doors.
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
-
-In the repository as modules with unit tests, but not yet connected to the tracker or the demos:
-
-- **IMU preintegration** - the accelerometer and gyroscope integrated between keyframes (the measure of metres does without it)
-- **Bundle adjustment** - Levenberg-Marquardt optimization (a local adjustment was tried in the tracker and brought no measurable gain; see the changelog)
 
 ### Limits to know about
 
@@ -373,7 +368,6 @@ Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IE
 4. **Pose Estimation** - Essential matrix via the five-point algorithm inside MSAC, refined on the inliers
 5. **Map** - points seen from two places far enough apart are placed in the world; the pose is then fitted to where the mapped points appear, and floors, table tops and walls are found among them
 6. **Finding its place again** - points that left the view are looked for anywhere in the picture by their appearance, and while the pose is adrift they are recognised by ORB descriptions and the camera is placed among them with P3P; what was mapped meanwhile is moved onto the older map (and rescaled, where its scale has drifted), which takes out the drift gathered on the way; the correction is spread along the walk, keyframe by keyframe, so what was mapped early moves by little
-7. **Bundle Adjustment** - Joint optimization of poses and structure *(module present, not connected to the tracker)*
 
 ## Project Structure
 
@@ -385,10 +379,7 @@ quar_engine/
 |   +-- tracker/            # The 6DoF tracker: optical flow, two-view geometry, map, gyroscope, which way is up, surfaces
 |   +-- qr_target/          # QR codes: finding, reading, pose
 |   +-- image_target/       # Image targets
-|   +-- optimization/       # Bundle adjustment (nothing uses it)
 |   +-- lighting/           # Luminance analysis, color temperature
-|   +-- memory/             # Arena allocator, frame pool (nothing uses them)
-|   +-- adaptive/           # Quality controller (nothing uses it)
 +-- sdk/                    # TypeScript SDK
 |   +-- src/
 |       +-- session/        # ARSession: the engine back end and the WebXR back end, one world; A-Frame components
@@ -398,9 +389,7 @@ quar_engine/
 |       +-- modules/sky/    # The sky module (quar-sky.js): the sky in the AR session's camera, kept all round; A-Frame components
 |       +-- ar/             # Tracker6DoF: the engine's tracker wrapped
 |       +-- lighting/       # LightingManager
-|       +-- imu/            # IMUManager, filters
-|       +-- worker/         # The tracker in a Web Worker
-|       +-- debug/          # DebugOverlay
+|       +-- modules/geo/    # The location module (quar-geo.js): GPS and compass lined up with the tracking
 +-- docs/                   # The site GitHub Pages serves: landing page, demos, the built engine
 +-- site/                   # Sources of the demo pages (a shared layout and one file per demo) and of the tutorials
 +-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags (the tutorials with site_tutorials.py)
@@ -418,8 +407,8 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | typically 5.5 ms per frame in Node on a laptop at 480x360 (13 to 14 ms until 2026-12-23, when the following of points was made faster); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, before that) |
-| WASM binary | <300 KB gzipped | 796.4 KB / 325.0 KB gzipped |
-| JS bindings | - | 103 KB |
+| WASM binary | <300 KB gzipped | 710.4 KB / 285.0 KB gzipped |
+| JS bindings | - | 59 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -496,4 +485,3 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 - [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) - Campos et al., IEEE T-RO 2021
 - [FAST Corner Detection](https://www.edwardrosten.com/work/fast.html) - Rosten & Drummond 2006
-- [IMU Preintegration](https://arxiv.org/abs/1512.02363) - Forster et al., 2015

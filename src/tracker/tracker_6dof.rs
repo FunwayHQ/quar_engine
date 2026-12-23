@@ -23,9 +23,9 @@ use crate::features::{
 };
 
 use super::essential_pure::{
-    choose_valid_pose_with_support, compute_essential_ransac, compute_parallax,
-    decompose_essential, inverse_depths, pose_support, refine_with_rotation_prior,
-    rotation_from_vector, travel_given_rotation, PoseSupport,
+    choose_valid_pose_with_support, compute_parallax, decompose_essential, inverse_depths,
+    pose_support, refine_with_rotation_prior, rotation_from_vector, travel_given_rotation,
+    PoseSupport,
 };
 use super::five_point::compute_essential_5pt_ransac;
 use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
@@ -72,8 +72,6 @@ pub struct Tracker6DoFConfig {
     /// Assumed distance to the typical scene point, in world units (see
     /// [`Tracker6DoF::set_scale`])
     pub scene_depth: f32,
-    /// Use 5-point algorithm (more robust than 8-point)
-    pub use_5point: bool,
 }
 
 /// Assumed median distance (in world units, nominally metres) between the
@@ -108,7 +106,6 @@ impl Default for Tracker6DoFConfig {
             ransac_iterations: 100,
             min_parallax: 0.3,
             scene_depth: DEFAULT_SCENE_DEPTH,
-            use_5point: true, // 5-point is more robust than 8-point
         }
     }
 }
@@ -388,9 +385,7 @@ fn pose_position(pose: &Pose3D) -> Vec3 {
 
 /// 6DoF Tracker with Essential matrix-based translation estimation.
 pub struct Tracker6DoF {
-    /// Previous frame grayscale data
-    prev_gray: Option<GrayImage>,
-    /// Cached pyramid from previous frame (avoids rebuilding every frame)
+    /// The previous frame, grey, as a pyramid; none before the first
     prev_pyramid: Option<Vec<GrayImage>>,
     /// The points being followed. Each carries where it was in the keyframe
     /// (so matching against the keyframe needs no optical-flow pass of its
@@ -573,7 +568,6 @@ impl Tracker6DoF {
         let scale = config.scene_depth;
 
         Self {
-            prev_gray: None,
             prev_pyramid: None,
             tracks: Vec::new(),
             map: Map::new(),
@@ -1410,35 +1404,20 @@ impl Tracker6DoF {
         // Convert to grayscale
         let gray_data = rgba_to_grayscale(rgba);
         let curr_gray = GrayImage::new(gray_data, width, height);
+        let curr_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
 
         // First frame - detect features; it becomes the first keyframe
-        if self.prev_gray.is_none() {
+        let Some(prev_pyramid) = self.prev_pyramid.take() else {
             self.gyro.mark_start(frame_ms);
             self.gyro_in_use = self.gyro.status() == GyroStatus::Used && frame_ms.is_some();
             self.detect_features(&curr_gray);
             self.start_keyframe();
-            // Build and cache pyramid for first frame too
-            let first_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
-            self.prev_pyramid = Some(first_pyramid);
-            self.prev_gray = Some(curr_gray);
+            self.prev_pyramid = Some(curr_pyramid);
             self.up.take_in(
                 &quaternion_to_mat3(&self.current_pose.rotation),
                 self.gyro_rate.norm(),
             );
             return Some(self.current_pose);
-        }
-
-        // Build current frame pyramid once
-        let curr_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
-
-        // Use cached prev pyramid if available, otherwise build it
-        let prev_pyramid_built;
-        let prev_pyramid_ref = if let Some(ref cached) = self.prev_pyramid {
-            cached.as_slice()
-        } else {
-            let prev_gray = self.prev_gray.as_ref().unwrap();
-            prev_pyramid_built = build_pyramid(prev_gray, self.config.base.pyramid_levels);
-            prev_pyramid_built.as_slice()
         };
 
         // Follow the points from the previous frame into this one: from
@@ -1478,7 +1457,7 @@ impl Tracker6DoF {
                 self.bridging = true;
             }
             let track_results = self.lk_tracker.track_with_pyramids_from(
-                prev_pyramid_ref,
+                &prev_pyramid,
                 &curr_pyramid,
                 &before,
                 expected.as_deref().unwrap_or(&before),
@@ -1920,8 +1899,6 @@ impl Tracker6DoF {
             self.refresh_features(&curr_gray);
         }
 
-        self.prev_gray = Some(curr_gray);
-        // Cache current pyramid as next frame's prev pyramid
         self.prev_pyramid = Some(curr_pyramid);
 
         // Which way is up, by the orientation sensor's latest reading; and,
@@ -2095,7 +2072,6 @@ impl Tracker6DoF {
 
     /// Reset the tracker state.
     pub fn reset(&mut self) {
-        self.prev_gray = None;
         self.prev_pyramid = None;
         self.tracks.clear();
         self.map.clear();

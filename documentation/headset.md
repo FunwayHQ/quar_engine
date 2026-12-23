@@ -27,7 +27,7 @@ points at the water, and the hints and coaching speak of looking and
 pointing a controller, never of a phone. Step 3 lists what to try in each,
 and step 8 the new things.
 
-The Quest 3 that has been tried is a friend's, and time on it is short.
+Tries on a real Quest 3 are few and short.
 The section below is the one to ask for first; the numbered steps after it
 are for when there is more time.
 

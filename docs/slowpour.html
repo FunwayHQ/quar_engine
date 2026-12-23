@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Slowpour, liquids on your table", "description": "Slowpour puts real liquids on your table in AR in the phone's browser: pour honey, water and oil at their true densities, build layers, match cards, add ice, and spill.", "url": "https://engine.quar.pro/slowpour.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=f011672b9c">
+  <link rel="stylesheet" href="assets/quar.css?v=7d02315182">
   <style>
     .start-glass {
       display: block;
@@ -266,19 +266,19 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f011672b9c" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7d02315182" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, GuessedFloor, Growth, aimedByLooking, waitsFor,
-    } from './assets/quar-demo.js?v=f011672b9c';
-    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=f011672b9c';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=f011672b9c';
+    } from './assets/quar-demo.js?v=7d02315182';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=7d02315182';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=7d02315182';
     import {
       SlowpourBench, PourSounds, Lab, Best, LIQUIDS, INDEX, RECIPES, GLASS, benchOutline, drawGlass, layerWords, scoreOf, VIEW_DISTANCE,
-    } from './assets/quar-slowpour.js?v=f011672b9c';
+    } from './assets/quar-slowpour.js?v=7d02315182';
 
     /** On the engine, where no level ground has been found: a floor this far below where the phone started. */
     const ASSUMED_FLOOR = 1.2;

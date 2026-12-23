@@ -11,12 +11,12 @@
  * start line) towards +z.
  */
 
-import { Parts, place, roundedBox, Sparks, asLight } from './quar-kart.js?v=f011672b9c';
-import { Ribbon, Race, HALF_WIDTH, BOT, PADDOCK, GRID, ROBOTS, TRACKS } from './quar-gyrolane-race.js?v=f011672b9c';
-import { Robot, GhostRobot, robotPictures, itemShapes, picture, drawMark } from './quar-gyrolane-robots.js?v=f011672b9c';
+import { Parts, place, roundedBox, Sparks, asLight } from './quar-kart.js?v=7d02315182';
+import { Ribbon, Race, HALF_WIDTH, BOT, PADDOCK, GRID, ROBOTS, TRACKS } from './quar-gyrolane-race.js?v=7d02315182';
+import { Robot, GhostRobot, robotPictures, itemShapes, picture, drawMark } from './quar-gyrolane-robots.js?v=7d02315182';
 
 export { Ribbon, Race };
-export { ITEMS, LAPS, ROBOTS, TRACKS, Ghost } from './quar-gyrolane-race.js?v=f011672b9c';
+export { ITEMS, LAPS, ROBOTS, TRACKS, Ghost } from './quar-gyrolane-race.js?v=7d02315182';
 
 /** Placed before the engine knows sizes: as large as the set would look from this far. */
 export const VIEW_DISTANCE = 2.3;
@@ -1125,4 +1125,4 @@ export function drawTrack(canvas, ribbon, { deck = '#cdb2f5', edge = '#eef0ff' }
   }
 }
 
-export { GyroSounds } from './quar-gyrolane-sounds.js?v=f011672b9c';
+export { GyroSounds } from './quar-gyrolane-sounds.js?v=7d02315182';

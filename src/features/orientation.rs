@@ -818,28 +818,6 @@ fn compute_orientation_r15(image: &[u8], width: usize, x: usize, y: usize) -> f3
     (m_01 as f32).atan2(m_10 as f32)
 }
 
-/// Compute orientations for multiple keypoints.
-///
-/// # Arguments
-/// * `image` - Grayscale image
-/// * `width` - Image width
-/// * `height` - Image height
-/// * `keypoints` - List of (x, y) coordinates
-///
-/// # Returns
-/// Vector of orientations in radians, one per keypoint.
-pub fn compute_orientations(
-    image: &[u8],
-    width: usize,
-    height: usize,
-    keypoints: &[(usize, usize)],
-) -> Vec<f32> {
-    keypoints
-        .iter()
-        .map(|&(x, y)| compute_orientation(image, width, height, x, y))
-        .collect()
-}
-
 /// Check if a keypoint has a valid orientation patch (not near border).
 #[inline]
 pub fn has_valid_orientation_patch(
@@ -908,15 +886,6 @@ mod tests {
         let image = vec![128u8; 50 * 50];
         let orientation = compute_orientation(&image, 50, 50, 5, 5);
         assert_eq!(orientation, 0.0);
-    }
-
-    #[test]
-    fn test_compute_orientations_batch() {
-        let image = vec![128u8; 100 * 100];
-        let keypoints = vec![(50, 50), (60, 60), (5, 5)]; // Last one is at border
-
-        let orientations = compute_orientations(&image, 100, 100, &keypoints);
-        assert_eq!(orientations.len(), 3);
     }
 
     #[test]

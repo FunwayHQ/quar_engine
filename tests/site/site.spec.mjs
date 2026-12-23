@@ -3578,6 +3578,7 @@ test('camera frames are read the faster of two ways, and both give the same pict
     document.body.append(video);
     await new Promise((resolve) => setTimeout(resolve, 600)); // let a picture arrive
     const grabber = new demo.FrameGrabber(video);
+    grabber.setUpWebgl(); // as it does with the first frame it reads
     const hadWebgl = Boolean(grabber.gl);
 
     // The same frame read both ways, one straight after the other.

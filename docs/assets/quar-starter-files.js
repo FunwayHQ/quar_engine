@@ -197,7 +197,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=f011672b9c"
+  "url": "../assets/quar-sdk.js?v=7d02315182"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -205,11 +205,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=f011672b9c"
+  "url": "../pkg/quar_engine.js?v=7d02315182"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f011672b9c"
+  "url": "../pkg/quar_engine_bg.wasm?v=7d02315182"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -217,7 +217,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=f011672b9c"
+  "url": "../assets/vendor/three.module.min.js?v=7d02315182"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -225,7 +225,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=f011672b9c"
+  "url": "../assets/vendor/aframe.min.js?v=7d02315182"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -233,11 +233,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=f011672b9c"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=7d02315182"
  },
  {
   "path": "vendor/RoomEnvironment.min.js",
-  "url": "../assets/vendor/RoomEnvironment.min.js?v=f011672b9c"
+  "url": "../assets/vendor/RoomEnvironment.min.js?v=7d02315182"
  },
  {
   "path": "picture.jpg",
@@ -257,7 +257,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-geo.js",
-  "url": "../assets/quar-geo.js?v=f011672b9c"
+  "url": "../assets/quar-geo.js?v=7d02315182"
  },
  {
   "path": "quar/quar-geo.d.ts",
@@ -283,7 +283,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=f011672b9c"
+  "url": "../assets/vendor/three.module.min.js?v=7d02315182"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -291,7 +291,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=f011672b9c"
+  "url": "../assets/quar-face.js?v=7d02315182"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -299,7 +299,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=f011672b9c"
+  "url": "../assets/quar-hands.js?v=7d02315182"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -361,7 +361,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=f011672b9c"
+  "url": "../assets/quar-sdk.js?v=7d02315182"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -369,11 +369,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=f011672b9c"
+  "url": "../pkg/quar_engine.js?v=7d02315182"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f011672b9c"
+  "url": "../pkg/quar_engine_bg.wasm?v=7d02315182"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -381,7 +381,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=f011672b9c"
+  "url": "../assets/vendor/three.module.min.js?v=7d02315182"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -389,7 +389,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=f011672b9c"
+  "url": "../assets/quar-sky.js?v=7d02315182"
  },
  {
   "path": "quar/quar-sky.d.ts",
@@ -443,7 +443,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=f011672b9c"
+  "url": "../assets/quar-sdk.js?v=7d02315182"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -451,11 +451,11 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=f011672b9c"
+  "url": "../pkg/quar_engine.js?v=7d02315182"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f011672b9c"
+  "url": "../pkg/quar_engine_bg.wasm?v=7d02315182"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -463,7 +463,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=f011672b9c"
+  "url": "../assets/vendor/three.module.min.js?v=7d02315182"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -471,7 +471,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/Pass.min.js",
-  "url": "../assets/vendor/Pass.min.js?v=f011672b9c"
+  "url": "../assets/vendor/Pass.min.js?v=7d02315182"
  },
  {
   "path": "vendor/spark/2.4.0/spark.module.min.js",
@@ -553,7 +553,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/load.js",
-  "url": "../assets/quar-engine/load.js?v=f011672b9c"
+  "url": "../assets/quar-engine/load.js?v=7d02315182"
  },
  {
   "path": "quar-engine/load.d.ts",
@@ -561,11 +561,11 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/worker.js",
-  "url": "../assets/quar-engine/worker.js?v=f011672b9c"
+  "url": "../assets/quar-engine/worker.js?v=7d02315182"
  },
  {
   "path": "quar-engine/dist/quar-sdk.esm.js",
-  "url": "../assets/quar-engine/quar-sdk.esm.js?v=f011672b9c"
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=7d02315182"
  },
  {
   "path": "quar-engine/dist/quar-sdk.d.ts",
@@ -573,7 +573,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/dist/quar-react.js",
-  "url": "../assets/quar-engine/quar-react.js?v=f011672b9c"
+  "url": "../assets/quar-engine/quar-react.js?v=7d02315182"
  },
  {
   "path": "quar-engine/dist/quar-react.d.ts",
@@ -581,7 +581,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=f011672b9c"
+  "url": "../pkg/quar_engine.js?v=7d02315182"
  },
  {
   "path": "quar-engine/engine/quar_engine.d.ts",
@@ -589,7 +589,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f011672b9c"
+  "url": "../pkg/quar_engine_bg.wasm?v=7d02315182"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",
@@ -663,7 +663,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/load.js",
-  "url": "../assets/quar-engine/load.js?v=f011672b9c"
+  "url": "../assets/quar-engine/load.js?v=7d02315182"
  },
  {
   "path": "quar-engine/load.d.ts",
@@ -671,11 +671,11 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/worker.js",
-  "url": "../assets/quar-engine/worker.js?v=f011672b9c"
+  "url": "../assets/quar-engine/worker.js?v=7d02315182"
  },
  {
   "path": "quar-engine/dist/quar-sdk.esm.js",
-  "url": "../assets/quar-engine/quar-sdk.esm.js?v=f011672b9c"
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=7d02315182"
  },
  {
   "path": "quar-engine/dist/quar-sdk.d.ts",
@@ -683,7 +683,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/dist/quar-react.js",
-  "url": "../assets/quar-engine/quar-react.js?v=f011672b9c"
+  "url": "../assets/quar-engine/quar-react.js?v=7d02315182"
  },
  {
   "path": "quar-engine/dist/quar-react.d.ts",
@@ -691,7 +691,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=f011672b9c"
+  "url": "../pkg/quar_engine.js?v=7d02315182"
  },
  {
   "path": "quar-engine/engine/quar_engine.d.ts",
@@ -699,7 +699,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f011672b9c"
+  "url": "../pkg/quar_engine_bg.wasm?v=7d02315182"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",
@@ -737,7 +737,7 @@ export const SKILL_FILES = [
  },
  {
   "path": "references/limits.md",
-  "text": "# What QUAR does not do yet\n\nTell the person plainly when a request runs into one of these, and do not\nwrite a page that pretends otherwise. The QUAR repository's `CLAUDE.md`\n(\"Known Limits\") has the measurements behind each.\n\n## What has been tried where\n\n- **On phones**: an iPhone (Safari, the engine), by recordings replayed\n  and by eye: hit testing, walls, a toy rocket on the floor. One Android\n  phone, a Galaxy A51 in Chrome, by eye: the same on the browser's AR, and\n  on it a photo and a video. QUAR's two A-Frame demos (shapes on surfaces,\n  and a toy ship in a tank of water) work on both phones, by their user's\n  word (the browsers not said). Everything else has been tried in simulated\n  rooms, in replays of those recordings, and in a desktop browser with an\n  emulated phone (IWER) or a camera showing a simulated room.\n- **Not yet on a phone**: photos and video on the engine\n  (so not on an iPhone); following a picture or a label round a bottle; the\n  engine in a worker on a slow Android phone, which is what the worker is\n  for; distances measured with the accelerometer as they are worked out\n  since 2026-12-17 (two checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the\n  engine (since 2026-12-16; before, a hand's tremor showed as the drawing\n  shaking on an iPhone); coaching's advice to slow down (`tooFast`, since\n  2026-12-16), whose threshold, 3 degrees for each frame the engine tracks\n  a second and at most 90 degrees a second (since 2026-12-18; 90 on the\n  browser's AR), comes from recordings of a hand looking about, from what\n  the engine's optical flow follows and from simulated swings, not from a\n  phone (on a slow phone's recordings, tracked at about 8.5 frames a\n  second, it would have shown for a third of one 8 s recording and in none\n  of another); a\n  page that draws by the stencil buffer (the doorway to the sea of the\n  `portal` page, since 2026-12-17), and its photos on the browser's AR; a\n  glTF model loaded and stood on the floor at its real size (the `model`\n  page, since 2026-12-17; the demo that loads the same armchair, and hands\n  it to the fingers and to buttons, works on an iPhone): how long a model\n  takes to load and to draw on a phone, and how its size comes out there,\n  have not been seen; the engine carried through a brisk turn by the\n  gyroscope (since 2026-12-17; before that, on an iPhone at 30 frames a\n  second, a door on the floor stayed put through a slow and a brisk half\n  turn in front of it).\n- **Headsets: one demo on a real one, the rest in an emulator.** On a\n  Meta Quest 3 the hoop demo (A-Frame) has been seen working by eye\n  (2026-12-19: the hoop hung and balls thrown with the trigger, the panel\n  in the view pressed, its sounds heard). Everything else only on IWER's\n  Meta Quest 3, with its controllers: drawn for both eyes and aimed with a\n  controller; a trigger held on a thing `Gestures` has taken drags it;\n  hands are taken as controllers are, untried. On a headset's AR, gaze and\n  pinch is not followed: the middle of the view is the aim there. **VR**\n  (since 2026-12-21, for Apple Vision Pro, whose Safari has VR and no AR):\n  the made-up room drawn all round, aimed by looking and placed by a pinch\n  (the transient pointer), never tried on a Vision Pro, only on an\n  emulated headset with a look-and-pinch the tests make; pages that need\n  the camera's picture are not offered it.\n  Nothing of the page is shown over a headset's AR view; the panel in the\n  view (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its\n  controls there. A Quest's own room (`RoomOccluder`, `roomEmpty`,\n  `setUpRoom()`, and things kept between visits with `keep` and\n  `bringBack`, since 2026-12-19) has been tried only on the emulated Quest\n  3 in its emulated office: not on a real headset.\n- **This skill itself** has been run in Claude Code, by its eval cases (in\n  a sandbox that can reach GitHub, which cannot run the pages it writes).\n  In the Claude app and in Codex it has not been tried yet (since\n  2026-12-18): there, where the sandbox lets through `github.com` alone,\n  get-quar.mjs fetches through git, which was tried on a computer only, and\n  where nothing can be fetched the page is written and the starter\n  download named instead.\n- **The made-up room** (`?tracking=preview`) says how a page behaves, never\n  how tracking does: it never loses its place and is in metres from the\n  start.\n- **Not at all**: browsers other than Chrome, Samsung Internet and\n  Safari; A-Frame other than 1.8.0; Three.js other than r187, which the\n  site hosts, and r160, which it hosted until 2026-12-14 (and A-Frame's own\n  r184).\n\n## The engine (iPhone, and phones without the browser's AR)\n\n- **Sizes are approximate at first.** One camera cannot measure distance.\n  The world's units are taken to be about metres until the person has moved\n  the phone side to side for a few seconds with something near in view;\n  then the accelerometer puts the world in metres, and goes on measuring:\n  where the part of the map the camera is on has clearly come away from\n  metres, that part is measured again (`onRescale` is called again; tried\n  only in simulation). The first measure has been checked on recordings and\n  in simulation, and three times against something of known size, on an iPhone:\n  a bank card came out about 7% short (2026-12-16) and an A4 sheet 6.4%\n  short (2026-12-17). The way each stretch was worked out took the\n  tracker's positions as exact, which makes distances short; it was changed\n  on 2026-12-17, and the same sheet then read 11 to 13% long. A phone\n  turned as it is swayed moves its accelerometer more or less than its\n  camera: in simulation, turned to keep one place in view, distances came\n  out 11% long, and slid without turning, right. Since 2026-12-19 the\n  engine finds where the accelerometer sits and takes its swing out\n  (within 1% in that simulation; not yet tried on a phone). Coach a slide\n  that keeps the phone facing the same way (the tape tutorial's words do),\n  and have\n  lengths marked from above each end. Since the evening of 2026-12-17,\n  turning the phone to aim at things no longer makes the engine measure\n  again; not yet tried on a phone. On one recording it gave a scale that\n  looks wrong and is unexplained. A phone held still, or only turned, is never measured, and\n  neither is one whose browser hands the page fewer than about ten motion\n  readings a second (seen on the slow Android phone, with the engine on the\n  page). A page can give the phone's height above the floor instead\n  (`phoneHeight`), which sizes the world once the floor is found: as right\n  as that height, and not tried on a phone.\n- **Depth needs a step to the side.** Until the phone has moved a little\n  sideways the engine has no map, finds no surfaces and lands no hit tests\n  on them. Turning on the spot, or tilting down at a floor without moving,\n  maps nothing.\n- **Surfaces need something on them to see.** A bare white wall or a plain\n  floor gives no points, so no surface is found there. An outline reaches as\n  far as what has been looked at.\n- **The floor is the lowest level surface found.** Until the real floor has\n  been in view, a table top can be taken for it.\n- **Drift.** Placed things stay put while the camera stays near what it has\n  mapped, and drift is taken back out when it comes back to a mapped part\n  from about the same side and distance, spread along the way it walked so\n  that what was placed early on a walk stays put too (in simulation only). Coming back from the other side,\n  or from much further off, the place is not recognised. A brisk turn\n  (from about 94 degrees a second at 30 frames a second, 63 at 20, 47 at\n  15) is carried through by the gyroscope where it is in use, so that a\n  thing walked through and looked back at from the other side stays within\n  a few pixels of its place, 25 at worst (in simulation only); a turn a\n  little slower than that, any brisk turn without the motion sensors, and\n  any brisk turn on a phone that tracks fewer than 13 frames a second can\n  still lose the place until a mapped side is seen again. After a fast\n  swing that smears the picture, a placed thing can be drawn at a best\n  guess (`located` false) until its surroundings are seen again. A rough\n  walk costs a few pixels while it lasts.\n- **Without the motion sensors** (refused, or a laptop), a flat scene that\n  fills the picture, such as a floor, is read wrongly: travel is taken for\n  turning. Rooms with depth in them track.\n- **Slow phones.** On a Galaxy A51 the engine took 55 to 58 ms a frame on\n  the page (8 to 9 frames a second); an iPhone takes 3 to 5 ms. The session\n  runs the engine in a worker on Chromium's browsers (Chrome, Samsung\n  Internet) so that the page keeps its sensor readings coming: on that phone\n  60 a second came where there had been 5 or 6, and the gyroscope came into\n  use, but only 5 frames a second were tracked, and what was placed drifted\n  (2026-12-16, the engine asked for in the address). The engine takes less\n  than half as long a frame since 2026-12-23, not yet tried there. The camera's picture is drawn in step with\n  the scene, so where the engine falls behind the camera the picture moves\n  at the engine's pace.\n- **No light estimate.** Light is estimated on the browser's AR only.\n\n## The browser's AR (Android with ARCore)\n\n- Photos and video need camera access, which the browser may ask the\n  person about, or refuse; where it is refused there are none.\n- Surfaces come from the browser's plane detection where it offers that;\n  the browser may report no planes while its hit tests still land.\n- The browser decides whether the page's own buttons can show over the AR\n  view (`can.overlay`); where they cannot, a tap on the view is the only\n  input (`onSelect`).\n- Once, on the Galaxy A51, the browser's AR view went black for every page\n  (the WebXR project's own sample included) until the phone was restarted.\n  Worth trying before blaming a page.\n\n## Neither back end\n\n- Nothing is shared between phones: no multi-user AR. On a phone nothing is\n  kept between visits either: no saved anchors, maps or scenes. (A Meta Quest\n  keeps anchors: `keep` and `bringBack`, tried only in an emulator.)\n- No body tracking. On a phone, no depth of the real scene, so real things do\n  not hide virtual ones (a page can draw a stand-in for a known real object\n  into the depth buffer only, as QUAR's bottle label demo does; the face\n  and hands modules hide what is behind a head or a hand, and the sky\n  module draws only where the sky is). On a Meta Quest `RoomOccluder` hides\n  them behind the room the headset knows, tried only in an emulator.\n- Gaussian splats are drawn on QUAR's site by World Labs' Spark 2.4.0\n  (MIT), hosted with it, in a demo and a tutorial (2026-12-18): a splat in\n  PLY or SPZ stood on the floor, moved, turned and sized with `Gestures`\n  (`take(object, box)`, given the box its splats give). This skill does not\n  set up splat pages: `get-quar.mjs` fetches neither Spark nor a splat.\n  Seen on an iPhone and an Android phone, by eye (2026-12-18). A splat of\n  about 800,000 splats was drawn 13 times a second on an iPhone 13 Pro;\n  on a phone the demo and the tutorial now draw one of more than 250,000\n  lighter (Spark's level of detail, `createLodSplats` and `lodSplatCount`\n  250,000, at 1.5 pixels to the page's): 37 to 41 times a second there\n  (2026-12-20), coarser close up. The number of splats drawn costs a\n  phone more than the pixels do. That number is now fitted to each phone\n  as it draws (about 36 frames a second; `lodSplatCount` changed as the\n  frames come), not yet tried on a phone.\n- Faces and hands are optional modules, apart from the AR session, on\n  Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has\n  a session of its own for the front camera (`FaceSession`) and A-Frame\n  components (`registerFaceAFrame`); its demo has been seen working on an\n  iPhone and an Android phone, and it has been measured only in a desktop\n  browser with a drawn head. `quar-hands.js` looks for hands in the camera\n  of the AR session or of a face session (`Hands`, `registerHandsAFrame`).\n  On its first try on a phone a watch on the wrist sat off it and too\n  small; how a hand is placed was redone the same day, and on a second\n  try the strap sat on the wrist but narrower than it; on a third, the\n  watch sat on the wrist but at times too large, and shook. A hand's pose\n  is now filtered, the forearm measured once in the camera's picture with\n  what goes round it sized to it, and the arm's own line followed where\n  the wrist bends (`hand.forearm.position` and `rotation`, and\n  `at: 'forearm'`), which a phone has not yet shown; the rest has been\n  measured only in a desktop browser with drawn hands and on the emulated\n  WebXR phone. Both are new (2026-12-15). On a fourth try (2026-12-16) the\n  watch went when the phone was brought close to look at it, and often\n  sat on the edge of the wrist: a hand lost while its arm is still in the\n  picture can now be kept (`attach(…, { whenLost: 'stay' })`,\n  `keptHand(side)`), and hands are placed by the palm as the model marks\n  it (2.8% too far on drawn hands, against 7.1%). On a fifth try\n  (2026-12-16) that was better, but the demo's watch strap was at times\n  cut off just past its case: the hider (`HandOccluder`) had grown to the\n  arm measured while the strap stayed round an average arm. Size what\n  goes round the arm from the same `hand.forearm.radii` the hider takes,\n  as the hands tutorial's band does. Not yet on a phone since.\n- The sky is a third optional module (`quar-sky.js`, 2026-12-16), on the\n  same MediaPipe with 8th Wall's sky model (MIT): it finds the sky in the\n  AR session's back camera (`Sky`, `SkyMask`, `SkyLayer`,\n  `registerSkyAFrame`), so that a new sky and things far off are drawn\n  only where the real sky is. It has been seen on a phone once, at dusk\n  (2026-12-16): found through bare trees, but with the branches blotchy,\n  since the model looks at a small picture. On night panoramas a clear\n  night sky is found well, and a cloudy city sky lit orange by street\n  lamps hardly at all. Otherwise it has been measured only in a desktop\n  browser on panoramas and on the emulated WebXR phone.\n- Places on a map are a fourth optional module (`quar-geo.js`,\n  2026-12-20): `Geo` lays the AR session's world on the map from the\n  phone's GPS and compass (the World Magnetic Model inside it puts magnetic\n  north right), and keeps things at a latitude and longitude on the ground\n  the session has found (`geo.place`), or says where a place in the world\n  is on the map (`geo.toPlace`). It is made before the tap and started from\n  it beside `session.start()`, without waiting. Where a thing stands is as\n  right as the GPS, a few metres out of doors; a compass near steel points\n  wrong until the phone has walked a few metres. There is no visual\n  positioning. Not yet tried on a phone or out of doors: only in a desktop\n  browser with the GPS and compass emulated, on the engine, on the emulated\n  WebXR phone and in the desktop preview. get-quar.mjs does not fetch it,\n  so `--page` does not offer the tutorial's page (`places`): point the\n  person to the tutorials' starter download, which holds it, to the\n  tutorial \"Things at places on a map\", and to the SDK's README (\"Places\n  on a map: an optional module\").\n- get-quar.mjs fetches none of the three MediaPipe modules, nor MediaPipe\n  or the models, and this skill has no starter page for them: point the person\n  to the site's demos (`face-demo.html`, `hands-demo.html`,\n  `sky-demo.html`), to the tutorials' downloads (\"Download faces and\n  hands\", \"Download the sky\"), which hold each module with MediaPipe and\n  its model, and to the SDK's README (\"Faces: an optional module\",\n  \"Hands: an optional module\", \"The sky: an optional module\"). Do not\n  write a face, hands or sky page from memory.\n- QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:\n  register the picture at about the camera frame's size; a picture seen\n  larger than it was registered is not found. A label round a bottle or cup\n  must be told the object's shape.\n- QUAR is not published on npm or a CDN; get-quar.mjs is the way to get it.\n"
+  "text": "# What QUAR does not do yet\n\nTell the person plainly when a request runs into one of these, and do not\nwrite a page that pretends otherwise. The QUAR repository's\n`documentation/LIMITS.md` has the measurements behind each.\n\n## What has been tried where\n\n- **On phones**: an iPhone (Safari, the engine), by recordings replayed\n  and by eye: hit testing, walls, a toy rocket on the floor. One Android\n  phone, a Galaxy A51 in Chrome, by eye: the same on the browser's AR, and\n  on it a photo and a video. QUAR's two A-Frame demos (shapes on surfaces,\n  and a toy ship in a tank of water) work on both phones, by their user's\n  word (the browsers not said). Everything else has been tried in simulated\n  rooms, in replays of those recordings, and in a desktop browser with an\n  emulated phone (IWER) or a camera showing a simulated room.\n- **Not yet on a phone**: photos and video on the engine\n  (so not on an iPhone); following a picture or a label round a bottle; the\n  engine in a worker on a slow Android phone, which is what the worker is\n  for; distances measured with the accelerometer as they are worked out\n  since 2026-12-17 (two checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the\n  engine (since 2026-12-16; before, a hand's tremor showed as the drawing\n  shaking on an iPhone); coaching's advice to slow down (`tooFast`, since\n  2026-12-16), whose threshold, 3 degrees for each frame the engine tracks\n  a second and at most 90 degrees a second (since 2026-12-18; 90 on the\n  browser's AR), comes from recordings of a hand looking about, from what\n  the engine's optical flow follows and from simulated swings, not from a\n  phone (on a slow phone's recordings, tracked at about 8.5 frames a\n  second, it would have shown for a third of one 8 s recording and in none\n  of another); a\n  page that draws by the stencil buffer (the doorway to the sea of the\n  `portal` page, since 2026-12-17), and its photos on the browser's AR; a\n  glTF model loaded and stood on the floor at its real size (the `model`\n  page, since 2026-12-17; the demo that loads the same armchair, and hands\n  it to the fingers and to buttons, works on an iPhone): how long a model\n  takes to load and to draw on a phone, and how its size comes out there,\n  have not been seen; the engine carried through a brisk turn by the\n  gyroscope (since 2026-12-17; before that, on an iPhone at 30 frames a\n  second, a door on the floor stayed put through a slow and a brisk half\n  turn in front of it).\n- **Headsets: one demo on a real one, the rest in an emulator.** On a\n  Meta Quest 3 the hoop demo (A-Frame) has been seen working by eye\n  (2026-12-19: the hoop hung and balls thrown with the trigger, the panel\n  in the view pressed, its sounds heard). Everything else only on IWER's\n  Meta Quest 3, with its controllers: drawn for both eyes and aimed with a\n  controller; a trigger held on a thing `Gestures` has taken drags it;\n  hands are taken as controllers are, untried. On a headset's AR, gaze and\n  pinch is not followed: the middle of the view is the aim there. **VR**\n  (since 2026-12-21, for Apple Vision Pro, whose Safari has VR and no AR):\n  the made-up room drawn all round, aimed by looking and placed by a pinch\n  (the transient pointer), never tried on a Vision Pro, only on an\n  emulated headset with a look-and-pinch the tests make; pages that need\n  the camera's picture are not offered it.\n  Nothing of the page is shown over a headset's AR view; the panel in the\n  view (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its\n  controls there. A Quest's own room (`RoomOccluder`, `roomEmpty`,\n  `setUpRoom()`, and things kept between visits with `keep` and\n  `bringBack`, since 2026-12-19) has been tried only on the emulated Quest\n  3 in its emulated office: not on a real headset.\n- **This skill itself** has been run in Claude Code, by its eval cases (in\n  a sandbox that can reach GitHub, which cannot run the pages it writes).\n  In the Claude app and in Codex it has not been tried yet (since\n  2026-12-18): there, where the sandbox lets through `github.com` alone,\n  get-quar.mjs fetches through git, which was tried on a computer only, and\n  where nothing can be fetched the page is written and the starter\n  download named instead.\n- **The made-up room** (`?tracking=preview`) says how a page behaves, never\n  how tracking does: it never loses its place and is in metres from the\n  start.\n- **Not at all**: browsers other than Chrome, Samsung Internet and\n  Safari; A-Frame other than 1.8.0; Three.js other than r187, which the\n  site hosts, and r160, which it hosted until 2026-12-14 (and A-Frame's own\n  r184).\n\n## The engine (iPhone, and phones without the browser's AR)\n\n- **Sizes are approximate at first.** One camera cannot measure distance.\n  The world's units are taken to be about metres until the person has moved\n  the phone side to side for a few seconds with something near in view;\n  then the accelerometer puts the world in metres, and goes on measuring:\n  where the part of the map the camera is on has clearly come away from\n  metres, that part is measured again (`onRescale` is called again; tried\n  only in simulation). The first measure has been checked on recordings and\n  in simulation, and three times against something of known size, on an iPhone:\n  a bank card came out about 7% short (2026-12-16) and an A4 sheet 6.4%\n  short (2026-12-17). The way each stretch was worked out took the\n  tracker's positions as exact, which makes distances short; it was changed\n  on 2026-12-17, and the same sheet then read 11 to 13% long. A phone\n  turned as it is swayed moves its accelerometer more or less than its\n  camera: in simulation, turned to keep one place in view, distances came\n  out 11% long, and slid without turning, right. Since 2026-12-19 the\n  engine finds where the accelerometer sits and takes its swing out\n  (within 1% in that simulation; not yet tried on a phone). Coach a slide\n  that keeps the phone facing the same way (the tape tutorial's words do),\n  and have\n  lengths marked from above each end. Since the evening of 2026-12-17,\n  turning the phone to aim at things no longer makes the engine measure\n  again; not yet tried on a phone. On one recording it gave a scale that\n  looks wrong and is unexplained. A phone held still, or only turned, is never measured, and\n  neither is one whose browser hands the page fewer than about ten motion\n  readings a second (seen on the slow Android phone, with the engine on the\n  page). A page can give the phone's height above the floor instead\n  (`phoneHeight`), which sizes the world once the floor is found: as right\n  as that height, and not tried on a phone.\n- **Depth needs a step to the side.** Until the phone has moved a little\n  sideways the engine has no map, finds no surfaces and lands no hit tests\n  on them. Turning on the spot, or tilting down at a floor without moving,\n  maps nothing.\n- **Surfaces need something on them to see.** A bare white wall or a plain\n  floor gives no points, so no surface is found there. An outline reaches as\n  far as what has been looked at.\n- **The floor is the lowest level surface found.** Until the real floor has\n  been in view, a table top can be taken for it.\n- **Drift.** Placed things stay put while the camera stays near what it has\n  mapped, and drift is taken back out when it comes back to a mapped part\n  from about the same side and distance, spread along the way it walked so\n  that what was placed early on a walk stays put too (in simulation only). Coming back from the other side,\n  or from much further off, the place is not recognised. A brisk turn\n  (from about 94 degrees a second at 30 frames a second, 63 at 20, 47 at\n  15) is carried through by the gyroscope where it is in use, so that a\n  thing walked through and looked back at from the other side stays within\n  a few pixels of its place, 25 at worst (in simulation only); a turn a\n  little slower than that, any brisk turn without the motion sensors, and\n  any brisk turn on a phone that tracks fewer than 13 frames a second can\n  still lose the place until a mapped side is seen again. After a fast\n  swing that smears the picture, a placed thing can be drawn at a best\n  guess (`located` false) until its surroundings are seen again. A rough\n  walk costs a few pixels while it lasts.\n- **Without the motion sensors** (refused, or a laptop), a flat scene that\n  fills the picture, such as a floor, is read wrongly: travel is taken for\n  turning. Rooms with depth in them track.\n- **Slow phones.** On a Galaxy A51 the engine took 55 to 58 ms a frame on\n  the page (8 to 9 frames a second); an iPhone takes 3 to 5 ms. The session\n  runs the engine in a worker on Chromium's browsers (Chrome, Samsung\n  Internet) so that the page keeps its sensor readings coming: on that phone\n  60 a second came where there had been 5 or 6, and the gyroscope came into\n  use, but only 5 frames a second were tracked, and what was placed drifted\n  (2026-12-16, the engine asked for in the address). The engine takes less\n  than half as long a frame since 2026-12-23, not yet tried there. The camera's picture is drawn in step with\n  the scene, so where the engine falls behind the camera the picture moves\n  at the engine's pace.\n- **No light estimate.** Light is estimated on the browser's AR only.\n\n## The browser's AR (Android with ARCore)\n\n- Photos and video need camera access, which the browser may ask the\n  person about, or refuse; where it is refused there are none.\n- Surfaces come from the browser's plane detection where it offers that;\n  the browser may report no planes while its hit tests still land.\n- The browser decides whether the page's own buttons can show over the AR\n  view (`can.overlay`); where they cannot, a tap on the view is the only\n  input (`onSelect`).\n- Once, on the Galaxy A51, the browser's AR view went black for every page\n  (the WebXR project's own sample included) until the phone was restarted.\n  Worth trying before blaming a page.\n\n## Neither back end\n\n- Nothing is shared between phones: no multi-user AR. On a phone nothing is\n  kept between visits either: no saved anchors, maps or scenes. (A Meta Quest\n  keeps anchors: `keep` and `bringBack`, tried only in an emulator.)\n- No body tracking. On a phone, no depth of the real scene, so real things do\n  not hide virtual ones (a page can draw a stand-in for a known real object\n  into the depth buffer only, as QUAR's bottle label demo does; the face\n  and hands modules hide what is behind a head or a hand, and the sky\n  module draws only where the sky is). On a Meta Quest `RoomOccluder` hides\n  them behind the room the headset knows, tried only in an emulator.\n- Gaussian splats are drawn on QUAR's site by World Labs' Spark 2.4.0\n  (MIT), hosted with it, in a demo and a tutorial (2026-12-18): a splat in\n  PLY or SPZ stood on the floor, moved, turned and sized with `Gestures`\n  (`take(object, box)`, given the box its splats give). This skill does not\n  set up splat pages: `get-quar.mjs` fetches neither Spark nor a splat.\n  Seen on an iPhone and an Android phone, by eye (2026-12-18). A splat of\n  about 800,000 splats was drawn 13 times a second on an iPhone 13 Pro;\n  on a phone the demo and the tutorial now draw one of more than 250,000\n  lighter (Spark's level of detail, `createLodSplats` and `lodSplatCount`\n  250,000, at 1.5 pixels to the page's): 37 to 41 times a second there\n  (2026-12-20), coarser close up. The number of splats drawn costs a\n  phone more than the pixels do. That number is now fitted to each phone\n  as it draws (about 36 frames a second; `lodSplatCount` changed as the\n  frames come), not yet tried on a phone.\n- Faces and hands are optional modules, apart from the AR session, on\n  Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has\n  a session of its own for the front camera (`FaceSession`) and A-Frame\n  components (`registerFaceAFrame`); its demo has been seen working on an\n  iPhone and an Android phone, and it has been measured only in a desktop\n  browser with a drawn head. `quar-hands.js` looks for hands in the camera\n  of the AR session or of a face session (`Hands`, `registerHandsAFrame`).\n  On its first try on a phone a watch on the wrist sat off it and too\n  small; how a hand is placed was redone the same day, and on a second\n  try the strap sat on the wrist but narrower than it; on a third, the\n  watch sat on the wrist but at times too large, and shook. A hand's pose\n  is now filtered, the forearm measured once in the camera's picture with\n  what goes round it sized to it, and the arm's own line followed where\n  the wrist bends (`hand.forearm.position` and `rotation`, and\n  `at: 'forearm'`), which a phone has not yet shown; the rest has been\n  measured only in a desktop browser with drawn hands and on the emulated\n  WebXR phone. Both are new (2026-12-15). On a fourth try (2026-12-16) the\n  watch went when the phone was brought close to look at it, and often\n  sat on the edge of the wrist: a hand lost while its arm is still in the\n  picture can now be kept (`attach(…, { whenLost: 'stay' })`,\n  `keptHand(side)`), and hands are placed by the palm as the model marks\n  it (2.8% too far on drawn hands, against 7.1%). On a fifth try\n  (2026-12-16) that was better, but the demo's watch strap was at times\n  cut off just past its case: the hider (`HandOccluder`) had grown to the\n  arm measured while the strap stayed round an average arm. Size what\n  goes round the arm from the same `hand.forearm.radii` the hider takes,\n  as the hands tutorial's band does. Not yet on a phone since.\n- The sky is a third optional module (`quar-sky.js`, 2026-12-16), on the\n  same MediaPipe with 8th Wall's sky model (MIT): it finds the sky in the\n  AR session's back camera (`Sky`, `SkyMask`, `SkyLayer`,\n  `registerSkyAFrame`), so that a new sky and things far off are drawn\n  only where the real sky is. It has been seen on a phone once, at dusk\n  (2026-12-16): found through bare trees, but with the branches blotchy,\n  since the model looks at a small picture. On night panoramas a clear\n  night sky is found well, and a cloudy city sky lit orange by street\n  lamps hardly at all. Otherwise it has been measured only in a desktop\n  browser on panoramas and on the emulated WebXR phone.\n- Places on a map are a fourth optional module (`quar-geo.js`,\n  2026-12-20): `Geo` lays the AR session's world on the map from the\n  phone's GPS and compass (the World Magnetic Model inside it puts magnetic\n  north right), and keeps things at a latitude and longitude on the ground\n  the session has found (`geo.place`), or says where a place in the world\n  is on the map (`geo.toPlace`). It is made before the tap and started from\n  it beside `session.start()`, without waiting. Where a thing stands is as\n  right as the GPS, a few metres out of doors; a compass near steel points\n  wrong until the phone has walked a few metres. There is no visual\n  positioning. Not yet tried on a phone or out of doors: only in a desktop\n  browser with the GPS and compass emulated, on the engine, on the emulated\n  WebXR phone and in the desktop preview. get-quar.mjs does not fetch it,\n  so `--page` does not offer the tutorial's page (`places`): point the\n  person to the tutorials' starter download, which holds it, to the\n  tutorial \"Things at places on a map\", and to the SDK's README (\"Places\n  on a map: an optional module\").\n- get-quar.mjs fetches none of the three MediaPipe modules, nor MediaPipe\n  or the models, and this skill has no starter page for them: point the person\n  to the site's demos (`face-demo.html`, `hands-demo.html`,\n  `sky-demo.html`), to the tutorials' downloads (\"Download faces and\n  hands\", \"Download the sky\"), which hold each module with MediaPipe and\n  its model, and to the SDK's README (\"Faces: an optional module\",\n  \"Hands: an optional module\", \"The sky: an optional module\"). Do not\n  write a face, hands or sky page from memory.\n- QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:\n  register the picture at about the camera frame's size; a picture seen\n  larger than it was registered is not found. A label round a bottle or cup\n  must be told the object's shape.\n- QUAR is not published on npm or a CDN; get-quar.mjs is the way to get it.\n"
  },
  {
   "path": "references/react.md",

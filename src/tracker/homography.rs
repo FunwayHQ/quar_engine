@@ -215,78 +215,6 @@ pub fn forward_transfer_error_squared(h: &Mat3, src: &Vec2, dst: &Vec2) -> f64 {
     (proj_x - dst.x).powi(2) + (proj_y - dst.y).powi(2)
 }
 
-/// Forward transfer error only (faster, no inverse needed).
-pub fn forward_transfer_error(h: &Mat3, src: &Vec2, dst: &Vec2) -> f64 {
-    let src_h = Vec3::new(src.x, src.y, 1.0);
-    let proj = h.mul_vec(&src_h);
-
-    if proj.z.abs() < 1e-10 {
-        return f64::MAX;
-    }
-
-    let proj_x = proj.x / proj.z;
-    let proj_y = proj.y / proj.z;
-    (proj_x - dst.x).powi(2) + (proj_y - dst.y).powi(2)
-}
-
-/// Decompose homography into rotation, translation, and plane normal.
-///
-/// Given H induced by a plane, decompose H = K * [r1 | r2 | t] where K is
-/// the camera intrinsics matrix.
-///
-/// # Arguments
-/// * `h` - The 3x3 homography matrix
-/// * `k` - Camera intrinsics matrix (3x3)
-///
-/// # Returns
-/// One solution (R, t, n), for a plane seen square on in the first view;
-/// none where `k` cannot be inverted.
-pub fn decompose_homography(h: &Mat3, k: &Mat3) -> Vec<(Mat3, Vec3, Vec3)> {
-    // Compute K^-1 * H * K^-1^T (normalized homography)
-    // First compute K^-1
-    let k_inv = match invert_3x3(k) {
-        Some(ki) => ki,
-        None => return Vec::new(),
-    };
-
-    // H_normalized = K^-1 * H
-    let h_norm = k_inv.mul(h);
-
-    // Extract columns of H_normalized
-    let h1 = Vec3::new(h_norm.get(0, 0), h_norm.get(1, 0), h_norm.get(2, 0));
-    let h2 = Vec3::new(h_norm.get(0, 1), h_norm.get(1, 1), h_norm.get(2, 1));
-    let h3 = Vec3::new(h_norm.get(0, 2), h_norm.get(1, 2), h_norm.get(2, 2));
-
-    // Compute the scale factor lambda = 1/||h1|| = 1/||h2||
-    let lambda = 1.0 / h1.norm();
-
-    // r1 = lambda * h1
-    let r1 = h1.scale(lambda);
-    // r2 = lambda * h2
-    let r2 = h2.scale(lambda);
-    // r3 = r1 x r2
-    let r3 = r1.cross(&r2);
-    // t = lambda * h3
-    let t = h3.scale(lambda);
-
-    // Build rotation matrix R = [r1 | r2 | r3]
-    let r = Mat3::new(r1.x, r2.x, r3.x, r1.y, r2.y, r3.y, r1.z, r2.z, r3.z);
-
-    // Enforce orthogonality via SVD, ensuring proper rotation (det = +1)
-    let r_matrix = r.to_matrix3x3();
-    let mut svd = svd_3x3(&r_matrix);
-    super::linalg::svd_ensure_proper_rotations(&mut svd);
-
-    let r_ortho = Mat3::from_matrix3x3(&svd.u.mul(&svd.v_t));
-
-    // Plane normal (in normalized coordinates)
-    // For a planar scene at z=d, n = [0, 0, 1]^T in the template frame
-    let n = Vec3::new(0.0, 0.0, 1.0);
-
-    // Return single solution (for planar targets this is usually sufficient)
-    vec![(r_ortho, t, n)]
-}
-
 /// Pose of a planar target from the homography that maps the target's own
 /// plane coordinates to image pixels.
 ///
@@ -346,85 +274,6 @@ pub fn pose_from_planar_homography(h: &Mat3, k: &Mat3) -> Option<(Mat3, Vec3)> {
     } else {
         None
     }
-}
-
-/// Decompose homography with full 4-solution disambiguation.
-///
-/// Based on Faugeras & Lustman's method.
-pub fn decompose_homography_full(h: &Mat3, k: &Mat3) -> Vec<(Mat3, Vec3, Vec3)> {
-    let k_inv = match invert_3x3(k) {
-        Some(ki) => ki,
-        None => return Vec::new(),
-    };
-
-    // H' = K^-1 * H
-    let hp = k_inv.mul(h);
-
-    // SVD of H', ensuring proper rotations
-    let hp_matrix = hp.to_matrix3x3();
-    let mut svd = svd_3x3(&hp_matrix);
-    super::linalg::svd_ensure_proper_rotations(&mut svd);
-
-    let d1 = svd.s[0];
-    let d2 = svd.s[1];
-    let d3 = svd.s[2];
-
-    // Check for valid homography (d1 >= d2 >= d3 > 0)
-    if d3 < 1e-10 {
-        return Vec::new();
-    }
-
-    let s = hp.determinant().signum();
-
-    // Normalize singular values
-    let d1 = d1 / d2;
-    let d3 = d3 / d2;
-
-    // Two cases based on whether d1 = d3 (pure rotation) or not
-    let mut solutions = Vec::new();
-
-    if (d1 - d3).abs() < 1e-6 {
-        // Pure rotation case (no translation normal to plane)
-        let r = Mat3::from_matrix3x3(&svd.u.mul(&svd.v_t)).scale(s);
-        let t = Vec3::zero();
-        let n = Vec3::new(0.0, 0.0, 1.0);
-        solutions.push((r, t, n));
-    } else {
-        // General case - 4 solutions (Malis & Vargas 2007)
-        // Normal components in SVD frame
-        let x1 = ((d1 * d1 - 1.0) / (d1 * d1 - d3 * d3)).sqrt();
-        let x3 = ((1.0 - d3 * d3) / (d1 * d1 - d3 * d3)).sqrt();
-
-        // Rotation angle in SVD frame (about y-axis)
-        let cos_theta = (1.0 + d1 * d3) / (d1 + d3);
-        let sin_theta = ((d1 * d1 - 1.0) * (1.0 - d3 * d3)).sqrt() / (d1 + d3);
-
-        // For each of 4 sign combinations
-        for &sign1 in &[-1.0, 1.0] {
-            for &sign2 in &[-1.0, 1.0] {
-                let n_prime = Vec3::new(sign1 * x1, 0.0, sign2 * x3);
-
-                let t_prime = Vec3::new((d1 - d3) * sign1 * x1, 0.0, -(d1 - d3) * sign2 * x3);
-
-                // Rotation about y-axis in SVD frame
-                let sin_a = sign1 * sign2 * sin_theta;
-                let y_axis = Vec3::new(0.0, 1.0, 0.0);
-                let r_prime = rotation_from_theta_and_axis(cos_theta, sin_a, &y_axis);
-
-                // Transform back from SVD frame
-                let u_mat = Mat3::from_matrix3x3(&svd.u);
-                let vt_mat = Mat3::from_matrix3x3(&svd.v_t);
-                let r_final = u_mat.mul(&r_prime).mul(&vt_mat);
-                let t_final = u_mat.mul_vec(&t_prime);
-                let v_mat = vt_mat.transpose();
-                let n_final = v_mat.mul_vec(&n_prime);
-
-                solutions.push((r_final.scale(s), t_final.scale(s), n_final));
-            }
-        }
-    }
-
-    solutions
 }
 
 /// Apply homography to transform a point.
@@ -581,27 +430,6 @@ fn random_sample_4(seed: &mut u64, n: usize) -> Option<[usize; 4]> {
     } else {
         None
     }
-}
-
-/// Helper to construct rotation matrix from cos/sin theta around axis.
-fn rotation_from_theta_and_axis(cos_theta: f64, sin_theta: f64, axis: &Vec3) -> Mat3 {
-    let n = axis.normalize();
-    let nx = n.x;
-    let ny = n.y;
-    let nz = n.z;
-    let one_minus_cos = 1.0 - cos_theta;
-
-    Mat3::new(
-        cos_theta + nx * nx * one_minus_cos,
-        nx * ny * one_minus_cos - nz * sin_theta,
-        nx * nz * one_minus_cos + ny * sin_theta,
-        ny * nx * one_minus_cos + nz * sin_theta,
-        cos_theta + ny * ny * one_minus_cos,
-        ny * nz * one_minus_cos - nx * sin_theta,
-        nz * nx * one_minus_cos - ny * sin_theta,
-        nz * ny * one_minus_cos + nx * sin_theta,
-        cos_theta + nz * nz * one_minus_cos,
-    )
 }
 
 #[cfg(test)]
@@ -824,16 +652,6 @@ mod tests {
     }
 
     #[test]
-    fn test_forward_transfer_error() {
-        let h = Mat3::identity();
-        let src = Vec2::new(50.0, 50.0);
-        let dst = Vec2::new(50.0, 50.0);
-
-        let err = forward_transfer_error(&h, &src, &dst);
-        assert!(err < 1e-10, "Error should be ~0 for identity, got {}", err);
-    }
-
-    #[test]
     fn test_normalize_points() {
         let points = vec![
             Vec2::new(0.0, 0.0),
@@ -891,47 +709,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn test_decompose_homography_basic() {
-        // Create a simple homography (translation in image plane)
-        let h = Mat3::new(1.0, 0.0, 10.0, 0.0, 1.0, 20.0, 0.0, 0.0, 1.0);
-
-        // Camera intrinsics (focal length 500, principal point at 320, 240)
-        let k = Mat3::new(500.0, 0.0, 320.0, 0.0, 500.0, 240.0, 0.0, 0.0, 1.0);
-
-        let solutions = decompose_homography(&h, &k);
-        assert!(!solutions.is_empty(), "Should have at least one solution");
-
-        // Just verify we get a valid rotation matrix
-        let (r, _t, _n) = &solutions[0];
-
-        // R should be close to orthogonal: R^T * R ≈ I
-        let rt_r = r.transpose().mul(r);
-        for i in 0..3 {
-            for j in 0..3 {
-                let expected = if i == j { 1.0 } else { 0.0 };
-                assert!(
-                    (rt_r.get(i, j) - expected).abs() < 0.3,
-                    "R not orthogonal at ({}, {}): {}",
-                    i,
-                    j,
-                    rt_r.get(i, j)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn test_decompose_homography_returns_solutions() {
-        // Simple test just verifying we get solutions
-        let h = Mat3::new(1.1, 0.1, 5.0, 0.05, 0.95, 10.0, 0.001, 0.001, 1.0);
-
-        let k = Mat3::identity();
-        let solutions = decompose_homography(&h, &k);
-
-        // Should return at least one solution
-        assert!(!solutions.is_empty(), "Should have at least one solution");
     }
 }

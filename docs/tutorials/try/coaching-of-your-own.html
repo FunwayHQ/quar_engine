@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A rug at its real size</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=f011672b9c" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=7d02315182" } }
   </script>
   <style>
     html, body {
@@ -109,7 +109,7 @@
     import {
       ARSession, Coaching, adviceFor, coachingState,
       COACHING_SETTLE_MS, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=f011672b9c';
+    } from '../../assets/quar-sdk.js?v=7d02315182';
 
     const $ = (id) => document.getElementById(id);
 
@@ -156,13 +156,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=f011672b9c');
+        const engine = await import('../../pkg/quar_engine.js?v=7d02315182');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f011672b9c',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=7d02315182',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=f011672b9c',
+      engineWorker: '../../assets/quar-engine-worker.js?v=7d02315182',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });

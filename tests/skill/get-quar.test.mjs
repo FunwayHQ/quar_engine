@@ -188,7 +188,7 @@ test('from a checkout: the session, the engine and Three.js as the repository ha
   assert.match(worker, /^import \{ serveTracker \} from '\.\/quar-sdk\.js';$/m);
   assert.match(worker, /^serveTracker\(init\(\)\.then\(\(\) => engine\)\);$/m);
   // The bundle offers what the worker calls.
-  assert.match(fs.readFileSync(path.join(repo, SESSION[0]), 'utf8'), /export \{[^}]*\bserveTracker\b/);
+  assert.match(fs.readFileSync(path.join(repo, SESSION[0]), 'utf8'), /export\s*\{[^}]*\bserveTracker\b/);
   // Nothing else in the folder is touched, and A-Frame is not wanted.
   assert.equal(fs.readFileSync(path.join(folder, 'index.html'), 'utf8'), 'the page');
   assert.deepEqual(filesIn(folder), [

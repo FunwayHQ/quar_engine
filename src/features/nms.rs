@@ -114,56 +114,6 @@ pub fn non_maximum_suppression_grid(
     best_per_cell.into_iter().flatten().collect()
 }
 
-/// Apply adaptive non-maximum suppression (ANMS).
-/// Ensures spatially uniform distribution of keypoints.
-///
-/// Each keypoint is assigned a suppression radius based on how far
-/// the nearest stronger keypoint is.
-///
-/// # Arguments
-/// * `keypoints` - Input keypoints
-/// * `max_keypoints` - Maximum number of keypoints to return
-///
-/// # Returns
-/// Up to `max_keypoints` keypoints with good spatial distribution
-#[allow(dead_code)]
-pub fn adaptive_non_maximum_suppression(
-    keypoints: &[KeyPoint],
-    max_keypoints: usize,
-) -> Vec<KeyPoint> {
-    if keypoints.len() <= max_keypoints {
-        return keypoints.to_vec();
-    }
-
-    // Sort by score descending
-    let mut sorted: Vec<KeyPoint> = keypoints.to_vec();
-    sorted.sort();
-
-    // For each keypoint, find the minimum distance to a stronger keypoint
-    let mut radii: Vec<(usize, u32)> = Vec::with_capacity(sorted.len());
-
-    for i in 0..sorted.len() {
-        let mut min_dist = u32::MAX;
-
-        for j in 0..i {
-            let dist = sorted[i].distance_squared(&sorted[j]);
-            min_dist = min_dist.min(dist);
-        }
-
-        radii.push((i, min_dist));
-    }
-
-    // Sort by suppression radius descending (prefer points far from stronger points)
-    radii.sort_by_key(|a| std::cmp::Reverse(a.1));
-
-    // Take the top N keypoints with largest radii
-    radii
-        .into_iter()
-        .take(max_keypoints)
-        .map(|(idx, _)| sorted[idx])
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,27 +240,6 @@ mod tests {
         ];
         let result = non_maximum_suppression_grid(&keypoints, 100, 100, 32);
         // Should have 2: best from first cell + one from second cell
-        assert_eq!(result.len(), 2);
-    }
-
-    #[test]
-    fn test_anms() {
-        let keypoints = vec![
-            KeyPoint::new(0, 0, 1.0),
-            KeyPoint::new(1, 1, 0.99),     // Very close to first
-            KeyPoint::new(100, 100, 0.98), // Far from others
-            KeyPoint::new(50, 50, 0.97),   // In between
-        ];
-        let result = adaptive_non_maximum_suppression(&keypoints, 2);
-        // Should prefer spatially distributed points
-        assert_eq!(result.len(), 2);
-    }
-
-    #[test]
-    fn test_anms_max_exceeds_count() {
-        let keypoints = vec![KeyPoint::new(0, 0, 1.0), KeyPoint::new(100, 100, 0.9)];
-        let result = adaptive_non_maximum_suppression(&keypoints, 10);
-        // Should return all when max exceeds count
         assert_eq!(result.len(), 2);
     }
 }

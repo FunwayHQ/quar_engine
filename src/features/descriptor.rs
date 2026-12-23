@@ -117,34 +117,12 @@ impl OrbDescriptor {
             .map(|i| (word(&self.data, i) ^ word(&other.data, i)).count_ones())
             .sum()
     }
-
-    /// Check if two descriptors are similar (below threshold).
-    #[inline]
-    pub fn is_similar(&self, other: &Self, max_distance: u32) -> bool {
-        self.distance(other) <= max_distance
-    }
 }
 
 impl Default for OrbDescriptor {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Compute descriptors for all keypoints.
-///
-/// Returns a vector of Option<OrbDescriptor>, where None indicates
-/// the keypoint was too close to the border.
-pub fn compute_descriptors(
-    image: &[u8],
-    width: usize,
-    height: usize,
-    keypoints: &[KeyPoint],
-) -> Vec<Option<OrbDescriptor>> {
-    keypoints
-        .iter()
-        .map(|kp| OrbDescriptor::compute(image, width, height, kp))
-        .collect()
 }
 
 /// Compute descriptors, filtering out keypoints near the border.
@@ -494,31 +472,6 @@ mod tests {
         // Same pattern should match
         let desc3 = OrbDescriptor { data: [0xAA; 32] };
         assert_eq!(desc1.distance(&desc3), 0);
-    }
-
-    #[test]
-    fn test_descriptor_is_similar() {
-        let desc1 = OrbDescriptor { data: [0xFF; 32] };
-        let desc2 = OrbDescriptor { data: [0xFE; 32] }; // 1 bit different per byte = 32 bits
-
-        assert!(desc1.is_similar(&desc2, 50));
-        assert!(!desc1.is_similar(&desc2, 20));
-    }
-
-    #[test]
-    fn test_compute_descriptors() {
-        let image = make_test_image(100, 100);
-        let keypoints = vec![
-            KeyPoint::new(50, 50, 1.0),
-            KeyPoint::new(60, 60, 0.8),
-            KeyPoint::new(5, 5, 0.5), // Too close to border
-        ];
-
-        let descriptors = compute_descriptors(&image, 100, 100, &keypoints);
-        assert_eq!(descriptors.len(), 3);
-        assert!(descriptors[0].is_some());
-        assert!(descriptors[1].is_some());
-        assert!(descriptors[2].is_none()); // Border
     }
 
     #[test]

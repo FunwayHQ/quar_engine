@@ -6,8 +6,7 @@
  * AR of its own) or on the browser's own AR (WebXR: Chrome and Samsung
  * Internet on Android phones with Google's ARCore), and reports one world,
  * the same surfaces, hit tests and anchors on both. Below it are the
- * engine's own wrappers: the tracker, the motion sensors, light estimation
- * and the worker.
+ * engine's own wrappers: the tracker and light estimation.
  * @packageDocumentation
  */
 
@@ -19,20 +18,8 @@ export * from './session';
 // Shared types
 export * from './types';
 
-// The tracker in a worker
-export * from './worker';
-
-// Frame timing and adaptive quality
-export * from './performance';
-
-// The motion sensors
-export * from './imu';
-
 // The engine's 6DoF tracker
 export * from './ar';
-
-// A readout for development
-export * from './debug';
 
 // Light estimation
 export * from './lighting';
@@ -62,8 +49,8 @@ export function checkCompatibility(): CompatibilityResult {
     sharedBuffer,
     wasm,
     worker,
-    // Workers and the motion sensor are used where they are there (the
-    // worker pipeline, the gyroscope) but the engine runs without either.
+    // A worker and the motion sensors are used where they are there, but
+    // the engine runs without either.
     supported: camera && wasm,
   };
 }

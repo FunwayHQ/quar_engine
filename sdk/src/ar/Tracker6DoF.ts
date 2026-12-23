@@ -92,8 +92,9 @@ export type MetresWaitingFor = 'readings' | 'times' | 'motion' | 'tracking';
 /**
  * How a device's gyroscope is read: which axis each of the browser's three
  * rates belongs to ("standard": alpha about Z, beta about X, gamma about Y;
- * "webkit": X, Y, Z), and how many milliseconds after the motion it shows a
- * camera frame is stamped.
+ * "webkit": X, Y, Z; the names are the engine's own, and the W3C's draft of
+ * November 2026 has the second), and how many milliseconds after the motion
+ * it shows a camera frame is stamped.
  */
 export interface GyroReading {
   axisOrder: 'standard' | 'webkit';

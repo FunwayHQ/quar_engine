@@ -103,100 +103,6 @@ impl Matrix9x9 {
     }
 }
 
-/// 4x4 matrix stored in row-major order.
-#[derive(Clone, Copy)]
-pub struct Matrix4x4 {
-    pub data: [[f64; 4]; 4],
-}
-
-impl Matrix4x4 {
-    /// Create a zero matrix.
-    pub fn zeros() -> Self {
-        Self {
-            data: [[0.0; 4]; 4],
-        }
-    }
-
-    /// Create an identity matrix.
-    pub fn identity() -> Self {
-        let mut m = Self::zeros();
-        for i in 0..4 {
-            m.data[i][i] = 1.0;
-        }
-        m
-    }
-
-    /// Get element at (row, col).
-    #[inline]
-    pub fn get(&self, row: usize, col: usize) -> f64 {
-        self.data[row][col]
-    }
-
-    /// Set element at (row, col).
-    #[inline]
-    pub fn set(&mut self, row: usize, col: usize, val: f64) {
-        self.data[row][col] = val;
-    }
-
-    /// Matrix inversion using Gauss-Jordan elimination.
-    pub fn try_inverse(&self) -> Option<Self> {
-        let mut a = *self;
-        let mut inv = Self::identity();
-
-        for col in 0..4 {
-            // Find pivot
-            let mut max_row = col;
-            let mut max_val = a.data[col][col].abs();
-            for row in (col + 1)..4 {
-                let val = a.data[row][col].abs();
-                if val > max_val {
-                    max_val = val;
-                    max_row = row;
-                }
-            }
-
-            if max_val < 1e-14 {
-                return None;
-            }
-
-            if max_row != col {
-                a.data.swap(col, max_row);
-                inv.data.swap(col, max_row);
-            }
-
-            let pivot = a.data[col][col];
-            for j in 0..4 {
-                a.data[col][j] /= pivot;
-                inv.data[col][j] /= pivot;
-            }
-
-            for row in 0..4 {
-                if row != col {
-                    let factor = a.data[row][col];
-                    for j in 0..4 {
-                        a.data[row][j] -= factor * a.data[col][j];
-                        inv.data[row][j] -= factor * inv.data[col][j];
-                    }
-                }
-            }
-        }
-
-        Some(inv)
-    }
-
-    /// Multiply matrix by vector.
-    #[allow(clippy::needless_range_loop)]
-    pub fn mul_vec(&self, v: &[f64; 4]) -> [f64; 4] {
-        let mut result = [0.0; 4];
-        for i in 0..4 {
-            for j in 0..4 {
-                result[i] += self.data[i][j] * v[j];
-            }
-        }
-        result
-    }
-}
-
 /// 3x3 matrix stored in row-major order.
 #[derive(Clone, Copy, Debug)]
 pub struct Matrix3x3 {
@@ -501,31 +407,6 @@ fn unit_orthogonal_to(u: &[f64; 3]) -> [f64; 3] {
     }
 }
 
-/// Ensure SVD factors U and V^T represent proper rotations (det = +1).
-///
-/// For Essential matrix decomposition, U and V must have positive determinants.
-/// If det(U) < 0, negate the last column of U; if det(V) < 0, negate the last
-/// column of V (last row of V^T). The corresponding singular value is also
-/// negated to preserve A = U * S * V^T, but for Essential matrices s[2] ≈ 0
-/// so this has negligible effect.
-pub fn svd_ensure_proper_rotations(svd: &mut Svd3x3) {
-    if svd.u.determinant() < 0.0 {
-        for row in 0..3 {
-            svd.u.data[row][2] = -svd.u.data[row][2];
-        }
-        svd.s[2] = -svd.s[2];
-    }
-
-    // V^T: det(V^T) = det(V). Negate last row of V^T = negate last column of V.
-    let v_t_det = svd.v_t.determinant();
-    if v_t_det < 0.0 {
-        for col in 0..3 {
-            svd.v_t.data[2][col] = -svd.v_t.data[2][col];
-        }
-        svd.s[2] = -svd.s[2];
-    }
-}
-
 /// Solve `a x = b` for a small dense system, by Gaussian elimination with
 /// partial pivoting. Returns `None` if the matrix is singular (or so nearly
 /// that the answer would mean nothing).
@@ -702,17 +583,6 @@ fn orient_eigenvector<const N: usize>(mut v: [f64; N]) -> [f64; N] {
 ///
 /// Returns `None` only if the matrix contains non-finite values.
 pub fn smallest_eigenvector_9x9(a: &Matrix9x9) -> Option<[f64; 9]> {
-    let (values, vectors) = jacobi_eigen_symmetric(&a.data);
-    if !values.iter().all(|x| x.is_finite()) {
-        return None;
-    }
-    Some(orient_eigenvector(vectors[0]))
-}
-
-/// Unit eigenvector for the smallest eigenvalue of a 4x4 symmetric matrix.
-///
-/// Returns `None` only if the matrix contains non-finite values.
-pub fn smallest_eigenvector_4x4(a: &Matrix4x4) -> Option<[f64; 4]> {
     let (values, vectors) = jacobi_eigen_symmetric(&a.data);
     if !values.iter().all(|x| x.is_finite()) {
         return None;
@@ -1165,100 +1035,6 @@ pub fn rotation_matrix_to_quaternion(r: &Mat3) -> [f32; 4] {
 mod tests {
     use super::*;
 
-    // ==================== Matrix4x4 Tests ====================
-
-    #[test]
-    fn test_matrix4x4_zeros() {
-        let m = Matrix4x4::zeros();
-        for i in 0..4 {
-            for j in 0..4 {
-                assert_eq!(m.data[i][j], 0.0);
-            }
-        }
-    }
-
-    #[test]
-    fn test_matrix4x4_identity() {
-        let m = Matrix4x4::identity();
-        for i in 0..4 {
-            for j in 0..4 {
-                let expected = if i == j { 1.0 } else { 0.0 };
-                assert_eq!(m.data[i][j], expected);
-            }
-        }
-    }
-
-    #[test]
-    fn test_matrix4x4_get_set() {
-        let mut m = Matrix4x4::zeros();
-        m.set(1, 2, 3.5);
-        assert_eq!(m.get(1, 2), 3.5);
-    }
-
-    #[test]
-    fn test_matrix4x4_mul_vec() {
-        let m = Matrix4x4::identity();
-        let v = [1.0, 2.0, 3.0, 4.0];
-        let result = m.mul_vec(&v);
-        assert_eq!(result, v);
-    }
-
-    #[test]
-    fn test_matrix4x4_inverse_identity() {
-        let m = Matrix4x4::identity();
-        let inv = m.try_inverse().unwrap();
-        for i in 0..4 {
-            for j in 0..4 {
-                let expected = if i == j { 1.0 } else { 0.0 };
-                assert!((inv.data[i][j] - expected).abs() < 1e-10);
-            }
-        }
-    }
-
-    #[test]
-    fn test_matrix4x4_inverse_general() {
-        let mut m = Matrix4x4::identity();
-        m.data[0][1] = 0.5;
-        m.data[1][0] = -0.3;
-        m.data[2][3] = 0.7;
-        m.data[3][2] = -0.4;
-
-        let inv = m.try_inverse().unwrap();
-
-        // M * M^-1 should be identity
-        let mut product = Matrix4x4::zeros();
-        for i in 0..4 {
-            for j in 0..4 {
-                for k in 0..4 {
-                    product.data[i][j] += m.data[i][k] * inv.data[k][j];
-                }
-            }
-        }
-
-        for i in 0..4 {
-            for j in 0..4 {
-                let expected = if i == j { 1.0 } else { 0.0 };
-                assert!(
-                    (product.data[i][j] - expected).abs() < 1e-10,
-                    "Element ({}, {}): {} != {}",
-                    i,
-                    j,
-                    product.data[i][j],
-                    expected
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn test_matrix4x4_singular_returns_none() {
-        let mut m = Matrix4x4::zeros();
-        m.data[0][0] = 1.0;
-        m.data[1][1] = 1.0;
-        // Rows 2 and 3 are zero - singular matrix
-        assert!(m.try_inverse().is_none());
-    }
-
     // ==================== Matrix9x9 Tests ====================
 
     #[test]
@@ -1576,71 +1352,6 @@ mod tests {
     // ==================== Eigenvector Tests ====================
 
     #[test]
-    fn test_smallest_eigenvector_4x4_diagonal() {
-        // Diagonal matrix with known eigenvalues
-        let mut m = Matrix4x4::zeros();
-        m.data[0][0] = 4.0;
-        m.data[1][1] = 3.0;
-        m.data[2][2] = 2.0;
-        m.data[3][3] = 1.0; // Smallest eigenvalue
-
-        let v = smallest_eigenvector_4x4(&m).unwrap();
-
-        // Should be close to [0, 0, 0, ±1]
-        assert!(
-            v[3].abs() > 0.99,
-            "Expected eigenvector for smallest eigenvalue, got {:?}",
-            v
-        );
-    }
-
-    #[test]
-    fn test_smallest_eigenvector_4x4_symmetric() {
-        // Symmetric positive definite matrix
-        let mut m = Matrix4x4::zeros();
-        m.data[0][0] = 5.0;
-        m.data[1][1] = 4.0;
-        m.data[2][2] = 3.0;
-        m.data[3][3] = 2.0;
-        // Add small off-diagonal terms to make it more interesting
-        m.data[0][1] = 0.1;
-        m.data[1][0] = 0.1;
-        m.data[2][3] = 0.1;
-        m.data[3][2] = 0.1;
-
-        let v = smallest_eigenvector_4x4(&m).unwrap();
-
-        // Check it's normalized
-        let norm: f64 = v.iter().map(|x| x * x).sum::<f64>().sqrt();
-        assert!(
-            (norm - 1.0).abs() < 1e-10,
-            "Eigenvector not normalized: {}",
-            norm
-        );
-
-        // Check Av is parallel to v (eigenvalue equation)
-        let av = m.mul_vec(&v);
-        // Find the eigenvalue
-        let mut lambda = 0.0;
-        for i in 0..4 {
-            if v[i].abs() > 0.1 {
-                lambda = av[i] / v[i];
-                break;
-            }
-        }
-        // Check all components satisfy Av = λv
-        for i in 0..4 {
-            assert!(
-                (av[i] - lambda * v[i]).abs() < 1e-8,
-                "Not an eigenvector at component {}: av={}, lambda*v={}",
-                i,
-                av[i],
-                lambda * v[i]
-            );
-        }
-    }
-
-    #[test]
     fn test_smallest_eigenvector_9x9_diagonal() {
         let mut m = Matrix9x9::zeros();
         for i in 0..9 {
@@ -1787,12 +1498,15 @@ mod tests {
     #[test]
     fn test_smallest_eigenvector_of_singular_matrix() {
         // Exactly singular input used to depend on a regularised inverse.
-        let mut m = Matrix4x4::zeros();
-        m.data[0][0] = 2.0;
-        m.data[1][1] = 1.0;
-        m.data[2][2] = 3.0;
+        let mut m = Matrix9x9::zeros();
+        for (i, value) in [2.0, 1.0, 3.0, 0.0, 5.0, 4.0, 7.0, 6.0, 8.0]
+            .into_iter()
+            .enumerate()
+        {
+            m.data[i][i] = value;
+        }
         // m[3][3] = 0 -> null vector is e3
-        let v = smallest_eigenvector_4x4(&m).unwrap();
+        let v = smallest_eigenvector_9x9(&m).unwrap();
         assert!(v[3].abs() > 1.0 - 1e-12, "expected e3, got {:?}", v);
     }
 

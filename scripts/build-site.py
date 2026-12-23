@@ -36,7 +36,11 @@ Five things are kept in step here, in this order.
    address of known size (docs/assets/quar-measuring-sheet.svg, drawn by
    scripts/measuring_sheet.py).
 
-5. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
+5. Sizes. Where a text says how much a page downloads, its source says
+   `{{size: engine}}` (or `session`, `three`), and the build writes the size
+   of the file itself, gzipped, to the nearest 5 KB.
+
+6. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
    without asking again. After an update, a visitor can therefore get a new
    page together with the old copy of a script or of the engine that it
    loads, and the two do not fit: a button that does nothing, or
@@ -49,6 +53,7 @@ Five things are kept in step here, in this order.
 Run this after rebuilding docs/pkg or changing anything in docs/ or site/
 (`make site` does both).
 """
+import gzip
 import hashlib
 import html
 import pathlib
@@ -68,6 +73,7 @@ DOCS = ROOT / "docs"
 SITE = ROOT / "site"
 
 # A reference to a script, a stylesheet or the engine, with its tag.
+SIZE = re.compile(r"\{\{size: ([a-z]+)\}\}")
 TAGGED = re.compile(r"(\.(?:js|css|wasm))\?v=[0-9a-f]*")
 
 # The demos that are also kept under examples/.
@@ -271,6 +277,25 @@ def current_tag(generated):
     return digest.hexdigest()[:10]
 
 
+def download_sizes():
+    """What each part of a page weighs as the site sends it, gzipped, in KB to the nearest 5."""
+    parts = {
+        "engine": DOCS / "pkg" / "quar_engine_bg.wasm",
+        "session": DOCS / "assets" / "quar-sdk.js",
+        "three": DOCS / "assets" / "vendor" / "three.module.min.js",
+    }
+    return {name: 5 * round(len(gzip.compress(path.read_bytes(), 9)) / 5000) for name, path in parts.items()}
+
+
+def with_sizes(text, sizes):
+    """`text` with each `{{size: part}}` in it filled in."""
+    def fill(match):
+        if match.group(1) not in sizes:
+            raise SourceError(f"{match.group(0)}: no such part (there are {', '.join(sorted(sizes))})")
+        return f"{sizes[match.group(1)]} KB"
+    return SIZE.sub(fill, text)
+
+
 def marked(text, name, content):
     """`text` (the landing page) with `content` between its lines `<!-- [name] -->` and `<!-- [/name] -->`."""
     block = re.compile(rf"(^[ \t]*<!-- \[{name}\][^\n]*-->\n).*?(^[ \t]*<!-- \[/{name}\] -->\n)", re.S | re.M)
@@ -428,6 +453,13 @@ def main():
     wanted.update(compared)
     wanted.update(built)
     wanted.update(noted)
+
+    sizes = download_sizes()
+    try:
+        wanted = {path: with_sizes(text, sizes) for path, text in wanted.items()}
+    except SourceError as error:
+        print(error)
+        return 1
 
     tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})
     stale = []

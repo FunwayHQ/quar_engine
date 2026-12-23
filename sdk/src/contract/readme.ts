@@ -15,17 +15,15 @@ import {
   threadFromAddress,
   serveTracker,
   createTracker6DoF,
-  IMUManager,
   LightingManager,
   createThreeLightingCallbacks,
-  WorkerBridge,
-  DebugOverlay,
   CoordinateUtils,
   checkCompatibility,
   setCameraFieldOfView,
   CameraBackdrop,
   backdropFromAddress,
   onVideoFrame,
+  requestSensorAccess,
   trackFrame,
   FrameGrabber,
 } from '../index';
@@ -63,7 +61,6 @@ declare const video: HTMLVideoElement;
 declare const context: CanvasRenderingContext2D;
 declare const threeCamera: THREE.PerspectiveCamera;
 declare const frame: ImageData;
-declare const captureTime: number;
 declare const geometry: THREE.BufferGeometry;
 declare const material: THREE.Material;
 declare const startButton: HTMLButtonElement;
@@ -698,33 +695,10 @@ export function theTrackerByItself(): void {
   void members;
 }
 
+/** "In a page", from the tap that starts it. */
 export async function theMotionSensors(): Promise<void> {
-  const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
-  const imu = new IMUManager({ sampleRate: 60, enableFiltering: true });
-
-  if (await imu.requestPermission()) {
-    await imu.start();
-  }
-
-  const stopFeed = imu.feedTracker(tracker);
-
-  imu.onReading((reading) => {
-    console.log(reading.rotationRate, reading.accelerationIncludingGravity);
-  });
-
-  const order = tracker.gyroAxisOrder;
-  if (order) imu.setAxisOrder(order);
-  stopFeed();
-
-  // The members the README lists for the orientation sensor.
-  const stopListening = imu.onRawOrientation((raw) => {
-    tracker.pushOrientation(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
-  });
-  stopListening();
-  const stopAcceleration = imu.onRawAcceleration((raw) => {
-    tracker.pushAcceleration(raw.timeMs, raw.x, raw.y, raw.z, raw.gx, raw.gy, raw.gz, raw.screenAngle);
-  });
-  stopAcceleration();
+  const granted: boolean = await requestSensorAccess();
+  void granted;
 }
 
 export function lighting(scene: THREE.Scene): void {
@@ -735,32 +709,6 @@ export function lighting(scene: THREE.Scene): void {
   manager.init(wasm);
   scene.add(manager.ambientLight as THREE.Light, manager.directionalLight as THREE.Light);
   manager.update(frame);
-}
-
-export async function theWorker(imu: IMUManager): Promise<void> {
-  const bridge = new WorkerBridge({
-    wasmPath: new URL('./pkg/quar_engine.js', location.href).href,
-    width: 640,
-    height: 360,
-    workerConfig: { fieldOfView: 70, smoothing: 0 },
-  });
-  bridge.onPose(({ pose, trackedPoints, gyroStatus }) => {
-    void [pose, trackedPoints, gyroStatus];
-  });
-  await bridge.init();
-
-  const stopFeed = imu.feedTracker(bridge);
-  bridge.submitFrame(frame, captureTime);
-  bridge.updateConfig({ sceneDistance: 2 });
-  stopFeed();
-}
-
-export function debugging(tracker: ReturnType<typeof createTracker6DoF>): void {
-  const overlay = new DebugOverlay({ showFPS: true, showStats: true, showSurfaces: true });
-  overlay.setTracker(tracker);
-  overlay.setSurfaceCount(() => tracker.getSurfaceCount());
-  document.body.appendChild(overlay.element);
-  overlay.startAutoUpdate();
 }
 
 export function utilities(): void {

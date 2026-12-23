@@ -8,8 +8,6 @@
 pub struct ColorTemperatureEstimate {
     /// Correlated color temperature in Kelvin (typically 2000-10000K)
     pub temperature: f32,
-    /// Ambient color in normalized RGB (0.0-1.0 per channel)
-    pub color: [f32; 3],
     /// Confidence in the estimate (0.0-1.0)
     pub confidence: f32,
 }
@@ -68,7 +66,6 @@ pub fn estimate_color_temperature(white_pixels: &[(u8, u8, u8)]) -> ColorTempera
     if white_pixels.is_empty() {
         return ColorTemperatureEstimate {
             temperature: 6500.0, // Default daylight
-            color: [1.0, 1.0, 1.0],
             confidence: 0.0,
         };
     }
@@ -100,7 +97,6 @@ pub fn estimate_color_temperature(white_pixels: &[(u8, u8, u8)]) -> ColorTempera
 
     ColorTemperatureEstimate {
         temperature: clamped_temp,
-        color: [avg_r, avg_g, avg_b],
         confidence: pixel_confidence,
     }
 }
@@ -157,47 +153,6 @@ fn srgb_to_linear(c: f32) -> f32 {
     } else {
         ((c + 0.055) / 1.055).powf(2.4)
     }
-}
-
-/// Convert color temperature to RGB for visualization/application.
-///
-/// Uses Tanner Helland's algorithm for approximation.
-///
-/// # Arguments
-/// * `kelvin` - Color temperature in Kelvin (1000-40000)
-///
-/// # Returns
-/// Normalized RGB color (0.0-1.0 per channel)
-pub fn cct_to_rgb(kelvin: f32) -> [f32; 3] {
-    let temp = (kelvin / 100.0).clamp(10.0, 400.0);
-
-    // Red
-    let r = if temp <= 66.0 {
-        255.0
-    } else {
-        let r_val = temp - 60.0;
-        (329.698_73 * r_val.powf(-0.133_204_76)).clamp(0.0, 255.0)
-    };
-
-    // Green
-    let g = if temp <= 66.0 {
-        (99.470_8 * temp.ln() - 161.119_57).clamp(0.0, 255.0)
-    } else {
-        let g_val = temp - 60.0;
-        (288.122_16 * g_val.powf(-0.075_514_846)).clamp(0.0, 255.0)
-    };
-
-    // Blue
-    let b = if temp >= 66.0 {
-        255.0
-    } else if temp <= 19.0 {
-        0.0
-    } else {
-        let b_val = temp - 10.0;
-        (138.517_73 * b_val.ln() - 305.044_8).clamp(0.0, 255.0)
-    };
-
-    [r / 255.0, g / 255.0, b / 255.0]
 }
 
 /// Estimate ambient color from RGBA image.
@@ -339,27 +294,6 @@ mod tests {
         let cct_cool = rgb_to_cct(0.8, 0.9, 1.0);
         let cct_neutral = rgb_to_cct(1.0, 1.0, 1.0);
         assert!(cct_cool > cct_neutral);
-    }
-
-    #[test]
-    fn test_cct_to_rgb_warm() {
-        let rgb = cct_to_rgb(2700.0); // Warm incandescent
-                                      // Should be orangish
-        assert!(rgb[0] > rgb[2]); // More red than blue
-    }
-
-    #[test]
-    fn test_cct_to_rgb_daylight() {
-        let rgb = cct_to_rgb(6500.0); // Daylight
-                                      // Should be near white
-        assert!(rgb[0] > 0.9 && rgb[1] > 0.9 && rgb[2] > 0.9);
-    }
-
-    #[test]
-    fn test_cct_to_rgb_cool() {
-        let rgb = cct_to_rgb(10000.0); // Cool
-                                       // Should be bluish
-        assert!(rgb[2] >= rgb[0]); // Blue >= Red
     }
 
     #[test]

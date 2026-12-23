@@ -54,7 +54,7 @@ PREVIEW_ALT = (
 
 LANDING_DESCRIPTION = (
     "An open-source WebAR SDK for markerless AR in the phone's browser, on iPhone and Android, "
-    "with no app. Its engine is Rust compiled to WebAssembly, about 300 KB."
+    "with no app. Its engine is Rust compiled to WebAssembly, under 300 KB."
 )
 
 

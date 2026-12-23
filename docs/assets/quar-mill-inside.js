@@ -5,7 +5,7 @@
  * known: this is a steam mill of the time, not a record of this one.
  * Shapes only, no Three.js. Metres, in the mill's own axes.
  */
-import { MILL, makeSoups, shaper, hash } from './quar-mill-build.js?v=f011672b9c';
+import { MILL, makeSoups, shaper, hash } from './quar-mill-build.js?v=7d02315182';
 
 /** The front is opened as far back as this. */
 export const CUT = 5.02;

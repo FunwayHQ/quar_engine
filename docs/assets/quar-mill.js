@@ -1,9 +1,9 @@
 /** The Red Mill drawn: its materials, weather on its walls, old glass with dim rooms behind it. Handed the page's Three.js. */
-import { compiled } from './quar-compile.js?v=f011672b9c';
-import { buildMill, makeSoups, shaper, MILL } from './quar-mill-build.js?v=f011672b9c';
-import { buildInside, CUT, FLOORS } from './quar-mill-inside.js?v=f011672b9c';
-import { paintSkins, skinBrushes } from './quar-mill-skins.js?v=f011672b9c';
-import { MARKS } from './quar-mill-place.js?v=f011672b9c';
+import { compiled } from './quar-compile.js?v=7d02315182';
+import { buildMill, makeSoups, shaper, MILL } from './quar-mill-build.js?v=7d02315182';
+import { buildInside, CUT, FLOORS } from './quar-mill-inside.js?v=7d02315182';
+import { paintSkins, skinBrushes } from './quar-mill-skins.js?v=7d02315182';
+import { MARKS } from './quar-mill-place.js?v=7d02315182';
 
 /** No more corners than this in one mesh: some AMD chips draw larger buffers wrongly (the heart, 2026-12-14). */
 const PIECE_MOST = 16384;

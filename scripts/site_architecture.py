@@ -256,7 +256,7 @@ def layers():
     qr = f.box(12, 764, 376, "`QrDetectorHandle`", ["QR codes found, read and placed"], "engine")
     picture = f.box(12, 834, 376, "`ImageTargetDetectorHandle`", ["pictures, flat or round a bottle"], "engine")
     f.box(12, 904, 376, "`LightingEstimatorHandle`", ["the light, from the picture"], "engine")
-    f.note(14, 984, ["772 KB, 318 KB as the site sends it"])
+    f.note(14, 984, ["under 300 KB as the site sends it"])
 
     # Its name stands clear of the line that comes down the right edge.
     f.band(420, 640, 400, 360, "The browser", "end", at=session.right)

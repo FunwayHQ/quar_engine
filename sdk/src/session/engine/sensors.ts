@@ -2,9 +2,9 @@
  * The phone's motion sensors, handed to the engine raw.
  *
  * Nothing is converted here, on purpose: browsers disagree about which axis
- * each gyroscope rate belongs to (WebKit names them in another order than
- * the standard) and about the accelerometer's sign (WebKit's is the
- * opposite), and the engine works both out itself against the picture.
+ * each gyroscope rate belongs to and about the accelerometer's sign
+ * (WebKit's is the opposite of the standard's), and the engine works both
+ * out itself against the picture.
  * The orientation sensor tells the engine which way is up; the
  * accelerometer, how far things are (in metres).
  *

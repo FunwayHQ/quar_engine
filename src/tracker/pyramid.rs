@@ -66,14 +66,6 @@ impl GrayImage {
             0
         }
     }
-
-    /// Compute image gradient at a point (Sobel-like).
-    #[inline]
-    pub fn gradient_at(&self, x: f32, y: f32) -> (f32, f32) {
-        let gx = self.get_pixel_bilinear(x + 1.0, y) - self.get_pixel_bilinear(x - 1.0, y);
-        let gy = self.get_pixel_bilinear(x, y + 1.0) - self.get_pixel_bilinear(x, y - 1.0);
-        (gx / 2.0, gy / 2.0)
-    }
 }
 
 /// Build an image pyramid with the specified number of levels.
@@ -135,13 +127,6 @@ pub fn downsample_bilinear(image: &GrayImage) -> GrayImage {
 #[inline]
 pub fn upsample_point(x: f32, y: f32) -> (f32, f32) {
     (x * 2.0, y * 2.0)
-}
-
-/// Downsample coordinates from a finer pyramid level to a coarser one.
-#[inline]
-#[allow(dead_code)]
-pub fn downsample_point(x: f32, y: f32) -> (f32, f32) {
-    (x / 2.0, y / 2.0)
 }
 
 #[cfg(test)]
@@ -210,33 +195,5 @@ mod tests {
 
         assert_eq!(downsampled.width, 50);
         assert_eq!(downsampled.height, 50);
-    }
-
-    #[test]
-    fn test_point_scaling() {
-        let (x, y) = upsample_point(10.0, 20.0);
-        assert_eq!(x, 20.0);
-        assert_eq!(y, 40.0);
-
-        let (x, y) = downsample_point(10.0, 20.0);
-        assert_eq!(x, 5.0);
-        assert_eq!(y, 10.0);
-    }
-
-    #[test]
-    fn test_gradient() {
-        // Create a horizontal gradient image
-        let width = 10;
-        let height = 10;
-        let data: Vec<u8> = (0..(width * height))
-            .map(|i| ((i % width) * 25) as u8)
-            .collect();
-        let img = GrayImage::new(data, width as u32, height as u32);
-
-        let (gx, gy) = img.gradient_at(5.0, 5.0);
-
-        // Horizontal gradient should be significant, vertical should be near zero
-        assert!(gx.abs() > 10.0);
-        assert!(gy.abs() < 1.0);
     }
 }

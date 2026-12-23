@@ -38,12 +38,15 @@ use super::essential_pure::{rotation_from_vector, sampson_distance};
 use super::linalg::{jacobi_eigen_symmetric, Mat3, Vec2, Vec3};
 use super::rotation_fit::rotation_residual;
 
-/// How the browser names the gyroscope's axes.
+/// How the browser names the gyroscope's axes. The two names are the engine's
+/// own: `Standard` is the order the W3C's text gave when this was written;
+/// its draft of 18 November 2026 has the other, as WebKit always had. Both
+/// are tried on every device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AxisOrder {
-    /// As the standard has it: alpha about Z, beta about X, gamma about Y.
+    /// Alpha about Z, beta about X, gamma about Y.
     Standard,
-    /// As WebKit has it: alpha about X, beta about Y, gamma about Z.
+    /// Alpha about X, beta about Y, gamma about Z.
     WebKit,
 }
 
@@ -375,11 +378,6 @@ impl Gyro {
             }
         }
         most.waits_for()
-    }
-
-    /// Forget everything, including the verdict.
-    pub fn reset(&mut self) {
-        *self = Self::new();
     }
 
     pub fn status(&self) -> GyroStatus {

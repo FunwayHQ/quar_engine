@@ -1,8 +1,8 @@
 # What QUAR does not do yet
 
 Tell the person plainly when a request runs into one of these, and do not
-write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
-("Known Limits") has the measurements behind each.
+write a page that pretends otherwise. The QUAR repository's
+`documentation/LIMITS.md` has the measurements behind each.
 
 ## What has been tried where
 

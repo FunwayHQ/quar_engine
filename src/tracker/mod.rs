@@ -9,19 +9,12 @@
 //! walls (`surfaces`), the accelerometer's measure of metres (`metres`) and
 //! output smoothing (`pose_filter`). `homography` serves the QR codes and the
 //! image targets.
-//!
-//! Present as modules with their own unit tests, but not used by the
-//! tracker: `essential`, `imu_preintegration`, `kalman`, `robust`,
-//! `stabilization`, `triangulation`.
 
 mod describe;
-pub mod essential;
 pub mod essential_pure;
 pub mod five_point;
 pub mod gyro;
 pub mod homography;
-pub mod imu_preintegration;
-pub mod kalman;
 pub mod linalg;
 mod map;
 pub(crate) mod map_pose;
@@ -31,35 +24,20 @@ pub mod pnp;
 pub mod pose_filter;
 mod pose_graph;
 mod pyramid;
-pub mod robust;
 pub mod rotation_fit;
-pub mod stabilization;
 mod surfaces;
 mod track;
 mod tracker_6dof;
-pub mod triangulation;
 mod types;
 mod up;
 
 pub use five_point::{compute_essential_5pt, compute_essential_5pt_ransac, FivePointResult};
 pub use homography::{
-    apply_homography, compute_homography, compute_homography_ransac, decompose_homography,
-    forward_transfer_error, pose_from_planar_homography, project_corners,
+    apply_homography, compute_homography, compute_homography_ransac, pose_from_planar_homography,
+    project_corners,
 };
-pub use imu_preintegration::{
-    ImuBias, ImuBuffer, ImuMeasurement, PreintegratedImu, RotationMatrix, GRAVITY_MAGNITUDE,
-    GRAVITY_WORLD,
-};
-pub use kalman::{MotionModel, MotionState};
-pub use optical_flow::{FBTrackResult, LucasKanadeTracker};
-pub use pyramid::{build_pyramid, downsample_bilinear, GrayImage};
-pub use robust::{
-    ransac_flow_filter, AffineModel, FeatureGrid, FeatureQuality, RobustTracker,
-    TrackingConfidence, TrackingThresholds,
-};
-pub use stabilization::{
-    AnchorManager, DriftDecay, PositionAnchor, PositionStabilizer, StationaryDetector, VisualAnchor,
-};
+pub use optical_flow::LucasKanadeTracker;
+pub use pyramid::{build_pyramid, GrayImage};
 pub use surfaces::{Landing, Surface};
 pub use tracker_6dof::{FrameReport, Tracker6DoF, Tracker6DoFConfig};
 pub use types::{Point2, Pose3D, TrackResult, TrackerConfig};
@@ -148,7 +126,7 @@ impl Tracker6DoFHandle {
     /// then `screen.orientation.angle`.
     ///
     /// Do not convert or reorder anything. Browsers disagree about which
-    /// axis each rate belongs to (WebKit differs from the standard), and
+    /// axis each rate belongs to (two orders are in use), and
     /// devices about how late a camera frame is stamped, so the tracker
     /// works both out itself by weighing every way of reading the gyroscope
     /// against the picture, and uses it only once one of them clearly

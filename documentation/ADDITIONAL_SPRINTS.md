@@ -1,5 +1,14 @@
 # Project Aether - Additional Sprints: 6DoF Implementation
 
+> **An early plan, kept as it was written.** Much of it was built another way,
+> and some of what was built from it has since been taken out of the
+> repository because nothing used it: loop closure and mapping (2026-12-13),
+> and bundle adjustment, IMU preintegration, the Kalman filter, position
+> stabilisation, robust flow filtering, the arena allocator, the adaptive
+> quality controller and the SDK's first worker, sensor, performance and
+> debug classes (2026-12-23). What the engine is now:
+> [How QUAR is built](https://engine.quar.pro/architecture/).
+
 This document extends the original sprint plan with the components needed for full 6DoF (rotation + translation) tracking. These sprints build upon the existing 3DoF rotation tracking foundation.
 
 **Prerequisites:** Sprints 1-7 completed (FAST detection, optical flow, 3DoF rotation, IMU capture)

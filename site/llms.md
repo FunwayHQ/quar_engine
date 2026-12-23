@@ -1,6 +1,6 @@
 # QUAR Engine
 
-> An open-source WebAR SDK: markerless AR in the browser, with no app. A camera tracker written in Rust and compiled to WebAssembly (about 300 KB gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
+> An open-source WebAR SDK: markerless AR in the browser, with no app. A camera tracker written in Rust and compiled to WebAssembly (about {{size: engine}} gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
 
 What it does, as of 2026-12-18:
 

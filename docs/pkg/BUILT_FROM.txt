@@ -1,2 +1,2 @@
 Built by scripts/build-engine.sh from src/, Cargo.toml and Cargo.lock with this hash:
-4307561c3d967250d54429304c76df9beef946d6a8a10ad2f56baa9a5d09c0ec
+e608f799df1e004bf82be41b7602c4c6afdc060138f74487cea608e22bd2bb85

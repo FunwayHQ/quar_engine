@@ -864,9 +864,6 @@ pub fn refine_essential(e: &Mat3, points1: &[Vec2], points2: &[Vec2]) -> Mat3 {
     }
 }
 
-// Re-export triangulation functions from the canonical module
-pub use super::triangulation::{triangulate_point, triangulate_valid_points};
-
 /// Compute parallax angle between two rays.
 pub fn compute_parallax(p1: &Vec2, p2: &Vec2, r: &Mat3) -> f64 {
     // Ray in camera 1
@@ -1487,26 +1484,6 @@ mod tests {
 
         // No camera motion at all is degenerate as well.
         assert!(compute_essential_matrix(&points1, &points1).is_none());
-    }
-
-    #[test]
-    fn test_triangulate_simple() {
-        let r = Mat3::identity();
-        let t = Vec3::new(1.0, 0.0, 0.0);
-
-        let point_3d = Vec3::new(0.0, 0.0, 5.0);
-        let p1 = Vec2::new(point_3d.x / point_3d.z, point_3d.y / point_3d.z);
-
-        let p2_3d = r.mul_vec(&point_3d).add(&t);
-        let p2 = Vec2::new(p2_3d.x / p2_3d.z, p2_3d.y / p2_3d.z);
-
-        let result = triangulate_point(&p1, &p2, &r, &t);
-        assert!(result.is_some());
-
-        let est = result.unwrap();
-        assert!((est.x - point_3d.x).abs() < 0.1);
-        assert!((est.y - point_3d.y).abs() < 0.1);
-        assert!((est.z - point_3d.z).abs() < 0.1);
     }
 
     // ----- travel with a known rotation ------------------------------------

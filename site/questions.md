@@ -20,7 +20,7 @@ Yes, with an optional module, new in December 2026: things given a latitude and 
 
 ### How large is it?
 
-The engine is about 325 KB of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about 150 KB) and Three.js (about 185 KB). There is no server to call: everything runs on the phone.
+The engine is about {{size: engine}} of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about {{size: session}}) and Three.js (about {{size: three}}). There is no server to call: everything runs on the phone.
 
 ### Is the camera picture sent anywhere?
 
