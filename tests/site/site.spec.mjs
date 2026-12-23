@@ -30,12 +30,12 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
 /** On the site, and in none of its lists (`unlisted: yes` in site/demos/<name>): found by their address alone. */
-const UNLISTED = ['lacelight.html'];
+const UNLISTED = [];
 
 /** The comparisons with other engines, by name: site/compare/<name>.md, served as compare/<name>.html. */
 const COMPARISONS = fs.readdirSync(path.join(repo, 'site', 'compare')).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)).sort();

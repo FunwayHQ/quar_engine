@@ -1863,7 +1863,7 @@ room.
 
 ### 61. Lacelight, shoes to try on (the iPhone first)
 
-<https://engine.quar.pro/lacelight.html> (no page links to it). Wear closed
+<https://engine.quar.pro/lacelight.html>. Wear closed
 shoes: slippers are found only sometimes, socks and bare feet never. Good light
 and a floor with something on it to see.
 

@@ -451,13 +451,13 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
-- **Shoes to try on, not listed yet** (2026-12-23): an optional module,
+- **Shoes to try on** (2026-12-23): an optional module,
   `quar-shoes.js`, finds the shoes on a person's feet with Google's Objectron,
   hosted with the site and run beside the page in a worker, sets them on the
   engine's floor, and hides what a leg or trousers lie over. On it a page,
-  Lacelight, with four pairs made in code, each in four colourings. No page
-  links to it, and search engines are asked to leave it out (`unlisted: yes`
-  in a demo's source, new). Tried on an iPhone on the same day, where the new
+  Lacelight, with four pairs made in code, each in four colourings, first on
+  the site without a link to it (`unlisted: yes` in a demo's source, new, which
+  also asks search engines to leave a page out), then in its lists. Tried on an iPhone on the same day, where the new
   shoe went missing over the front of a dark one, and its heel was drawn over
   a hand and as a strip beside the trousers. All three put right since, and
   not yet seen on a phone.

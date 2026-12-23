@@ -160,6 +160,9 @@ should say so on its page rather than fail silently. Say what each one does:
   and does "More" say why?
 - [Faces](https://engine.quar.pro/face-demo.html) needs a front camera,
   which a headset has not got.
+- [Lacelight](https://engine.quar.pro/lacelight.html), the shoes to try on,
+  asks for QUAR's own engine and the camera's picture. Does it start, or say
+  why not?
 
 ## 5. What the headset gives a page (for phase 15)
 
