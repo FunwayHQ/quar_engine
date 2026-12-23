@@ -160,10 +160,10 @@ All notable changes to QUAR Engine are documented in this file.
     left before its end. Feltway's Move after a hole goes on to the next one, and
     a round counts only with all nine holes played. Tumbleline replays the last
     fall, not the one before with it. Quaylight's lamps are as bright at night
-    as they are drawn (the dusk was laid over them as well). Icewell says "too soon" of a strike before
-    the float goes under. Mogsworth asked for something in the middle of a leap
-    lands first. Quaylight's boats, the bees' leaps and the kite's flutter as
-    they should be.
+    as they are drawn (the dusk was laid over them as well). Icewell says "too
+    soon" of a strike before the float goes under. Mogsworth asked for something
+    in the middle of a leap lands first. Quaylight's boats, the bees' leaps and
+    the kite's flutter as they should be.
   - The solar system stands along the street again where the browser begins its
     AR world afresh, the walk going on; Venus and Uranus turn the way they do.
   - A model of your own: a file name with a "%" in it is read, a picture named on

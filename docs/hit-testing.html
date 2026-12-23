@@ -526,16 +526,14 @@
       session.onSelect(() => {
         if (!session.can.overlay) placeMarker();
       });
-      // One of each thing a marker is made of, kept out of sight and drawn
-      // once behind the start screen: a program lasts as long as something
-      // uses it, and a marker put down then has nothing to wait for.
+      // One of each thing a marker is made of, drawn once behind the start
+      // screen and never put in the scene: a marker put down then has nothing
+      // to wait for.
       const sample = new THREE.Group();
-      sample.visible = false;
       sample.add(
         new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ roughness: 0.4 })),
         heightLine(THREE, new THREE.Vector3(0, -1, 0), 0.75, 1, '75 cm'),
       );
-      prepared.scene.add(sample);
       await makeReady(prepared, [sample, reticle, guess]);
       return prepared;
     });

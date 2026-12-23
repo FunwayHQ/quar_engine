@@ -891,7 +891,12 @@ function Panel({ store, room, pieces, kind, setKind, chosen, choose, gestures, y
   const { running, aiming, session } = useAR(store);
   const [planOpen, setPlanOpen] = useState(false);
   const [said, setSaid] = useState('');
-  const sized = Boolean(session && session.scaleFrom !== 'scene');
+  // Whether the world's size is known: it comes to be while the session runs,
+  // which the store does not say, so it is looked at in every frame (the
+  // panel is drawn again only when it changes).
+  const [known, setKnown] = useState(false);
+  useARFrame((_, now) => setKnown(now.scaleFrom !== 'scene'), store);
+  const sized = running && known;
   const chosenPiece = pieces.find((piece) => piece.id === chosen) ?? null;
 
   const place = () => {

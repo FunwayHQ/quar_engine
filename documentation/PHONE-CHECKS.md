@@ -1835,7 +1835,9 @@ thumbsticks, the rest from the panel.
 
 ### 60. Placed things glide when the engine corrects itself (the iPhone)
 
-Not yet tried on a phone.
+Not yet tried on a phone. (Done once with the engine before it, 23 December,
+phone not said: the AR cube, the camera covered, a step aside, uncovered. The
+cube "slides", back to its place: the engine found it again, in one step.)
 
 <https://engine.quar.pro/ar-demo.html>, or anything else you can put down in a
 room.

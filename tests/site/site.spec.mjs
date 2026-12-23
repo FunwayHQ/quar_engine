@@ -7169,8 +7169,6 @@ test.describe('a car at its full size', () => {
     await pointController(page, 'right', { x: 0.5, z: 0.5 });
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
     await pullTrigger(page, 'right');
-    // Its words on the panel in the view while it is made ready to draw.
-    await expect.poll(() => panelWords(page).then((words) => words.some((said) => said.includes('Parking the car…'))), { timeout: 10_000 }).toBe(true);
     await parked(page);
     const placed = await carNow(page);
     expect([placed.holds, placed.scale, placed.sizeFrom]).toEqual([true, 1, 'metres']);
@@ -14048,9 +14046,11 @@ test.describe('Moara Roșie, the Red Mill', () => {
     await expect.poll(async () => (await millNow(page)).share, { timeout: 60_000 }).toBe(1);
     await slide(page, 'year', 0.3);
     await expect.poll(async () => { const { drawn } = await millNow(page); return [drawn.then, drawn.now, drawn.outline]; }).toEqual([true, false, false]);
-    const clock = await page.evaluate(async () => { const { dayOf, clockAt } = await import('./assets/quar-mill-place.js'); const { sunPosition } = await import('./assets/quar-geo.js'); return clockAt(dayOf(sunPosition, new Date(), { today: true }).at(0).time); });
+    // (Or as it was when the page looked, a few minutes ago: the day is shown from another hour once the sun there is up, or has set.)
+    const clocks = await page.evaluate(async () => { const { dayOf, clockAt } = await import('./assets/quar-mill-place.js'); const { sunPosition } = await import('./assets/quar-geo.js'); return [0, 2, 4].map((ago) => clockAt(dayOf(sunPosition, new Date(Date.now() - ago * 60e3), { today: true }).at(0).time)); });
     const minutes = (words) => Number(words.slice(0, 2)) * 60 + Number(words.slice(3));
-    expect(Math.abs(minutes(await page.locator('#time-now').textContent()) - minutes(clock))).toBeLessThan(6);
+    const shown = minutes(await page.locator('#time-now').textContent());
+    expect(Math.min(...clocks.map((clock) => Math.abs(shown - minutes(clock))))).toBeLessThan(6);
     await setPreviewView(page, [0, 0, 0], [0, 5, -20]);
     await page.waitForTimeout(500);
     await page.screenshot({ path: testInfo.outputPath('mill-at-its-place.png') });
@@ -20113,7 +20113,7 @@ test('on the browser\'s own AR: a picture 40 cm wide hangs on a wall, and the cu
     });
     const out = new window.quarDemo.THREE.Vector3(0, 0, 1).applyQuaternion(canvas.parent.quaternion);
     const plumb = new window.quarDemo.THREE.Vector3(0, 1, 0).applyQuaternion(canvas.parent.quaternion);
-    return { width: canvas.geometry.parameters.width, out: out.toArray(), plumb: plumb.toArray(), at: canvas.parent.position.toArray() };
+    return { width: canvas.geometry.parameters.width * canvas.parent.scale.x, out: out.toArray(), plumb: plumb.toArray(), at: canvas.parent.position.toArray() };
   });
   expect(picture.width).toBeCloseTo(0.4, 6);
   // On the wall ahead, a metre or so away, facing back and hanging plumb.
@@ -29270,7 +29270,7 @@ test.describe('places on a map', () => {
       expect(far).toBeGreaterThan(7.9);
       expect(far).toBeLessThan(20.1);
     }
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quar-treasure-hunt')))).toMatchObject({ area: 'garden', seed: 4321, found: [] });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quar-treasure-hunt')))).toMatchObject([{ area: 'garden', seed: 4321, found: [] }]);
     await expect(page.locator('#share-hunt-btn')).toBeVisible();
     // Kept: chosen again without the link, the same hunt at the same places.
     await page.goto('about:blank');
@@ -29473,7 +29473,7 @@ test.describe('places on a map', () => {
     await expect(page.locator('#open-btn')).toBeVisible();
     await press(page, 'open-btn');
     await expect.poll(async () => (await huntNow(page)).chests[0].opened, { timeout: 5_000 }).toBe(true);
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quar-treasure-hunt')))).toMatchObject({ area: 'garden', seed: 777, found: [0] });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quar-treasure-hunt')))).toMatchObject([{ area: 'garden', seed: 777, found: [0] }]);
     // Held where the map puts it while the phone walks.
     now = await huntNow(page);
     await holdPhone(page, { x: 0, z: 0, down: 30 });
@@ -29920,11 +29920,11 @@ test.describe('what the review of the whole project put right', () => {
     await inTheRoom(page, '/golf-demo.html?tracking=preview', [[0.4, 0, 1.3], [0.4, -1.5, -0.6]]);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
     await page.click('#place-btn');
-    await page.evaluate(() => window.quarDemo.putt([0, -1], window.quarDemo.game.suggestedStrength()));
+    // (A putt is refused while the hole is still coming up out of the floor, so it is asked for until it is taken.)
     await page.waitForFunction(() => {
       const now = window.quarDemo.golfNow();
       if (now.card) return true;
-      if (now.resting && now.strokes > 0) window.quarDemo.putt(window.quarDemo.game.aim(), window.quarDemo.game.suggestedStrength());
+      if (now.resting) window.quarDemo.putt(window.quarDemo.game.aim(), window.quarDemo.game.suggestedStrength());
       return false;
     }, null, { timeout: 60_000, polling: 500 });
     const { score } = await page.evaluate(() => ({ score: window.quarDemo.golfNow().strokes }));

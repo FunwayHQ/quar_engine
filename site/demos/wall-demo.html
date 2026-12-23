@@ -245,13 +245,9 @@ three: yes
       session.onSelect(() => {
         if (!session.can.overlay) hang();
       });
-      // One kept out of sight and drawn once behind the start screen: a
-      // program lasts as long as something uses it, and a picture hung then
-      // has nothing to wait for.
-      const sample = makePicture(0);
-      sample.visible = false;
-      prepared.scene.add(sample);
-      await makeReady(prepared, [sample, reticle]);
+      // One drawn once behind the start screen and never put in the scene: a
+      // picture hung then has nothing to wait for.
+      await makeReady(prepared, [makePicture(0), reticle]);
       return prepared;
     });
 
