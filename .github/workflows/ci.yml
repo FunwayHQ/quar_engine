@@ -162,7 +162,8 @@ jobs:
       # (quar-face.js and quar-face.d.ts from sdk/src/modules/face,
       # quar-hands.js and quar-hands.d.ts from sdk/src/modules/hands,
       # quar-sky.js and quar-sky.d.ts from sdk/src/modules/sky, quar-geo.js
-      # and quar-geo.d.ts from sdk/src/modules/geo). The React
+      # and quar-geo.d.ts from sdk/src/modules/geo, quar-shoes.js, its worker
+      # and quar-shoes.d.ts from sdk/src/modules/shoes). The React
       # demos (quar-sticky-notes.js, quar-room-planner.js) and the React
       # tutorial's page (quar-tutorial-sticky-notes.js) are built by Vite from
       # site/react and site/tutorials/projects, and the npm package's own

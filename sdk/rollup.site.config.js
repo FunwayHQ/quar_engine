@@ -25,15 +25,21 @@ const BUNDLES = [
   // Places on a map in the AR session's world, from the phone's GPS and
   // compass. No model.
   { name: 'quar-geo', from: 'modules/geo' },
+  // Shoes on a person's feet: rides on the AR session. Google's Objectron is
+  // not in it: the page names where it is hosted.
+  { name: 'quar-shoes', from: 'modules/shoes' },
+  // What it runs beside the page: a classic worker, since Objectron comes as
+  // scripts. Nothing to import, and so no declarations.
+  { name: 'quar-shoes-worker', from: 'modules/shoes', file: 'worker', format: 'iife' },
 ];
 
 const BY = 'by `npm run build:site` (in sdk/). Do not edit by hand.';
 
-export default BUNDLES.flatMap(({ name, from }) => [{
-  input: `src/${from}/index.ts`,
+export default BUNDLES.flatMap(({ name, from, file = 'index', format = 'es' }) => [{
+  input: `src/${from}/${file}.ts`,
   output: {
     file: `../docs/assets/${name}.js`,
-    format: 'es',
+    format,
     banner: `// Built from sdk/src/${from} ${BY}`,
   },
   plugins: [
@@ -46,7 +52,7 @@ export default BUNDLES.flatMap(({ name, from }) => [{
   ],
   // Three.js is only ever named for its types.
   external: ['three'],
-}, {
+}, ...(format === 'es' ? [{
   input: `src/${from}/index.ts`,
   output: {
     file: `../docs/assets/${name}.d.ts`,
@@ -55,4 +61,4 @@ export default BUNDLES.flatMap(({ name, from }) => [{
   },
   plugins: [dts({ tsconfig: './tsconfig.json' })],
   external: ['three'],
-}]);
+}] : [])]);

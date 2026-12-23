@@ -451,6 +451,14 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Shoes to try on, not listed yet** (2026-12-23): an optional module,
+  `quar-shoes.js`, finds the shoes on a person's feet with Google's Objectron,
+  hosted with the site and run beside the page in a worker, sets them on the
+  engine's floor, and hides what a leg or trousers lie over. On it a page,
+  Lacelight, with four pairs made in code, each in four colourings. No page
+  links to it, and search engines are asked to leave it out (`unlisted: yes`
+  in a demo's source, new). This version has not been tried on a phone.
+
 - **Highglass, a city of glass towers** (2026-12-22; `highglass.html`,
   `quar-highglass.js`, `quar-highglass-plan.js`, `-life.js`, `-build.js`,
   `-paint.js`, `-sounds.js`; the user's words: "the futuristic city with glass

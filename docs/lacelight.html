@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/lacelight.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Lacelight, shoes to try on | QUAR Engine</title>
+  <meta name="robots" content="noindex">
+  <meta name="description" content="Lacelight puts other shoes on your feet in AR in the phone&#x27;s browser: a sneaker, a high-top, boots or a pair with small rockets, over the shoes you are wearing.">
+  <link rel="canonical" href="https://engine.quar.pro/lacelight.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Lacelight, shoes to try on | QUAR Engine">
+  <meta property="og:description" content="Lacelight puts other shoes on your feet in AR in the phone&#x27;s browser: a sneaker, a high-top, boots or a pair with small rockets, over the shoes you are wearing.">
+  <meta property="og:url" content="https://engine.quar.pro/lacelight.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lacelight, shoes to try on", "description": "Lacelight puts other shoes on your feet in AR in the phone's browser: a sneaker, a high-top, boots or a pair with small rockets, over the shoes you are wearing.", "url": "https://engine.quar.pro/lacelight.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
+  <style>
+    .start-shoes {
+      display: block;
+      width: min(100%, 340px);
+      height: auto;
+      margin: 0 auto;
+    }
+
+    .actions .row {
+      align-items: center;
+    }
+
+    .pairs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      width: min(100%, 420px);
+      min-width: 0;
+      margin: 0;
+      padding: 3px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.78);
+    }
+
+    .colours {
+      display: flex;
+      justify-content: center;
+      gap: 2px;
+      margin: 0;
+      padding: 0 6px;
+      border: 0;
+      border-radius: 24px;
+      background: rgba(19, 12, 34, 0.78);
+    }
+
+    .colours label {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+    }
+
+    .colours input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .colours span {
+      width: 30px;
+      height: 30px;
+      border: 2px solid rgba(238, 240, 255, 0.35);
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--first) 50%, var(--second) 50%);
+    }
+
+    .colours input:checked + span {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px var(--amber);
+    }
+
+    .colours input:focus-visible + span {
+      outline: 3px solid #fff;
+      outline-offset: 3px;
+    }
+
+    /* The photo and record buttons beside the colours: at the view's edge they lay on the right shoe. */
+    #dock {
+      flex-wrap: nowrap;
+      justify-content: center;
+      gap: 14px;
+    }
+
+    #dock > .capture-rail {
+      order: 1;
+      position: static;
+      flex-direction: row;
+      gap: 2px;
+      transform: none;
+    }
+
+    #dock .capture-btn {
+      min-width: 52px;
+      gap: 3px;
+      font-size: 0.75rem;
+    }
+
+    #dock .capture-btn > i {
+      width: 46px;
+      height: 46px;
+    }
+
+    .actions .switches .btn {
+      min-height: 44px;
+      padding-inline: 14px;
+      touch-action: manipulation;
+    }
+
+    .actions .btn[aria-checked="true"] {
+      background: var(--violet, #7c5cff);
+      color: #fff;
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Your shoes</dt><dd id="length">Not measured</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Trying on</dt><dd id="trying">Nothing yet</dd></div>
+        <div><dt>Shoes found in the last look</dt><dd id="found">None</dd></div>
+        <div><dt>The shoe model runs</dt><dd id="aside">Not started</dd></div>
+        <div><dt>A look takes</dt><dd id="model-ms">0 ms</dd></div>
+        <div><dt>Looks a second</dt><dd id="looks">0</dd></div>
+        <div><dt>The floor</dt><dd id="floor">Not found yet</dd></div>
+        <div><dt>Legs told from the shoes</dt><dd id="legs">Not yet</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Google's Objectron, a model that learnt from films of shoes, finds yours in the camera's picture. It needs shoes: bare feet and socks it does not see, and slippers only sometimes. The floor then says how large they are, and between looks the engine keeps the new pair where your feet stand.</p>
+      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers over" off to have a boot's shaft go round the leg.</p>
+      <p>The length is an estimate, given once the phone has measured distances: step to the side and back with it. It is the shoe's length from outside, not a shoe size.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera down at your shoes.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <footer class="actions stack" id="actions" hidden>
+      <div class="row" id="dock">
+        <fieldset class="colours" id="colours" aria-label="Colours"></fieldset>
+      </div>
+      <div class="row">
+        <fieldset class="pairs choices" id="pairs">
+          <legend>Which pair</legend>
+        </fieldset>
+      </div>
+      <div class="row switches">
+        <button class="btn" type="button" id="worn-btn" role="switch" aria-checked="true">New shoes</button>
+        <button class="btn" type="button" id="over-btn" role="switch" aria-checked="true">Trousers over</button>
+      </div>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Lacelight</h1>
+      <p class="start-lede">Point the phone at your own feet and see them in other shoes: a running sneaker, a high-top, leather boots, or a pair no shop sells. Keep the shoes you have on; the new ones go over them.</p>
+      <canvas class="start-shoes" id="start-shoes" width="680" height="360" role="img" aria-label="A pair of violet running sneakers on pale foam soles, QUAR's mark on their sides." hidden></canvas>
+      <div class="start-loading" id="loading" hidden>
+        <div class="loading-words">
+          <p id="loading-words">Getting the shoe model ready</p>
+          <div class="loading-bar" id="loading-bar" role="progressbar" aria-label="The shoe model" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+      </div>
+      <button class="btn btn-primary" type="button" id="start-btn">Try them on</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Uses the camera and the motion sensor. The picture is looked at on this device and sent nowhere. What finds the shoes, about 22 MB, comes the first time.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, DemoError,
+      readKept, keepOnDevice, measureFoot, say,
+    } from './assets/quar-demo.js?v=36d3cb435a';
+    import { showModel } from './assets/quar-loading.js?v=b08d4a0eb7';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
+    import { Shoes, WornShoe } from './assets/quar-shoes.js?v=b2b2726cda';
+    import * as runner from './assets/quar-lacelight-runner.js?v=9c98908cd4';
+    import * as hightop from './assets/quar-lacelight-hightop.js?v=46fb6c8b7d';
+    import * as boots from './assets/quar-lacelight-boots.js?v=1f378c96a3';
+    import * as rocket from './assets/quar-lacelight-rocket.js?v=9ba1ada1d7';
+
+    const PAIRS = [
+      { id: 'runner', name: 'Runner', shoe: runner },
+      { id: 'hightop', name: 'High-top', shoe: hightop },
+      { id: 'boots', name: 'Boots', shoe: boots },
+      { id: 'rocket', name: 'Rocket', shoe: rocket },
+    ];
+    const SIDES = ['left', 'right'];
+    const PAIR_KEY = 'quar-lacelight-pair';
+    // The shoes as they are modelled, in metres: width, height and length.
+    const SIZE = [0.101, 0.12, 0.305];
+    // What finds the shoes, named by its version and so without the site's tag.
+    const OBJECTRON = 'assets/vendor/mediapipe/objectron/0.4.1675468480/';
+    const WORKER = new URL('./assets/quar-shoes-worker.js?v=ddc0615663', location.href);
+    const aside = new URLSearchParams(location.search).get('thread') !== 'page';
+
+    let THREE, session, camera, renderer, scene, shoes, sun, ground, feet, coaching;
+    let pair = PAIRS.find((one) => one.id === readKept(PAIR_KEY)) ?? PAIRS[0];
+    let worn = true;
+    let over = true;
+    let drawn = 0;
+    let since = performance.now();
+    const chosen = Object.fromEntries(PAIRS.map((one) => [one.id, 0]));
+    const made = new Map();
+
+    // ---------------------------------------------------------------- the shoes
+
+    /** A pair's shoe for one foot, made when it is first asked for. */
+    function shoeOf({ id, shoe }, side) {
+      const key = `${id} ${side}`;
+      if (!made.has(key)) {
+        const one = shoe.draw(THREE, { side });
+        // It stands on its sole, its middle over where the foot's middle is.
+        one.root.position.set(0, one.hover ?? 0, -0.1475);
+        made.set(key, one);
+      }
+      return made.get(key);
+    }
+
+    /** The chosen pair, in its chosen colours, on both feet. */
+    function dress() {
+      const way = pair.shoe.WAYS[chosen[pair.id]];
+      for (const foot of feet) {
+        foot.shoe = shoeOf(pair, foot.side);
+        foot.shoe.wear(way);
+        foot.body.clear();
+        foot.body.add(foot.shoe.root);
+        foot.body.visible = worn;
+        foot.worn.legWay = !worn ? null : over ? 'over' : 'inside';
+      }
+      setText('trying', worn ? `${pair.name}, ${way.name.toLowerCase()}` : 'Nothing: your own shoes show');
+    }
+
+    function choosePair(id) {
+      pair = PAIRS.find((one) => one.id === id);
+      keepOnDevice(PAIR_KEY, id);
+      showColours();
+      dress();
+      say(`${pair.name}, in ${pair.shoe.WAYS[chosen[id]].name.toLowerCase()}.`);
+    }
+
+    function chooseColour(at) {
+      chosen[pair.id] = at;
+      dress();
+      say(`In ${pair.shoe.WAYS[at].name.toLowerCase()}.`);
+    }
+
+    function setWorn(on) {
+      worn = on;
+      $('worn-btn').setAttribute('aria-checked', String(on));
+      dress();
+    }
+
+    function setOver(on) {
+      over = on;
+      $('over-btn').setAttribute('aria-checked', String(on));
+      dress();
+    }
+
+    /** The two colours a way of a pair is known by. */
+    const swatch = (way) => [way.knit?.[1] ?? way.panel ?? way.leather?.[0] ?? way.shell, way.accent ?? way.metal ?? way.glow];
+
+    function showColours() {
+      $('colours').replaceChildren(...pair.shoe.WAYS.map((way, at) => {
+        const label = document.createElement('label');
+        const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'colour', value: way.id, checked: at === chosen[pair.id] });
+        input.setAttribute('aria-label', way.name);
+        const dot = document.createElement('span');
+        const [first, second] = swatch(way);
+        dot.style.setProperty('--first', first);
+        dot.style.setProperty('--second', second);
+        label.append(input, dot);
+        input.addEventListener('change', () => chooseColour(at));
+        return label;
+      }));
+    }
+
+    function showPairs() {
+      for (const one of PAIRS) {
+        const label = document.createElement('label');
+        const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'pair', value: one.id, id: `pair-${one.id}`, checked: one === pair });
+        const name = document.createElement('span');
+        name.textContent = one.name;
+        label.append(input, name);
+        $('pairs').append(label);
+        input.addEventListener('change', () => choosePair(one.id));
+      }
+    }
+
+    // ---------------------------------------------------------------- light and shadow
+
+    function makeLight() {
+      sun = new THREE.DirectionalLight(0xfff4e6, 2);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.normalBias = 0.0009;
+      sun.shadow.radius = 4;
+      ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38 }));
+      ground.receiveShadow = true;
+      ground.visible = false;
+      scene.add(sun, sun.target, ground);
+    }
+
+    /** The sun over a point on the floor, its shadow as wide as a pair of feet; `size` as the shoes are drawn. */
+    function lightOver(at, level, size) {
+      sun.position.set(at.x + 0.4 * size, at.y + 1.1 * size, at.z + 0.25 * size);
+      sun.target.position.copy(at);
+      const seen = sun.shadow.camera;
+      if (Math.abs(seen.right - 0.6 * size) > 0.02 * size) {
+        Object.assign(seen, { left: -0.6 * size, right: 0.6 * size, top: 0.6 * size, bottom: -0.6 * size, near: 0.05 * size, far: 3 * size });
+        seen.updateProjectionMatrix();
+      }
+      ground.position.set(at.x, level, at.z);
+      ground.scale.setScalar(3 * size);
+    }
+
+    // ---------------------------------------------------------------- words
+
+    const LOOK_DOWN = 'Point the camera down at your shoes, about a step away.';
+
+    function showTheHint() {
+      const wait = shoes.waitingFor;
+      if (shoes.error) {
+        showHint(null, { aim: shoes.error.name === 'ARSessionError' ? shoes.error.message : 'The shoe model stopped. Reload the page to try again.' });
+        return;
+      }
+      coaching.options = { surfaces: wait === 'floor' ? 'level' : null, depth: wait !== null, metres: wait === null };
+      showHint(coaching.update(), {
+        aim: wait === 'shoes' ? LOOK_DOWN : '',
+        otherwise: wait === 'floor' ? 'Point the camera down at your shoes and move it slowly from side to side.' : '',
+      });
+    }
+
+    function lengthWords() {
+      const { length } = shoes.details;
+      if (session.units !== 'metres') return 'Not measured';
+      return length ? `About ${(length * 100).toFixed(0)} cm long` : 'Measuring';
+    }
+
+    function showWords() {
+      const { details } = shoes;
+      setText('length', lengthWords());
+      setText('found', details.found ? String(details.found) : 'None');
+      setText('aside', !shoes.ready ? 'Not started' : details.aside ? 'In a worker' : 'On the page');
+      setText('model-ms', `${details.modelMs.toFixed(0)} ms`);
+      setText('looks', details.looksPerSecond.toFixed(0));
+      setText('floor', session.floor ? 'Found' : shoes.waitingFor === null ? 'Guessed' : 'Not found yet');
+      const told = SIDES.filter((side) => shoes[side].leg).map((side) => `${side} ${Math.round(shoes[side].leg.told * 100)}%`).join(', ');
+      setText('legs', told ? told[0].toUpperCase() + told.slice(1) : 'Not yet');
+    }
+
+    // ---------------------------------------------------------------- each frame
+
+    function onFrame({ tracked }) {
+      drawn += 1;
+      const now = performance.now();
+      const on = feet.filter((foot) => foot.worn.object.visible);
+      if (on.length) {
+        const middle = on.reduce((sum, foot) => sum.add(foot.worn.object.position), new THREE.Vector3()).divideScalar(on.length);
+        lightOver(middle, session.floor ? session.floor.c : middle.y, on[0].worn.object.scale.z);
+      }
+      ground.visible = worn && on.length > 0;
+      for (const foot of feet) foot.shoe.tick?.(now / 1000, 1);
+      if (tracked) {
+        showTracking(session);
+        showTheHint();
+      }
+      if (now - since < 400) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- the start screen
+
+    /** The pair drawn for the start screen: the shoes themselves, once, on the page's own canvas. */
+    function drawPair() {
+      const canvas = $('start-shoes');
+      const stand = new THREE.Group();
+      const at = [];
+      for (const side of SIDES) {
+        const { root } = shoeOf(pair, side);
+        at.push([root, root.parent, root.position.clone()]);
+        const one = new THREE.Group();
+        one.position.set(side === 'left' ? 0.07 : -0.07, 0, side === 'left' ? 0.03 : -0.02);
+        one.rotation.y = side === 'left' ? 0.12 : -0.1;
+        one.add(root);
+        stand.add(one);
+      }
+      scene.add(stand);
+      const eye = new THREE.PerspectiveCamera(12.5, canvas.width / canvas.height, 0.05, 10);
+      eye.position.set(0.72, 0.42, 0.72);
+      eye.lookAt(0, 0.05, 0.005);
+      lightOver(new THREE.Vector3(), 0, 1);
+      ground.visible = true;
+      const { width, height } = renderer.domElement;
+      const ratio = renderer.getPixelRatio();
+      renderer.setPixelRatio(1);
+      renderer.setSize(canvas.width, canvas.height, false);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, eye);
+      canvas.getContext('2d').drawImage(renderer.domElement, 0, 0);
+      canvas.hidden = false;
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(width / ratio, height / ratio, false);
+      renderer.clear();
+      ground.visible = false;
+      scene.remove(stand);
+      for (const [root, parent, position] of at) {
+        root.removeFromParent();
+        root.position.copy(position);
+        parent?.add(root);
+      }
+    }
+
+    // `prefer`: the browser's own AR hands its picture over in a way the shoes have not been tried with.
+    const ready = prepareSession({ capture: true, near: 0.02, far: 40, prefer: 'engine', cameraPicture: 'needed', room: false, panel: null }).then(async (prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      const light = prepareRenderer(THREE, renderer, scene);
+      makeLight();
+      shoes = await Shoes.create({ session, objectron: { folder: OBJECTRON }, worker: aside ? WORKER : undefined });
+      shoes.onError((err) => console.error(err));
+      shoes.onLoading((loading) => showModel(loading, 'shoe'));
+      wireCapture(session, { dock: $('dock') });
+      coaching = new Coaching(session);
+      feet = SIDES.map((side) => {
+        const foot = { side, worn: new WornShoe(THREE, shoes, side, { size: SIZE }), body: new THREE.Group(), shoe: null };
+        foot.worn.object.add(foot.body);
+        scene.add(foot.worn.object);
+        return foot;
+      });
+      dress();
+      session.onFrame(onFrame);
+      Object.assign(prepared, {
+        shoes,
+        feet,
+        lacelightNow: () => ({
+          pair: pair.id, way: pair.shoe.WAYS[chosen[pair.id]].id, worn, over, waitingFor: shoes.waitingFor, ready: shoes.ready,
+          shown: feet.filter((foot) => foot.worn.object.visible && foot.body.visible).map((foot) => foot.side),
+          details: { ...shoes.details },
+        }),
+      });
+
+      // Every pair made, painted and compiled here, for both ways a leg goes, so that none does when it is chosen.
+      await makeReady(prepared, () => [...PAIRS.flatMap((one) => SIDES.map((side) => shoeOf(one, side).root)), ...feet.map((foot) => foot.worn.object), ground], {
+        light, waits: () => !session.running,
+      });
+      drawPair();
+      showWords();
+      // The model as well, before the camera is asked for.
+      await shoes.prepare();
+      if (shoes.error) throw new DemoError(shoes.error.message, shoes.error);
+      return prepared;
+    });
+
+    showPairs();
+    showColours();
+    wireSessionStart(ready, { started: () => shoes.forget(), ended: () => shoes.forget() });
+    $('worn-btn').addEventListener('click', () => setWorn(!worn));
+    $('over-btn').addEventListener('click', () => setOver(!over));
+    measureFoot();
+  </script>
+</body>
+</html>

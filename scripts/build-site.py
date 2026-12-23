@@ -175,7 +175,8 @@ def read_demo(path):
     """A demo's source: its fields, and its blocks of markup as they stand.
 
     The file opens with `name: value` lines (title, lede, note; optionally
-    heading, button, description, three, gltf, splat, aframe), then has blocks, each between a line `<name>`
+    heading, button, description, three, gltf, splat, aframe, and `unlisted: yes` for a page that is on the
+    site but in none of its lists, and that search engines are asked to leave out), then has blocks, each between a line `<name>`
     and a line `</name>` at the left margin: `stage` (what is on the stage:
     canvas, viewfinder, readout, panels), `script` (the page's module),
     and optionally `style` and `start` (something more on the start screen).
@@ -211,10 +212,15 @@ def read_demo(path):
     for name in ("stage", "script"):
         if name not in blocks:
             raise SourceError(f"{path.name}: no <{name}> block")
-    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "splat", "aframe", "react"}
+    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "splat", "aframe", "react", "unlisted"}
     if unknown:
         raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
     return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
+
+
+def unlisted(fields):
+    """Whether a demo is on the site without being in its lists (`unlisted: yes`)."""
+    return fields.get("unlisted", "no") == "yes"
 
 
 def demo_page(layout, name, fields, blocks):
@@ -238,7 +244,10 @@ def demo_page(layout, name, fields, blocks):
         ),
         "head": AFRAME_SCRIPT if fields.get("aframe", "no") == "yes" else "",
         "script": blocks["script"],
-        "found": site_found.demo_tags(name, fields["title"], fields.get("description", fields["lede"])),
+        "found": (
+            (site_found.NOT_INDEXED if unlisted(fields) else "")
+            + site_found.demo_tags(name, fields["title"], fields.get("description", fields["lede"]))
+        ),
     }
     page = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m.group(1)], layout)
     return page
@@ -404,6 +413,8 @@ def found_files():
     demos = []
     for source in sorted((SITE / "demos").glob("*.html")):
         fields, _ = read_demo(source)
+        if unlisted(fields):
+            continue
         demos.append((source.name, fields["title"], fields.get("description", fields["lede"])))
     demos.sort(key=lambda demo: demo[1].lower())
     tutorials = [(f"tutorials/{name}.html", title, summary) for name, title, summary in site_tutorials.listing(ROOT)]

@@ -48,7 +48,8 @@ one of them untrue, change that line with it.
   `docs/architecture/`, `examples/`, `docs/llms.txt`, `docs/sitemap.xml`,
   `docs/pkg/`, `docs/assets/quar-engine/`, `docs/assets/quar-starter-files.js`,
   and in `docs/assets/`: `quar-sdk`, `quar-face`, `quar-hands`, `quar-sky`,
-  `quar-geo` (`.js` minified, `.d.ts`), `quar-sticky-notes.js`,
+  `quar-geo`, `quar-shoes` (`.js` minified, `.d.ts`),
+  `quar-shoes-worker.js`, `quar-sticky-notes.js`,
   `quar-room-planner.js`, `quar-glasswell.js`, `quar-tutorial-*.js`. Edit the
   source and build; CI builds them again and fails on a difference.
 - **Say only what has been seen.** A page, a README or a document never says
@@ -161,7 +162,7 @@ its failures can be read as annotations without signing in
 - The three A-Frame registrations (`registerAFrame`, and the modules') run
   before anything is awaited in the page's script.
 - **Optional modules stay optional**: neither the engine nor `quar-sdk.js`
-  gains tracking for faces, hands, the sky or the map, and a page that does
+  gains tracking for faces, hands, the sky, the map or shoes, and a page that does
   not use one loads none of it. MediaPipe stays at 0.10.35 (from 1.0 it sends
   Google metrics). The location is asked for only by `quar-geo.js`.
 
@@ -177,6 +178,9 @@ its failures can be read as annotations without signing in
   page, in the README's table and `site/llms.md`, gets an entry in `DEMOS.md`
   and a check in `PHONE-CHECKS.md`; and one line in the headset's words if it
   places things.
+- **A page to try before it is listed** has `unlisted: yes` at its top: it is on
+  the site, in none of its lists, and search engines are asked to leave it out.
+  It goes in `UNLISTED` beside `DEMOS`.
 - **What demos have in common is written once** (`SITE.md`, "What the demos
   share"): `docs/assets/quar-{shared,place,size,sound,stick,race,loading,organ,
   city}.js`, `quar-controls.css`, and `site/parts/` by `{{part: name}}`. Look
@@ -212,6 +216,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-389 unit and 112 ground-truth tests (Rust), 714 of the SDK (Jest), 29 of the
+389 unit and 112 ground-truth tests (Rust), 751 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
-about 480). Say so here when they change.
+about 485). Say so here when they change.

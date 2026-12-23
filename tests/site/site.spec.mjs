@@ -34,6 +34,8 @@ const DEMOS = [
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
+/** On the site, and in none of its lists (`unlisted: yes` in site/demos/<name>): found by their address alone. */
+const UNLISTED = ['lacelight.html'];
 
 /** The comparisons with other engines, by name: site/compare/<name>.md, served as compare/<name>.html. */
 const COMPARISONS = fs.readdirSync(path.join(repo, 'site', 'compare')).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)).sort();
@@ -60,7 +62,9 @@ const EMULATED = new WeakSet();
  * itself (IWER moves the canvas), and its Three.js refuses, as it should.
  * MediaPipe (the face module's, hosted with the site) says through
  * `console.error` that it runs its model on the processor with XNNPACK:
- * news, not an error. React Three Fiber 9 keeps a `THREE.Clock` in its
+ * news, not an error. Objectron, one of its first packages, says that the
+ * graph it was built from lacks a calculator that its own option names, and
+ * lists those it has. React Three Fiber 9 keeps a `THREE.Clock` in its
  * state, and Three.js r187 says once that Clock is deprecated: the React
  * pages', but not of their writing (the demos, the React tutorial's page,
  * and that tutorial's project as Vite builds it).
@@ -72,6 +76,7 @@ function notThePages(page, message) {
   if (text === 'THREE.WARNING: Multiple instances of Three.js being imported.') return EMULATED.has(page);
   if (text === 'THREE.WebGLRenderer: Can\'t change size while VR device is presenting.') return /\/vendor\/aframe\.min\.js(\?|$)/.test(message.location().url);
   if (text === 'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.') return /\/vendor\/mediapipe\//.test(message.location().url);
+  if (/^[EWI]\d{4} .*solutions_wasm\.embind\.cc|^-{26}$|^\s*$|^\s*(ConstantSidePacketCalculator|objectrongpusubgraph__)\w+$/.test(text)) return /\/lacelight\.html(\?|#|$)/.test(page.url());
   return false;
 }
 
@@ -97,13 +102,14 @@ function watch(page) {
  * Our own scripts, styles and engine files among the requests made: those
  * that carry the site's version tag. MediaPipe's files and Spark's are named
  * by their version instead (`assets/vendor/mediapipe/0.10.35/`,
+ * `assets/vendor/mediapipe/objectron/0.4.1675468480/`,
  * `assets/vendor/spark/2.4.0/`), and so are left out.
  */
 function siteAssets(requests, baseURL) {
   return requests
     .filter((url) => url.startsWith(baseURL))
     .filter((url) => /\.(js|css|wasm)(\?|$)/.test(url))
-    .filter((url) => !/\/assets\/vendor\/(mediapipe|spark)\/\d+\.\d+\.\d+\//.test(url));
+    .filter((url) => !/\/assets\/vendor\/(mediapipe(\/objectron)?|spark)\/\d+\.\d+\.\d+\//.test(url));
 }
 
 /**
@@ -872,6 +878,14 @@ test('landing page: every demo is linked', async ({ page }) => {
   expect([...links].sort()).toEqual([...DEMOS].sort());
 });
 
+test('a page that is not listed: search engines are asked to leave it out, and nothing on the site names it', () => {
+  const docs = path.join(repo, 'docs');
+  const built = fs.readdirSync(docs).filter((name) => name.endsWith('.html') && fs.readFileSync(path.join(docs, name), 'utf8').includes('<meta name="robots" content="noindex">'));
+  expect(built.sort()).toEqual([...UNLISTED].sort());
+  const lists = ['docs/index.html', 'docs/sitemap.xml', 'docs/llms.txt', 'docs/tutorials/index.html', 'README.md', ...DEMOS.map((name) => `docs/${name}`)];
+  for (const name of UNLISTED) for (const list of lists) expect(fs.readFileSync(path.join(repo, list), 'utf8').includes(name), `${list} names ${name}`).toBe(false);
+});
+
 // ------------------------------------------- read by anyone, quick to load
 
 test.describe('read by anyone, quick to load', () => {
@@ -886,7 +900,7 @@ test.describe('read by anyone, quick to load', () => {
     'the comparisons and how QUAR is built': [...compared, 'architecture/', ...NOTES.map((name) => `notes/${name}.html`)],
     // (In parts: the demos make themselves ready as they open, and one test
     // for them all ran past its time on a busy machine.)
-    ...Object.fromEntries([0, 1, 2, 3].map((part) => [`the demos, part ${part + 1} of 4`, DEMOS.filter((_, i) => i % 4 === part)])),
+    ...Object.fromEntries([0, 1, 2, 3].map((part) => [`the demos, part ${part + 1} of 4`, [...DEMOS, ...UNLISTED].filter((_, i) => i % 4 === part)])),
     'the tutorials\' finished pages': finished.map((name) => `tutorials/try/${name}`),
   };
 
@@ -1370,7 +1384,7 @@ test.describe('how QUAR is built', () => {
   }
 });
 
-for (const demo of DEMOS) {
+for (const demo of [...DEMOS, ...UNLISTED]) {
   test(`${demo}: starts with the camera and shows readings`, async ({ page, baseURL }) => {
     const { problems, requests } = watch(page);
     await page.goto(`/${demo}`);
@@ -1412,6 +1426,55 @@ async function fingerDrawn(page, from, to, steps = 14) {
   await expect.poll(() => page.evaluate(() => /up|cancel/.test(window.fingerHeard.at(-1) ?? ''))).toBe(true);
   return page.evaluate(() => window.fingerHeard);
 }
+
+test('Lacelight: all four pairs are ready on the start screen, and each can be chosen, coloured, taken off and worn over or under the trousers', async ({ page, baseURL }) => {
+  test.setTimeout(process.env.CI ? 300_000 : 120_000);
+  const { problems, requests } = watch(page);
+  await page.goto('/lacelight.html');
+  await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+  // The pair drawn on the start screen: something in its middle, nothing in its corners.
+  const drawn = await page.locator('#start-shoes').evaluate((canvas) => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    const alpha = (x, y) => data[(Math.round(y * canvas.height) * canvas.width + Math.round(x * canvas.width)) * 4 + 3];
+    let filled = 0;
+    for (let i = 3; i < data.length; i += 4) filled += data[i] > 200;
+    return { filled: filled / (canvas.width * canvas.height), corners: [alpha(0.02, 0.03), alpha(0.97, 0.03)] };
+  });
+  expect(drawn.filled).toBeGreaterThan(0.12);
+  expect(drawn.corners).toEqual([0, 0]);
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
+  const now = () => page.evaluate(() => window.quarDemo.lacelightNow());
+  expect(await now()).toMatchObject({ pair: 'runner', way: 'dusk', worn: true, over: true, ready: true });
+  await expect(page.locator('#hint')).toBeVisible();
+  const programs = () => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+  const before = await programs();
+  for (const [id, name, ways] of [['hightop', 'High-top', 4], ['boots', 'Boots', 4], ['rocket', 'Rocket', 4], ['runner', 'Runner', 4]]) {
+    await page.locator('#pairs label', { hasText: name }).click();
+    expect((await now()).pair).toBe(id);
+    await expect(page.locator('#colours input')).toHaveCount(ways);
+    await page.locator('#colours label').nth(2).click();
+    await expect(page.locator('#trying')).toHaveText(new RegExp(`^${name}, `));
+  }
+  // Drawn as when a foot is found, in every pair: nothing left to compile.
+  await page.evaluate(async () => {
+    const { feet, renderer, scene, camera } = window.quarDemo;
+    for (const id of ['hightop', 'boots', 'rocket', 'runner']) {
+      document.getElementById(`pair-${id}`).click();
+      for (const foot of feet) foot.worn.object.visible = true;
+      renderer.compile(scene, camera);
+    }
+  });
+  expect(await programs()).toBe(before);
+  await page.click('#over-btn');
+  expect(await now()).toMatchObject({ over: false });
+  await page.click('#worn-btn');
+  expect(await now()).toMatchObject({ worn: false, shown: [] });
+  // The choice is kept for the next visit.
+  expect(await page.evaluate(() => localStorage.getItem('quar-lacelight-pair'))).toBe('runner');
+  expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+  expect(problems).toEqual([]);
+});
 
 // The tests of each demo drag with the mouse, which no browser takes for a
 // scroll: until 2026-12-22 a finger's drag was cancelled after two moves in

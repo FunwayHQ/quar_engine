@@ -1859,3 +1859,21 @@ room.
   then take it away. The same question.
 - Walk about it at your usual pace. Does it ever swim, or trail behind the
   picture? (It should not: only corrections are eased.)
+
+### 61. Lacelight, shoes to try on (the iPhone first)
+
+<https://engine.quar.pro/lacelight.html> (no page links to it). Wear closed
+shoes: slippers are found only sometimes, socks and bare feet never. Good light
+and a floor with something on it to see.
+
+- Stand, point the phone down at your feet, and move it slowly to one side and
+  back. How long until both shoes are on? Is each on its own foot?
+- Stand still for ten seconds: do they stay, or shake?
+- Shuffle one foot a few centimetres, then take a step. How far behind does the
+  shoe come? Does it jump?
+- Do the trousers lie over the heel and the ankle as they should, from in front
+  and from the side? With the boots, "Trousers over" on and off?
+- **More**: does the shoe model run in a worker or on the page, how long does a
+  look take, how many a second? Does the phone get warm after two minutes?
+- Step aside and back until "Your shoes" gives a length: what does it say, and
+  how long are your shoes from outside, by a tape?

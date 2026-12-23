@@ -8,6 +8,10 @@
 //     the WebAssembly with its loader, as they are; and its licence (Apache
 //     2.0), which the package leaves out, from MediaPipe's repository at the
 //     same release.
+//   docs/assets/vendor/mediapipe/objectron/<version>/  Google's Objectron,
+//     for the shoes: seven files of @mediapipe/objectron as npm has them
+//     (its own runtime, from before the tasks', and its model of sneakers;
+//     not the models of chairs, cups and cameras), and the same licence.
 //   docs/assets/models/<name>.task  each model, from Google's model storage.
 //   docs/assets/models/sky_segmenter-8thwall-float16-1.tflite  8th Wall's
 //     sky model (MIT), from their repository at one commit, with the
@@ -94,6 +98,20 @@ const SKY = {
   },
 };
 
+/** Google's Objectron: the package's files a page that looks for shoes needs, hashed as read on 2026-12-23. */
+const OBJECTRON = {
+  version: '0.4.1675468480',
+  files: {
+    'objectron.js': 'c75e1f1694af83546bbcd768dc593f6b1bc9f33ece3cd419f3b389d0d6c17b9f',
+    'objectron.binarypb': 'c2b2dd996eee7a6d64d73aa286da82cca7dc45511876c71b891ecb6aaaca7670',
+    'object_detection_3d_sneakers.tflite': '4eb1633d646a43ae979ba497487e95dbf89f97406ed02200ae39ae46b0a0543d',
+    'objectron_solution_packed_assets.data': '470986ca5df183f41698da6de74b027d838fe289d77b5ab094497d350bee664e',
+    'objectron_solution_packed_assets_loader.js': 'f02290c5690349e6ea47b318792777f143cbf11bc300ed0d650af6967eb1a4f6',
+    'objectron_solution_simd_wasm_bin.js': 'd752cffd4dc0d15796430ca0663ec664204815794525fec9a475fd8281901e87',
+    'objectron_solution_simd_wasm_bin.wasm': 'c76dcb672f30c9fd91e9e03c6dec1a6bb3f9e0e0cf4e14d4d7e6bcc9065d434c',
+  },
+};
+
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 /** `path` as named (`url`, `hash`): fetched only where it is missing or not that file. */
@@ -126,6 +144,14 @@ for (const [from, to] of [
 }
 console.log(`MediaPipe ${version}: docs/assets/vendor/mediapipe/${version}/`);
 console.log(`  LICENSE.txt: ${await fetched(join(runtime, 'LICENSE.txt'), release.licence, release.sha256)}`);
+
+const objectron = join(docs, 'vendor', 'mediapipe', 'objectron', OBJECTRON.version);
+mkdirSync(objectron, { recursive: true });
+console.log(`Objectron ${OBJECTRON.version}: docs/assets/vendor/mediapipe/objectron/${OBJECTRON.version}/`);
+for (const [file, hash] of Object.entries(OBJECTRON.files)) {
+  console.log(`  ${file}: ${await fetched(join(objectron, file), `https://cdn.jsdelivr.net/npm/@mediapipe/objectron@${OBJECTRON.version}/${file}`, hash)}`);
+}
+console.log(`  LICENSE.txt: ${await fetched(join(objectron, 'LICENSE.txt'), release.licence, release.sha256)}`);
 
 const models = join(docs, 'models');
 mkdirSync(models, { recursive: true });
