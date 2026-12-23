@@ -1835,9 +1835,11 @@ thumbsticks, the rest from the panel.
 
 ### 60. Placed things glide when the engine corrects itself (the iPhone)
 
-Not yet tried on a phone. (Done once with the engine before it, 23 December,
-phone not said: the AR cube, the camera covered, a step aside, uncovered. The
-cube "slides", back to its place: the engine found it again, in one step.)
+**The camera covered: seen on a phone** (the user, 23 December, by eye; which
+phone was not said). The AR cube, the camera covered, a step aside, uncovered:
+with the engine before it the cube "slides" back to its place, with this one
+it glides back smoothly. The walk with your back to it, and whether it ever
+trails, have not been told of yet.
 
 <https://engine.quar.pro/ar-demo.html>, or anything else you can put down in a
 room.

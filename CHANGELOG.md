@@ -2503,7 +2503,10 @@ All notable changes to QUAR Engine are documented in this file.
   `set_anchor_easing(seconds)` (0.5; 0 to have it step), and
   `frame_report().eased_px`; in the SDK, `Tracker6DoF.anchorEasing`. On the
   recordings the worst frame goes from 24.7 to 5.0 px and from 11.5 to 3.4,
-  and in simulated walks round a room from 10.1 to 2.5. Not tried on a phone.
+  and in simulated walks round a room from 10.1 to 2.5. On a phone, by eye:
+  the AR cube, the camera covered and uncovered a step aside, used to go back
+  to its place in one step, and now glides there smoothly (the user, the same
+  day).
 - **The replay tool's slide was partly the tool's own** (2026-12-23). A point
   about to leave the picture was found again at its edge, 17 to 28 px from
   where it had gone, and the worst frames it reported were mostly those. Such
