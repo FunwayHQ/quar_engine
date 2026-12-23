@@ -79,6 +79,8 @@ export interface ShoeLeg {
   mask: Float32Array;
   /** The rectangle's corners in the shoe's space: top left, top right, bottom left, bottom right. */
   corners: readonly [Vec3, Vec3, Vec3, Vec3];
+  /** Which way it goes up from the ankle, in the shoe's space, one long. */
+  way: Vec3;
   /** How well its colours told it from the shoe, 0 (an average leg is given) to 1. */
   told: number;
 }

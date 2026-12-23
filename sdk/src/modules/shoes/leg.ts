@@ -266,10 +266,57 @@ function underTheLeg(leg: Float32Array, across: Float32Array, along: Float32Arra
   }
 }
 
+/** Heights at which the middle of a leg is looked for, in lengths of the shoe, and how far it may lean, as slopes. */
+const UP = [0.42, 0.55, 0.7, 0.85, 1.05] as const;
+const STEEPEST = 1.5;
+/** What a slope of one costs against the share of the leg's middle that lies on cloth: a leg is upright until it shows otherwise. */
+const UPRIGHT = 0.07;
+
+/**
+ * Which way the leg goes from the ankle, as slopes across and along the shoe:
+ * the way whose middle lies furthest in from the edges of what was found.
+ * (Along a line of sight it cannot tell nearer from further; what the leg
+ * hides is the same.)
+ */
+function wayOf(leg: Float32Array, width: number, height: number, rect: PictureRect, lens: ShoeLens, shoe: ShoeInView, eye: Vec3): [number, number] {
+  const r = Math.max(2, Math.round(0.08 * Math.max(width, height)));
+  const inside = blurred(blurred(leg, width, height, r), width, height, r);
+  const { turn, position: p, length: l } = shoe;
+  const heights = UP.filter((h) => h < eye[1] * 0.75);
+  const score = (across: number, along: number): number => {
+    let [sum, n] = [0, 0];
+    for (const h of heights) {
+      const at = turned(turn, [across * (h - 0.2) * l, h * l, (along * (h - 0.2) - BEHIND) * l]);
+      const far = -(at[2] + p[2]);
+      if (far < 0.05 * l) continue;
+      const x = Math.floor(((lens.cx + (lens.fx * (at[0] + p[0])) / far - rect.x) / rect.width) * width);
+      const y = Math.floor(((lens.cy - (lens.fy * (at[1] + p[1])) / far - rect.y) / rect.height) * height);
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      sum += inside[y * width + x];
+      n += 1;
+    }
+    return (n ? sum / n : 0) - UPRIGHT * (across * across + along * along);
+  };
+  let [best, most]: [[number, number], number] = [[0, 0], score(0, 0)];
+  for (const step of [0.3, 0.1]) {
+    const [a0, b0] = best;
+    const reach = step === 0.3 ? 5 : 2;
+    for (let i = -reach; i <= reach; i += 1) for (let j = -reach; j <= reach; j += 1) {
+      const [a, b] = [a0 + i * step, b0 + j * step];
+      if (Math.abs(a) > STEEPEST || Math.abs(b) > STEEPEST) continue;
+      const s = score(a, b);
+      if (s > most) [best, most] = [[a, b], s];
+    }
+  }
+  return best;
+}
+
 /** What is kept of a foot's leg from one look to the next. */
 export interface LegMemory {
   /** Which way it leans, of `LEANS`. */
   lean: number;
+  /** Which way it was seen to go, as slopes across and along the shoe. */
+  slopes: [number, number];
   /** How well each way of leaning has explained the pictures. */
   scores: number[];
   /** How well the colours have told the leg from the rest. */
@@ -285,6 +332,8 @@ export interface LegMask {
   leg: Float32Array;
   /** How far the leg's colours lie from the others', 0 (alike: the place alone decided) to 1. */
   told: number;
+  /** Which way it goes up from the ankle, in the shoe's space, one long. */
+  way: Vec3;
   /** Hand it to the next look at the same foot. */
   memory: LegMemory;
 }
@@ -491,6 +540,9 @@ export function findLeg(picture: { width: number; height: number; data: ArrayLik
   for (let i = 0; i < count; i += 1) {
     leg[i] = Math.max(smooth(0.25, 0.75, soft[i]), behind[i] * smooth(0.08, 0.34, round[i]));
   }
+  const now = wayOf(leg, width, height, rect, lens, shoe, sights.eye);
+  const slopes: [number, number] = before ? [before.slopes[0] * KEPT + now[0] * (1 - KEPT), before.slopes[1] * KEPT + now[1] * (1 - KEPT)] : now;
+  const steep = Math.hypot(slopes[0], 1, slopes[1]);
   const hidden: [number, number] = [0, 0];
   if (told > 0.3 && facing > 0) {
     const front = frontOf(leg, across, along);
@@ -502,5 +554,5 @@ export function findLeg(picture: { width: number; height: number; data: ArrayLik
       underTheLeg(leg, across, along, front, side, facing * smooth(0.35, 0.65, hidden[n]));
     });
   }
-  return { width, height, leg, told, memory: { lean, scores, told, hidden } };
+  return { width, height, leg, told, way: [slopes[0] / steep, 1 / steep, slopes[1] / steep], memory: { lean, slopes, scores, told, hidden } };
 }

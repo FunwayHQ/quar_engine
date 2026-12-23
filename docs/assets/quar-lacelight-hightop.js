@@ -43,6 +43,9 @@ const SHAPE = {
   reach: 0.42,
 };
 
+/** Where the leg comes out: how high its rim stands (its tongue as well), how wide it is, and from where to where along the shoe. */
+export const OPENING = { high: 0.155, wide: 0.066, back: -0.004, front: 0.110 };
+
 export const WAYS = [
   { id: 'royal', name: 'Royal', base: '#f5f2fb', panel: '#6a31d6', dark: '#1c1130', sole: '#fbf9ff', line: '#6a31d6', gum: '#efe9fa', laces: '#ffffff', accent: '#c8ff3d', inside: '#2a1a4a' },
   { id: 'gum', name: 'Cream and gum', base: '#efe6d4', panel: '#d8c6a4', dark: '#7a5230', sole: '#f7f0e2', line: '#b98a56', gum: '#b5793e', laces: '#fbf5e8', accent: '#7b3fe4', inside: '#cbb795' },

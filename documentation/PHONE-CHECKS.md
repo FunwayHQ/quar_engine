@@ -1873,11 +1873,15 @@ and a floor with something on it to see.
 - Shuffle one foot a few centimetres, then take a step. How far behind does the
   shoe come? Does it jump?
 - Do the trousers lie over the heel and the ankle as they should, from in front
-  and from the side? With the boots, "Trousers over" on and off?
-- New since the first try of this page (2026-12-23): in dark shoes and dark
-  trousers, does the front of the new shoe stay whole? Beside the trousers, does
-  its heel go in under them, with no strip of it over the floor? With a hand
-  held in front of the ankle, is no heel drawn over the hand?
+  and from the side?
+- New since the last try: turn "Trousers over" off, with each pair in turn. Is
+  the front of the shoe whole, with nothing cut away? Do the trousers come up
+  out of the boots' shaft, from above, from behind and from the side, with the
+  phone held low and high? Does the edge of the shaft stay still?
+- In dark shoes and dark trousers, does the front of the new shoe stay whole?
+  Beside the trousers, does its heel go in under them, with no strip of it over
+  the floor? (Yes in a recording of 2026-12-23, one foot under jeans, by eye.)
+  With a hand held in front of the ankle, is no heel drawn over the hand?
 - **More**: does the shoe model run in a worker or on the page, how long does a
   look take, how many a second? Does the phone get warm after two minutes?
 - Step aside and back until "Your shoes" gives a length: what does it say, and

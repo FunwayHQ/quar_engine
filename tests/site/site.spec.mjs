@@ -1468,11 +1468,98 @@ test('Lacelight: all four pairs are ready on the start screen, and each can be c
   expect(await programs()).toBe(before);
   await page.click('#over-btn');
   expect(await now()).toMatchObject({ over: false });
+  await page.evaluate(() => {
+    const { feet, renderer, scene, camera } = window.quarDemo;
+    for (const foot of feet) foot.worn.object.visible = true;
+    renderer.compile(scene, camera);
+  });
+  expect(await programs()).toBe(before);
   await page.click('#worn-btn');
   expect(await now()).toMatchObject({ worn: false, shown: [] });
   // The choice is kept for the next visit.
   expect(await page.evaluate(() => localStorage.getItem('quar-lacelight-pair'))).toBe('runner');
   expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+// Until 2026-12-23 an average ankle stood in the shaft, taller than a phone is
+// held over a foot at times: it cut the front of the boot away.
+test("Lacelight: with the trousers tucked in, the leg hides what lies behind it and nothing of the shoe's front, however low the phone is held", async ({ page }) => {
+  const { problems } = watch(page);
+  await page.goto('/lacelight.html');
+  const seen = await page.evaluate(async () => {
+    const THREE = await import('three');
+    const [{ WornShoe }, ...models] = await Promise.all(['shoes', 'lacelight-boots', 'lacelight-hightop', 'lacelight-runner', 'lacelight-rocket'].map((name) => import(`/assets/quar-${name}.js`)));
+    const [w, h] = [180, 320];
+    const renderer = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true });
+    renderer.setSize(w, h, false);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 3));
+    const camera = new THREE.PerspectiveCamera(70, w / h, 0.01, 10);
+    const long = 0.29;
+    const out = [];
+    for (const model of models) for (const [name, eye, lean] of [['low over it', [0.04, 0.5, -0.02], [-0.2, -0.3]], ['higher and behind', [0, 1.1, -0.35], [0, -0.35]], ['beside it', [0.8, 0.45, 0], [0, -0.1]]]) {
+      camera.position.set(...eye);
+      camera.up.set(0, 0, 1);
+      camera.lookAt(0, 0.05, 0);
+      camera.updateMatrixWorld();
+      // A picture that is all trousers: what is not taken away is what the shoe itself keeps.
+      const far = camera.position.length() - 0.05;
+      const corner = (x, y) => new THREE.Vector3(x * far * Math.tan(35 * Math.PI / 180) * (w / h), y * far * Math.tan(35 * Math.PI / 180), -far).applyMatrix4(camera.matrixWorld).toArray();
+      const steep = Math.hypot(lean[0], 1, lean[1]);
+      const leg = { width: 8, height: 8, mask: new Float32Array(64).fill(1), corners: [corner(-1, 1), corner(1, 1), corner(-1, -1), corner(1, -1)], told: 1, way: [lean[0] / steep, 1 / steep, lean[1] / steep] };
+      const shoe = { side: 'left', visible: true, resting: true, position: [0, 0, 0], rotation: [0, 0, 0, 1], length: long, width: 0.1, height: 0.1, leg, seen: 0 };
+      let frame;
+      const worn = new WornShoe(THREE, { left: shoe, right: shoe, onFrame: (call) => { frame = call; return () => {}; } }, 'left', { size: [0.101, 0.12, 0.305], leg: null });
+      const one = model.draw(THREE, { side: 'left' });
+      one.root.position.set(0, 0, -0.1475);
+      worn.object.add(one.root);
+      const { high, wide, back, front } = model.OPENING;
+      worn.opening = { high, wide, back: back - 0.1475, front: front - 0.1475 };
+      scene.add(worn.object);
+      frame({ time: 1000 });
+      const look = (way) => {
+        worn.legWay = way;
+        renderer.render(scene, camera);
+        const pixels = new Uint8Array(w * h * 4);
+        const gl = renderer.getContext();
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return (x, y) => pixels[(y * w + x) * 4 + 3];
+      };
+      const [whole, tucked] = [look(null), look('inside')];
+      const k = worn.object.scale.z;
+      const at = new THREE.Vector3();
+      const share = (list) => {
+        let [n, left] = [0, 0];
+        for (const place of list) {
+          at.set(...place).multiplyScalar(k).project(camera);
+          const [x, y] = [Math.floor((at.x + 1) / 2 * w), Math.floor((at.y + 1) / 2 * h)];
+          if (whole(x, y) < 250) continue;
+          n += 1;
+          left += tucked(x, y) / 255;
+        }
+        return { n, left: n ? left / n : null };
+      };
+      // Its front, over the toes; and its opening, at the height of its rim.
+      const toes = [];
+      const hole = [];
+      for (let z = 0.03; z < 0.13; z += 0.005) for (let x = -0.03; x <= 0.03; x += 0.006) toes.push([x, 0.05, z]);
+      for (let a = 0; a < 6.28; a += 0.3) for (const r of [0, 0.3, 0.6]) hole.push([Math.cos(a) * r * wide / 2, high, (back + front) / 2 - 0.1475 + Math.sin(a) * r * (front - back) / 2]);
+      out.push({ of: `${model.OPENING.high} ${name}`, name, toes: share(toes), hole: share(hole) });
+      scene.remove(worn.object);
+      worn.dispose();
+    }
+    renderer.dispose();
+    return out;
+  });
+  expect(seen).toHaveLength(12);
+  for (const { of, name, toes, hole } of seen) {
+    expect(toes.n, of).toBeGreaterThan(60);
+    expect(toes.left, of).toBeGreaterThan(0.99);
+    if (name === 'beside it') continue;
+    expect(hole.n, of).toBeGreaterThan(20);
+    expect(hole.left, of).toBeLessThan(0.1);
+  }
   expect(problems).toEqual([]);
 });
 
@@ -5170,8 +5257,12 @@ test.describe('Glasswell (React)', () => {
     expect(pieceMiddle(after.cells)[0]).toBeLessThan(pieceMiddle(before.cells)[0]);
     expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
     before = after;
-    // (A cell can be 70 px long as seen, where the walk ended nearer.)
-    await fingersOn(page, '#stage', oneFinger([cx, cy + 45], [cx, cy - 45], 8));
+    // (As long as it takes: a cell can be more than 90 px long as seen, where
+    // the walk of a slow page ended nearer.)
+    const middle = pieceMiddle(before.cells);
+    const cell = Math.abs((await seenMove(page, middle, [middle[0], middle[1], middle[2] + 1]))[1]);
+    const half = Math.max(45, Math.min(150, 0.75 * cell));
+    await fingersOn(page, '#stage', oneFinger([cx, cy + half], [cx, cy - half], 8));
     after = await glasswellPiece(page);
     expect(pieceMiddle(after.cells)[2]).toBeGreaterThan(pieceMiddle(before.cells)[2]);
     await page.screenshot({ path: testInfo.outputPath('glasswell-far-side.png') });

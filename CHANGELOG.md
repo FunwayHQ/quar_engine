@@ -457,10 +457,13 @@ All notable changes to QUAR Engine are documented in this file.
   engine's floor, and hides what a leg or trousers lie over. On it a page,
   Lacelight, with four pairs made in code, each in four colourings, first on
   the site without a link to it (`unlisted: yes` in a demo's source, new, which
-  also asks search engines to leave a page out), then in its lists. Tried on an iPhone on the same day, where the new
-  shoe went missing over the front of a dark one, and its heel was drawn over
-  a hand and as a strip beside the trousers. All three put right since, and
-  not yet seen on a phone.
+  also asks search engines to leave a page out), then in its lists. Tried on an
+  iPhone on the same day, where the new shoe went missing over the front of a
+  dark one, and its heel was drawn over a hand and as a strip beside the
+  trousers; tried again once those were put right, it lay whole under the
+  trousers, but with "Trousers over" off half of a boot's front was cut away.
+  The leg now comes out of each shoe's own opening, the way it was seen to go,
+  and hides nothing ahead of it: not yet seen on a phone.
 
 - **Highglass, a city of glass towers** (2026-12-22; `highglass.html`,
   `quar-highglass.js`, `quar-highglass-plan.js`, `-life.js`, `-build.js`,

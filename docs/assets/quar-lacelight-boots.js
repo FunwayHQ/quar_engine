@@ -31,6 +31,9 @@ const SHAPE = {
   ],
 };
 
+/** Where the leg comes out: how high its rim stands, how wide it is, and from where to where along the shoe. */
+export const OPENING = { high: 0.167, wide: 0.070, back: -0.002, front: 0.114 };
+
 export const WAYS = [
   { id: 'chestnut', name: 'Chestnut', leather: ['#9a5226', '#4a1f0c'], stretch: '#22130d', welt: '#8a5a30', edge: '#3a1c0c', heel: '#44230f', thread: '#e2c08d', metal: '#d9a441', inside: '#8a5c34', pull: '#22130d', word: '#e2c08d' },
   { id: 'black', name: 'Black', leather: ['#29252e', '#0b090d'], stretch: '#0c0a0e', welt: '#1b181e', edge: '#0d0b0f', heel: '#121014', thread: '#4a4550', metal: '#cfd2da', inside: '#3a2c4e', pull: '#4a1fb8', word: '#ffffff' },

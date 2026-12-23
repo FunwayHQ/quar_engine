@@ -137,6 +137,8 @@ interface PictureRect {
 interface LegMemory {
     /** Which way it leans, of `LEANS`. */
     lean: number;
+    /** Which way it was seen to go, as slopes across and along the shoe. */
+    slopes: [number, number];
     /** How well each way of leaning has explained the pictures. */
     scores: number[];
     /** How well the colours have told the leg from the rest. */
@@ -151,6 +153,8 @@ interface LegMask {
     leg: Float32Array;
     /** How far the leg's colours lie from the others', 0 (alike: the place alone decided) to 1. */
     told: number;
+    /** Which way it goes up from the ankle, in the shoe's space, one long. */
+    way: Vec3;
     /** Hand it to the next look at the same foot. */
     memory: LegMemory;
 }
@@ -309,6 +313,8 @@ interface ShoeLeg {
     mask: Float32Array;
     /** The rectangle's corners in the shoe's space: top left, top right, bottom left, bottom right. */
     corners: readonly [Vec3, Vec3, Vec3, Vec3];
+    /** Which way it goes up from the ankle, in the shoe's space, one long. */
+    way: Vec3;
     /** How well its colours told it from the shoe, 0 (an average leg is given) to 1. */
     told: number;
 }
@@ -493,10 +499,21 @@ declare class Shoes {
 type Three = typeof ThreeModule;
 /**
  * How the leg goes with the shoe: 'over' it, as trousers fall and as any leg
- * hides a low shoe, or 'inside', down into a boot's shaft, which then hides
- * the leg.
+ * hides a low shoe, or 'inside', down into its opening: the shaft of a boot
+ * then goes round the trousers, and the leg hides only what lies behind it
+ * where it comes out.
  */
 type LegWay = 'over' | 'inside';
+/** Where the leg comes out of a model, in its units. */
+interface ShoeOpening {
+    /** How high its rim is above the ground. */
+    high: number;
+    /** How wide it is across. */
+    wide: number;
+    /** Its back and its front along the model. */
+    back: number;
+    front: number;
+}
 interface WornShoeOptions {
     /** The model's own width, height and length, in its units. It stands on its sole at the origin, its middle over it, its toe along +Z. */
     size: readonly [number, number, number];
@@ -504,6 +521,8 @@ interface WornShoeOptions {
     cover?: number;
     /** The leg: 'over' the shoe unless given, or null for none. */
     leg?: LegWay | null;
+    /** Where the leg comes out of the model, for a leg 'inside' (an ankle boot's opening unless given). */
+    opening?: ShoeOpening;
 }
 declare class WornShoe {
     private readonly shoes;
@@ -518,6 +537,7 @@ declare class WornShoe {
     private readonly cover;
     private readonly over;
     private readonly inside;
+    private readonly through;
     private readonly mask;
     private way;
     private leg;
@@ -526,6 +546,9 @@ declare class WornShoe {
     /** How the leg goes with the shoe. */
     get legWay(): LegWay | null;
     set legWay(way: LegWay | null);
+    /** Where the leg comes out of the model, in its units, for a leg 'inside'; null for an ankle boot's. */
+    set opening(opening: ShoeOpening | null);
+    private show;
     /** How much the model is made larger to cover the shoe underneath: across, up and along. */
     static scaleOver(shoe: Pick<Shoe, 'width' | 'length'>, size: readonly [number, number, number], cover: number): [number, number, number];
     private follow;
@@ -536,4 +559,4 @@ declare class WornShoe {
 }
 
 export { ARSessionError, OBJECTRON_FILES, Shoes, WornShoe, loadObjectron };
-export type { ARCameraFrame, LegWay, ModelLoading, ObjectronFiles, RawShoe, Shoe, ShoeDetector, ShoeDetectorFactory, ShoeDetectorOptions, ShoeLeg, ShoeLens, ShoeSide, ShoeStep, ShoesCamera, ShoesDetails, ShoesFrame, ShoesOptions, ShoesWaiting, WornShoeOptions };
+export type { ARCameraFrame, LegWay, ModelLoading, ObjectronFiles, RawShoe, Shoe, ShoeDetector, ShoeDetectorFactory, ShoeDetectorOptions, ShoeLeg, ShoeLens, ShoeOpening, ShoeSide, ShoeStep, ShoesCamera, ShoesDetails, ShoesFrame, ShoesOptions, ShoesWaiting, WornShoeOptions };

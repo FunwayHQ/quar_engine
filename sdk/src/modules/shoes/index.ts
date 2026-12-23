@@ -14,7 +14,7 @@
 export { Shoes } from './Shoes';
 export type { ObjectronFiles, Shoe, ShoeLeg, ShoesCamera, ShoesDetails, ShoesFrame, ShoeSide, ShoesOptions, ShoeStep, ShoesWaiting } from './types';
 export { WornShoe } from './worn';
-export type { LegWay, WornShoeOptions } from './worn';
+export type { LegWay, ShoeOpening, WornShoeOptions } from './worn';
 export { loadObjectron, OBJECTRON_FILES } from './detector';
 export type { RawShoe, ShoeDetector, ShoeDetectorFactory, ShoeDetectorOptions, ShoeLens } from './detector';
 export type { ModelLoading } from '../mediapipe';

@@ -29,6 +29,9 @@ const SHAPE = {
   ],
 };
 
+/** Where the leg comes out: how high its rim stands, how wide it is, and from where to where along the shoe. */
+export const OPENING = { high: 0.138, wide: 0.074, back: -0.005, front: 0.117 };
+
 export const WAYS = [
   { id: 'comet', name: 'Comet', shell: '#f3f0fa', plate: '#d9d1ee', soft: '#1b1230', glow: '#a35cff', hot: '#f3e6ff', metal: '#c9c4d8' },
   { id: 'reactor', name: 'Reactor', shell: '#17141f', plate: '#262035', soft: '#0c0a12', glow: '#b6ff2e', hot: '#f6ffdc', metal: '#4d4860' },

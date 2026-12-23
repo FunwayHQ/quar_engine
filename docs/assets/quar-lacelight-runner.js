@@ -45,6 +45,9 @@ const SHAPE = {
 };
 
 /** Its colours: the knit from heel to toe, what is sewn on, the foam's two layers, the marks and stitches, the laces. */
+/** Where the leg comes out: how high its rim stands (its tongue as well), how wide it is, and from where to where along the shoe. */
+export const OPENING = { high: 0.110, wide: 0.060, back: -0.004, front: 0.115 };
+
 export const WAYS = [
   { id: 'dusk', name: 'Violet dusk', knit: ['#38179a', '#7a3be8', '#b56bff'], trim: '#150a29', foam: '#f4efff', low: '#7a2fe0', accent: '#c8ff3d', laces: '#efe6ff', inside: '#160c28', rubber: '#17102a' },
   { id: 'bone', name: 'Bone', knit: ['#d9d0c0', '#efe8db', '#faf6ee'], trim: '#c4b194', foam: '#fdfaf3', low: '#e9dfcc', accent: '#7b3fe4', laces: '#fffdf8', inside: '#8f8270', rubber: '#a8703c' },

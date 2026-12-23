@@ -178,7 +178,7 @@
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>Google's Objectron, a model that learnt from films of shoes, finds yours in the camera's picture. It needs shoes: bare feet and socks it does not see, and slippers only sometimes. The floor then says how large they are, and between looks the engine keeps the new pair where your feet stand.</p>
-      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers over" off to have a boot's shaft go round the leg.</p>
+      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers over" off to tuck them in: a boot's shaft then goes round the leg.</p>
       <p>The length is an estimate, given once the phone has measured distances: step to the side and back with it. It is the shoe's length from outside, not a shoe size.</p>
     </section>
 
@@ -229,11 +229,11 @@
     } from './assets/quar-demo.js?v=36d3cb435a';
     import { showModel } from './assets/quar-loading.js?v=b08d4a0eb7';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=ced4ef2c28';
-    import { Shoes, WornShoe } from './assets/quar-shoes.js?v=66c9220856';
-    import * as runner from './assets/quar-lacelight-runner.js?v=9c98908cd4';
-    import * as hightop from './assets/quar-lacelight-hightop.js?v=46fb6c8b7d';
-    import * as boots from './assets/quar-lacelight-boots.js?v=49be99d20e';
-    import * as rocket from './assets/quar-lacelight-rocket.js?v=9ba1ada1d7';
+    import { Shoes, WornShoe } from './assets/quar-shoes.js?v=fcb9bab48a';
+    import * as runner from './assets/quar-lacelight-runner.js?v=4dd8e7196d';
+    import * as hightop from './assets/quar-lacelight-hightop.js?v=556b8b4922';
+    import * as boots from './assets/quar-lacelight-boots.js?v=fb20a3054e';
+    import * as rocket from './assets/quar-lacelight-rocket.js?v=67c1132d1a';
 
     const PAIRS = [
       { id: 'runner', name: 'Runner', shoe: runner },
@@ -247,7 +247,7 @@
     const SIZE = [0.101, 0.12, 0.305];
     // What finds the shoes, named by its version and so without the site's tag.
     const OBJECTRON = 'assets/vendor/mediapipe/objectron/0.4.1675468480/';
-    const WORKER = new URL('./assets/quar-shoes-worker.js?v=0849816654', location.href);
+    const WORKER = new URL('./assets/quar-shoes-worker.js?v=a7c98eab64', location.href);
     const aside = new URLSearchParams(location.search).get('thread') !== 'page';
 
     let THREE, session, renderer, scene, shoes, sun, ground, feet, coaching;
@@ -267,7 +267,10 @@
       if (!made.has(key)) {
         const one = shoe.draw(THREE, { side });
         // It stands on its sole, its middle over where the foot's middle is.
-        one.root.position.set(0, one.hover ?? 0, -0.1475);
+        const [up, along] = [one.hover ?? 0, -0.1475];
+        one.root.position.set(0, up, along);
+        const { high, wide, back, front } = shoe.OPENING;
+        one.opening = { high: high + up, wide, back: back + along, front: front + along };
         made.set(key, one);
       }
       return made.get(key);
@@ -282,6 +285,7 @@
         foot.body.clear();
         foot.body.add(foot.shoe.root);
         foot.body.visible = worn;
+        foot.worn.opening = foot.shoe.opening;
         foot.worn.legWay = !worn ? null : over ? 'over' : 'inside';
       }
       setText('trying', worn ? `${pair.name}, ${way.name.toLowerCase()}` : 'Nothing: your own shoes show');

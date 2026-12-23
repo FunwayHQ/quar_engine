@@ -145,7 +145,7 @@ three: yes
         {{part: engine.html}}
       </dl>
       <p>Google's Objectron, a model that learnt from films of shoes, finds yours in the camera's picture. It needs shoes: bare feet and socks it does not see, and slippers only sometimes. The floor then says how large they are, and between looks the engine keeps the new pair where your feet stand.</p>
-      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers over" off to have a boot's shaft go round the leg.</p>
+      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers over" off to tuck them in: a boot's shaft then goes round the leg.</p>
       <p>The length is an estimate, given once the phone has measured distances: step to the side and back with it. It is the shoe's length from outside, not a shoe size.</p>
     </section>
 
@@ -213,7 +213,10 @@ three: yes
       if (!made.has(key)) {
         const one = shoe.draw(THREE, { side });
         // It stands on its sole, its middle over where the foot's middle is.
-        one.root.position.set(0, one.hover ?? 0, -0.1475);
+        const [up, along] = [one.hover ?? 0, -0.1475];
+        one.root.position.set(0, up, along);
+        const { high, wide, back, front } = shoe.OPENING;
+        one.opening = { high: high + up, wide, back: back + along, front: front + along };
         made.set(key, one);
       }
       return made.get(key);
@@ -228,6 +231,7 @@ three: yes
         foot.body.clear();
         foot.body.add(foot.shoe.root);
         foot.body.visible = worn;
+        foot.worn.opening = foot.shoe.opening;
         foot.worn.legWay = !worn ? null : over ? 'over' : 'inside';
       }
       setText('trying', worn ? `${pair.name}, ${way.name.toLowerCase()}` : 'Nothing: your own shoes show');

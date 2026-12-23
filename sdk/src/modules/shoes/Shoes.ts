@@ -397,7 +397,7 @@ export class Shoes {
       return;
     }
     if (this.closed || world !== this.world || level !== this.level || !foot.place) return;
-    const { width: across, height: down, leg, told, memory } = found;
+    const { width: across, height: down, leg, told, way, memory } = found;
     // The rectangle stands where the ankle is, so that it goes with the leg as the phone moves on.
     const far = -shoe.position[2] - 0.2 * drawn * Math.max(0, turned(shoe.turn, [0, 1, 0])[2]);
     const own = undone(shoe.turn);
@@ -407,7 +407,7 @@ export class Shoes {
       -far - shoe.position[2],
     ]);
     foot.memory = memory;
-    foot.leg = { width: across, height: down, mask: leg, corners: [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)], told };
+    foot.leg = { width: across, height: down, mask: leg, corners: [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)], way, told };
   }
 
   /** The camera's picture on a canvas of its own: the video goes on while the model looks. */

@@ -399,8 +399,8 @@ describe('the leg over a shoe', () => {
     return { position: turned(back, [0, 1, 2].map((i) => stood.at[i] - view.position[i]) as Vec3), turn: after(back, turnOf(rotationFrom(up, toe))), length: LONG, width: 0.105 };
   };
 
-  /** A picture of a floor, a shoe on it and a trouser leg rising from its heel, and where the leg is. `round`: the leg's radius; `heel`: false where the shoe ends under the trousers; `middle`: how far behind the shoe's middle the leg stands. */
-  function picture(leg: Vec3, shoe: Vec3, floor: Vec3, width: number, height: number, rect: PictureRect, view: typeof own, { round = 0.055, heel = true, middle = 0.078 } = {}) {
+  /** A picture of a floor, a shoe on it and a trouser leg rising from its heel, and where the leg is. `round`: the leg's radius; `heel`: false where the shoe ends under the trousers; `middle`: how far behind the shoe's middle the leg stands; `lean`: how far it goes to the right and back with each metre up. */
+  function picture(leg: Vec3, shoe: Vec3, floor: Vec3, width: number, height: number, rect: PictureRect, view: typeof own, { round = 0.055, heel = true, middle = 0.078, lean = [0, 0] } = {}) {
     const data = new Uint8ClampedArray(width * height * 4);
     const truth = new Uint8Array(width * height);
     const turn = turnOf(view.rotation);
@@ -418,7 +418,7 @@ describe('the leg over a shoe', () => {
       if (Math.abs(sx) < 0.05 && Math.abs(sz) < LONG / 2 && (heel || sz < 0.03)) colour = shoe;
       for (let h = 0.08; h < 0.5; h += 0.01) {
         const t = down(h);
-        if (Math.hypot(view.position[0] + way[0] * t, view.position[2] + way[2] * t - middle) < round) { colour = leg; truth[j * width + i] = 1; break; }
+        if (Math.hypot(view.position[0] + way[0] * t - lean[0] * h, view.position[2] + way[2] * t - middle - lean[1] * h) < round) { colour = leg; truth[j * width + i] = 1; break; }
       }
       const shade = grain();
       for (let k = 0; k < 3; k += 1) data[(j * width + i) * 4 + k] = colour[k] + shade;
@@ -522,6 +522,25 @@ describe('the leg over a shoe', () => {
     }
   });
 
+  it('says which way it goes up out of the shoe', () => {
+    for (const look of LOOKS) {
+      const upright = lookAt(look).way;
+      expect(Math.hypot(...upright)).toBeCloseTo(1, 6);
+      expect(upright[1]).toBeGreaterThan(0.93);
+      // Back to the one who wears it, and to either side (the shoe's X is its own left).
+      for (const side of [-1, 1]) {
+        const { way } = lookAt(look, { lean: [0.55 * side, 0.45] });
+        expect(way[0] * -side).toBeGreaterThan(0.15);
+        expect(way[2]).toBeLessThan(-0.08);
+      }
+      // One odd look does not turn it round.
+      const first = lookAt(look, { lean: [0.55, 0.3] });
+      const next = lookAt(look, { lean: [-0.55, 0.3] }, first.memory);
+      expect(next.memory.slopes[0]).toBeLessThan(0);
+      expect(first.memory.slopes[0]).toBeLessThan(0);
+    }
+  });
+
   it('is an average leg where trousers and shoes look alike', () => {
     const { overlap, told } = right([[30, 30, 32], [30, 30, 32], [170, 160, 150]]);
     expect(told).toBeLessThan(0.3);
@@ -563,7 +582,7 @@ describe('on a session', () => {
       onReset: (callback) => { listeners.reset.push(callback); return () => undefined; },
       onRescale: (callback) => { listeners.rescale.push(callback); return () => undefined; },
     };
-    const mask = { width: 4, height: 6, leg: new Float32Array(24).fill(1), told: 0.8, memory: { lean: 0, scores: [0], told: 0.8, hidden: [0, 0] as [number, number] } };
+    const mask = { width: 4, height: 6, leg: new Float32Array(24).fill(1), told: 0.8, way: [0, 1, 0] as Vec3, memory: { lean: 0, slopes: [0, 0] as [number, number], scores: [0], told: 0.8, hidden: [0, 0] as [number, number] } };
     const detector = {
       aside: true,
       look: jest.fn(async (_picture: unknown, _lens: ShoeLens, _cut: PictureRect) => world.shoes.map((shoe) => seen(shoe, world.view, 0.7))),
@@ -684,6 +703,14 @@ describe('on a session', () => {
     expect([over.visible, inside.visible]).toEqual([true, false]);
     worn.legWay = 'inside';
     expect([over.visible, inside.visible]).toEqual([false, true]);
+    // The leg comes out of the model's own opening, the way it was seen to go.
+    const { open, way } = (inside.material as THREE.ShaderMaterial).uniforms as Record<string, { value: THREE.Vector4 }>;
+    expect(open.value.y).toBeCloseTo(0.162, 3);
+    worn.opening = { high: 0.08, wide: 0.06, back: -0.15, front: -0.05 };
+    expect(open.value.x).toBeLessThan(0.03);
+    expect(open.value.x).toBeGreaterThan(0.025);
+    expect([open.value.y, open.value.z]).toEqual([0.08, -0.1]);
+    expect(way.value.clone().normalize().y).toBeCloseTo(1, 6);
     worn.legWay = null;
     expect([over.visible, inside.visible]).toEqual([false, false]);
     world.shoes = [];
