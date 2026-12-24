@@ -58,6 +58,7 @@
     "vendor:model": "node vendor-model.mjs",
     "vendor:furniture": "node vendor-furniture.mjs",
     "vendor:spark": "node vendor-spark.mjs",
+    "vendor:splat-js": "node vendor-splat-js.mjs",
     "dev": "rollup -c -w",
     "test": "jest",
     "test:watch": "jest --watch",

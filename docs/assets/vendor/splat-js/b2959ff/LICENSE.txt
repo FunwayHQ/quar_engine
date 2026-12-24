@@ -1,0 +1,29 @@
+MIT License
+
+Copyright (c) 2026 Stratum1 GmbH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+Splat.js, github.com/arrival-space/splat.js, commit b2959ff4db68b783b14b0762c1fab5ad26ac58c9,
+bundled and minified by sdk/vendor-splat-js.mjs of QUAR Engine, with these changes:
+
+- src/gs/trainer.js: Splats that `keepOut` names neither split nor are dropped: the room round a thing, while the thing itself is sharpened.
+- src/sfm/gpumatch.js: About twenty pairs of pictures go to the graphics chip at a time instead of all of them: an iPhone took the chip away from a command that long.
+- src/sfm/sfm.js: Which pictures are held against each other can be said (`opts.pairs`): where the camera was is known already.

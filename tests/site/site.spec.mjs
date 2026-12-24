@@ -3,7 +3,7 @@
  *
  *   cd tests/site && npm ci && npx playwright install chromium && npx playwright test
  */
-import { test, expect } from '@playwright/test';
+import { chromium, test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,7 +29,7 @@ if (process.env.CI) {
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'roundkeep.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'bangerdome.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
@@ -103,13 +103,14 @@ function watch(page) {
  * that carry the site's version tag. MediaPipe's files and Spark's are named
  * by their version instead (`assets/vendor/mediapipe/0.10.35/`,
  * `assets/vendor/mediapipe/objectron/0.4.1675468480/`,
- * `assets/vendor/spark/2.4.0/`), and so are left out.
+ * `assets/vendor/spark/2.4.0/`), Splat.js's by its commit
+ * (`assets/vendor/splat-js/b2959ff/`), and so are left out.
  */
 function siteAssets(requests, baseURL) {
   return requests
     .filter((url) => url.startsWith(baseURL))
     .filter((url) => /\.(js|css|wasm)(\?|$)/.test(url))
-    .filter((url) => !/\/assets\/vendor\/(mediapipe(\/objectron)?|spark)\/\d+\.\d+\.\d+\//.test(url));
+    .filter((url) => !/\/assets\/vendor\/((mediapipe(\/objectron)?|spark)\/\d+\.\d+\.\d+|splat-js\/[0-9a-f]{7})\//.test(url));
 }
 
 /**
@@ -1384,9 +1385,13 @@ test.describe('how QUAR is built', () => {
   }
 });
 
+/** A graphics chip that WebGPU would work on, as far as Roundkeep's start screen asks: without one it does not start. */
+const pretendWebGPU = (page) => page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { configurable: true, get: () => ({ requestAdapter: async () => ({}) }) }));
+
 for (const demo of [...DEMOS, ...UNLISTED]) {
   test(`${demo}: starts with the camera and shows readings`, async ({ page, baseURL }) => {
     const { problems, requests } = watch(page);
+    if (demo === 'roundkeep.html') await pretendWebGPU(page);
     await page.goto(`/${demo}`);
     await expect(page.locator('#start')).toBeVisible();
     await expect(page.locator('.start-logo')).toBeVisible();
@@ -24894,6 +24899,377 @@ async function walkTill(page, key, until, global) {
   }, global)), { timeout: 30_000 }).toBe(true);
   await page.keyboard.up(key);
 }
+
+test.describe('Roundkeep, a thing scanned into a splat', () => {
+  // One pixel to a pixel: here the processor draws.
+  test.use({ deviceScaleFactor: 1 });
+
+  /** A small scan on the shelf, made by the page's own modules of the column above: its id. */
+  const putOnTheShelf = (page) => page.evaluate(async (ply) => {
+    const [{ spzFrom }, { keepScan }] = await Promise.all([import('/assets/quar-roundkeep-file.js'), import('/assets/quar-roundkeep-shelf.js')]);
+    const file = await spzFrom(Uint8Array.from(atob(ply), (c) => c.charCodeAt(0)));
+    await keepScan({ id: 'one', name: 'Scan 1', when: Date.UTC(2026, 11, 24, 12), pictures: 30, metres: true, bytes: file.byteLength, picture: null, splats: 0, size: [0, 0, 0] }, file);
+    return { id: 'one', bytes: file.byteLength };
+  }, columnPly().toString('base64'));
+  const phase = (page) => page.evaluate(() => document.getElementById('stage').dataset.phase);
+  /** The page is at that step, within so long; where it stopped instead, what it said of it. */
+  const comesTo = async (page, step, timeout) => {
+    await expect.poll(async () => [step, 'trouble'].includes(await phase(page)), { timeout, message: `the page comes to: ${step}` }).toBe(true);
+    const said = await page.evaluate(() => localStorage.getItem('quar-roundkeep-report'));
+    expect(await phase(page), said ?? 'no report').toBe(step);
+  };
+
+  test('the rules: a picture that slid, what a trimming keeps, a finger met on the floor, the dial', async ({ page }) => {
+    const { problems } = watch(page);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    const seen = await page.evaluate(async () => {
+      const [{ slide }, { trimmed, insideOf }, { Orbit, farFor }, { Dial }] = await Promise.all(['still', 'trim', 'orbit', 'dial'].map((name) => import(`/assets/quar-roundkeep-${name}.js`)));
+      // A soft pattern, and the same one 3.5 pixels to the right and 2 up.
+      const pattern = (dx, dy) => Float32Array.from({ length: 112 * 112 }, (_, i) => {
+        const [x, y] = [(i % 112) - dx, Math.floor(i / 112) - dy];
+        return 128 + 50 * Math.sin(x / 5) * Math.cos(y / 7) + 40 * Math.sin((x + 2 * y) / 11);
+      });
+      const moved = slide(pattern(0, 0), pattern(3.5, -2));
+      // Three splats: in the column, beside it, over it.
+      const splats = new Float32Array(3 * 16);
+      [[0.1, 0.2, 0], [0.6, 0.2, 0], [0.1, 0.9, 0]].forEach((at, i) => splats.set(at, i * 16));
+      // Small ones (their sizes as logarithms), and hardly to be seen through.
+      for (let i = 0; i < 3; i += 1) splats.set([-4, -4, -4], i * 16 + 3);
+      for (let i = 0; i < 3; i += 1) splats[i * 16 + 13] = 2;
+      const trim = { at: [0, 0], round: 0.3, from: -0.02, to: 0.5 };
+      const { data, kept } = trimmed({ data: splats, n: 3 }, trim, 0);
+      const inside = insideOf(trim);
+      const element = Object.assign(document.createElement('div'), { tabIndex: 0 });
+      element.style.cssText = 'position:fixed;inset:0;width:400px;height:800px';
+      document.body.append(element);
+      const orbit = new Orbit(element);
+      orbit.set({ at: [0.2, 0.3, -0.1], far: 1.4, turn: 0.7, rise: 0.5, free: { across: 0.4, down: 0.3, broad: 0.8, high: 0.5 } });
+      const { R, t, f, cx, cy } = orbit.camera(400, 800);
+      const at = [0.31, 0.05, 0.12];
+      const [x, y, z] = [0, 1, 2].map((r) => R[3 * r] * at[0] + R[3 * r + 1] * at[1] + R[3 * r + 2] * at[2] + t[r]);
+      const met = orbit.meets(cx + (f * x) / z, cy + (f * y) / z, 0.05);
+      element.remove();
+      const host = document.createElement('div');
+      const dial = new Dial(host);
+      const lit = () => [...host.querySelectorAll('rect')].flatMap((mark, i) => (mark.classList.contains('lit') ? [i] : []));
+      dial.sides(Array.from({ length: 36 }, (_, i) => i === 3 || i === 20));
+      const sides = lit();
+      dial.share(0.25);
+      return { moved, kept, opacities: [0, 1, 2].map((i) => data[i * 16 + 13]), first: inside(0.1, 0.2, 0), met, at, sides, quarter: lit(), far: [farFor(1, 1, 0.5), farFor(1, 1, 0.5, { broad: 0.5, high: 1 })] };
+    });
+    expect(Math.abs(seen.moved[0] - 3.5)).toBeLessThan(0.2);
+    expect(Math.abs(seen.moved[1] + 2)).toBeLessThan(0.2);
+    expect(seen.kept).toBe(1);
+    expect(seen.opacities[0]).toBe(2);
+    expect(Math.max(seen.opacities[1], seen.opacities[2])).toBeLessThan(-8);
+    seen.met.forEach((v, i) => expect(v).toBeCloseTo(seen.at[i], 5));
+    expect(seen.sides).toEqual([3, 20]);
+    // A quarter of the way, clockwise from the top.
+    expect(seen.quarter).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(seen.far[1]).toBeGreaterThan(1.7 * seen.far[0]);
+    expect(problems).toEqual([]);
+  });
+
+  test('a scan on the shelf: on the turntable, named, saved as .spz and as .ply, filmed for a turn, stood in the room at its real size, deleted', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    await expect(page.locator('#shelf')).toBeHidden();
+    const { bytes } = await putOnTheShelf(page);
+    await page.reload();
+    await expect(page.locator('#shelf')).toBeVisible();
+    await expect(page.locator('#shelf-list li')).toHaveCount(1);
+    await page.click('#shelf-list a');
+    await expect(page.locator('#second')).toHaveText(COLUMN.count.toLocaleString('en-GB'), { timeout: 60_000 });
+    expect(await phase(page)).toBe('scan');
+    // Its size leaves out the strays, as the splat demo does.
+    await expect(page.locator('#scan-said')).toContainText('30 pictures · 24 December');
+    // It turns by itself until a finger takes it.
+    const turn = () => page.evaluate(() => window.quarDemo.table?.orbit.turn ?? null);
+    const first = await turn();
+    await expect.poll(async () => (await turn()) - first).toBeGreaterThan(0.05);
+    await page.locator('#turntable').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(300);
+    const held = await turn();
+    await page.waitForTimeout(500);
+    expect(Math.abs((await turn()) - held)).toBeLessThan(0.02);
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-scan.png') });
+
+    await page.fill('#name', 'Red & blue Säule');
+    await page.keyboard.press('Enter');
+    const saved = async (button) => {
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
+      return { name: download.suggestedFilename(), file: fs.readFileSync(await download.path()) };
+    };
+    const spz = await saved('#spz-btn');
+    expect(spz.name).toBe('red-blue-saule.spz');
+    expect(spz.file.length).toBe(bytes);
+    expect([...spz.file.subarray(0, 2)]).toEqual([0x1f, 0x8b]);
+    // The .ply written from it holds the same splats as the one it was made of.
+    const ply = await saved('#ply-btn');
+    expect(ply.name).toBe('red-blue-saule.ply');
+    const end = ply.file.indexOf('end_header\n') + 11;
+    const names = [...ply.file.subarray(0, end).toString('latin1').matchAll(/property float (\w+)/g)].map((match) => match[1]);
+    expect(ply.file.length - end).toBe(COLUMN.count * names.length * 4);
+    const read = (n, name) => ply.file.readFloatLE(end + (n * names.length + names.indexOf(name)) * 4);
+    const key = (at) => at.map((v) => Math.round(v * 500)).join();
+    const wanted = new Map(columnSplats().map((splat) => [key(splat.at), splat]));
+    let right = 0;
+    for (let n = 0; n < COLUMN.count; n += 1) {
+      const splat = wanted.get(key(['x', 'y', 'z'].map((name) => read(n, name))));
+      if (!splat) continue;
+      const near = splat.colour.every((c, i) => Math.abs(0.5 + SH_C0 * read(n, `f_dc_${i}`) - c) < 0.01)
+        && Math.abs(1 / (1 + Math.exp(-read(n, 'opacity'))) - splat.opacity) < 0.01
+        && Math.abs(read(n, 'scale_1') - Math.log(splat.sigma)) < 0.04 && Math.abs(read(n, 'rot_0') - 1) < 0.01;
+      if (near) right += 1;
+    }
+    expect(right).toBeGreaterThan(0.98 * COLUMN.count);
+
+    await page.click('#film-btn');
+    await expect(page.locator('#clip')).toBeVisible({ timeout: 90_000 });
+    await expect.poll(() => page.evaluate(() => { const video = document.querySelector('#clip-view video'); return [video.videoWidth, video.videoHeight]; }), { timeout: 30_000 }).toEqual([1080, 1920]);
+    const video = await saved('#clip-save');
+    expect(video.name).toMatch(/^red-blue-saule\.(mp4|webm)$/);
+    expect(video.file.length).toBeGreaterThan(20_000);
+    await page.click('#clip-close');
+    await expect(page.locator('#clip')).toBeHidden();
+
+    // Named so on the shelf, with its picture, and in the room.
+    await page.click('#all-link');
+    await expect(page.locator('#shelf-list img')).toBeVisible();
+    await expect(page.locator('#shelf-list b')).toHaveText('Red & blue Säule');
+    await page.click('#shelf-list a');
+    await expect(page.locator('#stand-link')).toHaveAttribute('href', /splat-demo\.html\?scan=one$/, { timeout: 60_000 });
+    await page.goto('/splat-demo.html?tracking=preview&scan=one');
+    await expect(page.locator('h1')).toHaveText('Your scan in your room');
+    await expect.poll(() => page.evaluate(() => window.quarDemo?.splatNow?.().name ?? null), { timeout: 60_000 }).toBe('Red & blue Säule');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#its-file')).toBeHidden();
+    await expect(page.locator('#scan-link')).toBeVisible();
+    await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+    await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await page.click('#place-btn');
+    const placed = await page.evaluate(() => window.quarDemo.splatNow());
+    expect([placed.placed, placed.scale, placed.plant]).toEqual([true, 1, false]);
+    expect(Math.abs(placed.lowest - -1.5)).toBeLessThan(1e-3);
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-in-the-room.png') });
+
+    // Deleted at the second press, and gone from both pages.
+    await page.click('#scan-link');
+    await expect(page.locator('#delete-btn')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('#second')).toHaveText(COLUMN.count.toLocaleString('en-GB'), { timeout: 60_000 });
+    await page.click('#delete-btn');
+    await expect(page.locator('#delete-btn')).toHaveText('Delete it for good?');
+    await page.click('#delete-btn');
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#shelf')).toBeHidden();
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    await page.goto('/splat-demo.html?tracking=preview&scan=one');
+    await expect.poll(() => page.evaluate(() => window.quarDemo?.splatNow?.().reading ?? ''), { timeout: 60_000 }).toContain('Your scan could not be shown');
+    expect(problems).toEqual([]);
+  });
+
+  test('what was begun is kept: a walk cut off, pictures without a splat, a splat half made or not kept, each offered again', async ({ page }) => {
+    const { problems } = watch(page);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    const walk = (kind) => page.evaluate(async (kind) => {
+      const { putBy, keepWalk, keepWork } = await import('/assets/quar-roundkeep-shelf.js');
+      const canvas = Object.assign(document.createElement('canvas'), { width: 90, height: 120 });
+      const pen = canvas.getContext('2d');
+      const files = [];
+      const set = { cameras: { w: 90, h: 120, fl_x: 100, fl_y: 100, cx: 45, cy: 60, frames: [] }, points: [], own: true, metres: true, sides: Array.from({ length: 36 }, (_, i) => i < 14), look: [0, 0.2, 0], far: 1, crop: { at: [0, 0], round: 0.3, from: 0, to: 0.6 } };
+      for (let i = 0; i < 14; i += 1) {
+        pen.fillStyle = `hsl(${i * 25} 60% 50%)`;
+        pen.fillRect(0, 0, 90, 120);
+        files.push(new File([await new Promise((done) => { canvas.toBlob(done, 'image/jpeg'); })], `${String(i).padStart(4, '0')}.jpg`));
+        set.cameras.frames.push({ file_path: files[i].name });
+        if (kind === 'cut') await putBy(files[i], set, i === 0);
+      }
+      if (kind !== 'cut') await keepWalk({ files, set });
+      const state = { data: new Float32Array(16), n: 1 };
+      if (kind === 'half') await keepWork({ iter: 1200, state, recon: {}, steps: 8000, trim: set.crop, scan: null });
+      if (kind === 'made') await keepWork({ iter: 8000, state, recon: {}, steps: null, trim: set.crop, scan: null });
+    }, kind);
+    for (const [kind, words] of [
+      ['cut', /cut off after 14 pictures/], ['whole', /Your last walk, 14 pictures, has no splat yet/],
+      ['half', /step 1,200 of 8,000/], ['made', /is made, and not kept yet/], ['cut', /cut off after 14 pictures/],
+    ]) {
+      await walk(kind);
+      await page.reload();
+      await expect(page.locator('#unfinished-said')).toHaveText(words);
+    }
+    await page.click('#go-on-btn');
+    await expect.poll(() => phase(page)).toBe('look');
+    await expect(page.locator('#strip canvas')).toHaveCount(14);
+    await expect(page.locator('#look-head')).toHaveText('Some sides are missing');
+    await expect(page.locator('#look-dial .dial-big')).toHaveText('14');
+    await expect(page.locator('#look-dial rect.lit')).toHaveCount(14);
+    // How long each choice takes, by the pace of the last one made here.
+    await expect(page.locator('#time-8000')).toHaveText('about 6 min');
+    await expect(page.locator('[name=steps]:checked')).toHaveValue('8000');
+    expect(problems).toEqual([]);
+  });
+
+  test('where no splat can be made it says why, and still shows a finished one', async ({ page, browser, baseURL }) => {
+    test.setTimeout(150_000);
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { configurable: true, get: () => undefined }));
+    await page.goto('/roundkeep.html');
+    await expect(page.locator('#start-error')).toContainText('no WebGPU');
+    await expect(page.locator('#example-btn')).toBeDisabled();
+    await page.click('#finished-link');
+    await expect(page.locator('#second')).toHaveText('128,411', { timeout: 90_000 });
+    await expect(page.locator('#delete-btn')).toBeHidden();
+    await expect(page.locator('#name')).toHaveAttribute('readonly', '');
+    // A headset's browser keeps its cameras' pictures to itself.
+    const context = await browser.newContext({ baseURL, userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/38.0 Chrome/136.0 VR Safari/537.36' });
+    const headset = await context.newPage();
+    await headset.goto('/roundkeep.html');
+    await expect(headset.locator('#start-error')).toContainText('Scanning takes a phone');
+    await context.close();
+  });
+
+  test('the walk, in the made-up room: the surface found, the ring sized, raised and put down, pictures taken by themselves, the dial lit, and the pictures looked through', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await pretendWebGPU(page);
+    await cameraInRoom(page, 38);
+    await page.goto('/roundkeep.html?least=2');
+    await page.click('#start-btn');
+    await expect.poll(() => phase(page), { timeout: 30_000 }).toBe('find');
+    await expect(page.locator('#ring-btn')).toBeEnabled({ timeout: 60_000 });
+    await expect(page.locator('#hint')).toContainText('Put the ring round the foot', { timeout: 60_000 });
+    const half = () => page.evaluate(() => window.quarDemo.walk.half);
+    await page.fill('#ring-size', '0.6');
+    expect(await half()).toBeCloseTo(0.03 * 50 ** 0.6, 3);
+    await expect(page.locator('#ring-size-said')).toHaveText(/m$/);
+    await page.fill('#ring-up', '0.1');
+    await expect(page.locator('#ring-up-said')).toHaveText('+10 cm');
+    await page.fill('#ring-up', '0');
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-find.png') });
+    await page.click('#ring-btn');
+    await expect.poll(() => phase(page)).toBe('walk');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.walk.state.taken), { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-walk.png') });
+    expect(await page.locator('#walk-dial rect.lit').count()).toBeGreaterThanOrEqual(1);
+    await expect(page.locator('#done-btn')).toBeEnabled();
+    await page.click('#done-btn');
+    await expect.poll(() => phase(page), { timeout: 30_000 }).toBe('look');
+    const kept = await page.evaluate(async () => {
+      const { lastWalk } = await import('/assets/quar-roundkeep-shelf.js');
+      const { files, set } = await lastWalk();
+      const [frame] = set.cameras.frames;
+      return { files: files.map(({ name, size }) => [name, size > 2000]), frames: set.cameras.frames.length, matrix: frame.transform_matrix.length, points: set.points.length, long: Math.max(set.cameras.w, set.cameras.h) };
+    });
+    expect(kept.files.length).toBe(kept.frames);
+    expect(kept.files.every(([, whole]) => whole)).toBe(true);
+    expect([kept.matrix, kept.long]).toEqual([4, 640]);
+    expect(kept.points).toBeGreaterThan(20);
+    await expect(page.locator('#start')).toBeHidden();
+    // The ring's own report goes nowhere.
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('every step fits every phone, upright and on its side, and can be read out', async ({ page }) => {
+    test.setTimeout(180_000);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    await page.waitForFunction(() => window.quarDemo?.go);
+    for (const step of ['find', 'walk', 'look', 'make', 'trim', 'scan', 'trouble']) {
+      await page.evaluate((step) => {
+        window.quarDemo.go(step);
+        document.getElementById('name').value = 'Scan 1';
+        document.getElementById('trouble-said').textContent = 'The graphics of this device stopped answering. Load the page again.';
+        document.getElementById('scan-said').textContent = '24 cm wide, 31 cm high, 22 cm deep · 38 pictures · 24 December';
+        document.getElementById('work-btn').hidden = false;
+      }, step);
+      for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => page.evaluate(([width, height, step]) => {
+          const clashes = [];
+          const box = (element) => element.getBoundingClientRect();
+          const bar = box(document.getElementById('readout'));
+          if (document.scrollingElement.scrollWidth > width) clashes.push('the page is wider than the screen');
+          for (const one of document.querySelectorAll('#actions button, #actions a, #actions input, #look button')) {
+            // The pictures' page is scrolled.
+            if (step === 'look') one.scrollIntoView({ block: 'center' });
+            const at = box(one);
+            if (!at.width) continue;
+            if (at.left < 0 || at.right > width || at.top < bar.bottom - 1 || at.bottom > height) clashes.push(`${one.id} off the screen or under the bar`);
+            const least = one.type === 'range' ? 33.5 : 43.5;
+            if (at.height < least || at.width < 43.5) clashes.push(`${one.id} is ${at.width.toFixed(0)} by ${at.height.toFixed(0)}`);
+            const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+            if (!one.disabled && !one.contains(pressed)) clashes.push(`${one.id} not what a press on it reaches`);
+          }
+          return clashes;
+        }, [width, height, step]), { message: `${step} at ${width} by ${height}` }).toEqual([]);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const found = await new AxeBuilder({ page }).include('#actions').include('#look').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+      expect(found.violations.map((violation) => `${step}: ${violation.id}: ${violation.help}`)).toEqual([]);
+    }
+  });
+
+  test('the example, on a graphics chip made up by the processor: trained for a few steps, trimmed, sharpened, kept and worked on from the shelf', async ({ baseURL }, testInfo) => {
+    test.setTimeout(420_000);
+    const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] });
+    try {
+      const page = await (await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true })).newPage();
+      const { problems, requests } = watch(page);
+      await page.goto('/roundkeep.html?steps=10&more=10&side=120&every=4&seeds=1000');
+      const drawn = await page.evaluate(() => navigator.gpu?.requestAdapter().then(Boolean));
+      test.skip(!drawn, 'no WebGPU in this Chromium');
+      await page.click('#example-btn');
+      await expect.poll(() => phase(page), { timeout: 60_000 }).toBe('look');
+      await expect(page.locator('#look-head')).toHaveText('The example’s pictures');
+      await expect(page.locator('#look-dial rect.lit')).toHaveCount(36);
+      await page.click('#make-btn');
+      await comesTo(page, 'trim', 180_000);
+      const inside = async () => Number((await page.locator('#state').textContent()).replace(/\D/g, ''));
+      await expect.poll(inside).toBeGreaterThan(100);
+      await page.screenshot({ path: testInfo.outputPath('roundkeep-trim.png') });
+      // A narrower column keeps fewer; a tap puts it round what was tapped.
+      const all = await inside();
+      await page.fill('#trim-round', '0.5');
+      await expect.poll(inside).toBeLessThan(all);
+      const before = await page.evaluate(() => [...window.quarDemo.column().at]);
+      await page.locator('#view').tap({ position: { x: 150, y: 300 } });
+      await expect.poll(() => page.evaluate(([x, z]) => Math.hypot(window.quarDemo.column().at[0] - x, window.quarDemo.column().at[1] - z), before)).toBeGreaterThan(0.05);
+      await page.fill('#trim-x', '0.6');
+      await page.click('#sharpen-btn');
+      await comesTo(page, 'make', 10_000);
+      await comesTo(page, 'trim', 240_000);
+      await expect(page.locator('#sharpen-btn')).toHaveText('Sharpen it more');
+      await page.fill('#trim-round', '0.9');
+      await expect(page.locator('#keep-btn')).toBeEnabled();
+      await page.click('#keep-btn');
+      await expect(page).toHaveURL(/#scan=\w+$/, { timeout: 60_000 });
+      // The page loads itself anew, and draws it from the shelf.
+      await expect(page.locator('#name')).toHaveValue('Plant on a crate', { timeout: 60_000 });
+      await expect.poll(() => page.evaluate(() => window.quarDemo.scan()?.picture?.byteLength ?? 0), { timeout: 60_000 }).toBeGreaterThan(3000);
+      const scan = await page.evaluate(async () => {
+        const { scans, fileOf } = await import('/assets/quar-roundkeep-shelf.js');
+        const [scan] = await scans();
+        return { bytes: scan.bytes, held: (await fileOf(scan.id)).length, picture: scan.picture.byteLength, splats: scan.splats };
+      });
+      expect(scan.held).toBe(scan.bytes);
+      expect(scan.picture).toBeGreaterThan(3000);
+      expect(scan.splats).toBeGreaterThan(50);
+      await page.screenshot({ path: testInfo.outputPath('roundkeep-kept.png') });
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/quar-roundkeep-shelf.js'))).toEqual([]);
+      expect(problems).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  });
+});
 
 // ----------------------------------------------------- your own 3D model
 

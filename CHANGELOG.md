@@ -456,6 +456,24 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Roundkeep, a thing scanned into a splat** (2026-12-24; `roundkeep.html`,
+  `quar-roundkeep-*.js`; the user's words: "Can we train on a phone?", then
+  "a fully polished splat scanner as a demo"). Walk round a thing and the
+  phone takes the pictures by itself, trains a Gaussian splat of them on its
+  own graphics chip, and keeps it. Nothing is sent anywhere.
+  - The surface is found first, a stool's seat as well as a floor; a ring of
+    any size round the thing's foot; a dial that shows which sides are still
+    to be seen. A picture is taken only while the phone is held still. Where
+    the tracker takes one place for another, the ring is put back by the
+    thing itself.
+  - Splat.js (MIT, Stratum1 GmbH), hosted with the site and loaded only here
+    (`npm run vendor:splat-js`), lines the cameras up and trains, 3,000 to
+    15,000 steps, every ten of them shown.
+  - Trimmed with a ring that is tapped or slid into place, sharpened from the
+    pictures at their full size, saved as `.spz` or `.ply`.
+  - A shelf of scans on the phone; a walk or a training that was cut off is
+    gone on with. A video of one whole turn. An example made without a camera.
+  - `splat-demo.html?scan=` stands a scan from the shelf in the room.
 - **Bangerdome, eight cars in a dome** (2026-12-23; `bangerdome.html`,
   `quar-bangerdome*.js`; the user's words: "a game like twisted metal", "Or
   maybe destruction derby like game", "Or both? :)", "8 cars at a time. One

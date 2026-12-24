@@ -1991,3 +1991,29 @@ Not yet tried on a phone or a headset.
 
 On a Quest: the left thumbstick goes, the right one steers, the right trigger
 fires, the left one is Nitro and a grip does the trick. Smooth to walk round?
+
+### 66. Roundkeep, a thing scanned into a splat (the iPhone, then an Android phone)
+
+The trial it grew from was tried on the iPhone on 2026-12-24 ("good enough");
+the page as published not yet, and nothing of it on Android.
+
+<https://engine.quar.pro/roundkeep.html>
+
+- Something of 20 to 40 cm, on a stool or the floor, in good light; best on a
+  printed cloth or a rug.
+- Does the ring lie on the surface the thing stands on? Size it, and put it
+  round the foot.
+- Walk round it, stopping at each step. Does the dial turn with you, and light
+  the side you stand at? Does each click come soon after you stop?
+- **Behind the thing**: does the ring stay round it? If it leaves, does it come
+  back? **Set the ring again** keeps the pictures.
+- **Done**, then **Good**. How long does it take, against what it said? Turn it
+  with a finger meanwhile. Leave the page for a minute and come back: does it
+  go on?
+- Trim it: tap it, move the sliders. **Sharpen it**. Is it sharper?
+- **Keep it**. **Turning video**: can it be shared? **Save .spz**, **Save
+  .ply**: do they open elsewhere?
+- **Stand it in your room**: beside the real one, is it as large?
+- Close the page and open it again: is the scan on the shelf?
+- If anything stops: **More**, **Copy the report**, and send it.
+

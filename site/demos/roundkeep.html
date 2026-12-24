@@ -1,0 +1,1523 @@
+title: Roundkeep: scan a thing into a splat
+heading: Roundkeep
+lede: Walk round a thing and keep it. Your phone takes the pictures by itself, makes a Gaussian splat of them on its own graphics chip, and you turn it, trim it, save it, and stand it in your room.
+description: Scan a real thing with your phone's browser: walk round it, watch a Gaussian splat grow from the pictures on the phone itself, trim it, save an .spz and stand it in your room.
+note: One slow walk round the thing, then some minutes of work for the phone. Everything stays on this device: no picture and no scan is sent anywhere.
+button: Scan a thing
+three: yes
+splat: yes
+
+<style>
+    /* Roundkeep: one stage, and what stands on it by where one has come
+       (data-phase): find, walk, look, make, trim, scan. */
+    .stage {
+      --card: rgba(19, 12, 34, 0.84);
+      --lit: #c8a5ff;
+      --unlit: #5a4a75;
+    }
+
+    .stage[data-phase="scan"] {
+      background: radial-gradient(90% 62% at 50% 42%, #3a2a63, #1d1433 58%, #130c22);
+    }
+
+    .stage:not([data-phase="find"]):not([data-phase="walk"]) .viewfinder,
+    .stage:not([data-phase="make"]):not([data-phase="trim"]) .grown,
+    .stage:not([data-phase="scan"]) #turntable,
+    .stage[data-phase]:not([data-phase="find"]):not([data-phase="walk"]) #scene {
+      display: none;
+    }
+
+    #view,
+    #turntable {
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #view:active,
+    #turntable:active {
+      cursor: grabbing;
+    }
+
+    #turntable {
+      object-fit: contain;
+    }
+
+    /* The brackets say when a picture is due, and flash as it is taken. */
+    .stage[data-hold="stop"] {
+      --bracket: var(--amber);
+    }
+
+    .stage[data-hold="still"] {
+      --bracket: var(--lit);
+    }
+
+    .stage[data-hold="gone"] {
+      --bracket: var(--coral);
+    }
+
+    .stage[data-hold="took"] .viewfinder {
+      --bracket: #fff;
+      --bracket-weight: 7px;
+    }
+
+    .stage[data-phase="walk"] .viewfinder {
+      bottom: calc(var(--safe-bottom) + 190px);
+    }
+
+    .stage[data-phase="find"] .viewfinder {
+      bottom: calc(var(--safe-bottom) + 210px);
+    }
+
+    /* ---------------------------------------------------------- the dial */
+
+    .dial {
+      position: relative;
+      width: 148px;
+      height: 148px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--card);
+    }
+
+    .dial svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .dial rect {
+      fill: var(--unlit);
+      transition: fill 0.25s;
+    }
+
+    .dial rect.lit {
+      fill: var(--lit);
+    }
+
+    .dial rect.next {
+      fill: var(--frame);
+      animation: dial-next 1.1s ease-in-out infinite alternate;
+    }
+
+    .dial-here {
+      fill: var(--frame);
+    }
+
+    @keyframes dial-next {
+      from { opacity: 0.35; }
+      to { opacity: 1; }
+    }
+
+    .dial-words {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.1;
+    }
+
+    .dial-big {
+      font-size: 2rem;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dial-small {
+      color: var(--muted);
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---------------------------------------------------------- the foot */
+
+    .foot {
+      width: min(100%, 30rem);
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--card);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .row > .btn {
+      flex: 1 1 0;
+      padding: 0 0.6rem;
+      text-align: center;
+      line-height: 1.15;
+    }
+
+    .row > .btn.wide {
+      flex-grow: 1.6;
+    }
+
+    .round {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .round > .btn {
+      padding: 0 0.5rem;
+      line-height: 1.15;
+    }
+
+    /* A slider with its name before it and its value after. */
+    .slide {
+      display: grid;
+      grid-template-columns: 5.6rem 1fr 4.2rem;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-size: 0.9375rem;
+    }
+
+    .slide output {
+      text-align: right;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .slide input {
+      width: 100%;
+      min-width: 0;
+      height: 44px;
+      margin: 0;
+      accent-color: var(--along, var(--violet-hi));
+    }
+
+    .slide i {
+      font-style: normal;
+      font-weight: 700;
+      color: var(--along);
+    }
+
+    .growing {
+      flex-direction: row;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .growing > div:last-child {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .growing p {
+      font-size: 0.9375rem;
+      line-height: 1.35;
+    }
+
+    .fine {
+      color: var(--muted);
+      font-size: 0.875rem;
+      line-height: 1.35;
+    }
+
+    .link-btn {
+      appearance: none;
+      min-height: 44px;
+      padding: 0 4px;
+      border: 0;
+      background: none;
+      color: var(--lilac);
+      font: 600 0.9375rem var(--font);
+      text-align: left;
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+      cursor: pointer;
+    }
+
+    .link-btn.sure {
+      color: var(--coral);
+    }
+
+    /* The scan's own name, to be written over. */
+    .name {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 8px;
+      margin: 0 -8px;
+      border: 1.5px solid transparent;
+      border-radius: 8px;
+      background: none;
+      color: var(--frame);
+      font: 750 1.375rem var(--font);
+      text-overflow: ellipsis;
+    }
+
+    .name:hover:not(:read-only),
+    .name:focus {
+      border-color: var(--ink-line);
+    }
+
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0 18px;
+    }
+
+    /* ------------------------------------------- the pictures looked through */
+
+    .sheet {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+      padding: calc(var(--safe-top) + 84px) calc(var(--safe-right) + 20px) calc(var(--safe-bottom) + 24px)
+        calc(var(--safe-left) + 20px);
+      background: var(--ink);
+      overflow-y: auto;
+    }
+
+    .sheet > * {
+      flex: none;
+      width: min(100%, 34rem);
+    }
+
+    .sheet h2 {
+      font-size: 1.625rem;
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.015em;
+    }
+
+    .walked {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .walked > div:last-child {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .walked .dial {
+      background: none;
+      margin: -8px 0 -8px -10px;
+    }
+
+    .strip {
+      display: grid;
+      grid-auto-flow: column;
+      grid-template-rows: repeat(2, 92px);
+      grid-auto-columns: max-content;
+      gap: 4px;
+      overflow-x: auto;
+      border-radius: 10px;
+      background: var(--ink-raised);
+      min-height: 188px;
+      touch-action: pan-x;
+    }
+
+    .strip canvas {
+      display: block;
+      height: 92px;
+      width: auto;
+    }
+
+    fieldset {
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    .choices .options {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 4px;
+      border-radius: 13px;
+      background: var(--ink-raised);
+    }
+
+    .choices span {
+      flex-direction: column;
+      gap: 3px;
+      min-height: 60px;
+    }
+
+    .choices small {
+      font-size: 0.8125rem;
+      font-weight: 500;
+      opacity: 0.8;
+    }
+
+    /* ---------------------------------------------------- the start screen */
+
+    .start > .shelf,
+    .start > .start-preview,
+    .start > .unfinished {
+      order: 1;
+    }
+
+    .start > .start-note {
+      order: 2;
+    }
+
+    .start > .start-back {
+      order: 3;
+    }
+
+    .shelf {
+      width: 100%;
+    }
+
+    .start > .shelf {
+      max-width: 40rem;
+    }
+
+    .shelf h2 {
+      margin-bottom: 10px;
+      font-size: 1.125rem;
+      font-weight: 750;
+    }
+
+    .shelf ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+      gap: 12px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .shelf a {
+      display: block;
+      border-radius: 12px;
+      background: var(--ink-raised);
+      color: var(--frame);
+      text-decoration: none;
+      overflow: hidden;
+    }
+
+    .shelf img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 5;
+      object-fit: cover;
+    }
+
+    .shelf b,
+    .shelf small {
+      display: block;
+      padding: 0 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .shelf b {
+      padding-top: 8px;
+      font-weight: 650;
+    }
+
+    .shelf small {
+      padding-bottom: 10px;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .unfinished {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 12px;
+    }
+
+    .start-preview .link-btn {
+      min-height: 0;
+      padding: 0;
+      font-size: 1rem;
+    }
+
+    #report {
+      max-height: 180px;
+      margin: 0;
+      padding: 10px;
+      overflow: auto;
+      border-radius: 8px;
+      background: var(--ink);
+      color: var(--muted);
+      font: 0.75rem/1.45 ui-monospace, Menlo, Consolas, monospace;
+      white-space: pre-wrap;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* On its side: the controls down the right, the view beside them. */
+    @media (orientation: landscape) and (max-height: 560px) {
+      .actions {
+        left: auto;
+        width: min(48vw, 24rem);
+      }
+
+      .dial {
+        width: 116px;
+        height: 116px;
+      }
+
+      .stage .viewfinder {
+        right: min(50vw, 25rem);
+        bottom: calc(var(--safe-bottom) + 14px);
+      }
+
+      .card {
+        gap: 4px;
+      }
+
+      .slide {
+        min-height: 34px;
+      }
+
+      .slide input {
+        height: 34px;
+      }
+    }
+</style>
+
+<start>
+      <script>
+        // A scan opened by its address, or a making gone on with: this screen is not for that. (Shown after all where nothing came of it.)
+        if (/^#scan=/.test(location.hash) || /[?&]go=on/.test(location.search)) {
+          document.getElementById('start').style.visibility = 'hidden';
+          setTimeout(function () { document.getElementById('start').style.visibility = ''; }, 4000);
+        }
+      </script>
+      <section class="unfinished" id="unfinished" hidden>
+        <p id="unfinished-said"></p>
+        <button class="btn" type="button" id="go-on-btn">Go on with it</button>
+      </section>
+      <section class="shelf" id="shelf" aria-labelledby="shelf-head" hidden>
+        <h2 id="shelf-head">Your scans</h2>
+        <ul id="shelf-list"></ul>
+      </section>
+      <p class="start-preview" id="no-phone">No phone to hand? <button class="link-btn" type="button" id="example-btn">Watch the example being made</button> or <a href="#scan=example" id="finished-link">look at a finished one</a>.</p>
+</start>
+
+<stage>
+    <canvas class="stage-layer grown" id="view" tabindex="0" aria-label="The splat. Drag to turn it, pinch to bring it nearer, or use the arrow, plus and minus keys."></canvas>
+    <canvas class="stage-layer passive grown" id="lines" aria-hidden="true"></canvas>
+    <canvas class="stage-layer" id="turntable" tabindex="0" aria-label="Your scan. Drag to turn it, pinch to bring it nearer, or use the arrow, plus and minus keys."></canvas>
+    {{part: top.html}}
+        <div><dt id="second-name">Pictures</dt><dd id="second">0</dd></div>
+        <div><dt id="third-name">Sides</dt><dd id="third">0/36</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl data-in="find walk">
+        {{part: engine.html}}
+      </dl>
+      <p>Put the ring round the foot of the thing. Then walk round it slowly, a small step at a time: whenever the phone is held still, a picture is taken by itself. The dial at the foot is the ring seen from above, with you at its lowest point; its marks are the sides the thing was seen from.</p>
+      <p>It does best with a thing that stands still, in good light, on something with a pattern: a rug, a newspaper, a printed cloth. Glass, mirrors and one plain colour are hard for it.</p>
+      <p>QUAR's engine says where the camera was for every picture. From there Splat.js (MIT, Stratum1 GmbH) works out the last pixels and trains the splat on the phone's graphics chip, over WebGPU, and World Labs' Spark draws the finished scan. All of it runs in this page.</p>
+      <p>Everything stays on this device. The scans, and the pictures of the last walk, are kept in this browser's own store. Safari may clear a page's store when you have not opened the page for a week: save the file of a scan you want for good.</p>
+      <p>Sizes are measured where the walk was put in metres, and otherwise guessed from how high a phone is held.</p>
+      <pre id="report" tabindex="0" aria-label="What was done, for a report">Nothing yet.</pre>
+      <p><button class="btn" type="button" id="copy-btn">Copy the report</button></p>
+    </section>
+
+    <p class="hint" id="hint" role="status" hidden>Point the camera at the thing.</p>
+    <p class="said" id="said" role="status"></p>
+
+    <section class="sheet" id="look" data-in="look" hidden>
+      <div class="walked">
+        <div id="look-dial"></div>
+        <div>
+          <h2 id="look-head">Your pictures</h2>
+          <p class="fine" id="look-said"></p>
+        </div>
+      </div>
+      <div class="strip" id="strip" role="img" aria-label="The pictures that were taken"></div>
+      <fieldset class="choices">
+        <legend>How long to work on it</legend>
+        <div class="options">
+          <label><input type="radio" name="steps" value="3000"><span>Quick<small id="time-3000"></small></span></label>
+          <label><input type="radio" name="steps" value="8000" checked><span>Good<small id="time-8000"></small></span></label>
+          <label><input type="radio" name="steps" value="15000"><span>Fine<small id="time-15000"></small></span></label>
+        </div>
+      </fieldset>
+      <p class="fine" id="time-said"></p>
+      <div class="row">
+        <button class="btn" type="button" id="again-btn">Walk again</button>
+        <button class="btn btn-primary wide" type="button" id="make-btn">Make the splat</button>
+      </div>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="foot card" data-in="find" hidden>
+        <label class="slide">Ring <input type="range" id="ring-size" min="0" max="1" step="0.004" value="0.5" aria-label="How large the ring is"><output id="ring-size-said">…</output></label>
+        <label class="slide">Height <input type="range" id="ring-up" min="-0.6" max="0.6" step="0.005" value="0" aria-label="How high the ring lies"><output id="ring-up-said">found</output></label>
+        <button class="btn btn-primary" type="button" id="ring-btn" disabled>Put the ring here</button>
+      </div>
+      <div class="foot round" data-in="walk" hidden>
+        <button class="btn" type="button" id="ring-again-btn">Set the ring again</button>
+        <div id="walk-dial"></div>
+        <button class="btn btn-primary" type="button" id="done-btn" disabled>Done</button>
+        <button class="btn btn-primary" type="button" id="restart-btn" hidden>Start again</button>
+      </div>
+      <div class="foot card growing" data-in="make" hidden>
+        <div id="make-dial"></div>
+        <div>
+          <p id="make-said">Getting ready…</p>
+          <button class="btn" type="button" id="stop-btn" disabled>Stop here</button>
+        </div>
+      </div>
+      <div class="foot card" data-in="trim" hidden>
+        <p class="fine" id="trim-said">Tap the thing to put the ring round it. What is outside goes.</p>
+        <label class="slide">Width <input type="range" id="trim-round" min="0" max="1" step="0.0025"><output></output></label>
+        <label class="slide">Bottom <input type="range" id="trim-from"><output></output></label>
+        <label class="slide">Top <input type="range" id="trim-to"><output></output></label>
+        <label class="slide" id="along-x"><span>Move <i>X</i></span><input type="range" id="trim-x" aria-label="Move it along X"><output></output></label>
+        <label class="slide" id="along-z"><span>Move <i>Z</i></span><input type="range" id="trim-z" aria-label="Move it along Z"><output></output></label>
+        <div class="row">
+          <button class="btn" type="button" id="sharpen-btn">Sharpen it</button>
+          <button class="btn btn-primary wide" type="button" id="keep-btn">Keep it</button>
+        </div>
+      </div>
+      <div class="foot card" data-in="scan" hidden>
+        <div>
+          <input class="name" id="name" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-label="The scan's name">
+          <p class="fine" id="scan-said"></p>
+        </div>
+        <a class="btn btn-primary" id="stand-link" href="splat-demo.html">Stand it in your room</a>
+        <div class="row">
+          <button class="btn" type="button" id="film-btn">Turning video</button>
+          <button class="btn" type="button" id="spz-btn">Save .spz</button>
+          <button class="btn" type="button" id="ply-btn">Save .ply</button>
+        </div>
+        <div class="links">
+          <button class="link-btn" type="button" id="work-btn" hidden>Trim or sharpen it</button>
+          <a class="link-btn" id="all-link" href="roundkeep.html" style="line-height: 44px">All scans</a>
+          <button class="link-btn" type="button" id="delete-btn">Delete</button>
+        </div>
+      </div>
+      <div class="foot card growing" data-in="film" hidden>
+        <div id="film-dial"></div>
+        <div>
+          <p>One turn, for the video…</p>
+        </div>
+      </div>
+      <div class="foot card" data-in="trouble" hidden>
+        <p id="trouble-said"></p>
+        <button class="btn btn-primary" type="button" id="reload-btn">Load the page again</button>
+      </div>
+    </footer>
+
+    <section class="capture-sheet" id="clip" role="dialog" aria-label="The turning video" hidden>
+      <div class="capture-view" id="clip-view"></div>
+      <p class="capture-caption" id="clip-said"></p>
+      <div class="capture-actions">
+        <button class="btn btn-primary" type="button" id="clip-share">Share</button>
+        <button class="btn" type="button" id="clip-save">Save</button>
+        <button class="btn" type="button" id="clip-close">Close</button>
+      </div>
+    </section>
+</stage>
+
+<script>
+    import {
+      $, setText, setState, say, prepareSession, wireSessionStart, wireReadout, showTracking, readKept, keepOnDevice,
+    } from './assets/quar-demo.js?v=0';
+    import { SmallSounds } from './assets/quar-sound.js?v=0';
+    import { lengthWords, PLANT } from './assets/quar-splat.js?v=0';
+    import { PHONE_HEIGHT } from './assets/quar-size.js?v=0';
+    import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=0';
+    import { Dial } from './assets/quar-roundkeep-dial.js?v=0';
+    import { farFor, Orbit } from './assets/quar-roundkeep-orbit.js?v=0';
+    import { ALONG, drawColumn } from './assets/quar-roundkeep-trim.js?v=0';
+    import { loadTrainer, Making, whyNot } from './assets/quar-roundkeep-make.js?v=0';
+    import { fileName, plyFrom, save, spzFrom } from './assets/quar-roundkeep-file.js?v=0';
+    import * as shelf from './assets/quar-roundkeep-shelf.js?v=0';
+
+    /**
+     * For a try without a phone, and for the tests: `?steps=` and `?more=`
+     * how many steps the making and the sharpening take, `?least=` how many
+     * pictures are enough, `?side=` how long the pictures' longer side is in the
+     * training, `?seeds=` how many splats it begins with, `?every=` of the
+     * example's pictures only so many-th.
+     */
+    const ADDRESS = new URLSearchParams(location.search);
+    const asked = (name) => (Number(ADDRESS.get(name)) > 0 ? Number(ADDRESS.get(name)) : null);
+
+    /** How many steps a second the last making had here; before the first, what an iPhone had (15,003 steps in 11:14, 24 December 2026). */
+    const PACE_KEY = 'quar-roundkeep-pace';
+    const FIRST_PACE = 22;
+    /** The page loaded itself again to get graphics: from which step, and how many times. */
+    const AGAIN_KEY = 'quar-roundkeep-again';
+    /** The ring's slider: from six centimetres across, fifty times as large and more, by equal shares. */
+    const RING_LEAST = 0.03;
+    const RING_TIMES = 50;
+
+    const stage = $('stage');
+    /** For whoever looks from the console, and for the tests. */
+    const tell = (what) => Object.assign(window.quarDemo ??= {}, what);
+    const count = (n) => Math.round(n).toLocaleString('en-GB');
+    const clock = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+    const minutes = (ms) => (ms < 60_000 ? 'under a minute' : `about ${Math.round(ms / 60_000)} min`);
+    const megabytes = (bytes) => (bytes < 100_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(bytes < 995_000 ? 2 : 1)} MB`);
+    const day = (when) => new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+    let walk = null;        // the walk under way
+    let taken = null;       // { files, set }: the pictures in hand
+    let making = null;      // the splat being made, or being trimmed
+    let column = null;      // what is kept of it: { at, round, from, to }
+    let table = null;       // the turntable
+    let scan = null;        // the scan on it, as the shelf has it
+    let spz = null;         // its file
+    let example = false;    // the pictures in hand are the example's
+    let known = null;       // the scan that is being worked on once more
+
+    // ------------------------------------------------------------ the report
+
+    /** What was done and how it went, for whoever wants to say what went wrong. It goes nowhere but here. */
+    const REPORT_KEY = 'quar-roundkeep-report';
+    // What came before the page was loaded again, or stopped, stands before it.
+    const report = (readKept(REPORT_KEY) ?? '').split('\n').filter(Boolean).slice(-300);
+    let writing = 0;
+    function note(line) {
+      report.push(line);
+      if (report.length > 800) report.splice(0, report.length - 800);
+      if (!$('details').hidden) showReport();
+      clearTimeout(writing);
+      writing = setTimeout(() => keepOnDevice(REPORT_KEY, report.join('\n')), 400);
+    }
+    addEventListener('pagehide', () => keepOnDevice(REPORT_KEY, report.join('\n')));
+    const showReport = () => setText('report', report.join('\n') || 'Nothing yet.');
+    note(`— Roundkeep, ${new Date().toLocaleString('en-GB')}`);
+    note(navigator.userAgent);
+
+    function failed(error) {
+      console.error(error);
+      note(`It stopped: ${error?.message ?? error} ${error?.stack ?? ''}`);
+      setText('trouble-said', `It stopped: ${error?.message ?? error}. What was taken and made so far is kept on this device.`);
+      go('trouble');
+    }
+
+    // -------------------------------------------------------------- the stage
+
+    /** What stands on the stage: find, walk, look, make, trim, scan, film, trouble. */
+    function go(phase) {
+      // The turntable stays in view while it is filmed.
+      stage.dataset.phase = phase === 'film' ? 'scan' : phase;
+      delete stage.dataset.hold;
+      $('start').hidden = true;
+      $('readout').hidden = false;
+      $('actions').hidden = phase === 'look';
+      $('hint').hidden = phase !== 'find' && phase !== 'walk';
+      if (phase !== 'find' && phase !== 'walk') setState('tracking');
+      for (const part of document.querySelectorAll('[data-in]')) part.hidden = !part.dataset.in.split(' ').includes(phase);
+    }
+
+    /** The three readings along the top. */
+    function readings(...three) {
+      const names = [$('state').previousElementSibling, $('second-name'), $('third-name')];
+      const values = [$('state'), $('second'), $('third')];
+      three.forEach(([name, value], i) => {
+        setText(names[i], name);
+        setText(values[i], value);
+      });
+    }
+
+    const walkDial = new Dial($('walk-dial'));
+    const lookDial = new Dial($('look-dial'));
+    const makeDial = new Dial($('make-dial'));
+    const filmDial = new Dial($('film-dial'));
+
+    // --------------------------------------------------------------- the walk
+
+    /** A shutter's click as a picture is taken, and two notes when the splat is done. */
+    class Clicks extends SmallSounds {
+      took() {
+        if (!this.ready) return;
+        const now = this.context.currentTime;
+        this.tone(1900, now, 0.04, { type: 'square', volume: 0.09, attack: 0.001 });
+        this.tone(1250, now + 0.055, 0.05, { type: 'square', volume: 0.07, attack: 0.001 });
+      }
+
+      done() {
+        if (!this.ready) return;
+        const now = this.context.currentTime;
+        this.tone(659, now, 0.5, { volume: 0.14 });
+        this.tone(988, now + 0.14, 0.7, { volume: 0.14 });
+      }
+    }
+    const clicks = new Clicks();
+
+    let told = '';
+    let held = null;
+    const HOLD_WORDS = { stop: 'Stop here and hold still…', still: 'Hold still…', gone: 'Keep the thing in the picture.' };
+    const showHintNow = () => setText('hint', HOLD_WORDS[held] ?? told);
+
+    const forWalk = {
+      note,
+      tell(words) {
+        told = words;
+        // (The shared start code says something of its own where the session stops.)
+        queueMicrotask(showHintNow);
+      },
+      hold(state) {
+        if (state === held) return;
+        held = state;
+        if (state) stage.dataset.hold = state;
+        else delete stage.dataset.hold;
+        showHintNow();
+        if (state !== 'took') return;
+        clicks.took();
+        navigator.vibrate?.(12);
+        setTimeout(() => {
+          if (held === 'took') forWalk.hold(null);
+        }, 260);
+      },
+      changed: showWalk,
+      turned: (angle) => walkDial.turn(angle),
+      sized(half, metres) {
+        $('ring-size').value = Math.log(half / RING_LEAST) / Math.log(RING_TIMES);
+        setText('ring-size-said', `${metres ? '' : '~'}${lengthWords(2 * half)}`);
+      },
+      raised(up) {
+        $('ring-up').value = up;
+        setText('ring-up-said', up ? `${up > 0 ? '+' : '−'}${Math.abs(Math.round(up * 100))} cm` : 'found');
+      },
+      keep(file, set, first) {
+        putting = putting.then(() => shelf.putBy(file, set, first)).catch((error) => note(`A picture was not put by: ${error.message}`));
+      },
+    };
+    let putting = Promise.resolve();
+
+    const FIND_WORDS = {
+      sure: 'The surface is found. Put the ring round the foot of the thing.',
+      looking: 'First the surface it stands on: point at it, and move the phone slowly from side to side.',
+      unsure: 'No clear surface here, but it can be done: put the ring round the foot of the thing.',
+      none: 'No surface here, but it can be done: point at the thing.',
+    };
+
+    function showWalk({ chosen, aimed, found, taken: pictures, sides, enough, lost }) {
+      const phase = chosen || lost ? 'walk' : 'find';
+      if (stage.dataset.phase !== phase) go(phase);
+      $('ring-btn').disabled = !aimed;
+      $('done-btn').disabled = !enough;
+      $('done-btn').hidden = lost && !enough;
+      $('restart-btn').hidden = !lost || enough;
+      walkDial.sides(sides);
+      walkDial.words(String(pictures), enough ? 'pictures' : `of ${walk?.least ?? LEAST}`);
+      const seen = sides.filter(Boolean).length;
+      setText('second', String(pictures));
+      setText('third', `${seen}/${SIDES}`);
+      if (!chosen && !lost) forWalk.tell(FIND_WORDS[found ?? 'looking']);
+      else if (!pictures && !lost) forWalk.tell('Go round it in small steps, and at each one stop until it clicks.');
+    }
+
+    $('ring-size').addEventListener('input', () => walk?.size(RING_LEAST * RING_TIMES ** Number($('ring-size').value)));
+    $('ring-up').addEventListener('input', () => walk?.raise(Number($('ring-up').value)));
+    $('ring-btn').addEventListener('click', () => walk?.choose());
+    $('ring-again-btn').addEventListener('click', () => walk?.ringAgain());
+    $('restart-btn').addEventListener('click', () => location.reload());
+    $('done-btn').addEventListener('click', async () => {
+      $('done-btn').disabled = true;
+      forWalk.hold(null);
+      forWalk.tell('Putting the pictures together…');
+      try {
+        const got = await walk.finish();
+        note(`Taken: ${got.files.length} pictures of ${got.set.cameras.w} by ${got.set.cameras.h}, ${count(got.set.points.length)} points, ${got.set.metres ? 'in metres' : 'its size guessed'}`);
+        const smears = got.set.cameras.frames.map(({ smear }) => smear).sort((a, b) => a - b);
+        note(`Smeared by ${smears[smears.length >> 1].toFixed(1)} px in the middle one, ${smears.at(-1).toFixed(1)} in the worst; waited ${(walk.waits.map(({ ms }) => ms).sort((a, b) => a - b)[walk.waits.length >> 1] / 1000 || 0).toFixed(1)} s for the middle one`);
+        await putting;
+        await shelf.keepWalk(got).catch((error) => note(`The pictures could not be kept: ${error.message}`));
+        lookAt(got);
+      } catch (error) {
+        failed(error);
+      }
+    });
+
+    // Two fingers on the view make the ring larger and smaller too.
+    const pinch = new Map();
+    let apart = 0;
+    const across = () => {
+      const [a, b] = [...pinch.values()];
+      return Math.hypot(a[0] - b[0], a[1] - b[1]);
+    };
+    stage.addEventListener('pointerdown', (event) => {
+      if (stage.dataset.phase !== 'find' || event.target.closest('.actions, .details, .readout')) return;
+      pinch.set(event.pointerId, [event.clientX, event.clientY]);
+      if (pinch.size === 2) apart = across();
+    });
+    stage.addEventListener('pointermove', (event) => {
+      if (!pinch.has(event.pointerId)) return;
+      pinch.set(event.pointerId, [event.clientX, event.clientY]);
+      if (pinch.size !== 2 || !apart || !walk) return;
+      walk.size((walk.half * across()) / apart);
+      apart = across();
+    });
+    for (const kind of ['pointerup', 'pointercancel']) {
+      stage.addEventListener(kind, (event) => {
+        pinch.delete(event.pointerId);
+        apart = 0;
+      });
+    }
+
+    // ----------------------------------------------------------- the pictures
+
+    /** The pictures looked through, and how long to work on them. */
+    async function lookAt(got, { ofTheExample = false } = {}) {
+      taken = got;
+      example = ofTheExample;
+      known = null;
+      const { files, set } = got;
+      const seen = set.sides?.filter(Boolean).length ?? 0;
+      go('look');
+      readings(['Step', 'Pictures'], ['Pictures', String(files.length)], ['Sides', `${seen}/${SIDES}`]);
+      lookDial.sides(set.sides ?? []);
+      lookDial.turn(null);
+      lookDial.words(String(files.length), 'pictures');
+      setText('look-head', ofTheExample ? 'The example’s pictures' : seen >= SIDES * 0.75 ? 'Seen from all round' : 'Some sides are missing');
+      setText('look-said', ofTheExample
+        ? 'A plant on a crate in a made-up room, from one walk round it.'
+        : files.length < 0.7 * LEAST ? 'The walk was cut off. A splat can be made of these, a rough one.'
+          : seen >= SIDES * 0.75 ? `${seen === SIDES ? 'Every' : 'Nearly every'} side has its picture.` : 'The unlit marks were not seen, and will be blurred. It can be made all the same.');
+      $('again-btn').hidden = ofTheExample;
+      if (ofTheExample) document.querySelector('[name=steps][value="3000"]').checked = true;
+      const own = Number(readKept(PACE_KEY));
+      for (const { value } of document.querySelectorAll('[name=steps]')) setText(`time-${value}`, minutes((Number(value) / (own || FIRST_PACE)) * 1000));
+      setText('time-said', own ? 'By how long it took here the last time. Keep the page open meanwhile.' : 'As long as it took on the iPhone it was tried on. Keep the page open meanwhile.');
+      say(`${files.length} pictures. Choose how long to work on them, and make the splat.`);
+      // Small ones, one after another: all of them whole would be too much for a phone.
+      const strip = $('strip');
+      strip.replaceChildren();
+      for (const file of files) {
+        if (taken !== got || stage.dataset.phase !== 'look') return;
+        const bitmap = await createImageBitmap(file).catch(() => null);
+        if (!bitmap) continue;
+        const height = 184;
+        const small = Object.assign(document.createElement('canvas'), { height, width: Math.round((bitmap.width * height) / bitmap.height) });
+        small.getContext('2d').drawImage(bitmap, 0, 0, small.width, height);
+        bitmap.close();
+        strip.append(small);
+      }
+    }
+
+    $('again-btn').addEventListener('click', () => location.reload());
+    $('make-btn').addEventListener('click', () => {
+      clicks.wake();
+      make(taken, { steps: asked('steps') ?? Number(document.querySelector('[name=steps]:checked').value) });
+    });
+
+    /** The example: 72 pictures of a plant in a made-up room, and where the camera was for each. */
+    async function theExample() {
+      const base = 'assets/roundkeep/';
+      const set = await (await fetch(`${base}set.json`)).json();
+      const every = asked('every') ?? 1;
+      set.cameras.frames = set.cameras.frames.filter((_, i) => i % every === 0);
+      let come = 0;
+      const files = await Promise.all(set.cameras.frames.map(async ({ file_path: name }) => {
+        const answer = await fetch(base + name);
+        if (!answer.ok) throw new Error('the example’s pictures did not come');
+        const blob = await answer.blob();
+        come += 1;
+        setText('example-btn', `Fetching the example: ${come} of ${set.cameras.frames.length}`);
+        return new File([blob], name, { type: 'image/webp' });
+      }));
+      return { files, set };
+    }
+
+    // ------------------------------------------------------------- the making
+
+    const view = $('view');
+    const lines = $('lines');
+    const pen = lines.getContext('2d');
+    const orbit = new Orbit(view, {
+      changed: showView,
+      moving: () => making?.waitForFinger(),
+      tapped(x, y) {
+        if (stage.dataset.phase !== 'trim') return;
+        const at = orbit.meets(x, y, column.from);
+        if (at) moveTo([at[0], at[2]]);
+      },
+    });
+
+    /** What of the stage is free of the bar at its top and the controls at its foot, or at its right where it lies on its side. */
+    const sideways = matchMedia('(orientation: landscape) and (max-height: 560px)');
+    function freeView() {
+      const { width, height } = stage.getBoundingClientRect();
+      const top = $('readout').getBoundingClientRect().bottom;
+      const card = document.querySelector('.foot:not([hidden])')?.getBoundingClientRect();
+      const right = card && sideways.matches ? card.left : width;
+      const bottom = card && !sideways.matches ? card.top : height;
+      return { across: right / 2 / width, down: (top + bottom) / 2 / height, broad: right / width, high: Math.max(0.2, (bottom - top) / height) };
+    }
+    const shapeOfView = () => stage.clientWidth / stage.clientHeight;
+
+    /** The two canvases as large as they are shown, within what a phone draws easily. */
+    function sizeView() {
+      const { clientWidth: w, clientHeight: h } = stage;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2, 960 / h);
+      for (const canvas of [view, lines]) Object.assign(canvas, { width: Math.round(w * ratio), height: Math.round(h * ratio) });
+    }
+
+    function showView() {
+      if (!making) return;
+      const camera = orbit.camera(view.width, view.height);
+      making.look(camera);
+      pen.clearRect(0, 0, lines.width, lines.height);
+      if (stage.dataset.phase === 'trim') drawColumn(pen, camera, column);
+    }
+
+    const forMaking = {
+      note,
+      say: (words) => setText('make-said', words),
+      grew({ iter, goal, share, left, splats }) {
+        makeDial.share(share);
+        makeDial.words(`${Math.round(share * 100)}%`, `${clock(left)} left`);
+        readings(['Step', count(iter)], ['Of', count(goal)], ['Splats', count(splats)]);
+        setText('make-said', making?.full ? 'Sharpening it. Turn it with a finger to look.' : 'It grows from the pictures. Turn it with a finger while it does.');
+        $('stop-btn').disabled = false;
+      },
+      trained({ db, pace }) {
+        if (pace > 0) keepOnDevice(PACE_KEY, pace.toFixed(2));
+        if (pace) clicks.done();
+        if (db) note(`${db.toFixed(1)} dB on pictures it never saw`);
+        trimIt();
+      },
+      keep: (state) => (example ? Promise.resolve() : shelf.keepWork({ ...state, trim: column, scan: known?.id ?? null })
+        .catch((error) => note(`The splat could not be kept on this device: ${error.message}`))),
+      reload: loadAgain,
+      failed,
+    };
+
+    /** The pictures made into a splat. `from`: gone on with, or shown as it was left. */
+    async function make(got, { steps, from = null, trim = null }) {
+      taken = got;
+      column = { ...(trim ?? got.set.crop) };
+      go('make');
+      walk?.giveBack();
+      sizeView();
+      readings(['Step', '0'], ['Of', count(from?.steps ?? steps)], ['Splats', '0']);
+      makeDial.share(0);
+      makeDial.words('', '');
+      $('stop-btn').disabled = true;
+      note(`${got.files.length} pictures, ${count(from?.steps ?? steps)} steps${from ? `, from step ${count(from.iter)}` : ''}`);
+      say('Making the splat.');
+      const { side, more, seeds } = { side: asked('side'), more: asked('more'), seeds: asked('seeds') };
+      making = new Making(view, forMaking, {
+        ...(side ? { side } : {}), ...(more ? { sharpen: more } : {}), ...(seeds ? { seeds: [seeds, seeds] } : {}),
+      });
+      tell({ making });
+      orbit.set({ at: got.set.look, far: got.set.far, turn: 0.5, rise: 0.35, free: freeView() });
+      try {
+        await making.open(got, { steps, from });
+      } catch (error) {
+        failed(error);
+      }
+    }
+
+    $('stop-btn').addEventListener('click', () => {
+      $('stop-btn').disabled = true;
+      setText('make-said', 'Stopping here…');
+      making?.stop();
+    });
+
+    /** Only the page loaded again gets graphics now: it goes on from the last copy, and not a third time from the same one. */
+    function loadAgain(line, iter) {
+      note(line);
+      let before = null;
+      try {
+        before = JSON.parse(sessionStorage.getItem(AGAIN_KEY));
+      } catch {
+        // Nothing to go by.
+      }
+      const times = before?.iter === iter ? before.times + 1 : 1;
+      if (iter === null || example || times > 2) {
+        setText('trouble-said', iter === null || example
+          ? 'The graphics of this device stopped answering. Load the page again.'
+          : 'The graphics of this device stopped answering again. The splat is kept: close this tab, let the phone cool for some minutes, open the page again and go on with it.');
+        go('trouble');
+        return;
+      }
+      sessionStorage.setItem(AGAIN_KEY, JSON.stringify({ iter, times }));
+      setText('make-said', 'The graphics stopped answering. The page loads itself again and goes on…');
+      const to = new URL(location.href);
+      to.searchParams.set('go', 'on');
+      to.hash = '';
+      location.replace(to);
+    }
+    $('reload-btn').addEventListener('click', () => location.replace('roundkeep.html'));
+
+    // ----------------------------------------------------------- the trimming
+
+    /** Each slider: how its place becomes a value, and what the value is called. */
+    const sliders = {
+      round: { at: () => [0.02 * taken.set.far, taken.set.far], log: true, words: (v) => lengthWords(2 * v) },
+      from: { at: () => [-0.3 * taken.set.far, 0.5 * taken.set.far], words: signed },
+      to: { at: () => [0.02 * taken.set.far, 1.3 * taken.set.far], words: signed },
+      x: { at: () => reach(0), words: signed },
+      z: { at: () => reach(1), words: signed },
+    };
+    function signed(v) {
+      return Math.abs(v) < 0.0005 ? '0' : `${v < 0 ? '−' : ''}${lengthWords(Math.abs(v))}`;
+    }
+    /** The two that move it reach well past the column, to each side of where it was put. */
+    let middle = [0, 0];
+    const reach = (i) => {
+      const far = Math.max(0.25 * taken.set.far, 2.5 * column.round);
+      return [middle[i] - far, middle[i] + far];
+    };
+    const valueOf = (name) => (name === 'x' ? column.at[0] : name === 'z' ? column.at[1] : column[name]);
+
+    for (const [name, slider] of Object.entries(sliders)) {
+      const input = $(`trim-${name}`);
+      Object.assign(input, { min: 0, max: 1, step: 0.002 });
+      input.addEventListener('input', () => {
+        const [low, high] = slider.at();
+        const share = Number(input.value);
+        const value = slider.log ? low * (high / low) ** share : low + share * (high - low);
+        if (name === 'x' || name === 'z') column.at[name === 'x' ? 0 : 1] = value;
+        else column[name] = value;
+        // Its top stays above its bottom.
+        const least = 0.01 * taken.set.far;
+        if (name === 'from' && column.to < column.from + least) column.to = column.from + least;
+        if (name === 'to' && column.from > column.to - least) column.from = column.to - least;
+        showColumn(name);
+      });
+    }
+    $('along-x').style.setProperty('--along', ALONG.x);
+    $('along-z').style.setProperty('--along', ALONG.z);
+
+    let waiting = 0;
+    /** The sliders where the column is (but the one under the finger), the column on the view, and what is outside made faint. */
+    function showColumn(under = null) {
+      for (const [name, slider] of Object.entries(sliders)) {
+        const input = $(`trim-${name}`);
+        const value = valueOf(name);
+        const [low, high] = slider.at();
+        if (name !== under) input.value = slider.log ? Math.log(value / low) / Math.log(high / low) : (value - low) / (high - low);
+        setText(input.nextElementSibling, slider.words(value));
+        input.setAttribute('aria-valuetext', slider.words(value));
+      }
+      showView();
+      clearTimeout(waiting);
+      waiting = setTimeout(() => {
+        if (stage.dataset.phase !== 'trim') return;
+        const kept = making.preview(column);
+        readings(['Inside', count(kept)], ['Of', count(making.whole.n)], ['Size', lengthWords(column.to - column.from)]);
+        $('keep-btn').disabled = kept < 50;
+        $('sharpen-btn').disabled = kept < 50;
+      }, 80);
+    }
+
+    function moveTo(at) {
+      column.at = at;
+      middle = [...at];
+      showColumn();
+    }
+
+    function trimIt() {
+      go('trim');
+      setText('sharpen-btn', making.full ? 'Sharpen it more' : 'Sharpen it');
+      setText('trim-said', 'Tap the thing to put the ring round it. What is outside goes.');
+      moveTo([...column.at]);
+      const [free, tall] = [freeView(), column.to - column.from];
+      orbit.set({ at: [column.at[0], column.from + 0.45 * tall, column.at[1]], far: farFor(2.2 * column.round, tall + 0.7 * column.round, shapeOfView(), free), free });
+      showView();
+      say('The splat is made. Trim it, then keep it or sharpen it.');
+    }
+
+    $('sharpen-btn').addEventListener('click', () => {
+      clicks.wake();
+      clearTimeout(waiting);
+      go('make');
+      makeDial.share(0);
+      makeDial.words('', '');
+      $('stop-btn').disabled = true;
+      setText('make-said', 'Sharpening what is inside…');
+      orbit.set({ free: freeView() });
+      making.sharpen(column).catch(failed);
+    });
+
+    $('keep-btn').addEventListener('click', async () => {
+      const buttons = [$('keep-btn'), $('sharpen-btn')];
+      clearTimeout(waiting);
+      for (const button of buttons) button.disabled = true;
+      setText('trim-said', 'Writing the file…');
+      try {
+        const file = await spzFrom(await making.ply(column));
+        note(`The file: ${megabytes(file.byteLength)}`);
+        await keepIt(file);
+      } catch (error) {
+        failed(error);
+      }
+    });
+
+    /**
+     * On the shelf with it, and then on the turntable, by the page loaded
+     * anew: a phone that has trained for ten minutes gives its graphics back
+     * slowly, and the scan is safe before anything else is asked of them.
+     */
+    async function keepIt(file) {
+      const { set, files } = taken;
+      const all = await shelf.scans().catch(() => []);
+      const id = known?.id ?? `s${Date.now().toString(36)}`;
+      const next = 1 + all.reduce((most, { name }) => Math.max(most, Number(/^Scan (\d+)$/.exec(name)?.[1] ?? 0)), 0);
+      scan = {
+        id, name: known?.name ?? (example ? 'Plant on a crate' : `Scan ${next}`), when: known?.when ?? Date.now(),
+        pictures: files.length, metres: set.metres, bytes: file.byteLength, picture: null, splats: 0, size: [0, 0, 0],
+      };
+      let kept = true;
+      try {
+        await shelf.keepScan(scan, file);
+        const work = example ? null : await shelf.lastWork();
+        if (work) await shelf.keepWork({ ...work, steps: null, trim: column, scan: id });
+      } catch (error) {
+        kept = false;
+        note(`Not kept on this device: ${error.message}`);
+      }
+      making.close();
+      making = null;
+      if (kept) {
+        history.replaceState(null, '', `#scan=${id}`);
+        location.reload();
+        return;
+      }
+      await onTheTable(file);
+      $('stand-link').hidden = true;
+      $('delete-btn').hidden = true;
+      setText('scan-said', 'It could not be kept on this device (a private window, or no room). Save the file.');
+    }
+
+    // --------------------------------------------------------------- the scan
+
+    /** Three.js, Spark and the turntable, made once. */
+    async function theTable() {
+      if (table) return table;
+      const [THREE, { SparkRenderer, SplatMesh }, { Turntable }] = await Promise.all([
+        import('three'), import('@sparkjsdev/spark'), import('./assets/quar-roundkeep-turntable.js?v=0'),
+      ]);
+      table = new Turntable({ THREE, SparkRenderer, SplatMesh, canvas: $('turntable'), orbit: new Orbit($('turntable')) });
+      tell({ table });
+      return table;
+    }
+
+    async function onTheTable(file) {
+      spz = file;
+      go('scan');
+      setText('scan-said', 'Putting it on the table…');
+      await theTable();
+      const size = await table.show(file, scan.name, freeView());
+      scan.splats = table.piece.count;
+      scan.size = size.toArray();
+      showScan();
+    }
+
+    function showScan() {
+      const [w, h, d] = scan.size;
+      const about = scan.metres ? '' : 'about ';
+      $('name').value = scan.name;
+      $('name').readOnly = Boolean(scan.built);
+      readings(['Size', `${about}${lengthWords(h)}`], ['Splats', count(scan.splats)], ['File', megabytes(scan.bytes)]);
+      setText('scan-said', `${about}${lengthWords(w)} wide, ${lengthWords(h)} high, ${lengthWords(d)} deep${scan.built ? '. Rendered pictures, trained on a computer' : ` · ${scan.pictures} pictures · ${day(scan.when)}`}`);
+      $('stand-link').href = scan.built ? 'splat-demo.html' : `splat-demo.html?scan=${scan.id}`;
+      $('film-btn').hidden = !table.canFilm;
+      $('delete-btn').hidden = Boolean(scan.built);
+    }
+
+    /** Whether its pictures and all its splats are still in hand, to be trimmed or sharpened again. */
+    async function showWork() {
+      const work = await shelf.lastWork().catch(() => null);
+      const [cannot] = await Promise.all([whyNot()]);
+      $('work-btn').hidden = !work || work.scan !== scan.id || Boolean(cannot);
+    }
+
+    async function openScan(id) {
+      const built = id === 'example';
+      go('scan');
+      setText('scan-said', 'Taking it from the shelf…');
+      try {
+        if (built) {
+          const answer = await fetch(PLANT.address);
+          if (!answer.ok) throw new Error('it did not come');
+          const file = new Uint8Array(await answer.arrayBuffer());
+          scan = { id, built, name: PLANT.name, metres: true, bytes: file.byteLength, size: [0, 0, 0] };
+          await onTheTable(file);
+        } else {
+          scan = await shelf.scanCalled(id);
+          if (!scan) throw new Error('it is not on this device');
+          await onTheTable(await shelf.fileOf(id));
+          showWork();
+          // The first time it is seen: its small picture, for the shelf.
+          if (!scan.picture) {
+            scan.picture = await table.picture();
+            await shelf.keepScan(scan);
+            note(await shelf.keptForGood() ? 'The browser keeps the scans' : 'The browser may clear the scans in time');
+          }
+        }
+      } catch (error) {
+        failed(error);
+      }
+    }
+
+    $('name').addEventListener('change', async () => {
+      scan.name = $('name').value.trim() || scan.name;
+      $('name').value = scan.name;
+      await shelf.keepScan(scan).catch((error) => note(`The name was not kept: ${error.message}`));
+    });
+    $('name').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') $('name').blur();
+    });
+
+    $('spz-btn').addEventListener('click', () => save(new Blob([spz], { type: 'application/octet-stream' }), fileName(scan.name, 'spz')));
+    $('ply-btn').addEventListener('click', async () => {
+      $('ply-btn').disabled = true;
+      try {
+        save(await plyFrom(spz), fileName(scan.name, 'ply'));
+      } catch (error) {
+        setText('scan-said', `The .ply could not be written: ${error.message}.`);
+      } finally {
+        $('ply-btn').disabled = false;
+      }
+    });
+
+    $('work-btn').addEventListener('click', async () => {
+      try {
+        const [work, got] = [await shelf.lastWork(), await shelf.lastWalk()];
+        if (!work || !got) throw new Error('its pictures are not on this device any more');
+        known = scan;
+        example = false;
+        table.stop();
+        await make(got, { steps: work.iter, from: { iter: work.iter, state: work.state, recon: work.recon, steps: null }, trim: work.trim });
+      } catch (error) {
+        failed(error);
+      }
+    });
+
+    // Asked twice, in place.
+    let sure = 0;
+    $('delete-btn').addEventListener('click', async () => {
+      const button = $('delete-btn');
+      if (!button.classList.contains('sure')) {
+        button.classList.add('sure');
+        button.textContent = 'Delete it for good?';
+        clearTimeout(sure);
+        sure = setTimeout(() => {
+          button.classList.remove('sure');
+          button.textContent = 'Delete';
+        }, 4000);
+        return;
+      }
+      try {
+        const work = await shelf.lastWork();
+        await shelf.removeScan(scan.id);
+        if (work?.scan === scan.id) await shelf.clearWork();
+        location.replace('roundkeep.html');
+      } catch (error) {
+        failed(error);
+      }
+    });
+
+    // ------------------------------------------------------- the turning video
+
+    let clip = null;
+    $('film-btn').addEventListener('click', async () => {
+      go('film');
+      filmDial.share(0);
+      try {
+        const [w, h, d] = scan.size.map((v) => lengthWords(v));
+        const blob = await table.film({ name: scan.name, line: `${w} × ${h} × ${d} · scanned in the browser with QUAR Engine` }, {
+          told: (share) => {
+            filmDial.share(share);
+            filmDial.words(`${Math.round(share * 100)}%`, 'of one turn');
+          },
+        });
+        go('scan');
+        note(`The video: ${blob.type}, ${megabytes(blob.size)}`);
+        showClip(blob);
+      } catch (error) {
+        go('scan');
+        note(`No video: ${error.message}`);
+        setText('scan-said', `The video could not be made: ${error.message}.`);
+      }
+    });
+
+    function showClip(blob) {
+      const kind = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      clip = new File([blob], fileName(scan.name, kind), { type: blob.type.split(';')[0] });
+      const video = Object.assign(document.createElement('video'), { src: URL.createObjectURL(clip), controls: true, loop: true, muted: true, playsInline: true, autoplay: true });
+      $('clip-view').replaceChildren(video);
+      setText('clip-said', `One turn, ${megabytes(blob.size)}`);
+      $('clip-share').hidden = !navigator.canShare?.({ files: [clip] });
+      $('clip-save').classList.toggle('btn-primary', $('clip-share').hidden);
+      $('clip').hidden = false;
+    }
+    $('clip-share').addEventListener('click', () => {
+      // Closed without sharing: nothing to say.
+      navigator.share({ files: [clip] }).catch((error) => error?.name !== 'AbortError' && note(`Not shared: ${error?.message}`));
+    });
+    $('clip-save').addEventListener('click', () => save(clip, clip.name));
+    $('clip-close').addEventListener('click', () => {
+      const video = $('clip-view').querySelector('video');
+      if (video) URL.revokeObjectURL(video.src);
+      $('clip-view').replaceChildren();
+      $('clip').hidden = true;
+    });
+
+    // ------------------------------------------------------- the start screen
+
+    /** The scans on this device, the newest first. */
+    async function showShelf() {
+      const all = await shelf.scans();
+      $('shelf').hidden = all.length === 0;
+      $('shelf-list').replaceChildren(...all.map(({ id, name, when, bytes, picture }) => {
+        const item = document.createElement('li');
+        const link = Object.assign(document.createElement('a'), { href: `#scan=${id}` });
+        if (picture) link.append(Object.assign(new Image(), { src: URL.createObjectURL(new Blob([picture], { type: 'image/jpeg' })), alt: '' }));
+        link.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: `${day(when)} · ${megabytes(bytes)}` }));
+        item.append(link);
+        return item;
+      }));
+    }
+
+    /** What was begun and not kept yet: a walk that was cut off, pictures without a splat, a splat not trimmed. */
+    async function showUnfinished() {
+      const [cut, whole, work] = await Promise.all([shelf.walkLeft(), shelf.lastWalk(), shelf.lastWork()]);
+      const offer = (words, act) => {
+        setText('unfinished-said', words);
+        $('unfinished').hidden = false;
+        $('go-on-btn').onclick = () => {
+          clicks.wake();
+          act();
+        };
+      };
+      if (cut && cut.files.length >= ENOUGH) offer(`A walk of ${day(cut.when)} was cut off after ${cut.files.length} pictures.`, () => lookAt(cut));
+      else if (work && whole && work.steps) offer(`A splat was being made of your last walk: step ${count(work.iter)} of ${count(work.steps)}.`, () => goOn(work, whole));
+      else if (work && whole && !work.scan) offer('The splat of your last walk is made, and not kept yet.', () => goOn(work, whole));
+      else if (whole && !work) offer(`Your last walk, ${whole.files.length} pictures, has no splat yet.`, () => lookAt(whole));
+    }
+
+    function goOn(work, whole) {
+      example = false;
+      known = null;
+      return make(whole, { steps: work.steps ?? work.iter, from: work, trim: work.trim });
+    }
+
+    $('example-btn').addEventListener('click', async () => {
+      const button = $('example-btn');
+      const words = button.textContent;
+      button.disabled = true;
+      clicks.wake();
+      try {
+        lookAt(await theExample(), { ofTheExample: true });
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = words;
+        $('start-error').hidden = false;
+        setText('start-error', `The example could not be fetched: ${error.message}.`);
+      }
+    });
+
+    addEventListener('hashchange', () => {
+      // Back from a scan to the start screen: the page as it is when it is opened.
+      if (!openFromAddress()) location.reload();
+    });
+    /** `#scan=` in the address: that scan, at once. */
+    function openFromAddress() {
+      const [, id] = /^#scan=([\w-]+)$/.exec(location.hash) ?? [];
+      if (id) {
+        walk?.giveBack();
+        openScan(id);
+      }
+      return Boolean(id);
+    }
+
+    document.querySelector('.readout-more').addEventListener('click', showReport);
+    $('copy-btn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(report.join('\n'));
+        setText('copy-btn', 'Copied');
+      } catch {
+        setText('copy-btn', 'It could not be copied: hold the text and choose Copy');
+      }
+    });
+    addEventListener('resize', () => {
+      if (table && stage.dataset.phase === 'scan') table.orbit.free = freeView();
+      if (!making) return;
+      sizeView();
+      orbit.free = freeView();
+      showView();
+    });
+
+    // Everything the walk needs is made before the tap: the browser gives the
+    // camera and the motion sensors only from inside one.
+    const handles = { shelf, orbit, note, go, column: () => column, scan: () => scan };
+    tell(handles);
+    const prepare = () => whyNot().then(async (why) => {
+      if (/OculusBrowser|PicoBrowser|Wolvic/.test(navigator.userAgent)) throw new Error('Scanning takes a phone: a headset’s browser keeps its cameras’ pictures to itself. You can look at a finished scan here');
+      if (why) {
+        $('example-btn').disabled = true;
+        note(why);
+        throw new Error(why.replace(/\.$/, ''));
+      }
+      const prepared = await prepareSession({
+        prefer: 'engine', engineThread: 'page', cameraSize: PICTURE_LONG, phoneHeight: PHONE_HEIGHT, panel: false, room: false,
+      });
+      walk = new Walk(prepared, forWalk, { least: asked('least') ?? LEAST });
+      await walk.makeReady();
+      tell({ ...handles, walk, making, table });
+      // Something else was begun meanwhile.
+      if (stage.dataset.phase) walk.giveBack();
+      // The trainer is fetched before it is wanted: a walk may lead out of reach of the network.
+      loadTrainer().catch((error) => note(`The trainer did not come: ${error.message}`));
+      return prepared;
+    });
+
+    if (ADDRESS.get('go') === 'on') {
+      // Loaded again by itself, in the middle of a making: on with it, without a word asked.
+      const to = new URL(location.href);
+      to.searchParams.delete('go');
+      history.replaceState(null, '', to);
+      wireReadout();
+      Promise.all([shelf.lastWork(), shelf.lastWalk()])
+        .then(([work, whole]) => (work && whole ? goOn(work, whole) : showUnfinished()))
+        .catch(failed);
+    } else if (openFromAddress()) {
+      wireReadout();
+    } else {
+      showShelf().catch((error) => note(`The shelf could not be read: ${error.message}`));
+      showUnfinished().catch((error) => note(`The last work could not be read: ${error.message}`));
+      wireSessionStart(prepare(), {
+        started() {
+          clicks.wake();
+          walk.begin();
+          showWalk(walk.state);
+          walk.session.onFrame(() => showTracking(walk.session));
+        },
+        // Ended by the walk itself, or cut off, which it says: never back to the start screen.
+        switching: () => true,
+      });
+    }
+</script>

@@ -1,0 +1,7 @@
+Roundkeep's example: 72 pictures of a plant on a crate, taken in one walk round it
+in a made-up room, and where the camera was for each (set.json).
+
+The plant is "Potted Plant 02" by Rico Cilliers, from Poly Haven
+(polyhaven.com/a/potted_plant_02), CC0: free to use for anything, with no
+credit asked. The room, the crate, the rug and the pictures on the walls were made for
+this site. Drawn with Three.js in headless Chromium; no camera, and no one's room.

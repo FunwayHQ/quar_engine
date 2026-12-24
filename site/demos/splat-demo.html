@@ -174,6 +174,7 @@ splat: yes
           <label>Units <select id="units"></select></label>
         </p>
         <button class="link-btn" type="button" id="plant-btn" hidden>Back to the plant</button>
+        <a class="link-btn" id="scan-link" href="roundkeep.html" hidden>Back to your scan</a>
       </div>
       <div class="buttons">
         <button class="btn btn-primary" type="button" id="place-btn" disabled>Place it</button>
@@ -491,6 +492,42 @@ splat: yes
       }
     }
 
+    /**
+     * `?scan=` in the address: a scan made with Roundkeep, taken from this
+     * device's own store. It is upright and in metres, as Roundkeep keeps
+     * them. The plant, where it is not here any more.
+     */
+    const SCAN = /^[\w-]+$/.test(ADDRESS.get('scan') ?? '') ? ADDRESS.get('scan') : null;
+    let scan = null;
+    if (SCAN) {
+      document.querySelector('.start h1').textContent = 'Your scan in your room';
+      document.querySelector('.start-lede').textContent = 'Stand the thing you scanned on your floor or a table, at its real size. Move it with a finger; turn it and pinch it larger or smaller with two, or with buttons.';
+      for (const link of [$('scan-link'), document.querySelector('.start-back')]) {
+        link.href = `roundkeep.html#scan=${SCAN}`;
+        link.textContent = 'Back to your scan';
+      }
+      $('scan-link').hidden = false;
+      setText('name', 'Your scan');
+      setText('card-name', 'Your scan');
+    }
+
+    async function showScan() {
+      const mine = (asked += 1);
+      reading = 'Taking your scan from the shelf.';
+      showSplat();
+      try {
+        const { scanCalled, fileOf } = await import('./assets/quar-roundkeep-shelf.js?v=0');
+        const [known, bytes] = await Promise.all([scanCalled(SCAN), fileOf(SCAN)]);
+        scan = await piece.load({ bytes, fileName: 'scan.spz', name: known?.name ?? 'Your scan', wanted: () => mine === asked });
+        if (mine === asked) shown();
+      } catch (err) {
+        if (mine !== asked) return;
+        await showPlant();
+        reading = `Your scan could not be shown: ${err.message}. Here is a plant.`;
+        showSplat();
+      }
+    }
+
     /** The visitor's own splat, from the file chosen: read on this device. */
     async function showYours(files) {
       if (!files || files.length === 0) return;
@@ -525,14 +562,15 @@ splat: yes
     function showSplat() {
       const ready = piece.mesh !== null;
       const isPlant = ready && piece.mesh === plant;
+      const isScan = ready && piece.mesh === scan;
       setText('name', ready ? piece.name : 'None yet');
       setText('card-name', ready ? piece.name : 'No splat yet');
       setText('count', ready ? piece.count.toLocaleString('en-GB') : reading ? 'Loading' : 'None');
       const dims = `${lengthWords(piece.size.x)} × ${lengthWords(piece.size.y)} × ${lengthWords(piece.size.z)}`;
       setText('card-dims', !ready ? '' : sized() ? dims : `shown ${dims}, no units`);
       setText('real', !ready ? 'Not read' : sized() ? sizeWords(piece.size) : 'Not known: no units');
-      $('its-file').hidden = !ready || isPlant;
-      $('plant-btn').hidden = !ready || isPlant;
+      $('its-file').hidden = !ready || isPlant || isScan;
+      $('plant-btn').hidden = !ready || isPlant || isScan;
       sizes.show();
     }
 
@@ -644,7 +682,8 @@ splat: yes
       session.onSelect(() => {
         if (!placed) place();
       });
-      showPlant();
+      if (SCAN) showScan();
+      else showPlant();
       Object.assign(window.quarDemo, {
         piece,
         gestures,
