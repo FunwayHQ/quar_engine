@@ -30,6 +30,8 @@
       --card: rgba(19, 12, 34, 0.84);
       --lit: #c8a5ff;
       --unlit: #5a4a75;
+      --tile: rgba(146, 126, 186, 0.36);
+      --next: #ffd27a;
     }
 
     .stage[data-phase="scan"] {
@@ -115,8 +117,44 @@
       animation: dial-next 1.1s ease-in-out infinite alternate;
     }
 
-    .dial-here {
-      fill: var(--frame);
+    .globe .tile {
+      fill: var(--tile);
+      stroke: var(--tile);
+      stroke-width: 1.4;
+      stroke-linejoin: round;
+      transition: fill 0.25s, stroke 0.25s;
+    }
+
+    .globe .tile.lit {
+      fill: var(--lit);
+      stroke: var(--lit);
+    }
+
+    .globe .tile.next {
+      fill: var(--next);
+      stroke: var(--next);
+      animation: dial-next 1.1s ease-in-out infinite alternate;
+    }
+
+    .globe-back {
+      opacity: 0.3;
+    }
+
+    .globe-here {
+      fill: #fff;
+      stroke: var(--ink);
+      stroke-width: 2.2;
+    }
+
+    .globe .dial-words {
+      inset: auto 0 9px;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 5px;
+    }
+
+    .globe .dial-big {
+      font-size: 1.375rem;
     }
 
     @keyframes dial-next {
@@ -542,7 +580,7 @@
       <dl class="readout-values">
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
         <div><dt id="second-name">Pictures</dt><dd id="second">0</dd></div>
-        <div><dt id="third-name">Sides</dt><dd id="third">0/36</dd></div>
+        <div><dt id="third-name">Views</dt><dd id="third">0/43</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
     </header>
@@ -559,7 +597,7 @@
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
-      <p>Put the ring round the foot of the thing. Then walk round it slowly, a small step at a time: whenever the phone is held still, a picture is taken by itself. The dial at the foot is the ring seen from above, with you at its lowest point; its marks are the sides the thing was seen from.</p>
+      <p>Put the ring round the foot of the thing. Then walk round it slowly, a small step at a time: whenever the phone is held still, a picture is taken by itself. The globe at the foot, and the little phones round the thing, are the ways it can be seen from: you are the white dot, which climbs as you lift the phone; a tile is lit once a picture was taken from there, and the amber one is the next to go to: a phone of the same colour goes ahead of you in the room. One round at one height is enough for a splat. A second from high up and a third from low down show its top, and what hangs over.</p>
       <p>It does best with a thing that stands still, in good light, on something with a pattern: a rug, a newspaper, a printed cloth. Glass, mirrors and one plain colour are hard for it.</p>
       <p>QUAR's engine says where the camera was for every picture. From there Splat.js (MIT, Stratum1 GmbH) works out the last pixels and trains the splat on the phone's graphics chip, over WebGPU, and World Labs' Spark draws the finished scan. All of it runs in this page.</p>
       <p>Everything stays on this device. The scans, and the pictures of the last walk, are kept in this browser's own store. Safari may clear a page's store when you have not opened the page for a week: save the file of a scan you want for good.</p>
@@ -573,7 +611,7 @@
 
     <section class="sheet" id="look" data-in="look" hidden>
       <div class="walked">
-        <div id="look-dial"></div>
+        <div id="look-globe"></div>
         <div>
           <h2 id="look-head">Your pictures</h2>
           <p class="fine" id="look-said"></p>
@@ -603,7 +641,7 @@
       </div>
       <div class="foot round" data-in="walk" hidden>
         <button class="btn" type="button" id="ring-again-btn">Set the ring again</button>
-        <div id="walk-dial"></div>
+        <div id="walk-globe"></div>
         <button class="btn btn-primary" type="button" id="done-btn" disabled>Done</button>
         <button class="btn btn-primary" type="button" id="restart-btn" hidden>Start again</button>
       </div>
@@ -709,11 +747,12 @@
     import { SmallSounds } from './assets/quar-sound.js?v=ad696cbbb7';
     import { lengthWords, PLANT } from './assets/quar-splat.js?v=eb2ef74043';
     import { PHONE_HEIGHT } from './assets/quar-size.js?v=0014227f69';
-    import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=a7cfba0501';
-    import { Dial } from './assets/quar-roundkeep-dial.js?v=7ae1dfd1a6';
+    import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=ea26cc49b7';
+    import { Dial } from './assets/quar-roundkeep-dial.js?v=c6758002ac';
+    import { Globe, litBy, lookedFrom, roundsLeft, TILES } from './assets/quar-roundkeep-globe.js?v=70faa9ea89';
     import { farFor, Orbit } from './assets/quar-roundkeep-orbit.js?v=0ba618830c';
     import { ALONG, drawColumn } from './assets/quar-roundkeep-trim.js?v=c985357e54';
-    import { loadTrainer, Making, whyNot } from './assets/quar-roundkeep-make.js?v=6a36ffffde';
+    import { loadTrainer, Making, whyNot } from './assets/quar-roundkeep-make.js?v=abaccd97ba';
     import { fileName, plyFrom, save, spzFrom } from './assets/quar-roundkeep-file.js?v=1d877a4759';
     import * as shelf from './assets/quar-roundkeep-shelf.js?v=cba54d6595';
 
@@ -767,9 +806,10 @@
       if (report.length > 800) report.splice(0, report.length - 800);
       if (!$('details').hidden) showReport();
       clearTimeout(writing);
-      writing = setTimeout(() => keepOnDevice(REPORT_KEY, report.join('\n')), 400);
+      writing = setTimeout(keepReport, 400);
     }
-    addEventListener('pagehide', () => keepOnDevice(REPORT_KEY, report.join('\n')));
+    const keepReport = () => keepOnDevice(REPORT_KEY, report.join('\n'));
+    addEventListener('pagehide', keepReport);
     const showReport = () => setText('report', report.join('\n') || 'Nothing yet.');
     note(`— Roundkeep, ${new Date().toLocaleString('en-GB')}`);
     note(navigator.userAgent);
@@ -777,6 +817,8 @@
     function failed(error) {
       console.error(error);
       note(`It stopped: ${error?.message ?? error} ${error?.stack ?? ''}`);
+      // At once: the last line says why, and the page may be closed now.
+      keepReport();
       setText('trouble-said', `It stopped: ${error?.message ?? error}. What was taken and made so far is kept on this device.`);
       go('trouble');
     }
@@ -806,8 +848,8 @@
       });
     }
 
-    const walkDial = new Dial($('walk-dial'));
-    const lookDial = new Dial($('look-dial'));
+    const walkGlobe = new Globe($('walk-globe'));
+    const lookGlobe = new Globe($('look-globe'));
     const makeDial = new Dial($('make-dial'));
     const filmDial = new Dial($('film-dial'));
 
@@ -857,20 +899,23 @@
         }, 260);
       },
       changed: showWalk,
-      turned: (angle) => walkDial.turn(angle),
+      stands: (at) => walkGlobe.stand(at),
       sized(half, metres) {
         $('ring-size').value = Math.log(half / RING_LEAST) / Math.log(RING_TIMES);
-        setText('ring-size-said', `${metres ? '' : '~'}${lengthWords(2 * half)}`);
+        // A size only once it is known: before, it was out by twice and more.
+        setText('ring-size-said', metres ? lengthWords(2 * half) : 'by eye');
       },
-      raised(up) {
+      raised(up, metres) {
         $('ring-up').value = up;
-        setText('ring-up-said', up ? `${up > 0 ? '+' : '−'}${Math.abs(Math.round(up * 100))} cm` : 'found');
+        setText('ring-up-said', !up ? 'found' : metres ? `${up > 0 ? '+' : '−'}${Math.abs(Math.round(up * 100))} cm` : up > 0 ? 'higher' : 'lower');
       },
       keep(file, set, first) {
         putting = putting.then(() => shelf.putBy(file, set, first)).catch((error) => note(`A picture was not put by: ${error.message}`));
       },
     };
     let putting = Promise.resolve();
+
+    const viewsWords = (tiles) => `${tiles.filter(Boolean).length}/${TILES.length}`;
 
     const FIND_WORDS = {
       sure: 'The surface is found. Put the ring round the foot of the thing.',
@@ -879,18 +924,17 @@
       none: 'No surface here, but it can be done: point at the thing.',
     };
 
-    function showWalk({ chosen, aimed, found, taken: pictures, sides, enough, lost }) {
+    function showWalk({ chosen, aimed, found, taken: pictures, tiles, next, enough, lost }) {
       const phase = chosen || lost ? 'walk' : 'find';
       if (stage.dataset.phase !== phase) go(phase);
       $('ring-btn').disabled = !aimed;
       $('done-btn').disabled = !enough;
       $('done-btn').hidden = lost && !enough;
       $('restart-btn').hidden = !lost || enough;
-      walkDial.sides(sides);
-      walkDial.words(String(pictures), enough ? 'pictures' : `of ${walk?.least ?? LEAST}`);
-      const seen = sides.filter(Boolean).length;
+      walkGlobe.light(tiles, next);
+      walkGlobe.words(String(pictures), enough ? 'pictures' : `of ${walk?.least ?? LEAST}`);
       setText('second', String(pictures));
-      setText('third', `${seen}/${SIDES}`);
+      setText('third', viewsWords(tiles));
       if (!chosen && !lost) forWalk.tell(FIND_WORDS[found ?? 'looking']);
       else if (!pictures && !lost) forWalk.tell('Go round it in small steps, and at each one stop until it clicks.');
     }
@@ -945,6 +989,17 @@
 
     // ----------------------------------------------------------- the pictures
 
+    /** The globe as it was seen from where the walk began, with nobody before it. */
+    function startOf({ cameras: { frames: [{ transform_matrix: m }] } }) {
+      return { turn: lookedFrom(m[0][3], m[1][3], m[2][3]).turn, rise: null };
+    }
+
+    /** From which heights it was not gone round, in words: what only shows from there is guessed. */
+    function notFrom(tiles) {
+      const names = roundsLeft(tiles).map(({ name }) => ({ high: 'high up', low: 'low down', middle: 'half height' }[name]));
+      return names.length ? `, but not from ${names.join(' or ')}: what shows only from there will be blurred.` : ', high and low.';
+    }
+
     /** The pictures looked through, and how long to work on them. */
     async function lookAt(got, { ofTheExample = false } = {}) {
       taken = got;
@@ -952,16 +1007,17 @@
       known = null;
       const { files, set } = got;
       const seen = set.sides?.filter(Boolean).length ?? 0;
+      const tiles = litBy(set);
       go('look');
-      readings(['Step', 'Pictures'], ['Pictures', String(files.length)], ['Sides', `${seen}/${SIDES}`]);
-      lookDial.sides(set.sides ?? []);
-      lookDial.turn(null);
-      lookDial.words(String(files.length), 'pictures');
+      readings(['Step', 'Pictures'], ['Pictures', String(files.length)], ['Views', viewsWords(tiles)]);
+      lookGlobe.light(tiles);
+      lookGlobe.stand(startOf(set));
+      lookGlobe.words(String(files.length), files.length === 1 ? 'picture' : 'pictures');
       setText('look-head', ofTheExample ? 'The example’s pictures' : seen >= SIDES * 0.75 ? 'Seen from all round' : 'Some sides are missing');
       setText('look-said', ofTheExample
         ? 'A plant on a crate in a made-up room, from one walk round it.'
         : files.length < 0.7 * LEAST ? 'The walk was cut off. A splat can be made of these, a rough one.'
-          : seen >= SIDES * 0.75 ? `${seen === SIDES ? 'Every' : 'Nearly every'} side has its picture.` : 'The unlit marks were not seen, and will be blurred. It can be made all the same.');
+          : seen >= SIDES * 0.75 ? `${seen === SIDES ? 'Every' : 'Nearly every'} side has its picture${notFrom(tiles)}` : 'It was not seen from the dark tiles, and will be blurred there. It can be made all the same.');
       $('again-btn').hidden = ofTheExample;
       if (ofTheExample) document.querySelector('[name=steps][value="3000"]').checked = true;
       const own = Number(readKept(PACE_KEY));
@@ -1084,9 +1140,9 @@
       $('stop-btn').disabled = true;
       note(`${got.files.length} pictures, ${count(from?.steps ?? steps)} steps${from ? `, from step ${count(from.iter)}` : ''}`);
       say('Making the splat.');
-      const { side, more, seeds } = { side: asked('side'), more: asked('more'), seeds: asked('seeds') };
+      const { side, more, seeds, depths } = { side: asked('side'), more: asked('more'), seeds: asked('seeds'), depths: asked('depths') };
       making = new Making(view, forMaking, {
-        ...(side ? { side } : {}), ...(more ? { sharpen: more } : {}), ...(seeds ? { seeds: [seeds, seeds] } : {}),
+        ...(side ? { side } : {}), ...(more ? { sharpen: more } : {}), ...(seeds ? { seeds: [seeds, seeds] } : {}), ...(depths ? { depths } : {}),
       });
       tell({ making });
       orbit.set({ at: got.set.look, far: got.set.far, turn: 0.5, rise: 0.35, free: freeView() });
@@ -1113,6 +1169,7 @@
         // Nothing to go by.
       }
       const times = before?.iter === iter ? before.times + 1 : 1;
+      keepReport();
       if (iter === null || example || times > 2) {
         setText('trouble-said', iter === null || example
           ? 'The graphics of this device stopped answering. Load the page again.'

@@ -2003,8 +2003,17 @@ the page as published not yet, and nothing of it on Android.
   printed cloth or a rug.
 - Does the ring lie on the surface the thing stands on? Size it, and put it
   round the foot.
-- Walk round it, stopping at each step. Does the dial turn with you, and light
-  the side you stand at? Does each click come soon after you stop?
+- Walk round it, stopping at each step. Does the globe turn with you, and light
+  the tile you stand at? Does each click come soon after you stop?
+- After one round the hint asks for another **from higher up**, then one **from
+  low down**. Does the white dot climb and sink on the globe with the phone? Is
+  it clear where to go next (the amber tile)?
+- **The amber phone in the room** goes ahead of you: does it lead you round, up
+  and down again without a word read? Is it, or are the little ones round the
+  thing, in the way? Does it hop about where you stand still?
+- Does the ring glide lower after the fourth picture (More says "The ring lay
+  too high")? Is it right then?
+- Does the phone stand up to 60 pictures and more?
 - **Behind the thing**: does the ring stay round it? If it leaves, does it come
   back? **Set the ring again** keeps the pictures.
 - **Done**, then **Good**. How long does it take, against what it said? Turn it

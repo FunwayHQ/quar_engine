@@ -24915,16 +24915,16 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
   /** The page is at that step, within so long; where it stopped instead, what it said of it. */
   const comesTo = async (page, step, timeout) => {
     await expect.poll(async () => [step, 'trouble'].includes(await phase(page)), { timeout, message: `the page comes to: ${step}` }).toBe(true);
-    const said = await page.evaluate(() => localStorage.getItem('quar-roundkeep-report'));
-    expect(await phase(page), said ?? 'no report').toBe(step);
+    const said = await page.evaluate(() => `${document.getElementById('trouble-said').textContent}\n${localStorage.getItem('quar-roundkeep-report')}`);
+    expect(await phase(page), said).toBe(step);
   };
 
-  test('the rules: a picture that slid, what a trimming keeps, a finger met on the floor, the dial', async ({ page }) => {
+  test('the rules: a picture that slid, what a trimming keeps, a finger met on the floor, the dial and the globe', async ({ page }) => {
     const { problems } = watch(page);
     await pretendWebGPU(page);
     await page.goto('/roundkeep.html');
     const seen = await page.evaluate(async () => {
-      const [{ slide }, { trimmed, insideOf }, { Orbit, farFor }, { Dial }] = await Promise.all(['still', 'trim', 'orbit', 'dial'].map((name) => import(`/assets/quar-roundkeep-${name}.js`)));
+      const [{ slide }, { trimmed, insideOf }, { Orbit, farFor }, { Dial }, { Globe, TILES, tileAt, lookedFrom, nextTile, roundsLeft, litBy }] = await Promise.all(['still', 'trim', 'orbit', 'dial', 'globe'].map((name) => import(`/assets/quar-roundkeep-${name}.js`)));
       // A soft pattern, and the same one 3.5 pixels to the right and 2 up.
       const pattern = (dx, dy) => Float32Array.from({ length: 112 * 112 }, (_, i) => {
         const [x, y] = [(i % 112) - dx, Math.floor(i / 112) - dy];
@@ -24946,17 +24946,43 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
       const orbit = new Orbit(element);
       orbit.set({ at: [0.2, 0.3, -0.1], far: 1.4, turn: 0.7, rise: 0.5, free: { across: 0.4, down: 0.3, broad: 0.8, high: 0.5 } });
       const { R, t, f, cx, cy } = orbit.camera(400, 800);
-      const at = [0.31, 0.05, 0.12];
-      const [x, y, z] = [0, 1, 2].map((r) => R[3 * r] * at[0] + R[3 * r + 1] * at[1] + R[3 * r + 2] * at[2] + t[r]);
+      const spot = [0.31, 0.05, 0.12];
+      const [x, y, z] = [0, 1, 2].map((r) => R[3 * r] * spot[0] + R[3 * r + 1] * spot[1] + R[3 * r + 2] * spot[2] + t[r]);
       const met = orbit.meets(cx + (f * x) / z, cy + (f * y) / z, 0.05);
       element.remove();
       const host = document.createElement('div');
       const dial = new Dial(host);
       const lit = () => [...host.querySelectorAll('rect')].flatMap((mark, i) => (mark.classList.contains('lit') ? [i] : []));
-      dial.sides(Array.from({ length: 36 }, (_, i) => i === 3 || i === 20));
-      const sides = lit();
       dial.share(0.25);
-      return { moved, kept, opacities: [0, 1, 2].map((i) => data[i * 16 + 13]), first: inside(0.1, 0.2, 0), met, at, sides, quarter: lit(), far: [farFor(1, 1, 0.5), farFor(1, 1, 0.5, { broad: 0.5, high: 1 })] };
+      // The globe: 16 tiles low down, 16 at half height, 10 high up, one on top.
+      const deg = Math.PI / 180;
+      const from = (turn, rise) => tileAt({ turn: turn * deg, rise: rise * deg });
+      const unlit = () => TILES.map(() => false);
+      const round = unlit().map((_, i) => TILES[i].round === 1);
+      const both = round.map((v, i) => v || TILES[i].round === 2);
+      const at = { turn: 11 * deg, rise: 36 * deg };
+      const ball = document.createElement('div');
+      const globe = new Globe(ball);
+      globe.light(round, 33);
+      globe.stand(at);
+      const dot = () => Number(ball.querySelector('.globe-here').getAttribute('cy'));
+      const low = dot();
+      globe.stand({ turn: at.turn, rise: 60 * deg });
+      const pictured = { cameras: { frames: [[0, 0.7, 1], [1, 0.02, 0]].map(([x, y, z]) => ({ transform_matrix: [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]] })) } };
+      const views = {
+        tiles: TILES.length, each: TILES.every((tile, i) => tileAt(tile) === i),
+        four: [from(1, 10), from(1, 30), from(359, 60), from(200, 85), from(-1, -5)],
+        side: lookedFrom(1, 0, 0).turn / deg,
+        // The one ahead, not the one behind; from a round that is whole, the one above; with all lit, none.
+        ahead: nextTile(unlit().map((_, i) => i === 16), at, 1), behind: nextTile(unlit().map((_, i) => i === 16), at, -1),
+        above: TILES[nextTile(round.map((v, i) => v || TILES[i].round === 0), at)].round, none: nextTile(TILES.map(() => true), at),
+        // Three quarters round is round enough: up it goes, a few tiles still dark before one.
+        enough: TILES[nextTile(round.map((v, i) => v && i < 28), { turn: 280 * deg, rise: 36 * deg }, 1)].round,
+        left: [unlit(), round, both].map((all) => roundsLeft(all).map(({ name }) => name).join(' ')),
+        shown: ball.querySelectorAll('.tile.lit').length, next: ball.querySelectorAll('.tile.next').length, climbs: low - dot(),
+        behindIt: ball.querySelectorAll('.globe-back .tile').length, pictured: litBy(pictured).flatMap((v, i) => (v ? [i] : [])),
+      };
+      return { views, moved, kept, opacities: [0, 1, 2].map((i) => data[i * 16 + 13]), first: inside(0.1, 0.2, 0), met, at: [0.31, 0.05, 0.12], quarter: lit(), far: [farFor(1, 1, 0.5), farFor(1, 1, 0.5, { broad: 0.5, high: 1 })] };
     });
     expect(Math.abs(seen.moved[0] - 3.5)).toBeLessThan(0.2);
     expect(Math.abs(seen.moved[1] + 2)).toBeLessThan(0.2);
@@ -24964,10 +24990,120 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     expect(seen.opacities[0]).toBe(2);
     expect(Math.max(seen.opacities[1], seen.opacities[2])).toBeLessThan(-8);
     seen.met.forEach((v, i) => expect(v).toBeCloseTo(seen.at[i], 5));
-    expect(seen.sides).toEqual([3, 20]);
     // A quarter of the way, clockwise from the top.
-    expect(seen.quarter).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(seen.quarter).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const { behindIt, climbs, ...views } = seen.views;
+    expect(views).toEqual({
+      tiles: 43, each: true, four: [0, 16, 41, 42, 15], side: 90, ahead: 17, behind: 31, above: 2, none: -1, enough: 2,
+      left: ['high low middle', 'high low', 'low'], shown: 16, next: 1, pictured: [4, 16],
+    });
+    expect(climbs).toBeGreaterThan(5);
+    expect(behindIt).toBeGreaterThan(8);
     expect(seen.far[1]).toBeGreaterThan(1.7 * seen.far[0]);
+    expect(problems).toEqual([]);
+  });
+
+  test('depths between pictures: a pattern on a level surface and on a box, each point where it is', async ({ page }) => {
+    const { problems } = watch(page);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    const seen = await page.evaluate(async () => {
+      const { depthPoints, smallPicture, splatsOf } = await import('/assets/quar-roundkeep-depth.js');
+      // A soft pattern everywhere in the room, on a floor and on a box of 20 cm; nothing else.
+      const shade = (x, y, z) => 0.5 + 0.2 * Math.sin(90 * x + 40 * z + 30 * y) * Math.cos(70 * z - 25 * y) + 0.2 * Math.sin(37 * x - 80 * z + 61 * y);
+      const BOX = 0.1;
+      const hit = (o, d) => {
+        let [low, high] = [0, Infinity];
+        for (const [k, from, to] of [[0, -BOX, BOX], [1, 0, 2 * BOX], [2, -BOX, BOX]]) {
+          const [a, b] = [(from - o[k]) / d[k], (to - o[k]) / d[k]];
+          low = Math.max(low, Math.min(a, b));
+          high = Math.min(high, Math.max(a, b));
+        }
+        return high > low ? low : -o[1] / d[1];
+      };
+      const norm = (v) => v.map((x) => x / Math.hypot(...v));
+      const [w, h, f] = [240, 320, 260];
+      const pictures = [];
+      for (let i = 0; i < 8; i += 1) {
+        const turn = 0.6 + i * 0.16;
+        const eye = [0.6 * Math.sin(turn), 0.5 + 0.03 * (i % 2), 0.6 * Math.cos(turn)];
+        const ahead = norm([0, 0.08, 0].map((v, k) => v - eye[k]));
+        const right = norm([-ahead[2], 0, ahead[0]]);
+        const down = [ahead[1] * right[2] - ahead[2] * right[1], ahead[2] * right[0] - ahead[0] * right[2], ahead[0] * right[1] - ahead[1] * right[0]];
+        const R = [...right, ...down, ...ahead];
+        const t = [0, 1, 2].map((r) => -(R[3 * r] * eye[0] + R[3 * r + 1] * eye[1] + R[3 * r + 2] * eye[2]));
+        const rgb = new Float32Array(3 * w * h);
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const [a, b] = [(x + 0.5 - w / 2) / f, (y + 0.5 - h / 2) / f];
+            const way = [0, 1, 2].map((k) => right[k] * a + down[k] * b + ahead[k]);
+            const far = hit(eye, way);
+            rgb.fill(shade(...eye.map((v, k) => v + way[k] * far)), 3 * (y * w + x), 3 * (y * w + x) + 3);
+          }
+        }
+        pictures.push(smallPicture({ rgb, w, h }, { R, t, f, cx: w / 2, cy: h / 2 }));
+      }
+      const points = await depthPoints(pictures, { at: [0, 0], round: 0.2, from: -0.03, to: 0.3 }, { step: 6 });
+      // How far each is from the floor or from the box's top or a side.
+      const off = points.map(({ X: [x, y, z] }) => {
+        const out = Math.max(Math.abs(x), Math.abs(z)) - BOX;
+        return Math.min(out > -0.01 ? Math.abs(y) : 1, out < 0.01 ? Math.abs(y - 2 * BOX) : 1, y < 0.21 ? Math.abs(out) : 1);
+      }).sort((a, b) => a - b);
+      const { data, n } = splatsOf(points, 0.004);
+      return { n: points.length, high: points.filter(({ X }) => X[1] > 0.05).length, middle: off[off.length >> 1], most: off[Math.floor(0.95 * off.length)], splats: n, first: [...data.subarray(0, 3)], at: points[0].X, turned: data[6] };
+    });
+    expect(seen.n).toBeGreaterThan(300);
+    expect(seen.high).toBeGreaterThan(100);
+    // (A pixel is 3 mm there, and the pictures stand 10 cm apart, 80 cm off.)
+    expect(seen.middle).toBeLessThan(0.004);
+    expect(seen.most).toBeLessThan(0.012);
+    expect([seen.splats, seen.turned]).toEqual([seen.n, 1]);
+    seen.first.forEach((v, k) => expect(v).toBeCloseTo(seen.at[k], 5));
+    expect(problems).toEqual([]);
+  });
+
+  test('the level once more, by the first pictures of a walk: a ring that lies too high comes down, one that lies right or too low stays', async ({ page }) => {
+    const { problems } = watch(page);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    const seen = await page.evaluate(async () => {
+      const { SecondLook } = await import('/assets/quar-roundkeep-level.js');
+      // A floor with a soft pattern, seen from eight places on the way round, as long a step apart as a picture is.
+      const shade = (x, z) => 128 + 45 * Math.sin(61 * x + 23 * z) * Math.cos(47 * z - 19 * x) + 45 * Math.sin(29 * x - 71 * z);
+      const norm = (v) => v.map((x) => x / Math.hypot(...v));
+      const [w, h, f] = [360, 480, 370];
+      const pictures = Array.from({ length: 8 }, (_, i) => {
+        const turn = 0.3 + i * 0.125;
+        const position = [0.6 * Math.sin(turn), 0.45, 0.6 * Math.cos(turn)];
+        const back = norm(position);
+        const right = norm([back[2], 0, -back[0]]);
+        const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+        const g = new Float32Array(w * h);
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const [a, b] = [(x - w / 2) / f, -(y - h / 2) / f];
+            const way = [0, 1, 2].map((k) => right[k] * a + up[k] * b - back[k]);
+            g[y * w + x] = way[1] < -0.02 ? shade(position[0] - (way[0] * position[1]) / way[1], position[2] - (way[2] * position[1]) / way[1]) : 128;
+          }
+        }
+        return { g, w, h, f: [f, f], c: [w / 2, h / 2], time: 0, position, axes: [...right, ...up, ...back] };
+      });
+      const [eye] = pictures.map(({ position }) => position);
+      return [0.12, 0, -0.12].map((high) => {
+        const second = new SecondLook();
+        // On the line from the first picture to the floor's middle.
+        const k = high / eye[1];
+        const foot = [eye[0] * k, high, eye[2] * k];
+        let by = 0;
+        for (let n = 1; n <= 8; n += 1) for (let turns = 0; turns < 400 && !by; turns += 1) by = second.go(pictures.slice(0, n), foot, 50);
+        return { by, over: second.over, looks: second.said.length };
+      });
+    });
+    expect(seen[0].by).toBeGreaterThan(0.105);
+    expect(seen[0].by).toBeLessThan(0.135);
+    expect(seen.slice(1).map(({ by }) => by)).toEqual([0, 0]);
+    expect(seen.map(({ over }) => over)).toEqual([true, true, true]);
+    expect(seen[0].looks).toBeLessThanOrEqual(5);
     expect(problems).toEqual([]);
   });
 
@@ -25065,8 +25201,11 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await expect(page.locator('#second')).toHaveText(COLUMN.count.toLocaleString('en-GB'), { timeout: 60_000 });
     await page.click('#delete-btn');
     await expect(page.locator('#delete-btn')).toHaveText('Delete it for good?');
-    await page.click('#delete-btn');
-    await expect(page.locator('#start')).toBeVisible();
+    // It asks for four seconds only: on a slow machine the second click may come after them, and is a first one again.
+    await expect(async () => {
+      if (await page.locator('#start').isHidden()) await page.click('#delete-btn', { timeout: 5000 });
+      await expect(page.locator('#start')).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 60_000 });
     await expect(page.locator('#shelf')).toBeHidden();
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     await page.goto('/splat-demo.html?tracking=preview&scan=one');
@@ -25088,7 +25227,9 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
         pen.fillStyle = `hsl(${i * 25} 60% 50%)`;
         pen.fillRect(0, 0, 90, 120);
         files.push(new File([await new Promise((done) => { canvas.toBlob(done, 'image/jpeg'); })], `${String(i).padStart(4, '0')}.jpg`));
-        set.cameras.frames.push({ file_path: files[i].name });
+        // Ten degrees on for each, from half high up: 140 of the 360.
+        const turn = ((10 * i + 4) * Math.PI) / 180;
+        set.cameras.frames.push({ file_path: files[i].name, transform_matrix: [[1, 0, 0, Math.sin(turn)], [0, 1, 0, 0.7], [0, 0, 1, Math.cos(turn)], [0, 0, 0, 1]] });
         if (kind === 'cut') await putBy(files[i], set, i === 0);
       }
       if (kind !== 'cut') await keepWalk({ files, set });
@@ -25108,8 +25249,9 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await expect.poll(() => phase(page)).toBe('look');
     await expect(page.locator('#strip canvas')).toHaveCount(14);
     await expect(page.locator('#look-head')).toHaveText('Some sides are missing');
-    await expect(page.locator('#look-dial .dial-big')).toHaveText('14');
-    await expect(page.locator('#look-dial rect.lit')).toHaveCount(14);
+    await expect(page.locator('#look-globe .dial-big')).toHaveText('14');
+    // Six tiles of the globe's sixteen at that height.
+    await expect(page.locator('#look-globe .tile.lit')).toHaveCount(6);
     // How long each choice takes, by the pace of the last one made here.
     await expect(page.locator('#time-8000')).toHaveText('about 6 min');
     await expect(page.locator('[name=steps]:checked')).toHaveValue('8000');
@@ -25144,19 +25286,68 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await expect.poll(() => phase(page), { timeout: 30_000 }).toBe('find');
     await expect(page.locator('#ring-btn')).toBeEnabled({ timeout: 60_000 });
     await expect(page.locator('#hint')).toContainText('Put the ring round the foot', { timeout: 60_000 });
+    // The ring is where one points, also just after the camera moved and before
+    // it is drawn anew: by last frame's matrix it ran off to a side.
+    const beside = await page.evaluate(() => {
+      const { walk } = window.quarDemo;
+      const { camera, THREE, aim, by } = walk;
+      const was = camera.position.clone();
+      camera.updateMatrixWorld(true);
+      camera.position.x += 0.03;
+      walk.by = { from: was.y - 1, up: 0 };
+      const { position } = walk.standing(null);
+      camera.updateMatrixWorld(true);
+      const seen = new THREE.Vector3(...position).project(camera);
+      camera.position.copy(was);
+      walk.by = by;
+      return Math.hypot((seen.x + 1) / 2 - aim[0], (1 - seen.y) / 2 - aim[1]);
+    });
+    expect(beside).toBeLessThan(0.001);
     const half = () => page.evaluate(() => window.quarDemo.walk.half);
     await page.fill('#ring-size', '0.6');
     expect(await half()).toBeCloseTo(0.03 * 50 ** 0.6, 3);
-    await expect(page.locator('#ring-size-said')).toHaveText(/m$/);
+    await expect(page.locator('#ring-size-said')).toHaveText(/m$|^by eye$/);
     await page.fill('#ring-up', '0.1');
-    await expect(page.locator('#ring-up-said')).toHaveText('+10 cm');
+    await expect(page.locator('#ring-up-said')).toHaveText(/^\+10 cm$|^higher$/);
     await page.fill('#ring-up', '0');
     await page.screenshot({ path: testInfo.outputPath('roundkeep-find.png') });
     await page.click('#ring-btn');
     await expect.poll(() => phase(page)).toBe('walk');
     await expect.poll(() => page.evaluate(() => window.quarDemo.walk.state.taken), { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
     await page.screenshot({ path: testInfo.outputPath('roundkeep-walk.png') });
-    expect(await page.locator('#walk-dial rect.lit').count()).toBeGreaterThanOrEqual(1);
+    expect(await page.locator('#walk-globe .tile.lit').count()).toBeGreaterThanOrEqual(1);
+    await expect(page.locator('#third')).toHaveText(/^[1-9]\d*\/43$/);
+    // The phone to follow stands at the next place, the little one there makes room for it.
+    await expect.poll(() => page.evaluate(async () => {
+      const { TILES } = await import('/assets/quar-roundkeep-globe.js');
+      const { guide, dots, state, THREE } = window.quarDemo.walk;
+      return guide.group.visible && !dots[state.next].visible && guide.way.angleTo(new THREE.Vector3(...TILES[state.next].way)) < 0.05;
+    }), { timeout: 20_000 }).toBe(true);
+    // Where the first pictures find the level lower than the ring, it glides
+    // there: on the line one pointed along, and as much larger as it is further.
+    const lower = await page.evaluate(async () => {
+      const { walk } = window.quarDemo;
+      const { ring, second, stoodThere } = walk;
+      const seen = () => {
+        const way = ring.position.clone().sub(stoodThere.position);
+        return { high: ring.position.y, half: walk.half, far: way.length(), way: way.normalize() };
+      };
+      second.over = false;
+      second.go = () => { second.over = true; return 0.1; };
+      // One set by hand stays where the person put it.
+      await new Promise((done) => { setTimeout(done, 500); });
+      const stayed = !walk.glide && !second.over;
+      walk.by = null;
+      const was = seen();
+      while (!walk.glide) await new Promise(requestAnimationFrame);
+      while (walk.glide) await new Promise(requestAnimationFrame);
+      const now = seen();
+      return { stayed, down: was.high - now.high, larger: now.half / was.half / (now.far / was.far), aside: now.way.angleTo(was.way), told: document.querySelector('#report').textContent.includes('The ring lay too high: 10 cm lower now') || localStorage.getItem('quar-roundkeep-report').includes('The ring lay too high: 10 cm lower now') };
+    });
+    expect(lower.stayed).toBe(true);
+    expect(lower.down).toBeCloseTo(0.1, 2);
+    expect(lower.larger).toBeCloseTo(1, 2);
+    expect(lower.aside).toBeLessThan(0.02);
     await expect(page.locator('#done-btn')).toBeEnabled();
     await page.click('#done-btn');
     await expect.poll(() => phase(page), { timeout: 30_000 }).toBe('look');
@@ -25223,12 +25414,32 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
       const page = await (await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true })).newPage();
       const { problems, requests } = watch(page);
       await page.goto('/roundkeep.html?steps=10&more=10&side=120&every=4&seeds=1000');
-      const drawn = await page.evaluate(() => navigator.gpu?.requestAdapter().then(Boolean));
-      test.skip(!drawn, 'no WebGPU in this Chromium');
+      // An adapter is not enough: some machines have one whose canvas cannot be drawn on.
+      const missing = await page.evaluate(async () => {
+        try {
+          const adapter = await navigator.gpu?.requestAdapter();
+          if (!adapter) return 'no adapter';
+          const device = await adapter.requestDevice();
+          const lost = device.lost.then(({ message }) => `the device was lost: ${message}`);
+          const context = document.createElement('canvas').getContext('webgpu');
+          if (!context) return 'no canvas for it';
+          context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+          const encoder = device.createCommandEncoder();
+          encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] }).end();
+          device.queue.submit([encoder.finish()]);
+          const drawn = device.queue.onSubmittedWorkDone().then(() => new Promise((done) => { setTimeout(done, 500, null); }));
+          const said = await Promise.race([lost, drawn]);
+          device.destroy();
+          return said;
+        } catch (error) {
+          return error.message;
+        }
+      });
+      test.skip(missing !== null, `no WebGPU to draw with in this Chromium: ${missing}`);
       await page.click('#example-btn');
       await expect.poll(() => phase(page), { timeout: 60_000 }).toBe('look');
       await expect(page.locator('#look-head')).toHaveText('The example’s pictures');
-      await expect(page.locator('#look-dial rect.lit')).toHaveCount(36);
+      await expect(page.locator('#look-globe .tile.lit')).toHaveCount(14);
       await page.click('#make-btn');
       await comesTo(page, 'trim', 180_000);
       const inside = async () => Number((await page.locator('#state').textContent()).replace(/\D/g, ''));

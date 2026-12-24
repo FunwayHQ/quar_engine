@@ -14,8 +14,10 @@
  */
 
 import { compiled } from './quar-compile.js?v=4f7750d627';
+import { lookedFrom, nextTile, ROUNDS, roundsLeft, roundsOf, tileAt, TILES } from './quar-roundkeep-globe.js?v=70faa9ea89';
+import { Guide, phoneShape, upright } from './quar-roundkeep-guide.js?v=2a08457327';
 import { Follow, Still } from './quar-roundkeep-still.js?v=c50f93a2ff';
-import { greyPicture, Levels, LEVEL_LONG, stoodAt } from './quar-roundkeep-level.js?v=c37aa05828';
+import { greyPicture, Levels, LEVEL_LONG, SecondLook, stoodAt } from './quar-roundkeep-level.js?v=f6df9c7130';
 
 /** The longer side of a picture kept: as large as the camera gives them, since the sharpening cuts windows from them at that size. */
 export const PICTURE_LONG = 1920;
@@ -26,7 +28,7 @@ export const LEAST = 30;
 export const MOST = 96;
 /** Where the walk was cut off (a call, another app), so many are worth making one of as well. */
 export const ENOUGH = 12;
-/** The sides of the ring, each lit once it was seen. */
+/** The sides a thing is walked round by: three quarters of them seen are all round. */
 export const SIDES = 36;
 /** A picture whenever the camera is this far from where any was taken, as a share of how far off the thing is: seven degrees round it. */
 const APART = 0.122;
@@ -54,11 +56,18 @@ const ASTRAY_FRAMES = 8;
 /** The ring, across half of it, in metres: from six centimetres across to four metres. */
 const HALF_LEAST = 0.03;
 const HALF_MOST = 2;
+/** The ring found too high glides down in so long. */
+const GLIDE_MS = 800;
 
 const DEG = 180 / Math.PI;
 const LIT = 0xc8a5ff;
-const UNLIT = 0x5a4a75;
-const HERE = 0xffffff;
+const UNLIT = 0xffffff;
+const NEXT = 0xffd27a;
+/** The dome of little phones round the thing, one for every tile of the globe: how far out, in halves of the ring, and how plainly each kind is seen (behind the thing, less). */
+const DOME = 1.3;
+const PLAIN = { lit: 0.8, unlit: 0.5 };
+const LITTLE = 0.2;
+const BEHIND = 0.4;
 
 /** The middle one of some numbers. */
 const middleOf = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
@@ -71,14 +80,14 @@ export class Walk {
    * - `hold(state)`: 'stop' (a picture is due), 'still' (nearly), 'took',
    *   'gone' (the thing is out of the picture), or null.
    * - `changed(state)`: how far it has come (`state` below).
-   * - `turned(angle)`: which side the camera is on, in radians round the ring, with every frame.
-   * - `sized(half, metres)`, `raised(up)`: the ring's size and height, by hand or found.
+   * - `stands({ turn, rise })`: which side of the thing the camera is on and how high, in radians, with every frame.
+   * - `sized(half, metres)`, `raised(up, metres)`: the ring's size and height, by hand or found, and whether they are in metres.
    * - `keep(file, set, first)`: one more picture is ready, and all that is known of them.
    * - `note(line)`: for the report.
    */
   constructor(prepared, page, { least = LEAST, most = MOST } = {}) {
     Object.assign(this, prepared);
-    this.page = { tell() {}, hold() {}, changed() {}, turned() {}, sized() {}, raised() {}, keep() {}, note() {}, ...page };
+    this.page = { tell() {}, hold() {}, changed() {}, stands() {}, sized() {}, raised() {}, keep() {}, note() {}, ...page };
     this.least = least;
     this.most = most;
     /** Where on the screen one points: its middle. */
@@ -86,16 +95,24 @@ export class Walk {
     this.pictures = [];
     this.ready = [];
     this.sides = new Array(SIDES).fill(false);
+    /** The tiles of the globe that have their picture, the one the camera is at, and the one to go to next. */
+    this.tiles = new Array(TILES.length).fill(false);
+    this.here = -1;
+    this.next = -1;
+    /** Which way round one walks: above nought where the turn grows. */
+    this.ahead = 0;
+    this.calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.still = new Still();
     this.follow = new Follow();
     this.levels = new Levels(({ place }) => this.letGo(place));
+    this.second = new SecondLook();
     this.little = document.createElement('canvas');
     this.big = document.createElement('canvas');
     this.small = document.createElement('canvas');
     this.waits = [];
     this.moves = [];
-    this.resetFinding();
     this.build();
+    this.resetFinding();
     const { session } = this;
     session.onFrame((frame) => this.onFrame(frame));
     session.onReset(() => this.beginAgain());
@@ -109,7 +126,7 @@ export class Walk {
 
   // ------------------------------------------------------------- what is drawn
 
-  /** The ring round the thing's foot, a bead for every side, and the mark that is left where a picture was taken. */
+  /** The ring round the thing's foot, the dome of little phones over it, the larger one to follow, and the mark that is left where a picture was taken. */
   build() {
     const { THREE, scene } = this;
     const flat = { transparent: true, side: THREE.DoubleSide, depthWrite: false };
@@ -122,14 +139,20 @@ export class Walk {
     this.rim = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 96).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...flat, color: 0xffffff, opacity: 0.3 }));
     this.fill = new THREE.Mesh(new THREE.CircleGeometry(0.94, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...flat, color: LIT, opacity: 0.12 }));
     this.disc.add(this.fill, this.rim);
-    const bead = new THREE.CircleGeometry(0.055, 20).rotateX(-Math.PI / 2);
-    this.beads = this.sides.map((_, i) => {
-      const angle = ((i + 0.5) * 2 * Math.PI) / SIDES;
-      const mesh = new THREE.Mesh(bead, new THREE.MeshBasicMaterial({ color: UNLIT, side: THREE.DoubleSide }));
-      mesh.position.set(1.12 * Math.sin(angle), 0.002, 1.12 * Math.cos(angle));
-      this.disc.add(mesh);
+    // Each looks at the thing, its screen towards whoever would hold it.
+    this.whole = phoneShape(THREE, LITTLE);
+    this.hollow = phoneShape(THREE, LITTLE, 0.014);
+    this.dome = new THREE.Group();
+    this.dome.visible = false;
+    this.dots = TILES.map(({ way }) => {
+      const mesh = new THREE.Mesh(this.hollow, new THREE.MeshBasicMaterial({ ...flat, color: UNLIT }));
+      mesh.position.set(...way).multiplyScalar(DOME);
+      mesh.quaternion.copy(upright(THREE, mesh.position, new THREE.Vector3(0, 0, -1)));
+      this.dome.add(mesh);
       return mesh;
     });
+    this.guide = new Guide(THREE, this.dome, { radius: DOME, colour: NEXT, calm: this.calm });
+    this.disc.add(this.dome);
     scene.add(this.ring);
     // Where a picture was taken: a small viewfinder, looking where the camera looked.
     const [w, h, d] = [0.36, 0.5, 0.42];
@@ -147,8 +170,12 @@ export class Walk {
     const mark = this.newMark(1);
     scene.add(mark);
     ring.visible = true;
+    this.dome.visible = true;
+    this.guide.group.visible = true;
     await compiled(renderer, () => renderer.compile(scene, camera));
+    this.guide.hide();
     ring.visible = false;
+    this.dome.visible = false;
     scene.remove(mark);
   }
 
@@ -229,11 +256,21 @@ export class Walk {
     this.slip = null;
     this.astray = 0;
     this.lastEye = null;
+    this.second.clear();
+    this.glide = null;
+    this.letGo(this.stoodThere);
+    this.stoodThere = null;
+    this.dome.visible = false;
+    this.guide.hide();
+    this.here = -1;
+    this.next = -1;
+    this.ahead = 0;
+    this.stood = null;
   }
 
   get state() {
     return {
-      chosen: this.chosen, aimed: this.aimed, found: this.found, taken: this.pictures.length, sides: this.sides,
+      chosen: this.chosen, aimed: this.aimed, found: this.found, taken: this.pictures.length, sides: this.sides, tiles: this.tiles, next: this.next,
       cut: this.broken ?? false, lost: this.lost ?? false, enough: this.enough || Boolean(this.broken),
     };
   }
@@ -255,6 +292,7 @@ export class Walk {
     for (const { mark } of this.pictures) this.letGo(mark);
     this.pictures = [];
     this.sides.fill(false);
+    this.tiles.fill(false);
     this.levels.clear();
     this.resetFinding();
     this.still.forget();
@@ -302,7 +340,6 @@ export class Walk {
       this.by.from *= factor;
       this.by.up *= factor;
     }
-    this.eye?.multiplyScalar(factor);
     this.lastEye?.multiplyScalar(factor);
     this.follow.rescale(factor);
     this.levels.rescale(factor);
@@ -325,7 +362,8 @@ export class Walk {
     // Not shown to a camera that comes back through it, where it filled the screen.
     const near = 0.4 * ring.position.distanceTo(camera.position);
     for (const { mark } of this.pictures) mark.visible = mark.position.distanceTo(camera.position) > near;
-    this.showSide(camera.position);
+    this.settle();
+    this.showPlace(camera.position);
     if (this.pictures.length >= this.most || session.tracking !== 'tracking') return;
     const copy = this.copy();
     const frame = session.cameraFrame();
@@ -442,7 +480,7 @@ export class Walk {
 
   /** The ring stays with the thing, not with the tracker, where the tracker jumps (`Follow`); all that was taken before goes with it. */
   followThing(copy, frame) {
-    if (!copy || !this.ring.visible) return;
+    if (!copy || !this.ring.visible || this.glide) return;
     const { THREE, ring, follow, page, half } = this;
     const k = copy.width / frame.width;
     const eye = new THREE.Vector3(...frame.position);
@@ -545,7 +583,10 @@ export class Walk {
   standing(hit) {
     const { THREE, camera, levels } = this;
     const eye = camera.position;
-    const way = new THREE.Vector3(this.aim[0] * 2 - 1, 1 - this.aim[1] * 2, 0.5).unproject(camera).sub(eye).normalize();
+    // By the camera's turn alone. (`unproject` goes by its matrix, which is that
+    // of the frame before: a centimetre further on by now, and the point it gives
+    // two centimetres ahead, so that the ring ran off to a side as one moved.)
+    const way = new THREE.Vector3(this.aim[0] * 2 - 1, 1 - this.aim[1] * 2, 0.5).applyMatrix4(camera.projectionMatrixInverse).normalize().applyQuaternion(camera.quaternion);
     if (way.y > -0.2) {
       levels.forgetHeight();
       return hit;
@@ -554,7 +595,12 @@ export class Walk {
       const distance = (y - eye.y) / way.y;
       return distance > 0 ? { kind, surface: null, upright: false, distance, position: eye.clone().addScaledVector(way, distance).toArray() } : null;
     };
-    if (!levels.busy(4)) this.lookForLevel(hit, eye, way);
+    // An eighth of each frame goes to it, whatever a frame takes here: with
+    // four milliseconds of each a slow machine never came to an end of a look.
+    const now = performance.now();
+    const passed = Math.min(200, now - (this.lookedAtFrame ?? now));
+    this.lookedAtFrame = now;
+    if (!levels.busy(Math.max(4, passed / 8))) this.lookForLevel(hit, eye, way);
     if (this.by) return at(this.by.from + this.by.up, 'hand') ?? hit;
     const { height } = levels;
     // A surface that is known counts for more, unless what is seen stands well above it.
@@ -670,7 +716,7 @@ export class Walk {
 
   /** The ring so much higher or lower than it was found, by the person's own hand; null, and it is found again. */
   raise(up) {
-    const { ring, eye, page } = this;
+    const { ring, page } = this;
     if (up === null || (!this.by && !ring.visible)) {
       this.by = null;
       page.raised(0);
@@ -678,13 +724,48 @@ export class Walk {
     }
     this.by ??= { from: ring.position.y };
     this.by.up = up;
-    page.raised(up);
+    page.raised(up, this.session.units === 'metres');
     if (!this.chosen) return;
     // Along the line one looked along as it was put there: it stays where one pointed.
+    const eye = this.stoodThere.position;
     const k = (this.by.from + up - eye.y) / (ring.position.y - eye.y);
     if (!(k > 0.05)) return;
     ring.position.sub(eye).multiplyScalar(k).add(eye);
     this.session.hold(ring);
+  }
+
+  /**
+   * The ring a second time, once a few pictures were taken: where they agree on
+   * a level below it, it glides there, along the line one looked along as it was
+   * put down, and grows as much. To whoever stood there it looked the same.
+   */
+  settle() {
+    const { ring, session, second, pictures } = this;
+    const now = performance.now();
+    if (this.glide) {
+      const { k, since, gone, by } = this.glide;
+      const share = this.calm ? 1 : Math.min(1, (now - since) / GLIDE_MS);
+      const eye = this.stoodThere.position;
+      const to = 1 + (k - 1) * share * share * (3 - 2 * share);
+      ring.position.sub(eye).multiplyScalar(to / gone).add(eye);
+      this.disc.scale.multiplyScalar(to / gone);
+      session.hold(ring);
+      this.glide.gone = to;
+      if (share < 1) return;
+      this.glide = null;
+      this.follow.forget();
+      this.page.sized(this.half, session.units === 'metres');
+      this.page.note(`The ring lay too high: ${(100 * by).toFixed(0)} cm lower now, ${(200 * this.half).toFixed(0)} cm across, by the first ${second.said.length} pictures`);
+      this.lookRound();
+      return;
+    }
+    if (second.over || this.by || this.stoodOn === 'none' || !pictures.length) return;
+    const greys = pictures.slice(0, second.said.length + 4).map(({ grey, mark }) => grey && stoodAt(grey, mark.position.toArray(), mark.quaternion.toArray())).filter(Boolean);
+    const passed = Math.min(200, now - (this.settledAt ?? now));
+    this.settledAt = now;
+    const by = second.go(greys, ring.position.toArray(), Math.max(4, passed / 8));
+    const high = this.stoodThere.position.y - ring.position.y;
+    if (by > 0 && high > 0.02 && by < 3 * high) this.glide = { k: 1 + by / high, by, since: now, gone: 1 };
   }
 
   /** The thing stands where the middle of the screen points. */
@@ -693,7 +774,11 @@ export class Walk {
     const { ring, camera, session } = this;
     this.chosen = true;
     this.stoodOn = this.hit?.kind ?? 'none';
-    this.eye = camera.position.clone();
+    // From where one pointed: held as the ring is, and goes with it.
+    this.stoodThere = new this.THREE.Object3D();
+    this.stoodThere.position.copy(camera.position);
+    this.scene.add(this.stoodThere);
+    session.hold(this.stoodThere);
     if (!this.hit) {
       ring.position.set(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
       ring.scale.setScalar(1);
@@ -702,6 +787,7 @@ export class Walk {
     }
     session.hold(ring);
     this.follow.forget();
+    this.dome.visible = true;
     this.showSurfaces(false);
     this.page.note(`The ring: ${(200 * this.half).toFixed(0)} cm across, on ${this.stoodOn}`);
     if (this.pictures.length) this.lookRound();
@@ -730,37 +816,86 @@ export class Walk {
     return Math.floor((((angle / (2 * Math.PI)) + 1) % 1) * SIDES);
   }
 
-  /** The bead before the camera is white: this is where one stands. */
-  showSide(eye) {
-    const angle = this.angleOf(eye);
-    const here = this.sideOf(angle);
-    this.page.turned(angle);
-    if (here === this.here) return;
-    this.here = here;
-    this.paintBeads();
+  /** From where on the globe a place looks at the thing. */
+  onGlobe({ x, y, z }) {
+    const { position } = this.ring;
+    return lookedFrom(x - position.x, y - position.y, z - position.z);
   }
 
-  paintBeads() {
-    this.beads.forEach((bead, i) => {
-      bead.material.color.set(i === this.here ? HERE : this.sides[i] ? LIT : UNLIT);
-      bead.scale.setScalar(i === this.here ? 1.35 : 1);
+  /** The little phone before the camera is white: this is where one stands. And the guide goes to the next. */
+  showPlace(eye) {
+    const at = this.onGlobe(eye);
+    this.page.stands(at);
+    // Which way round one walks, by the last tenth of a radian and more.
+    this.stood ??= at.turn;
+    const walked = Math.atan2(Math.sin(at.turn - this.stood), Math.cos(at.turn - this.stood));
+    if (Math.abs(walked) > 0.12) {
+      this.ahead = Math.sign(walked);
+      this.stood = at.turn;
+    }
+    const here = tileAt(at);
+    const next = this.pictures.length ? nextTile(this.tiles, at, this.ahead, this.next) : -1;
+    if (here !== this.here || next !== this.next) {
+      const other = next !== this.next;
+      Object.assign(this, { here, next });
+      this.paintDome(eye);
+      if (other) this.changed();
+    }
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - (this.shownAt ?? now)) / 1000);
+    this.shownAt = now;
+    if (next < 0) this.guide.hide();
+    else this.guide.show(TILES[next].way, this.camera, dt, this.camera.aspect > 1);
+  }
+
+  paintDome(eye) {
+    const towards = eye.clone().sub(this.ring.position).normalize();
+    this.dots.forEach((dot, i) => {
+      const { tiles, here, next, whole, hollow } = this;
+      const { material } = dot;
+      const before = TILES[i].way[0] * towards.x + TILES[i].way[1] * towards.y + TILES[i].way[2] * towards.z > 0;
+      dot.visible = i !== next;
+      dot.geometry = tiles[i] || i === here ? whole : hollow;
+      material.color.set(tiles[i] && i !== here ? LIT : UNLIT);
+      material.opacity = (i === here ? 0.9 : tiles[i] ? PLAIN.lit : PLAIN.unlit) * (before ? 1 : BEHIND);
     });
   }
 
-  /** The sides seen so far, and what is best done next. */
+  /** From where it was seen so far, and what is best done next. */
   lookRound() {
-    const { pictures, sides, page } = this;
+    const { pictures, sides, tiles, page, camera } = this;
     if (this.stoodOn === 'none') this.aimByPictures();
     sides.fill(false);
-    for (const { mark } of pictures) sides[this.sideOf(this.angleOf(mark.position))] = true;
-    this.paintBeads();
+    tiles.fill(false);
+    for (const { mark: { position } } of pictures) {
+      sides[this.sideOf(this.angleOf(position))] = true;
+      tiles[tileAt(this.onGlobe(position))] = true;
+    }
+    this.next = pictures.length ? nextTile(tiles, this.onGlobe(camera.position), this.ahead, this.next) : -1;
+    this.paintDome(camera.position);
     const taken = pictures.length;
     const seen = sides.filter(Boolean).length;
     if (taken >= this.most) page.tell('That is all it needs. Press Done.');
-    else if (!this.enough) page.tell(`${taken} of ${this.least} pictures. A small step on, then stop again.`);
-    else if (seen < SIDES * 0.75) page.tell(`${taken} pictures, but not from every side yet: go on round it until all the dots are lit.`);
-    else page.tell(`${taken} pictures, from all round. Press Done, or go round once more from higher up for a better one.`);
+    else if (!this.enough) page.tell(`${taken} of ${this.least} pictures. A small step after the phone ahead, then stop again.`);
+    else if (seen < SIDES * 0.75) page.tell(`${taken} pictures, but not from every side yet: go on after the phone ahead until you have been all round it.`);
+    else page.tell(`${taken} pictures, from all round${this.further()}`);
     this.changed();
+  }
+
+  /** Once it was seen from all round: from where it would be good to go round it as well, which is where the guide goes. One round is enough, more show its top and what hangs over. */
+  further() {
+    const next = TILES[this.next];
+    if (!next || !roundsLeft(this.tiles).length) return ', high and low. Press Done.';
+    const { name } = ROUNDS[next.round];
+    if (TILES[this.here]?.round === next.round && roundsOf(this.tiles)[next.round] > 0.15) {
+      return `. Go on round it ${{ high: 'from up here', low: 'from down here', middle: 'at this height', top: 'from above' }[name]}, after the phone ahead, or press Done.`;
+    }
+    return `. ${{
+      high: 'Now lift the phone and go round once more, looking down on it',
+      low: 'Now go round once more from low down, level with it',
+      middle: 'Now go round once more at half height',
+      top: 'Now hold the phone over it, looking straight down',
+    }[name]}, or press Done.`;
   }
 
   /**
@@ -827,6 +962,7 @@ export class Walk {
       f: [(frame.fx * w) / frame.width, (frame.fy * h) / frame.height],
       c: [(frame.cx * w) / frame.width, (frame.cy * h) / frame.height],
       colours: context.getImageData(0, 0, small.width, small.height),
+      grey: this.second.over || this.pictures.length >= 8 ? null : this.greys({ ...frame, image: big, time: 0 }),
     };
     this.pictures.push(picture);
     this.ready.push(new Promise((done) => {

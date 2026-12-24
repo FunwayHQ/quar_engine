@@ -14,6 +14,8 @@ export const LEVEL_LONG = 480;
 const SIDE = 9;
 const STEP = 2;
 const N = SIDE * SIDE;
+/** Rows of patches further down the picture than the rest, in the reach of those. */
+const BEFORE = [1.4, 1.8, 2.2, 2.6];
 /** So many pictures are kept to look from. */
 const KEPT = 8;
 
@@ -61,6 +63,13 @@ function greyAt({ g, w, h, f, c, position: p, axes: a }, X, Y, Z) {
   const t = v - j;
   const k = j * w + i;
   return (g[k] * (1 - s) + g[k + 1] * s) * (1 - t) + (g[k + w] * (1 - s) + g[k + w + 1] * s) * t;
+}
+
+/** Where a place in the world is in a picture that sees it. */
+function pixelOf({ f, c, position: p, axes: a }, at) {
+  const [dx, dy, dz] = at.map((value, i) => value - p[i]);
+  const z = -(a[6] * dx + a[7] * dy + a[8] * dz);
+  return [c[0] + (f[0] * (a[0] * dx + a[1] * dy + a[2] * dz)) / z, c[1] - (f[1] * (a[3] * dx + a[4] * dy + a[5] * dz)) / z];
 }
 
 /**
@@ -125,8 +134,9 @@ function fitsByHeight(now, others, u, v, heights) {
 /**
  * The lowest level of what is seen round the pixel, from the patches' votes: a
  * thing's own patches spread upwards from the top it stands on, so from the
- * height most of them give one goes down while they go on without a gap. Null
- * where too few say anything.
+ * height most of them give one goes down from vote to vote while they go on
+ * without a gap, to the last height that many of them share. Null where too few
+ * say anything.
  */
 function lowestLevel(votes, wide) {
   if (votes.length < 5) return null;
@@ -135,10 +145,13 @@ function lowestLevel(votes, wide) {
   const most = Math.max(...by.map(({ all }) => all));
   if (most < 0.8) return null;
   let best = by.findIndex(({ all }) => all === most);
-  for (let i = best - 1; i >= 0 && by[best].height - by[i].height < 2.5 * wide; i -= 1) {
-    if (by[i].all <= 0.4 * most) continue;
+  let last = by[best].height;
+  for (let i = best - 1; i >= 0 && last - by[i].height < 3 * wide; i -= 1) {
+    last = by[i].height;
+    if (by[i].all <= 0.3 * most) continue;
     while (i > 0 && by[i - 1].all > by[i].all) i -= 1;
     best = i;
+    last = by[best].height;
   }
   const level = by[best].height;
   let sum = 0;
@@ -219,6 +232,9 @@ export class Levels {
     for (let j = 0; j < cells; j += 1) {
       for (let i = 0; i < cells; i += 1) at.push([(2 * i) / (cells - 1) - 1, (2 * j) / (cells - 1) - 1]);
     }
+    // And nearer to the person: a wide thing hides all of its table round where
+    // one points, and what it stands on shows only before it.
+    for (const y of BEFORE) for (let i = 0; i < 5; i += 1) at.push([(i - 2) * 0.6, y]);
     const heights = Array.from({ length: count }, (_, m) => from + ((to - from) * m) / (count - 1));
     this.work = { now, others, u, v, reach, far, heights, at, votes: [] };
   }
@@ -254,14 +270,14 @@ export class Levels {
     while (high < count - 1 && scores[high + 1] <= scores[high]) high += 1;
     let next = -1;
     for (let m = 0; m < count; m += 1) if ((m < low || m > high) && scores[m] > next) next = scores[m];
-    const worth = Math.min(1, (scores[best] - next) * 4) * Math.exp(-1.2 * (x * x + y * y));
+    const worth = Math.min(1, (scores[best] - next) * 4) * Math.exp(-1.2 * (x * x + Math.min(1, y * y)));
     if (worth > 0.02) work.votes.push({ height: heights[best], worth });
   }
 
-  /** Three of the last five looks (of the last three seconds) have to say something, and most of them the same. */
+  /** Three of the last five looks (of the last six seconds: a slow phone takes one a second) have to say something, and most of them the same. */
   conclude({ votes, far, now }) {
     const height = lowestLevel(votes, 0.025 * far);
-    this.looks = [...this.looks, { height, time: now.time }].filter(({ time }) => now.time - time < 3000).slice(-5);
+    this.looks = [...this.looks, { height, time: now.time }].filter(({ time }) => now.time - time < 6000).slice(-5);
     // Nothing agrees: the oldest picture was perhaps taken before the tracker
     // knew well where it was, and being furthest off it would be asked every time.
     if (height === null && this.pictures.length > 2) this.letGo(this.pictures.shift());
@@ -269,5 +285,66 @@ export class Levels {
     const middle = said[said.length >> 1];
     const agree = said.filter((v) => Math.abs(v - middle) < 0.09 * far).length;
     this.height = said.length >= 3 && agree > said.length / 2 ? middle : null;
+  }
+}
+
+/** The second look: from so many pictures on, of the first so many; how near its looks have to be to one another, and from how much on it counts, in shares of how far off the ring is. */
+const FIRST = 4;
+const MOST = 8;
+const ALIKE = 0.04;
+const LOWER = 0.05;
+
+/**
+ * The level once more, from the first pictures of the walk. They were taken much
+ * further apart than those one aims by, and say it better: a truck's bonnet was
+ * taken for the table 15 cm under it, and the ring lay right only for as long as
+ * one stood still.
+ *
+ * Only a lower level counts. What a thing has of level parts stands above what
+ * it stands on, never below: where the pictures agree on something higher than
+ * the ring, it may well be the thing.
+ */
+export class SecondLook {
+  constructor() {
+    this.levels = new Levels();
+    this.clear();
+  }
+
+  clear() {
+    this.levels.clear();
+    this.said = [];
+    this.over = false;
+  }
+
+  /**
+   * Goes on for about `ms`. `pictures`: of `greyPicture`, in the order taken,
+   * with their places as they are now; `foot`: the ring's middle. How much
+   * lower the level is, once, in the world's units; else nought.
+   */
+  go(pictures, foot, ms) {
+    const { levels, said } = this;
+    if (this.over) return 0;
+    if (!levels.work) {
+      const now = pictures[said.length];
+      if (pictures.length < 3 || !now || said.length >= MOST) return 0;
+      const far = apart(now.position, foot);
+      const [u, v] = pixelOf(now, foot);
+      levels.pictures = pictures.slice(0, MOST);
+      levels.looks = [];
+      this.look = { foot: foot[1], far };
+      levels.begin(now, u, v, { from: foot[1] - 0.6 * far, to: foot[1] + 0.4 * far, reach: 0.13 * now.f[0], far });
+      if (!levels.work) said.push(null);
+      return 0;
+    }
+    if (levels.busy(ms)) return 0;
+    const { foot: at, far } = this.look;
+    const height = levels.looks.at(-1)?.height ?? null;
+    said.push(height === null ? null : (height - at) / far);
+    if (said.length < FIRST) return 0;
+    const heights = said.filter((one) => one !== null).sort((a, b) => a - b);
+    const middle = heights[heights.length >> 1];
+    const agree = heights.filter((one) => Math.abs(one - middle) < ALIKE).length;
+    this.over = said.length >= MOST || (agree >= 3 && agree >= 0.7 * said.length);
+    return agree >= 3 && agree >= 0.7 * said.length && middle < -LOWER ? -middle * far : 0;
   }
 }

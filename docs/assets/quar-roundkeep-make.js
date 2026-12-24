@@ -6,9 +6,10 @@
  * 1. The pictures are read and shrunk; the trainer's own solver works out the
  *    lens and the exact places from them, beginning where the engine had the
  *    cameras, and its room is laid back on the engine's.
- * 2. The first splats go where the engine's map has points, and are trained:
- *    moved, coloured, split and dropped until the pictures come out of them.
- *    Every ten steps are shown.
+ * 2. The first splats go where the pictures were found to share a point, and on
+ *    the thing itself wherever a depth can be measured. They are trained: moved,
+ *    coloured, split and dropped until the pictures come out of them. Every ten
+ *    steps are shown.
  * 3. What is chosen can be sharpened: trained on, against windows cut round it
  *    from the pictures at their full size, the room round it left as it is.
  *
@@ -21,6 +22,7 @@
 import { cutWindows, linedUp, middlesOf, seenByWindows } from './quar-roundkeep-windows.js?v=93153c3524';
 import { picturePairs, settle } from './quar-roundkeep-settle.js?v=f35e688671';
 import { insideOf, trimmed } from './quar-roundkeep-trim.js?v=c985357e54';
+import { depthPoints, smallPicture, splatsOf } from './quar-roundkeep-depth.js?v=54a0945cb4';
 
 /** Splat.js, fetched once. */
 export const loadTrainer = () => import('./vendor/splat-js/b2959ff/splat.module.min.js');
@@ -40,6 +42,8 @@ const SETTINGS = {
   sharpSplats: 150_000,
   /** The first splats: so many that a phone can turn them over quickly, however many points there are. */
   seeds: [12_000, 20_000],
+  /** And so many more at most where a depth was measured within the ring. */
+  depths: 10_000,
   /** Every so many steps splats are split and dropped. */
   refineEvery: 250,
   /** Steps shown together. */
@@ -161,10 +165,11 @@ export class Making {
     // The pictures go to the graphics chip and are dropped here: a quarter of
     // their size is kept, for a new chip where one is needed.
     this.small = session.frames.map(packed);
+    const more = from ? null : await this.measured(set.crop).catch((error) => this.tell(`No depths: ${error.message}`));
     page.say('Placing the first splats…');
     if (from) await session.seedFrom(from.state, { iter: from.iter });
     else if (session.deviceLost) await session.recover();
-    else await session.seed();
+    else await session.seed(more ? { appendGaussians: more } : {});
     this.attach();
     if (from && !from.steps) {
       this.start = from.iter;
@@ -257,6 +262,34 @@ export class Making {
       this.tell(`Not settled (${error.message}): the engine's own places are used`);
     }
     return false;
+  }
+
+  /**
+   * More places to begin from, within the ring: the depth of many pixels,
+   * measured between pictures whose cameras are known. (A trick of people who
+   * make splats by hand, too: the points found on the way are the best seeds.)
+   */
+  async measured(trim) {
+    const { session, settings, page } = this;
+    if (settings.depths < 100) return null;
+    const began = performance.now();
+    const column = { ...trim, round: 1.1 * trim.round };
+    const cell = column.round / 60;
+    // Those it is measured by in the end are left out here as well.
+    const pictures = session.recon.cams.filter(({ imgIdx }) => imgIdx % UNSEEN).map((cam) => {
+      const { rgb, tw: w, th: h, fw } = session.frames[cam.imgIdx];
+      return smallPicture({ rgb, w, h }, cam, fw);
+    });
+    const points = await depthPoints(pictures, column, {
+      most: settings.depths,
+      cell,
+      between: async (k, n) => {
+        page.say(`Measuring how far off its parts are: picture ${k} of ${n}…`);
+        await later(0);
+      },
+    });
+    this.tell(`Depths measured in ${this.seconds(began)}: ${count(points.length)} points within the ring`);
+    return points.length < 100 ? null : { ...splatsOf(points, cell), note: 'where a depth was measured' };
   }
 
   /** How long a step takes here, and so how many are sent together: the more on their way at once, the less a step takes. */

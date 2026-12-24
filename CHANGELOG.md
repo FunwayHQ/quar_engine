@@ -462,13 +462,20 @@ All notable changes to QUAR Engine are documented in this file.
   phone takes the pictures by itself, trains a Gaussian splat of them on its
   own graphics chip, and keeps it. Nothing is sent anywhere.
   - The surface is found first, a stool's seat as well as a floor; a ring of
-    any size round the thing's foot; a dial that shows which sides are still
-    to be seen. A picture is taken only while the phone is held still. Where
-    the tracker takes one place for another, the ring is put back by the
-    thing itself.
+    any size round the thing's foot; a globe that shows from where it has been
+    seen, all round, from high up and from low down, and where to go next
+    (the user's words: "a spherical picture indicator, to encourage up and
+    down scanning too"), and a phone of glass in the room to follow, always at
+    the next place to hold one's own ("phone positions guides for a walk
+    around"). A ring put on too high a level, a part of the thing itself, finds
+    the right one from the first pictures and glides there. A picture is taken
+    only while the phone is held still. Where the tracker takes one place for
+    another, the ring is put back by the thing itself.
   - Splat.js (MIT, Stratum1 GmbH), hosted with the site and loaded only here
     (`npm run vendor:splat-js`), lines the cameras up and trains, 3,000 to
-    15,000 steps, every ten of them shown.
+    15,000 steps, every ten of them shown. It begins from the points the
+    pictures were lined up by and from depths measured between them, which
+    gives detail early.
   - Trimmed with a ring that is tapped or slid into place, sharpened from the
     pictures at their full size, saved as `.spz` or `.ply`.
   - A shelf of scans on the phone; a walk or a training that was cut off is
