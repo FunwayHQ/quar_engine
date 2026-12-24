@@ -5535,16 +5535,18 @@ test.describe('Glasswell (React)', () => {
     expect(pieceMiddle(after.cells)[0]).toBeLessThan(pieceMiddle(before.cells)[0]);
     expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
     before = after;
-    // (As long as it takes: a cell can be more than 90 px long as seen, where
-    // the walk of a slow page ended nearer.)
+    // (Along the way +z is seen from here, not straight up: the walk of a slow
+    // page ends further to the side, and from there +z runs across the view.)
     const middle = pieceMiddle(before.cells);
-    const cell = Math.abs((await seenMove(page, middle, [middle[0], middle[1], middle[2] + 1]))[1]);
-    const half = Math.max(45, Math.min(150, 0.75 * cell));
+    const [zx, zy] = await seenMove(page, middle, [middle[0], middle[1], middle[2] + 1]);
+    expect(zy).toBeLessThan(0);
+    const { width, height } = await page.locator('#stage').boundingBox();
+    const [dx, dy] = [zx * width, zy * height].map((v) => (45 * v) / Math.hypot(zx * width, zy * height));
     // (A new piece once more: on a slow machine the first can have landed by
     // now, and the next would be measured against it.)
     await newGlasswellGame(page, ['hook', 'hook', 'hook']);
     before = await glasswellPiece(page);
-    await fingersOn(page, '#stage', oneFinger([cx, cy + half], [cx, cy - half], 8));
+    await fingersOn(page, '#stage', oneFinger([cx - dx, cy - dy], [cx + dx, cy + dy], 8));
     after = await glasswellPiece(page);
     expect(pieceMiddle(after.cells)[2]).toBeGreaterThan(pieceMiddle(before.cells)[2]);
     await page.screenshot({ path: testInfo.outputPath('glasswell-far-side.png') });
