@@ -1605,13 +1605,15 @@ test.describe('Lacelight, beyond the feet', () => {
     await begun(page, { floor: false });
     // Two feet in the room, given to the page as the module gives them; and each time the light sets off, noted.
     await page.evaluate(() => {
-      const { shoes, feet, camera, THREE } = window.quarDemo;
+      const { session, shoes, feet, camera, THREE } = window.quarDemo;
       const at = camera.position.clone().add(new THREE.Vector3(0, -1, -0.5));
+      // (On the floor, as the module sets them, once the session has found it.)
+      const level = () => session.floor?.centre[1] ?? at.y;
       window.feetIn = true;
       window.played = [];
       for (const [side, x] of [['left', -0.09], ['right', 0.09]]) {
-        const foot = { visible: true, resting: true, position: [at.x + x, at.y, at.z], rotation: [0, 1, 0, 0], length: 0.29, width: 0.1, height: 0.1, leg: null, seen: 1 };
-        Object.defineProperty(shoes, side, { configurable: true, get: () => (window.feetIn ? foot : { ...foot, visible: false }) });
+        const foot = { visible: true, resting: true, rotation: [0, 1, 0, 0], length: 0.29, width: 0.1, height: 0.1, leg: null, seen: 1 };
+        Object.defineProperty(shoes, side, { configurable: true, get: () => ({ ...foot, visible: window.feetIn, position: [at.x + x, level(), at.z] }) });
         const { reveal } = feet.find((one) => one.side === side);
         const play = reveal.play.bind(reveal);
         reveal.play = (how) => {
@@ -1673,11 +1675,23 @@ test.describe('Lacelight, beyond the feet', () => {
     expect(await seen()).toEqual([{ share: 0, front: 0, heel: 0 }, { share: 0.5, front: 1, heel: 0 }, { share: null, front: 1, heel: 1 }]);
     expect(await played()).toEqual([['left', true], ['right', true]]);
     await settled();
-    // Lost for a moment: the shoe is simply there again.
-    await page.evaluate(() => { window.feetIn = false; });
-    await expect.poll(() => now(page).then(({ shown }) => shown)).toEqual([]);
-    await page.evaluate(() => { window.feetIn = true; });
-    await expect.poll(() => now(page).then(({ shown }) => shown)).toEqual(['left', 'right']);
+    // Lost for a moment: the shoe is simply there again. Gone for longer: it comes by the light. (How long is
+    // said here: on GitHub's machines a single frame can take longer than the page's second and a half.)
+    const goneFor = async (seconds) => {
+      await page.evaluate(() => { window.feetIn = false; });
+      await expect.poll(() => now(page).then(({ shown }) => shown), { timeout: 20_000 }).toEqual([]);
+      await page.evaluate((seconds) => {
+        for (const foot of window.quarDemo.feet) foot.lostAt = performance.now() / 1000 - seconds;
+        window.feetIn = true;
+      }, seconds);
+      await expect.poll(() => now(page).then(({ shown }) => shown), { timeout: 20_000 }).toEqual(['left', 'right']);
+    };
+    await goneFor(-60);
+    expect(await played()).toEqual([]);
+    await goneFor(2);
+    expect((await seen())[1]).toEqual({ share: 0.5, front: 1, heel: 0 });
+    expect(await played()).toEqual([['left', true], ['right', true]]);
+    await settled();
     // Another pair, and another colour, come by the light too.
     await page.click('#pairs label:has(#pair-boots)');
     expect((await seen())[1]).toEqual({ share: 0.5, front: 1, heel: 0 });
