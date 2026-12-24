@@ -5,7 +5,8 @@
 #   sh tests/site/video/make.sh quar       QUAR's own, wide (60 s) and upright (30 s)
 #   sh tests/site/video/make.sh <demo>     a demo's own, upright (30 s), one of:
 #     glasswell, skidway, icewell, feltway, kite, bees, brookboard,
-#     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace
+#     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace,
+#     bangerdome
 #
 # Needs the site served from this checkout on port 8813 first:
 #   (cd tests/site && node serve.mjs ../../docs 8813)
@@ -107,8 +108,12 @@ case "$name" in
     nature="nat-quar nat-dill nat-granny nat-kettle nat-open"
     room="testo-place testo-lights testo-crush testo-flip testo-night testo-sticks"
     ;;
+  bangerdome)
+    # Bangerdome. The shots note when things happen, for the cut (bangerIns).
+    room="banger-ram banger-out banger-place banger-lights banger-rocket banger-glove banger-pickles banger-crane banger-edge banger-tower banger-lava banger-sticks banger-replay"
+    ;;
   *)
-    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace" >&2
+    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome" >&2
     exit 2
     ;;
 esac

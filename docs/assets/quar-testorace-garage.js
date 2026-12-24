@@ -9,13 +9,13 @@
  * front, +x the left side.
  */
 import { Standing, outlineOf } from './quar-standing.js?v=09936286a9';
-import { geometryOf, paint, seen } from './quar-testorace-paint.js?v=c7b1e668a1';
-import * as inside from './quar-testorace-inside.js?v=cdb4536140';
-import { AXLE, OPENS, STEEL, gloss, inPieces, makeBody } from './quar-testorace-bodies.js?v=6816dcc2be';
-import { HELD, RIMS, SPRINGS, axle, sheetOf, tyre } from './quar-testorace-trucks.js?v=f34d9ae804';
-import { along, coil, finely, placed, tube } from './quar-testorace-shapes.js?v=e2b3543e4b';
+import { geometryOf, paint, seen } from './quar-testorace-paint.js?v=bada7d695f';
+import * as inside from './quar-testorace-inside.js?v=d966f389c6';
+import { AXLE, OPENS, STEEL, gloss, inPieces, makeBody } from './quar-testorace-bodies.js?v=3f004a88f0';
+import { HELD, RIMS, SPRINGS, axle, sheetOf, tyre } from './quar-testorace-trucks.js?v=4350648ed5';
+import { along, coil, finely, placed, tube } from './quar-testorace-shapes.js?v=3ee6a8cb18';
 import { Cloud } from './quar-testorace-cloud.js?v=040adedff9';
-import { TestoSounds } from './quar-testorace-sounds.js?v=8286a88070';
+import { TestoSounds } from './quar-testorace-sounds.js?v=1b34ac8e92';
 import { TRUCKS } from './quar-testorace-race.js?v=b78067d727';
 
 export { TRUCKS };

@@ -778,7 +778,7 @@ function fingertips(page, points) {
       marks = document.createElement('div');
       marks.id = 'touches';
       marks.style.cssText = 'position: fixed; inset: 0; pointer-events: none; z-index: 1000;';
-      for (let i = 0; i < 2; i += 1) {
+      for (let i = 0; i < 3; i += 1) {
         const dot = document.createElement('i');
         dot.style.cssText = 'position: absolute; width: 62px; height: 68px; margin: -30px 0 0 -31px; border-radius: 50% 50% 46% 46%; background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.42), rgba(255, 236, 226, 0.22) 70%); border: 3px solid rgba(255, 255, 255, 0.92); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 -4px 8px rgba(0, 0, 0, 0.18);';
         marks.append(dot);
@@ -3795,6 +3795,311 @@ const TESTO_SHOTS = {
   },
 };
 Object.assign(SHOTS, TESTO_SHOTS);
+
+// -------------------------------------------------------------- Bangerdome
+
+/**
+ * Bangerdome in the made-up room, its dome on the table (unless `place` is
+ * false), `arena`, `mode` and the vehicle that is yours chosen by the address.
+ * `fight` begins a bout past its lights, everyone driven by their own drivers
+ * but those that `script` in the page's code drives: `script[id] = (car, t) =>
+ * control`. `put(id, x, z, turn, v, more)` sets one down on its way, `turn` in
+ * degrees (0 to the right, 90 away from the one who watches); `mark(type)`
+ * keeps when a thing told first happens; `away(...ids)` puts others aside.
+ */
+async function openBanger(browser, { arena = 'heap', mode = 'battle', car = 'quar', place = true, night = false } = {}) {
+  const { context, page } = await openRoom(browser, 'bangerdome.html', `&seed=4&detail=full&arena=${arena}&mode=${mode}&car=${car}`);
+  // (The words over the view, "Knocked out!" and the like, are the page's own: the cut says its own.)
+  await page.addStyleTag({ content: '#banner { visibility: hidden !important; }' });
+  await runFrames(page, 20, () => setView(page, aim(RING_FROM, RING)));
+  await until(page, () => !document.getElementById('place-btn').disabled && window.quarDemo.domeNow().fitted, { what: 'the table under the outline', tries: 600 });
+  await page.evaluate(async () => {
+    const { stand } = await import('/assets/quar-bangerdome-drive.js');
+    window.__marks = {};
+    window.__t = 0;
+    window.__script = {};
+    window.quarDemo.session.onFrame(({ delta }) => { window.__t += delta; window.__watch?.(window.__t, window.quarDemo.bout, window.__marks); });
+    /** Notes what a bout tells, and lets the script drive whom it names. */
+    window.__led = () => {
+      const { bout } = window.quarDemo;
+      if (bout.led) return bout;
+      bout.led = true;
+      const [tell, think] = [bout.tell.bind(bout), bout.think.bind(bout)];
+      bout.tell = (type, car, more) => {
+        const id = car === null ? null : typeof car === 'number' ? car : car.id;
+        const name = id === null ? type : `${type}${id}`;
+        if (window.__marks[name] === undefined) window.__marks[name] = +window.__t.toFixed(3);
+        if (type === 'burst') (window.__marks.bursts ??= []).push(+window.__t.toFixed(3));
+        tell(type, car, more);
+      };
+      bout.think = (car, h) => { const lead = window.__script[car.id]; if (lead) Object.assign(car.control, { throttle: 0, steer: 0, nitro: false, fire: false, trick: false }, lead(car, window.__t, bout)); else think(car, h); };
+      return bout;
+    };
+    window.__put = (id, x, z, turn, v = 0, more = {}) => {
+      const { bout } = window.quarDemo;
+      const car = bout.by(id);
+      const a = (turn * Math.PI) / 180;
+      stand(car, bout.ground, x, z, a);
+      Object.assign(car, { v: [Math.cos(a) * v, 0, -Math.sin(a) * v], speed: v, safe: 0, nitro: 1, mode: 'drive' }, more);
+      return car;
+    };
+  });
+  const placeIt = () => press(page, 'place-btn');
+  if (place) {
+    await placeIt();
+    await until(page, () => window.quarDemo.domeNow().placed, { what: 'the dome' });
+    if (night) { await page.evaluate(() => window.quarDemo.setNight(true)); await runFrames(page, 60); }
+  }
+  const onIt = (points) => page.evaluate((points) => points.map((at) => window.quarDemo.set.toWorld(at).toArray()), points);
+  const begin = () => page.evaluate(() => { window.__t = 0; for (const key of Object.keys(window.__marks)) delete window.__marks[key]; });
+  const marks = () => page.evaluate(() => window.__marks);
+  const watch = (body) => page.evaluate((body) => { window.__watch = new Function('t', 'bout', 'marks', body); }, body);
+  /** Past the lights at once, `sits` left out, everyone put where the shot wants them. */
+  const fight = async (body = '', { sits = 8, lights = false } = {}) => {
+    await press(page, 'race-btn');
+    await runFrames(page, 2);
+    await page.evaluate(([body, sits, lights]) => {
+      const bout = window.__led();
+      bout.start(5, sits);
+      bout.autopilot = true;
+      if (!lights) Object.assign(bout, { phase: 'on', clock: 1, left: 0 });
+      new Function('bout', 'put', 'script', body)(bout, window.__put, window.__script);
+      bout.takeEvents();
+      // (Nor "Ready?" on the big screen.)
+      if (!lights) Object.assign(window.quarDemo.set, { message: null, shown: null });
+    }, [body, sits, lights]);
+  };
+  return { context, page, placeIt, onIt, begin, marks, watch, fight };
+}
+
+/** Where a vehicle is now, in the room. */
+const carAt = (page, id) => page.evaluate((id) => { const { bout, set } = window.quarDemo; return set.toWorld(bout.by(id).p).toArray(); }, id);
+
+/** Looking after a vehicle, as a head turns: `share` of the way from `rest` to it, eased by `lag` seconds. */
+function lookAfterCar(page, { eye, rest, id = 0, share = 0.6, lag = 0.12 }) {
+  let look = null;
+  return async (t) => {
+    const wanted = lerp3(typeof rest === 'function' ? rest(t) : rest, await carAt(page, id), typeof share === 'function' ? share(t) : share);
+    look = look ? lerp3(look, wanted, 1 - Math.exp(-1 / FPS / lag)) : wanted;
+    return aim(typeof eye === 'function' ? eye(t) : eye, look);
+  };
+}
+
+/** A shot of a bout: opened, set up by `body`, filmed from `from` to `to` (in the dome's metres), its marks kept. */
+async function filmBout(browser, stills, name, { open = {}, body, sits, from, to = from, look, id = null, share = 0.4, lag = 0.12, seconds = 2.4, over = 2, before = 0, at = [0.1, 0.5, 0.9, 1.2, 1.5, 1.9, 2.3], actions = [], watching = null }) {
+  const { context, page, onIt, begin, marks, fight, watch } = await openBanger(browser, open);
+  await fight(body, { sits });
+  const [eye, close, rest] = await onIt([from, to, look]);
+  const path = (t) => lerp3(eye, close, easeInOut(t / over));
+  const view = id === null ? (t) => aim(path(t), rest) : lookAfterCar(page, { eye: path, rest, id, share, lag });
+  if (watching) await watch(watching);
+  await runFrames(page, before + 1, async () => setView(page, await view(0)));
+  await begin();
+  await film(page, { name, seconds, view, actions: actions.map((one) => ({ ...one, run: () => one.run(page) })), stills: stills && at, note: { page: `bangerdome.html?tracking=preview&seed=4&detail=full&arena=${open.arena ?? 'heap'}` } });
+  noteMarks(name, await marks());
+  await context.close();
+}
+
+/** (In a shot's script.) Everyone not named goes round at the back, out of its way; `clear` takes what stands or lies between two corners. */
+const REST = 'const clear = (x1, z1, x2, z2) => { const { things, finds } = bout.ground; const into = ({ x, z }) => x > x1 && x < x2 && z > z1 && z < z2; for (const one of things) if (into(one)) one.state = "gone"; for (const one of finds) if (into(one)) Object.assign(one, { what: null, gone: -99 }); }; const rest = (...ids) => bout.cars.filter((car) => !ids.includes(car.id)).forEach((car, k) => { put(car.id, -0.3 + k * 0.12, -0.22 - 0.03 * (k % 2), k % 2 ? 0 : 180, 0.2); });';
+
+const BANGER_SHOTS = {
+  /** Quarter Ton and Tippy Tow at each other, head-on; `bang0` when they meet. */
+  'banger-ram': (browser, stills) => filmBout(browser, stills, 'banger-ram', {
+    body: `${REST} rest(0, 5); clear(-0.4, 0.09, 0.4, 0.4);
+      put(0, -0.25, 0.14, 0, 0.42, { harm: 0.48, lostParts: 2 }); put(5, 0.25, 0.14, 180, 0.42, { harm: 0.48, lostParts: 2 });
+      script[0] = (car, t) => ({ throttle: t < 0.6 ? 1 : 0, nitro: t < 0.5 }); script[5] = script[0];`,
+    from: [0.035, 0.085, 0.35], to: [0.015, 0.07, 0.34], look: [0.012, 0.036, 0.14], seconds: 2, at: [0.15, 0.3, 0.45, 0.55, 0.7, 0.9, 1.2, 1.6],
+  }),
+
+  /** A rocket out of Quarter Ton's launcher, and Kettle Black is no more; `out3`. */
+  'banger-out': (browser, stills) => filmBout(browser, stills, 'banger-out', {
+    body: `${REST} rest(0, 3); clear(-0.4, 0.09, 0.4, 0.4);
+      put(0, -0.27, 0.2, 8, 0.3, { item: 'rockets', uses: 3 }); put(3, 0.03, 0.15, 200, 0.14, { harm: 0.97, lostParts: 4 });
+      script[0] = (car, t) => ({ throttle: 0.5, fire: t > 0.2 && t < 0.3 }); script[3] = () => ({ throttle: 0.4 });`,
+    from: [0.1, 0.055, 0.345], to: [0.06, 0.075, 0.33], look: [0.0, 0.05, 0.14], id: 3, share: 0.6, seconds: 2.2, at: [0, 0.2, 0.35, 0.45, 0.6, 0.8, 1.1, 1.5],
+  }),
+
+  /** The outline on the table, the dome put down on it at 1 s, and in over its low side, the cars at play. */
+  async 'banger-place'(browser, stills) {
+    const { context, page, placeIt, onIt } = await openBanger(browser, { place: false });
+    let [middle, end] = [null, null];
+    const view = async (t) => {
+      if (!middle && t > 1.1) {
+        [middle, end] = await onIt([[0, 0.05, 0], [0.1, 0.4, 0.66]]);
+        await page.evaluate(() => { window.__led().autopilot = true; });
+      }
+      const drift = lerp3(RING_FROM, [0.08, -0.04, -0.58], Math.min(1, t / 1.1));
+      if (!middle) return aim(drift, RING);
+      const s = easeInOut((t - 1.1) / 2.6);
+      return aim(lerp3(drift, end, s), lerp3(RING, middle, s));
+    };
+    await runFrames(page, 10, async () => setView(page, await view(0)));
+    await film(page, { name: 'banger-place', seconds: 3.8, view, actions: [{ at: 0.97, run: placeIt }], stills: stills && [0.3, 1.1, 1.5, 2, 2.6, 3.2, 3.7], note: { page: 'bangerdome.html?tracking=preview&seed=4&detail=full' } });
+    await context.close();
+  },
+
+  /** All eight round Toppleton's fountain: the last lights, green (`go`), and everyone to the middle. */
+  async 'banger-lights'(browser, stills) {
+    const { context, page, onIt, begin, marks, fight } = await openBanger(browser, { arena: 'town', mode: 'derby' });
+    await fight(`for (const car of bout.cars) script[car.id] = (one) => {
+        const f = bout.arms.facing(one), [x, , z] = one.p, l = Math.hypot(x, z) || 1;
+        if (window.__marks.go === undefined || window.__t - window.__marks.go > 1.1) return { throttle: window.__marks.go === undefined ? 0 : -0.6 };
+        return { throttle: 1, nitro: true, steer: Math.max(-1, Math.min(1, 3 * (f[0] * (z / l) - f[1] * (x / l)) * 1)) };
+      };`, { lights: true });
+    const [eye, near, rest] = await onIt([[0.1, 0.36, 0.74], [0.03, 0.19, 0.44], [0, 0.0, 0.0]]);
+    const view = (t) => aim(lerp3(eye, near, easeInOut((t - 0.8) / 3.4)), rest);
+    await runFrames(page, 2, () => setView(page, view(0)));
+    await begin();
+    await film(page, { name: 'banger-lights', seconds: 5, view, stills: stills && [1.6, 2.9, 3.2, 3.5, 3.8, 4, 4.3, 4.8], note: { page: 'bangerdome.html?tracking=preview&seed=4&detail=full&arena=town' } });
+    noteMarks('banger-lights', await marks());
+    await context.close();
+  },
+
+  /** A rocket down the square, and Third Wheel up in the air; `burst0`. */
+  'banger-rocket': (browser, stills) => filmBout(browser, stills, 'banger-rocket', {
+    open: { arena: 'town' },
+    body: `${REST} rest(0, 8); clear(0.03, -0.16, 0.34, 0.4);
+      put(0, 0.11, 0.21, 97, 0.1, { item: 'rockets', uses: 3 }); put(8, 0.23, -0.03, 180, 0.17, { harm: 0.35, lostParts: 1 });
+      script[0] = (car, t) => ({ throttle: t < 0.8 ? 0.15 : 0, fire: t > 0.5 && t < 0.6 }); script[8] = () => ({ throttle: 0.3 });`,
+    sits: 7, from: [0.12, 0.09, 0.35], to: [0.125, 0.08, 0.34], look: [0.085, 0.02, 0.0], id: 8, share: 0.2, seconds: 2.6,
+  }),
+
+  /** Duke of Dent's glove, and Third Wheel is elsewhere; `burst4`. */
+  'banger-glove': (browser, stills) => filmBout(browser, stills, 'banger-glove', {
+    open: { car: 'duke' },
+    body: `${REST} rest(4, 8); clear(-0.4, 0.09, 0.4, 0.4);
+      put(4, -0.17, 0.16, 0, 0.1, { item: 'glove', uses: 2 }); put(8, -0.01, 0.16, 15, 0.02, { harm: 0.3, lostParts: 1 });
+      script[4] = (car, t) => ({ throttle: t < 0.85 ? 0.3 : 0, fire: t > 0.8 && t < 0.9 }); script[8] = () => ({ throttle: 0.04 });`,
+    sits: 7, from: [-0.06, 0.075, 0.35], to: [-0.03, 0.07, 0.34], look: [-0.065, 0.034, 0.15], id: 8, share: 0.22, lag: 0.16, seconds: 2.6,
+  }),
+
+  /** Three pickles out of Big Dill, one after the other, by floodlight; `bursts`. */
+  'banger-pickles': (browser, stills) => filmBout(browser, stills, 'banger-pickles', {
+    open: { arena: 'town', car: 'dill', night: true },
+    body: `${REST} rest(1, 2, 6); clear(-0.4, 0.06, 0.4, 0.4);
+      put(1, -0.17, 0.2, 10, 0.1, { rests: 0 }); put(2, 0.05, 0.14, 170, 0.05, { harm: 0.3 }); put(6, 0.13, 0.19, 120, 0.05, { harm: 0.3 });
+      script[1] = (car, t) => ({ throttle: 0.2, trick: t > 0.3 && t < 0.4 }); script[2] = () => ({ throttle: 0.1 }); script[6] = script[2];`,
+    from: [-0.07, 0.1, 0.35], to: [-0.04, 0.085, 0.335], look: [-0.045, 0.045, 0.13], seconds: 2.8,
+  }),
+
+  /** The crane has found Granny Smash; `grabbed2`. */
+  'banger-crane': (browser, stills) => filmBout(browser, stills, 'banger-crane', {
+    body: `${REST} rest(2);
+      put(2, 0.17, 0.13, 200, 0, { harm: 0.2 }); script[2] = (car, t) => ({ steer: car.mode === 'held' ? Math.sign(Math.sin(t * 9)) * 0.4 : 0 });
+`,
+    // (Up it goes, and not down again before the shot is over.)
+    watching: `const { crane } = bout;
+      if (!marks.sent) Object.assign(crane, { p: [0.17, 0.17, 0.13], for: 0, seen: {} }, t > 0.26 ? { phase: 'drops', holds: 2 } : { phase: 'roams' });
+      if (t > 0.26) marks.sent ??= t;
+      if (crane.phase === 'carries') Object.assign(crane, { to: 4, tugs: 0 });`,
+    from: [0.05, 0.05, 0.345], to: [0.0, 0.045, 0.34], look: [0.15, 0.06, 0.1], id: 2, share: 0.65, lag: 0.2, seconds: 2.6,
+  }),
+
+  /** Top Deck: off the upper level, a tractor after it, and down onto the lower one; `off` when it goes, `thud` when it lands. */
+  'banger-edge': (browser, stills) => filmBout(browser, stills, 'banger-edge', {
+    open: { arena: 'deck', car: 'duke' },
+    body: `${REST} rest(4, 7);
+      for (const thing of bout.ground.things) if (Math.abs(thing.x) < 0.2 && thing.z > -0.1 && thing.z < 0.28) thing.state = 'gone';
+      put(4, 0.03, -0.17, 269, 0.42, { harm: 0.3, lostParts: 1 }); put(7, 0.03, -0.27, 269, 0.27, { nitro: 1 });
+      script[4] = (car, t) => ({ throttle: car.p[2] < 0.12 ? 1 : 0, nitro: car.p[2] < 0.12 }); script[7] = (car, t) => ({ throttle: car.p[2] < -0.1 ? 1 : -1 });`,
+    watching: "const car = bout.by(4); if (marks.off === undefined && car.p[2] > 0.09) marks.off = t; if (marks.off !== undefined && marks.thud === undefined && car.on > 0 && t > marks.off + 0.1) marks.thud = t;",
+    from: [-0.1, 0.075, 0.285], to: [-0.11, 0.07, 0.28], look: [0.045, 0.08, 0.09], id: 4, share: 0.4, seconds: 2.4,
+  }),
+
+  /** Toppleton's clock tower comes down over whoever is there; `fallen2`. */
+  'banger-tower': (browser, stills) => filmBout(browser, stills, 'banger-tower', {
+    open: { arena: 'town', car: 'granny' },
+    body: `${REST} rest(2, 5);
+      bout.cars.forEach((car, k) => { if (car.id !== 2 && car.id !== 5) put(car.id, 0.12 + 0.06 * (k % 4), -0.2 + 0.1 * (k % 3), 180 * (k % 2), 0.2); });
+      clear(-0.3, 0.0, 0.0, 0.3); clear(-0.2, -0.15, -0.05, 0.1);
+      put(2, -0.2, -0.05, 250, 0.05, { harm: 0.1 }); put(5, -0.36, -0.06, 280, 0.1, { harm: 0.75, lostParts: 4 });
+      script[2] = () => ({ throttle: 0.05 }); script[5] = () => ({ throttle: 0.05 });
+      const tower = bout.ground.things.find((thing) => thing.type === 'tower'); bout.topple(tower, [0.5, 0.866], 2);`,
+    from: [-0.03, 0.075, 0.2], to: [-0.05, 0.07, 0.17], look: [-0.2, 0.07, -0.13], seconds: 3, over: 2.6, at: [0, 0.4, 0.8, 1.1, 1.4, 1.7, 2.1, 2.6],
+  }),
+
+  /** Mount Grumble late in its bout, by night: what is left of the island. */
+  'banger-lava': (browser, stills) => filmBout(browser, stills, 'banger-lava', {
+    open: { arena: 'volcano', night: true },
+    body: `bout.clock = 70; bout.ground.lava = bout.ground.arena.lava(70, 90);
+      const n = bout.cars.length; bout.cars.forEach((car, k) => { const a = (k / n) * Math.PI * 2 + 0.3; put(car.id, 0.2 * Math.cos(a), 0.16 * Math.sin(a), -((a * 180) / Math.PI) - 90 + 20 * (k % 3), 0.2, { harm: 0.2 + 0.08 * k, lostParts: 1 + (k % 4), item: ['rockets', 'fireworks', 'gun', 'glove'][k % 4], uses: 3 }); });`,
+    before: 20, from: [-0.2, 0.2, 0.54], to: [0.1, 0.17, 0.5], look: [0, 0.03, 0], seconds: 2.6, over: 2.6,
+  }),
+  /**
+   * Two thumbs on the sticks and a finger between them (Chrome's own touches,
+   * drawn as fingertips): a rocket fired, then the bounce, the phone following
+   * Quarter Ton; the foot of the phone's picture. `pressed` holds when.
+   */
+  async 'banger-sticks'(browser, stills) {
+    const { context, page, begin, marks, fight } = await openBanger(browser, { arena: 'town' });
+    await page.addStyleTag({ content: '#transmitter, #transmitter * { visibility: visible !important; } #sticks-said { visibility: hidden !important; }' });
+    await fight(`${REST} rest(0, 2, 5); clear(-0.3, 0.05, 0.3, 0.2);
+      put(0, -0.3, 0.13, 0, 0.3, { item: 'rockets', uses: 3, rests: 0 }); put(2, 0.05, 0.14, 160, 0.1, { harm: 0.4 }); put(5, 0.22, 0.08, 200, 0.05);
+      for (const car of bout.cars) script[car.id] = () => ({ throttle: 0.22, steer: 0.1 });`);
+    await page.evaluate(() => { window.quarDemo.bout.autopilot = false; });
+    const cdp = await page.context().newCDPSession(page);
+    const [go, steer, fire, trick] = [await middleOf(page, 'go-stick'), await middleOf(page, 'steer-stick'), await middleOf(page, 'fire-btn'), await middleOf(page, 'trick-btn')];
+    let cam = null;
+    const view = async () => {
+      const { at, along } = await page.evaluate(() => {
+        const { bout, set } = window.quarDemo;
+        const [x, z] = bout.arms.facing(bout.you), zero = set.toWorld([0, 0, 0]);
+        return { at: set.toWorld([bout.you.p[0], 0.02, bout.you.p[2]]).toArray(), along: set.toWorld([x, 0, z]).sub(zero).normalize().toArray() };
+      });
+      const eye = [at[0] - along[0] * 0.2, at[1] + 0.15, at[2] - along[2] * 0.2 + 0.06];
+      const look = [at[0] + along[0] * 0.12, at[1] - 0.02, at[2] + along[2] * 0.12];
+      const a = 1 - Math.exp(-1 / FPS / 0.4);
+      cam = cam ? { eye: lerp3(cam.eye, eye, a), look: lerp3(cam.look, look, a * 1.4) } : { eye, look };
+      return aim(cam.eye, cam.look);
+    };
+    let [thumb, t] = [0, 0];
+    const touch = () => [[go[0], go[1] - 40], [steer[0] + 40 * thumb, steer[1]], ...(t > 0.66 && t < 0.9 ? [fire] : t > 1.8 && t < 2.05 ? [trick] : [])];
+    await touchScreen(page, cdp, 'touchStart', touch());
+    await runFrames(page, 4, async () => setView(page, await view()));
+    await begin();
+    let held = 2;
+    const actions = Array.from({ length: 90 }, (_, i) => ({ at: i / FPS, run: async () => {
+      t = i / FPS;
+      // Straight on at whoever is ahead, then round the square.
+      const asked = await page.evaluate((t) => {
+        const { bout } = window.quarDemo, { you } = bout, [fx, fz] = bout.arms.facing(you);
+        const to = t < 1 ? bout.by(2).p : [0.27, 0, -0.1], [dx, dz] = [to[0] - you.p[0], to[2] - you.p[2]], l = Math.hypot(dx, dz) || 1;
+        return 2.4 * (fx * (dz / l) - fz * (dx / l));
+      }, t);
+      thumb += (Math.max(-0.9, Math.min(0.9, asked)) - thumb) * 0.4;
+      const points = touch();
+      // (Chrome lifts no single finger of several: all of them are, and the two put down again before the next frame.)
+      if (points.length < held) await touchScreen(page, cdp, 'touchEnd', []);
+      await touchScreen(page, cdp, points.length === held ? 'touchMove' : 'touchStart', points);
+      held = points.length;
+    } }));
+    await film(page, { name: 'banger-sticks', seconds: 3, view, actions, stills: stills && [0.1, 0.7, 1, 1.3, 1.9, 2.3, 2.8], note: { page: 'bangerdome.html?tracking=preview&seed=4&detail=full&arena=town' } });
+    noteMarks('banger-sticks', await marks());
+    await context.close();
+  },
+
+  /** A derby's last knock-out, and at once again on the big screen, slowly, near by; `again` is when the slow one hits. */
+  async 'banger-replay'(browser, stills) {
+    const { context, page, onIt, begin, marks, fight, watch } = await openBanger(browser, { mode: 'derby', night: true });
+    await fight(`${REST} for (const car of bout.cars) if (car.id !== 0 && car.id !== 5) { bout.outs += 1; Object.assign(car, { out: bout.outs, outFor: 60, mode: 'gone', harm: 1 }); }
+      for (const thing of bout.ground.things) if (Math.abs(thing.z - 0.16) < 0.06 && Math.abs(thing.x) < 0.3) thing.state = 'gone';
+      put(0, -0.34, 0.17, 0, 0.3, { harm: 0.55, lostParts: 3 }); put(5, 0.3, 0.17, 186, 0.2, { harm: 0.97, lostParts: 5 });
+      script[0] = (car, t) => ({ throttle: bout.phase === 'on' ? 1 : -0.4, nitro: bout.phase === 'on' }); script[5] = () => ({ throttle: 0.7 });`);
+    await watch('const { set } = window.quarDemo; const one = set.replay; if (one && marks.begins === undefined) marks.begins = t; if (one && marks.again === undefined && one.at >= one.hit) marks.again = t;');
+    const [eye, near, rest] = await onIt([[0.04, 0.26, 0.2], [0.01, 0.28, 0.02], [0, 0.25, -0.4]]);
+    // Until the slow one is about to be shown: the page's own way there.
+    await begin();
+    await runFrames(page, 4, () => setView(page, aim(eye, rest)));
+    await until(page, () => window.__marks.begins !== undefined, { frames: 1, tries: 400, what: 'the replay' });
+    await begin();
+    const view = (t) => aim(lerp3(eye, near, easeInOut(t / 4.5)), rest);
+    await film(page, { name: 'banger-replay', seconds: 5, view, stills: stills && [0.3, 0.9, 1.4, 1.9, 2.4, 2.9, 3.4, 4.2], note: { page: 'bangerdome.html?tracking=preview&seed=4&detail=full' } });
+    noteMarks('banger-replay', await marks());
+    await context.close();
+  },
+};
+Object.assign(SHOTS, BANGER_SHOTS);
 
 // -------------------------------------------------------------------- main
 

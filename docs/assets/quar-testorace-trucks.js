@@ -9,10 +9,10 @@
  * drawings more than that of points.
  */
 import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
-import { geometryOf, paint, seen } from './quar-testorace-paint.js?v=c7b1e668a1';
+import { geometryOf, paint, seen } from './quar-testorace-paint.js?v=bada7d695f';
 import { HANGS, PANELS, STANDS, TRUCK, TRUCKS } from './quar-testorace-race.js?v=b78067d727';
-import { AXLE, MIDDLE, PARTS, SHEET, STEEL, candy, gloss, lamp, makeBody, matt, metal, packedAs } from './quar-testorace-bodies.js?v=6816dcc2be';
-import { along, ball, block, coil, lathe, placed, ring, tube } from './quar-testorace-shapes.js?v=e2b3543e4b';
+import { AXLE, MIDDLE, PARTS, SHEET, STEEL, candy, gloss, lamp, makeBody, matt, metal, packedAs } from './quar-testorace-bodies.js?v=3f004a88f0';
+import { along, ball, block, coil, lathe, placed, ring, tube } from './quar-testorace-shapes.js?v=3ee6a8cb18';
 
 /** From a truck as large as the real thing to one in the arena. */
 export const SMALL = TRUCK.base / (2 * AXLE.z);
@@ -224,13 +224,13 @@ function daisy(pen, z, y, r) {
   });
 }
 
-/** A truck's sheet of drawings, as a texture, `share` times as many points across. */
-export function sheetOf(THREE, id, share = 1) {
+/** A truck's sheet of drawings, as a texture, `share` times as many points across; `drawn` what draws it, for one that is none of the four. */
+export function sheetOf(THREE, id, share = 1, drawn = DRAWINGS[id]) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SHEET.size * share;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.scale(share, share);
-  for (const side of ['left', 'right', 'above']) new Pen(ctx, side).within((pen) => DRAWINGS[id][side === 'above' ? 'above' : 'side'](pen));
+  for (const side of ['left', 'right', 'above']) new Pen(ctx, side).within((pen) => drawn[side === 'above' ? 'above' : 'side'](pen));
   const texture = pictureTexture(THREE, canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;

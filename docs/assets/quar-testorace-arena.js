@@ -7,10 +7,10 @@
  * Everything is in the arena's own metres (`quar-testorace-course.js`).
  */
 import { pictureTexture, repainted, seeded } from './quar-shared.js?v=66e4bd7ac0';
-import { geometryOf, paint } from './quar-testorace-paint.js?v=c7b1e668a1';
+import { geometryOf, paint } from './quar-testorace-paint.js?v=bada7d695f';
 import { CAR, CELL, FIELD, smooth } from './quar-testorace-course.js?v=fb23723d5e';
-import { gloss, lamp, matt, metal, packedAs, GLASS } from './quar-testorace-bodies.js?v=6816dcc2be';
-import { Cover, Hull, along, ball, block, cut, gridOf, lathe, mirrored, placed, plate, ring, steps, tube } from './quar-testorace-shapes.js?v=e2b3543e4b';
+import { gloss, lamp, matt, metal, packedAs, GLASS } from './quar-testorace-bodies.js?v=3f004a88f0';
+import { Cover, Hull, along, ball, block, cut, gridOf, lathe, mirrored, placed, plate, ring, steps, tube } from './quar-testorace-shapes.js?v=3ee6a8cb18';
 
 export const FONT = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
 
@@ -22,37 +22,42 @@ export const SUNK = 0.012;
 /** The wall round the field, and the rows of the stands behind it. */
 export const WALL = { high: 0.034, thick: 0.012 };
 export const ROW = { deep: 0.0165, high: 0.0118, first: 0.037 };
-/** How many parts each straight and each corner of the stands has. */
-const SPLIT = { x: 8, z: 4, corner: 4 };
-export const SECTIONS = 2 * SPLIT.x + 2 * SPLIT.z + 4 * SPLIT.corner;
-
 /**
- * A place round the field: `u` counted in sections from the front's left end
- * (the side of the one who watches), `out` how far outside the wall's foot.
- * `{ x, z, nx, nz }`, n outwards.
+ * Stands round a field `{ x, z, corner }`. `split` how many parts each
+ * straight and each corner has, `rows` how many rows a part has by how far it
+ * lies to the front (1) or the back (-1), `wall` and `row` their measures.
+ * Bangerdome's stand round its dome's floor by it too.
  */
-export function roundAt(u, out) {
-  const [ax, az, r] = [FIELD.x - FIELD.corner, FIELD.z - FIELD.corner, FIELD.corner + out];
-  let v = ((u % SECTIONS) + SECTIONS) % SECTIONS;
-  const sides = [
-    [SPLIT.x, (t) => [-ax + 2 * ax * t, az, 0, 1]], [SPLIT.corner, (t) => [ax, az, Math.sin((t * Math.PI) / 2), Math.cos((t * Math.PI) / 2)]],
-    [SPLIT.z, (t) => [ax, az - 2 * az * t, 1, 0]], [SPLIT.corner, (t) => [ax, -az, Math.cos((t * Math.PI) / 2), -Math.sin((t * Math.PI) / 2)]],
-    [SPLIT.x, (t) => [ax - 2 * ax * t, -az, 0, -1]], [SPLIT.corner, (t) => [-ax, -az, -Math.sin((t * Math.PI) / 2), -Math.cos((t * Math.PI) / 2)]],
-    [SPLIT.z, (t) => [-ax, -az + 2 * az * t, -1, 0]], [SPLIT.corner, (t) => [-ax, az, -Math.cos((t * Math.PI) / 2), Math.sin((t * Math.PI) / 2)]],
-  ];
-  for (const [n, at] of sides) {
-    if (v <= n) { const [x, z, nx, nz] = at(v / n); return { x: x + nx * r, z: z + nz * r, nx, nz }; }
-    v -= n;
-  }
-  return roundAt(0, out);
+export function roundOf({ field, split, rows, wall = WALL, row = ROW }) {
+  const sections = 2 * split.x + 2 * split.z + 4 * split.corner;
+  /**
+   * A place round the field: `u` counted in sections from the front's left end
+   * (the side of the one who watches), `out` how far outside the wall's foot.
+   * `{ x, z, nx, nz }`, n outwards.
+   */
+  const at = (u, out) => {
+    const [ax, az, r] = [field.x - field.corner, field.z - field.corner, field.corner + out];
+    let v = ((u % sections) + sections) % sections;
+    const sides = [
+      [split.x, (t) => [-ax + 2 * ax * t, az, 0, 1]], [split.corner, (t) => [ax, az, Math.sin((t * Math.PI) / 2), Math.cos((t * Math.PI) / 2)]],
+      [split.z, (t) => [ax, az - 2 * az * t, 1, 0]], [split.corner, (t) => [ax, -az, Math.cos((t * Math.PI) / 2), -Math.sin((t * Math.PI) / 2)]],
+      [split.x, (t) => [ax - 2 * ax * t, -az, 0, -1]], [split.corner, (t) => [-ax, -az, -Math.sin((t * Math.PI) / 2), -Math.cos((t * Math.PI) / 2)]],
+      [split.z, (t) => [-ax, -az + 2 * az * t, -1, 0]], [split.corner, (t) => [-ax, az, -Math.cos((t * Math.PI) / 2), Math.sin((t * Math.PI) / 2)]],
+    ];
+    for (const [n, place] of sides) {
+      if (v <= n) { const [x, z, nx, nz] = place(v / n); return { x: x + nx * r, z: z + nz * r, nx, nz }; }
+      v -= n;
+    }
+    return at(0, out);
+  };
+  const rowsAt = (section) => rows(at(section + 0.5, 0).nz);
+  const rowPlace = (k) => ({ y: row.first + k * row.high, out: wall.thick + (k + 0.5) * row.deep });
+  const outerOf = (section) => wall.thick + rowsAt(section) * row.deep + 0.004;
+  return { field, split, sections, at, rowsAt, rowPlace, outerOf, wall, row };
 }
-/** How many rows a section has: few before the one who watches, many behind the field. */
-export const rowsAt = (section) => {
-  const { nz } = roundAt(section + 0.5, 0);
-  return nz > 0.99 ? 2 : nz > 0.8 ? 3 : nz > 0.45 ? 4 : nz > -0.3 ? 5 : 6;
-};
-export const rowPlace = (row) => ({ y: ROW.first + row * ROW.high, out: WALL.thick + (row + 0.5) * ROW.deep });
-const outerOf = (section) => WALL.thick + rowsAt(section) * ROW.deep + 0.004;
+/** TestoRace's own: few rows before the one who watches, many behind the field. */
+export const ROUND = roundOf({ field: FIELD, split: { x: 8, z: 4, corner: 4 }, rows: (nz) => (nz > 0.99 ? 2 : nz > 0.8 ? 3 : nz > 0.45 ? 4 : nz > -0.3 ? 5 : 6) });
+const { outerOf } = ROUND;
 /** Half how wide and deep the whole of it is. */
 export const REACH = { x: FIELD.x + WALL.thick + 6 * ROW.deep + 0.01, z: FIELD.z + WALL.thick + 6 * ROW.deep + 0.03 };
 
@@ -154,16 +159,17 @@ export function drawnInto(renderer, target, run) {
 /** How many spots of light may lie on the ground at once. */
 export const SPOTS = 4;
 
+/** The ground: painted on the graphics chip (`glsl`, `more` what it reads besides) and raised from a course's grid of heights. */
 export class Earth {
-  constructor(THREE, { lite = false } = {}) {
+  constructor(THREE, { lite = false, field = FIELD, glsl = PAINT, more = {} } = {}) {
     this.THREE = THREE;
     this.group = new THREE.Group();
     this.group.name = 'earth';
-    const wide = WIDE[lite ? 1 : 0], high = Math.round((wide * FIELD.z) / FIELD.x / 4) * 4;
+    const wide = WIDE[lite ? 1 : 0], high = Math.round((wide * field.z) / field.x / 4) * 4;
     /** The ground's picture. */
     this.picture = new THREE.WebGLRenderTarget(wide, high, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
     /** Where wheels have been: drawn into, never wiped but by `clean`. */
-    this.marks = new THREE.WebGLRenderTarget(1024, Math.round((1024 * FIELD.z) / FIELD.x), { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.marks = new THREE.WebGLRenderTarget(1024, Math.round((1024 * field.z) / field.x), { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.uniforms = {
       picture: { value: this.picture.texture }, marks: { value: this.marks.texture }, spots: { value: Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0.05, 0)) },
       spotTint: { value: Array.from({ length: SPOTS }, () => new THREE.Color(1, 1, 1)) }, snowy: { value: 0 },
@@ -204,8 +210,8 @@ export class Earth {
     // What paints the ground's picture.
     const v = (n) => ({ value: new THREE[`Vector${n}`]() }), c = () => ({ value: new THREE.Vector3() });
     this.brush = new THREE.ShaderMaterial({
-      uniforms: { grid: { value: null }, far: { value: null }, many: v(2), field: v(4), waySide: { value: 0.05 }, way: c(), loose: c(), dark: c(), pale: c(), chalk: c(), start: v(4), arrows: { value: Array.from({ length: ARROWS }, () => new THREE.Vector4(9, 9, 1, 0)) }, walls: { value: new THREE.Vector3(FIELD.x, FIELD.z, FIELD.corner) }, icy: { value: 0 } },
-      vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }', fragmentShader: PAINT,
+      uniforms: { grid: { value: null }, far: { value: null }, many: v(2), field: v(4), waySide: { value: 0.05 }, way: c(), loose: c(), dark: c(), pale: c(), chalk: c(), start: v(4), arrows: { value: Array.from({ length: ARROWS }, () => new THREE.Vector4(9, 9, 1, 0)) }, walls: { value: new THREE.Vector3(field.x, field.z, field.corner) }, icy: { value: 0 }, ...more },
+      vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }', fragmentShader: glsl,
       blending: THREE.NoBlending, depthTest: false, depthWrite: false, toneMapped: false,
     });
     this.easel = new THREE.Scene();
@@ -265,7 +271,13 @@ export class Earth {
     this.stale = true;
     this.uniforms.snowy.value = u.icy.value;
     this.seen = earth.seen;
-    // In strips of at most 16,384 points.
+    this.raise(course, every);
+  }
+
+  /** The course's grid of heights as meshes, in strips of at most 16,384 points; `keep(x, z)` which of its places are drawn. */
+  raise(course, every = 1, keep = null) {
+    const { THREE } = this;
+    const apart = course.cell ?? CELL;
     const nx = Math.floor((course.wide - 1) / every), nz = Math.floor((course.deep - 1) / every);
     const most = Math.floor(16000 / (nz + 1)) - 1;
     const many = Math.ceil(nx / most);
@@ -278,19 +290,24 @@ export class Earth {
       for (let j = 0; j < h; j += 1) {
         for (let i = 0; i < w; i += 1, at += 1) {
           const [a, b] = [(from + i) * every, j * every];
-          const [x, z] = [course.x0 + a * CELL, course.z0 + b * CELL];
+          const [x, z] = [course.x0 + a * apart, course.z0 + b * apart];
           position.set([x, course.height[b * course.wide + a], z], at * 3);
           normal.set(course.facing(x, z, 0.003), at * 3);
           uv.set([a / (course.wide - 1), b / (course.deep - 1)], at * 2);
         }
       }
       at = 0;
-      for (let j = 0; j < nz; j += 1) for (let i = 0; i < w - 1; i += 1) { const k = j * w + i; index.set([k, k + w, k + 1, k + 1, k + w, k + w + 1], at); at += 6; }
+      for (let j = 0; j < nz; j += 1) for (let i = 0; i < w - 1; i += 1) {
+        const k = j * w + i;
+        if (keep && ![k, k + 1, k + w, k + w + 1].some((one) => keep(position[one * 3], position[one * 3 + 2]))) continue;
+        index.set([k, k + w, k + 1, k + 1, k + w, k + w + 1], at);
+        at += 6;
+      }
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
       geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
       geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      geometry.setIndex(new THREE.BufferAttribute(index, 1));
+      geometry.setIndex(new THREE.BufferAttribute(keep ? index.slice(0, at) : index, 1));
       if (this.meshes[m]) { this.meshes[m].geometry.dispose(); this.meshes[m].geometry = geometry; } else {
         const mesh = new THREE.Mesh(geometry, this.material);
         mesh.receiveShadow = true;
@@ -313,10 +330,11 @@ const DARK = matt(0x16131f, 0.9), CONCRETE = matt(0x8d8a99, 0.85), STEP = matt(0
 const VIOLET = gloss(0x6d35d6), PEARL = gloss(0xf2effa), CHROME = metal(0xd9dbe4, 0.16);
 
 /** Four corners as two triangles, with the clock as seen from its face (as `roundAt` goes round). */
-function quads(list) {
+export function quads(list) {
   const position = [], normal = [], index = [];
   for (const [a, d, c, b] of list) {
-    const u = b.map((v, k) => v - a[k]), w = d.map((v, k) => v - a[k]);
+    // (Where its first two corners are one, by the way across.)
+    const u = b.map((v, k) => v - a[k]), w = (d.some((v, k) => Math.abs(v - a[k]) > 1e-7) ? d : c).map((v, k) => v - a[k]);
     const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
     const l = Math.hypot(...n) || 1;
     const first = position.length / 3;
@@ -327,7 +345,7 @@ function quads(list) {
 }
 
 /** The stands: a step for each row, stairs between the blocks, the wall behind. */
-function stands() {
+export function stands({ at: roundAt, rowsAt, outerOf, sections: SECTIONS, wall: WALL, row: ROW } = ROUND, { step = STEP, front = DARK, stair = STAIR, back: behind = VIOLET, post = PEARL, shines = lamp(0x8f6bff, 1.6), top = CONCRETE } = {}) {
   const parts = [];
   const [treads, risers, stairs, backs, posts, glow, ends, tops] = [[], [], [], [], [], [], [], []];
   const at = (u, out, y) => { const p = roundAt(u, out); return [p.x, y, p.z]; };
@@ -380,7 +398,7 @@ function stands() {
       }
     }
   }
-  parts.push([quads(treads), STEP], [quads(risers), DARK], [quads(stairs), STAIR], [quads(backs), VIOLET], [quads(posts), PEARL], [quads(glow), lamp(0x8f6bff, 1.6)], [quads(ends), VIOLET], [quads(tops), CONCRETE]);
+  parts.push([quads(treads), step], [quads(risers), front], [quads(stairs), stair], [quads(backs), behind], [quads(posts), post], [quads(glow), shines], [quads(ends), behind], [quads(tops), top]);
   // A rail on the wall.
   parts.push([tube(Array.from({ length: SECTIONS * 2 }, (_, k) => { const p = roundAt(k / 2, WALL.thick * 0.3); return [p.x, WALL.high + 0.0045, p.z]; }), 0.0009, { sides: 5, closed: true }), CHROME]);
   return parts;
@@ -388,13 +406,14 @@ function stands() {
 
 /** Four masts of lamps, and the frame of the big screen. */
 export const SCREEN = { wide: 0.27, high: 0.118, y: 0.2, z: -(FIELD.z + WALL.thick + 6 * ROW.deep + 0.012) };
-export const MASTS = [SPLIT.x + SPLIT.corner / 2, SPLIT.x + SPLIT.corner * 1.5 + SPLIT.z, 2 * SPLIT.x + SPLIT.corner * 2.5 + SPLIT.z, 2 * SPLIT.x + SPLIT.corner * 3.5 + 2 * SPLIT.z].map((u) => {
-  const p = roundAt(u, outerOf(Math.floor(u)) + 0.014);
-  return { x: p.x, z: p.z, nx: p.nx, nz: p.nz, y: 0.31 };
+export const mastsOf = ({ split, at, outerOf }, y = 0.31) => [split.x + split.corner / 2, split.x + split.corner * 1.5 + split.z, 2 * split.x + split.corner * 2.5 + split.z, 2 * split.x + split.corner * 3.5 + 2 * split.z].map((u) => {
+  const p = at(u, outerOf(Math.floor(u)) + 0.014);
+  return { x: p.x, z: p.z, nx: p.nx, nz: p.nz, y };
 });
-function masts() {
+export const MASTS = mastsOf(ROUND);
+export function masts(places = MASTS, SCREEN_AT = SCREEN) {
   const parts = [], lamps = [];
-  for (const { x, z, nx, nz, y } of MASTS) {
+  for (const { x, z, nx, nz, y } of places) {
     const w = 0.008;
     const foot = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [[x + a * w, -SUNK, z + b * w], [x + a * w * 0.6, y, z + b * w * 0.6]]);
     for (const [a, b] of foot) parts.push([tube([a, b], 0.0012, { sides: 5 }), CHROME]);
@@ -413,7 +432,7 @@ function masts() {
     }
   }
   parts.push(...lamps.map((one) => [one, lamp(0xfff6e2, 2.6)]));
-  const { wide, high, y, z } = SCREEN;
+  const { wide, high, y, z } = SCREEN_AT;
   parts.push([placed(block(wide + 0.014, high + 0.014, 0.012, 0.002), { at: [0, y, z - 0.007] }), DARK]);
   for (const x of [-0.1, 0.1]) parts.push([tube([[x, -SUNK, z - 0.012], [x, y, z - 0.012]], 0.004, { sides: 8 }), CHROME]);
   return parts;
@@ -434,7 +453,7 @@ function arch(half) {
 }
 
 /** An old car to drive over, as large as the real thing, its front +z (small of its kind). */
-function wreck() {
+export function wreck() {
   const long = 1.745, half = 0.787, tall = 1.077;
   const shoulder = new Cover((x, z) => 0.66 + 0.02 * Math.cos((z / long) * 1.4) - 0.05 * Math.abs(x) ** 2.2);
   const body = new Hull({
@@ -475,7 +494,7 @@ function wreck() {
 }
 
 /** What is picked up: a bottle of nitro, a spanner; about their own middles, in the arena's metres. */
-function finds() {
+export function finds() {
   const bottle = lathe([[0, -0.012], [0.0052, -0.0115], [0.0062, -0.009], [0.0062, 0.004], [0.004, 0.0082], [0.0022, 0.0092], [0.0022, 0.0125], [0, 0.0125]], { sides: 16 });
   const flame = plate([[0, -0.0052], [0.0028, -0.002], [0.0022, 0.0015], [0.0006, 0.0052], [-0.0006, 0.002], [-0.0028, -0.0005], [-0.0024, -0.0032]], 0.0005);
   const jaw = plate([[-0.0028, 0.004], [0.0028, 0.004], [0.0062, 0.0086], [0.0058, 0.0148], [0.0026, 0.0152], [0.0026, 0.0108], [-0.0026, 0.0108], [-0.0026, 0.0152], [-0.0058, 0.0148], [-0.0062, 0.0086]], 0.003, 0.0006);
@@ -488,8 +507,79 @@ function finds() {
   };
 }
 
-/** The boards round the wall: one long picture, run round and round. */
-function boardPicture(THREE, track) {
+/** A strip of light round the wall, from `low` to `high`. */
+export function boardsOf(THREE, round, { low = 0.0095, high = 0.0325, out = -0.0012 } = {}) {
+  const position = [], uv = [], index = [];
+  const n = round.sections * 3;
+  let far = 0;
+  let last = null;
+  for (let k = 0; k <= n; k += 1) {
+    const p = round.at(k / 3, out);
+    if (last) far += Math.hypot(p.x - last.x, p.z - last.z);
+    last = p;
+    position.push(p.x, low, p.z, p.x, high, p.z);
+    uv.push(far, 0, far, 1);
+    if (k) { const i = k * 2; index.push(i - 2, i, i - 1, i - 1, i, i + 1); }
+  }
+  // A whole number of times round, read from inside.
+  const times = Math.max(1, Math.round(far / ((high - low) * 32)));
+  for (let k = 0; k < uv.length; k += 2) uv[k] = (1 - uv[k] / far) * times;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  const uniforms = { picture: { value: null }, shift: { value: 0 }, bright: { value: 1 }, flash: { value: 0 } };
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D picture; uniform float shift; uniform float bright; uniform float flash;
+      varying vec2 at;
+      void main() {
+        vec3 light = texture2D(picture, vec2(at.x + shift, at.y)).rgb;
+        vec2 cell = fract(vec2(at.x * 1024.0, at.y * 32.0)) - 0.5;
+        float near = clamp(1.0 - fwidth(at.y) * 26.0, 0.0, 1.0);
+        light *= mix(1.0, 1.35 * (1.0 - smoothstep(0.26, 0.5, length(cell))) + 0.25, near);
+        light = mix(light, vec3(1.0, 0.9, 1.0), flash * (0.5 + 0.5 * sin(at.x * 40.0 + shift * 400.0)));
+        gl_FragColor = vec4(light * bright, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    toneMapped: false, side: THREE.DoubleSide,
+  }));
+  mesh.name = 'boards';
+  return { mesh, uniforms };
+}
+
+/** A name in lit letters. */
+export function signOf(THREE, words, glow = '#ff7ad0') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 96;
+  const g = canvas.getContext('2d');
+  g.textBaseline = 'middle';
+  g.textAlign = 'center';
+  g.font = `800 92px ${FONT}`;
+  g.save();
+  g.translate(512, 52);
+  g.transform(1, 0, -0.18, 1, 0, 0);
+  g.shadowColor = glow;
+  g.shadowBlur = 16;
+  g.fillStyle = '#ffffff';
+  g.fillText(words, 0, 0);
+  g.shadowBlur = 0;
+  g.fillText(words, 0, 0);
+  g.restore();
+  const texture = pictureTexture(THREE, canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.0375), material);
+  sheet.name = 'sign';
+  return sheet;
+}
+
+/** The boards round the wall: one long picture, run round and round. `list` words with their colours, or null for the mark. */
+export function boardPicture(THREE, list) {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 64;
@@ -499,7 +589,6 @@ function boardPicture(THREE, track) {
   g.textBaseline = 'middle';
   // Everything on it, then as far apart as fills it exactly: it runs round without a seam.
   const mark = (x) => { g.fillStyle = '#8f4bff'; g.beginPath(); g.roundRect(x, 8, 48, 48, 7); g.fill(); g.fillStyle = '#fff'; g.fillRect(x + 12, 15, 8, 34); g.fillRect(x + 28, 15, 8, 34); g.fillRect(x + 12, 41, 24, 8); };
-  const list = [['TESTORACE', '#ffffff'], null, ['QUAR ENGINE', '#c9a8ff'], [track.name.toUpperCase(), '#ffd24a'], ['CRUSH IT', '#ff5a7a'], null, ['FLIP IT', '#35e0d0'], ['AR IN YOUR BROWSER', '#ffffff']];
   const font = (size) => { g.font = `800 ${size}px ${FONT}`; };
   let size = 50;
   const widths = () => { font(size); return list.map((one) => (one ? g.measureText(one[0]).width : 48)); };
@@ -576,77 +665,18 @@ export class Arena {
 
   /** The strip of light on the wall. */
   boards() {
-    const { THREE } = this;
-    const position = [], uv = [], index = [];
-    const n = SECTIONS * 3;
-    let far = 0;
-    let last = null;
-    for (let k = 0; k <= n; k += 1) {
-      const p = roundAt(k / 3, -0.0012);
-      if (last) far += Math.hypot(p.x - last.x, p.z - last.z);
-      last = p;
-      position.push(p.x, 0.0095, p.z, p.x, 0.0325, p.z);
-      uv.push(far, 0, far, 1);
-      if (k) { const i = k * 2; index.push(i - 2, i, i - 1, i - 1, i, i + 1); }
-    }
-    // A whole number of times round, read from inside.
-    const times = Math.max(1, Math.round(far / (0.023 * 32)));
-    for (let k = 0; k < uv.length; k += 2) uv[k] = (1 - uv[k] / far) * times;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geometry.setIndex(index);
-    this.boardUniforms = { picture: { value: null }, shift: { value: 0 }, bright: { value: 1 }, flash: { value: 0 } };
-    this.board = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-      uniforms: this.boardUniforms,
-      vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: /* glsl */ `
-        uniform sampler2D picture; uniform float shift; uniform float bright; uniform float flash;
-        varying vec2 at;
-        void main() {
-          vec3 light = texture2D(picture, vec2(at.x + shift, at.y)).rgb;
-          vec2 cell = fract(vec2(at.x * 1024.0, at.y * 32.0)) - 0.5;
-          float near = clamp(1.0 - fwidth(at.y) * 26.0, 0.0, 1.0);
-          light *= mix(1.0, 1.35 * (1.0 - smoothstep(0.26, 0.5, length(cell))) + 0.25, near);
-          light = mix(light, vec3(1.0, 0.9, 1.0), flash * (0.5 + 0.5 * sin(at.x * 40.0 + shift * 400.0)));
-          gl_FragColor = vec4(light * bright, 1.0);
-          #include <colorspace_fragment>
-        }`,
-      toneMapped: false, side: THREE.DoubleSide,
-    }));
-    this.board.name = 'boards';
-    this.group.add(this.board);
+    const { mesh, uniforms } = boardsOf(this.THREE, ROUND);
+    this.boardUniforms = uniforms;
+    this.board = mesh;
+    this.group.add(mesh);
   }
 
   /** Its name on its front, towards the one who watches. */
   sign() {
-    const { THREE } = this;
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 96;
-    const g = canvas.getContext('2d');
-    g.textBaseline = 'middle';
-    g.textAlign = 'center';
-    g.font = `800 92px ${FONT}`;
-    g.save();
-    g.translate(512, 52);
-    g.transform(1, 0, -0.18, 1, 0, 0);
-    g.shadowColor = '#ff7ad0';
-    g.shadowBlur = 16;
-    g.fillStyle = '#ffffff';
-    g.fillText('TESTORACE', 0, 0);
-    g.shadowBlur = 0;
-    g.fillText('TESTORACE', 0, 0);
-    g.restore();
-    const texture = pictureTexture(THREE, canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.0375), material);
+    const sheet = signOf(this.THREE, 'TESTORACE');
     sheet.position.set(0, 0.024, FIELD.z + outerOf(3) + 0.003);
-    sheet.name = 'sign';
     this.group.add(sheet);
-    this.signMaterial = material;
+    this.signMaterial = sheet.material;
   }
 
   /** The big screen: painted again when what it shows changes. */
@@ -707,7 +737,7 @@ export class Arena {
     this.course = course;
     this.earth.lay(course, this.lite ? 2 : 1);
     this.shared.dirt.value.setRGB(...this.earth.seen);
-    const canvas = boardPicture(THREE, course.track);
+    const canvas = boardPicture(THREE, [['TESTORACE', '#ffffff'], null, ['QUAR ENGINE', '#c9a8ff'], [course.track.name.toUpperCase(), '#ffd24a'], ['CRUSH IT', '#ff5a7a'], null, ['FLIP IT', '#35e0d0'], ['AR IN YOUR BROWSER', '#ffffff']]);
     const picture = pictureTexture(THREE, canvas);
     Object.assign(picture, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, anisotropy: 4 });
     this.boardUniforms.picture.value?.dispose();

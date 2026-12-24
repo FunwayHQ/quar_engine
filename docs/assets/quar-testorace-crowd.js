@@ -7,8 +7,8 @@
  * page hands its Three.js in.
  */
 import { pictureTexture, seeded } from './quar-shared.js?v=66e4bd7ac0';
-import { FONT, SECTIONS, roundAt, rowPlace, rowsAt } from './quar-testorace-arena.js?v=7b91ceb32b';
-import { along, ball, lathe, placed, tube } from './quar-testorace-shapes.js?v=e2b3543e4b';
+import { FONT, ROUND } from './quar-testorace-arena.js?v=a1a6c7a5b3';
+import { along, ball, lathe, placed, tube } from './quar-testorace-shapes.js?v=3ee6a8cb18';
 
 /** The colours of each truck's own people (`TRUCKS`' order): what they wear and what they wave. */
 export const FANS = [0x8f4bff, 0x43b92f, 0xff5f9e, 0xf07a2c];
@@ -176,26 +176,27 @@ const FRAGMENT = /* glsl */ `
 const SIGNS = [['GO QUAR!', 0], ['BIG DILL', 1], ['SMASH!', 2], ['TEA TIME', 3], ['FLIP IT', 0], ['DILL WITH IT', 1], ['GRANNY!', 2], ['ON THE BOIL', 3]];
 
 export class Crowd {
-  /** `share` how many of the seats are taken. */
-  constructor(THREE, { share = 0.97 } = {}) {
+  /** `share` how many of the seats are taken, `round` the stands they sit in, `boards` what those they hold up say, for whom. */
+  constructor(THREE, { share = 0.97, round = ROUND, boards = SIGNS, fans = FANS } = {}) {
+    this.fans = fans;
     this.THREE = THREE;
     this.group = new THREE.Group();
     this.group.name = 'crowd';
     this.uniforms = {
       time: { value: 0 }, hype: { value: 0.2 }, watch: { value: new THREE.Vector2() }, cheer: { value: [0, 0, 0, 0] }, wave: { value: -1 }, tall: { value: TALL },
-      fans: { value: FANS.map((hex) => new THREE.Color(hex)) }, night: { value: 0 },
+      fans: { value: fans.map((hex) => new THREE.Color(hex)) }, night: { value: 0 },
       sun: { value: new THREE.Vector3(0.35, 0.85, 0.4).normalize() }, sunTint: { value: new THREE.Color(0.75, 0.72, 0.66) }, sky: { value: new THREE.Color(0.62, 0.62, 0.72) }, under: { value: new THREE.Color(0.3, 0.24, 0.24) },
     };
-    this.seats(share);
-    this.signs();
+    this.seats(share, round);
+    this.signs(boards);
   }
 
-  seats(share) {
+  seats(share, { sections, at: roundAt, rowsAt, rowPlace }) {
     const { THREE } = this;
     const random = seeded(2026);
     const seat = [], who = [], mood = [];
     this.held = [];
-    for (let s = 0; s < SECTIONS; s += 1) {
+    for (let s = 0; s < sections; s += 1) {
       const own = Math.floor(s / 5) % 4;
       for (let row = 0; row < rowsAt(s); row += 1) {
         const { y, out } = rowPlace(row);
@@ -211,7 +212,7 @@ export class Crowd {
           const fan = random() < 0.6 ? own : Math.floor(random() * 4);
           seat.push(p.x, y, p.z, Math.atan2(-p.nx, -p.nz));
           who.push(Math.floor(random() * 5), Math.floor(random() ** 1.4 * 8), random() < 0.52 ? 6 : Math.floor(random() * 6), Math.floor(random() * 4));
-          mood.push(random(), fan, u / SECTIONS);
+          mood.push(random(), fan, u / sections);
           if (row > 0 && random() < 0.055 && p.nz < 0.5) this.held.push({ x: p.x, y, z: p.z, turn: Math.atan2(-p.nx, -p.nz), fan });
         }
       }
@@ -237,7 +238,7 @@ export class Crowd {
   }
 
   /** The boards some of them hold up. */
-  signs() {
+  signs(boards) {
     const { THREE } = this;
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
@@ -245,9 +246,9 @@ export class Crowd {
     const g = canvas.getContext('2d');
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    SIGNS.forEach(([text, fan], k) => {
+    boards.forEach(([text, fan], k) => {
       const [x, y] = [(k % 4) * 256, Math.floor(k / 4) * 128];
-      const hex = `#${FANS[fan].toString(16).padStart(6, '0')}`;
+      const hex = `#${this.fans[fan].toString(16).padStart(6, '0')}`;
       const light = k >= 4;
       g.fillStyle = light ? '#fffdf6' : hex;
       g.fillRect(x, y, 256, 128);
@@ -299,10 +300,10 @@ export class Crowd {
           #include <colorspace_fragment>
         }`,
     });
-    const boards = new THREE.Mesh(geometry, material);
-    boards.frustumCulled = false;
-    boards.name = 'signs';
-    this.group.add(boards);
+    const held = new THREE.Mesh(geometry, material);
+    held.frustumCulled = false;
+    held.name = 'signs';
+    this.group.add(held);
   }
 
   /** One goes round. */

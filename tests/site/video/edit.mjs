@@ -233,6 +233,29 @@ function testoIns() {
 }
 const TESTORACE = testoIns();
 
+/**
+ * Where Bangerdome's shots begin, by their notes: each one's moment lies `on`
+ * seconds into its place in the cut, on the beat that the music has for it.
+ */
+function bangerIns() {
+  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
+  const at = (name, mark, on) => {
+    try {
+      const { marks } = JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
+      return Math.max(0, Math.round((marks[mark] - on) * 30) / 30) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return {
+    ram: at('banger-ram', 'bang0', 0.375), out: at('banger-out', 'out3', 0.375), lights: at('banger-lights', 'go', 1.5),
+    rocket: at('banger-rocket', 'burst0', 0.75), glove: at('banger-glove', 'burst4', 0.75), pickles: at('banger-pickles', 'burst1', 0.75),
+    crane: at('banger-crane', 'grabbed2', 0.375), edge: at('banger-edge', 'thud', 0.75), tower: at('banger-tower', 'fallen2', 1.125),
+    replay: at('banger-replay', 'again', 1.5),
+  };
+}
+const BANGER = bangerIns();
+
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
 const CAMERA = 'Simulated camera';
@@ -1016,6 +1039,62 @@ export const CUTS = {
       ],
     },
   },
+  /**
+   * Bangerdome's own video (2026-12-23; made as TestoRace's was: upright, 30
+   * s, a theme of its own, the end card on the demo's address). Its music is a
+   * wrecking circus (music/bangerdome.js, `music/render.mjs --theme
+   * bangerdome`), 160 beats a minute: a bar is 1.5 s. Two meet head-on on
+   * 0.375 s, the dome is put down on 3.75 s, green comes on 7.5 s, then a bar
+   * for each weapon and each arena, its moment on the music's (`bangerIns`),
+   * and the last knock-out slowly, its hit on 24 s.
+   */
+  bangerdome: {
+    name: 'bangerdome',
+    file: 'bangerdome',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 1.5,
+    music: 'bangerdome-theme-30s.wav',
+    shots: [
+      { start: 0, end: 1.5, layout: 'full', clips: [{ clip: 'banger-ram', in: BANGER.ram }], tag: ROOM, what: 'Quarter Ton and Tippy Tow head-on at 0.375 s' },
+      { start: 1.5, end: 3, layout: 'full', clips: [{ clip: 'banger-out', in: BANGER.out }], tag: ROOM, what: 'A rocket, and Kettle Black goes up at 1.875 s' },
+      { start: 3, end: 6, layout: 'full', clips: [{ clip: 'banger-place', in: 0.25 }], tag: ROOM, what: 'The outline on the table, the dome put down at 3.75 s, and in over its side' },
+      { start: 6, end: 9, layout: 'full', clips: [{ clip: 'banger-lights', in: BANGER.lights }], tag: ROOM, what: 'Eight round the fountain: green at 7.5 s, and all to the middle' },
+      { start: 9, end: 10.5, layout: 'full', clips: [{ clip: 'banger-rocket', in: BANGER.rocket }], tag: ROOM, what: 'A rocket hits Granny Smash at 9.75 s' },
+      { start: 10.5, end: 12, layout: 'full', clips: [{ clip: 'banger-glove', in: BANGER.glove }], tag: ROOM, what: "Duke of Dent's glove hits Third Wheel at 11.25 s" },
+      { start: 12, end: 13.5, layout: 'full', clips: [{ clip: 'banger-pickles', in: BANGER.pickles }], tag: ROOM, what: "Big Dill's three pickles, the first at 12.75 s" },
+      { start: 13.5, end: 15, layout: 'full', clips: [{ clip: 'banger-crane', in: BANGER.crane }], tag: ROOM, what: 'The Heap: the magnet takes Granny Smash up at 13.875 s' },
+      { start: 15, end: 16.5, layout: 'full', clips: [{ clip: 'banger-edge', in: BANGER.edge }], tag: ROOM, what: 'Top Deck: off the upper level, down at 15.75 s' },
+      { start: 16.5, end: 18, layout: 'full', clips: [{ clip: 'banger-tower', in: BANGER.tower }], tag: ROOM, what: 'Toppleton: the clock tower is down at 17.625 s' },
+      { start: 18, end: 19.5, layout: 'full', clips: [{ clip: 'banger-lava', in: 0.4 }], tag: ROOM, what: 'Mount Grumble by night, its lava up' },
+      { start: 19.5, end: 22.5, layout: 'full', clips: [{ clip: 'banger-sticks', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: "Two thumbs on the sticks, a finger on the rocket and on the bounce (the foot of the phone's picture)" },
+      { start: 22.5, end: 25.5, layout: 'full', clips: [{ clip: 'banger-replay', in: BANGER.replay }], tag: ROOM, what: 'The last knock-out again on the big screen, slowly, its hit at 24 s' },
+      { start: 25.5, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 1.5, text: 'Eight cars.' },
+      { start: 1.5, end: 3, text: 'No manners.' },
+      { start: 3, end: 6, text: 'Bangerdome, on your table.' },
+      { start: 6, end: 9, text: 'Derby: the last one running wins.' },
+      { start: 9, end: 10.5, text: 'Battle: with rockets.' },
+      { start: 10.5, end: 12, text: 'With a boxing glove.' },
+      { start: 12, end: 13.5, text: 'With pickles.' },
+      { start: 13.5, end: 15, text: 'Mind the crane.' },
+      { start: 15, end: 16.5, text: 'Mind the edge.' },
+      { start: 16.5, end: 18, text: 'Mind the clock tower.' },
+      { start: 18, end: 19.5, text: 'Mind the lava.' },
+      { start: 19.5, end: 22.5, text: 'Two sticks, and buttons for mischief.' },
+      { start: 22.5, end: 25.5, text: 'And the last hit again, slowly.' },
+    ],
+    card: {
+      start: 25.5,
+      lines: [
+        { kind: 'start', text: 'Wreck it in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/bangerdome.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Nine cars, no app.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -1047,6 +1126,7 @@ GEOMETRY.moara = GEOMETRY.vertical;
 GEOMETRY.gyrolane = GEOMETRY.vertical;
 GEOMETRY.highglass = GEOMETRY.vertical;
 GEOMETRY.testorace = GEOMETRY.vertical;
+GEOMETRY.bangerdome = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

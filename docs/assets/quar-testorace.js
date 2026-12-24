@@ -8,16 +8,16 @@
  * Everything under `root` is in the arena's own metres, about 1.18 by 0.88 m
  * over all, its front (the low stand) towards +z.
  */
-import { Arena, REACH, SUNK, rowPlace, roundAt, rowsAt, MASTS, SECTIONS } from './quar-testorace-arena.js?v=7b91ceb32b';
-import { Crowd, FANS } from './quar-testorace-crowd.js?v=8aa237b1a9';
-import { Effects } from './quar-testorace-effects.js?v=4a47a94298';
-import { Trucks, parked } from './quar-testorace-trucks.js?v=f34d9ae804';
-import { seen } from './quar-testorace-paint.js?v=c7b1e668a1';
+import { Arena, MASTS, REACH, ROUND, SUNK } from './quar-testorace-arena.js?v=a1a6c7a5b3';
+import { Crowd, FANS } from './quar-testorace-crowd.js?v=93b264cb8c';
+import { Effects } from './quar-testorace-effects.js?v=0d1151cc85';
+import { Trucks, parked } from './quar-testorace-trucks.js?v=4350648ed5';
+import { seen } from './quar-testorace-paint.js?v=bada7d695f';
 import { Course, FIELD, LAPS, Race, TRACKS, TRUCKS } from './quar-testorace-race.js?v=b78067d727';
 
 export { Course, FANS, LAPS, Race, REACH, TRACKS, TRUCKS, parked };
 export { FINDS, POINTS } from './quar-testorace-race.js?v=b78067d727';
-export { TestoSounds } from './quar-testorace-sounds.js?v=8286a88070';
+export { TestoSounds } from './quar-testorace-sounds.js?v=1b34ac8e92';
 
 /** Placed before the engine knows sizes: as large as the arena would look from this far. */
 export const VIEW_DISTANCE = 1.35;
@@ -26,6 +26,13 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const hexOf = (n) => `#${n.toString(16).padStart(6, '0')}`;
 /** What a stunt is called on the big screen. */
 export const STUNTS = { backflip: 'Backflip', frontflip: 'Front flip', air: 'Big air', wheelie: 'Wheelie', car: 'Crushed' };
+
+/** Where the viewers of a round of stands sit: `[x, y, z]` each. */
+export function seatsOf({ sections, at, rowsAt, rowPlace }) {
+  const rows = [];
+  for (let s = 0; s < sections; s += 1) for (let row = 0; row < rowsAt(s); row += 1) for (let k = 0; k < 4; k += 1) { const { y, out } = rowPlace(row); const p = at(s + 0.2 + k * 0.2, out); rows.push([p.x, y, p.z]); }
+  return rows;
+}
 
 export class TestoSet {
   /** `room` a picture of every direction (`CarRoom.picture`). `rest` awaited between its parts, so that the page stays alive. */
@@ -39,16 +46,16 @@ export class TestoSet {
     return new TestoSet(THREE, { shared, trucks, arena, crowd, lite });
   }
 
-  constructor(THREE, { shared, trucks, arena, crowd, lite }) {
-    Object.assign(this, { THREE, shared, trucks, arena, crowd, lite });
-    this.effects = new Effects(THREE, { trucks, lite });
+  /** `round` and `reach` of the stands it has, `sunk` how deep it goes into the table, `casts` how far shadows fall, for another arena than TestoRace's own. */
+  constructor(THREE, { shared, trucks, arena, crowd, lite, effects = new Effects(THREE, { trucks, lite }), name = 'testorace', round = ROUND, reach = REACH, sunk = SUNK, casts = [0.56, 0.42] }) {
+    Object.assign(this, { THREE, shared, trucks, arena, crowd, lite, effects, round, reach, casts });
     this.root = new THREE.Group();
-    this.root.name = 'testorace';
+    this.root.name = name;
     this.world = new THREE.Group();
-    this.world.name = 'testorace-dusk';
+    this.world.name = `${name}-dusk`;
     this.content = new THREE.Group();
     this.content.add(arena.group, crowd.group, trucks.group, this.effects.group);
-    this.content.position.y = SUNK;
+    this.content.position.y = sunk;
     this.root.add(this.content);
     this.courses = {};
     this.races = {};
@@ -67,9 +74,7 @@ export class TestoSet {
 
   /** Where the viewers sit, for their cameras. */
   seats() {
-    const rows = [];
-    for (let s = 0; s < SECTIONS; s += 1) for (let row = 0; row < rowsAt(s); row += 1) for (let k = 0; k < 4; k += 1) { const { y, out } = rowPlace(row); const p = roundAt(s + 0.2 + k * 0.2, out); rows.push([p.x, y, p.z]); }
-    return rows;
+    return seatsOf(this.round);
   }
 
   light() {
@@ -84,9 +89,9 @@ export class TestoSet {
 
   /** The soft shade it leaves on what it stands on; at night its light. */
   shade() {
-    const { THREE } = this;
-    this.under = new THREE.Mesh(new THREE.PlaneGeometry(REACH.x * 2 + 0.3, REACH.z * 2 + 0.3).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-      uniforms: { reach: { value: new THREE.Vector3(REACH.x - 0.01, REACH.z - 0.01, 0.2) }, night: { value: 0 } }, transparent: true, depthWrite: false, toneMapped: false,
+    const { THREE, reach } = this;
+    this.under = new THREE.Mesh(new THREE.PlaneGeometry(reach.x * 2 + 0.3, reach.z * 2 + 0.3).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: { reach: { value: new THREE.Vector3(reach.x - 0.01, reach.z - 0.01, 0.2) }, night: { value: 0 } }, transparent: true, depthWrite: false, toneMapped: false,
       vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform vec3 reach; uniform float night; varying vec2 at;
@@ -211,20 +216,24 @@ export class TestoSet {
 
   // -------------------------------------------------------------- each frame
 
-  update(dt, camera, renderer) {
-    const { THREE, race, arena, crowd, trucks, effects } = this;
+  /** The time, the light, how large a puff is drawn, the ground's paint. */
+  passes(dt, camera, renderer) {
+    const { THREE, effects } = this;
     this.time += dt;
     const wants = this.night ? 1 : 0;
     this.dark += Math.sign(wants - this.dark) * Math.min(Math.abs(wants - this.dark), dt / 1.6);
     this.lightUp(this.dark);
     this.fitShadow();
-    if (renderer && camera) {
-      const height = renderer.getDrawingBufferSize(this.size ??= new THREE.Vector2()).y;
-      const scale = this.root.getWorldScale(this.scaleNow ??= new THREE.Vector3()).x;
-      const points = (height / 2) * camera.projectionMatrix.elements[5] * scale;
-      effects.dust.uniforms.scale.value = effects.lights.uniforms.scale.value = points;
-      arena.earth.paint(renderer);
-    }
+    if (!renderer || !camera) return;
+    const height = renderer.getDrawingBufferSize(this.size ??= new THREE.Vector2()).y;
+    const scale = this.root.getWorldScale(this.scaleNow ??= new THREE.Vector3()).x;
+    effects.dust.uniforms.scale.value = effects.lights.uniforms.scale.value = (height / 2) * camera.projectionMatrix.elements[5] * scale;
+    this.arena.earth.paint(renderer);
+  }
+
+  update(dt, camera, renderer) {
+    const { race, arena, crowd, trucks, effects } = this;
+    this.passes(dt, camera, renderer);
     for (const truck of race.trucks) truck.steers = (truck.steers ?? 0) + ((truck.mode === 'righting' ? 0 : truck.control.steer * 0.42) - (truck.steers ?? 0)) * Math.min(1, dt * 11);
     trucks.update(race.trucks);
     arena.update(dt);
@@ -280,9 +289,9 @@ export class TestoSet {
     const scale = this.root.getWorldScale(this.scaleNow ??= new this.THREE.Vector3()).x;
     if (Math.abs(scale - (this.shadowScale ?? 0)) < 1e-6) return;
     this.shadowScale = scale;
-    const { shadow } = this.sun;
+    const { sun: { shadow }, casts: [x, z] } = this;
     this.sun.position.set(0.5, 1.2, 0.62);
-    Object.assign(shadow.camera, { left: -0.56 * scale, right: 0.56 * scale, top: 0.42 * scale, bottom: -0.42 * scale, near: 0.4 * scale, far: 2.4 * scale });
+    Object.assign(shadow.camera, { left: -x * scale, right: x * scale, top: z * scale, bottom: -z * scale, near: 0.4 * scale, far: 2.4 * scale });
     shadow.camera.updateProjectionMatrix();
     shadow.bias = -0.0004;
     shadow.normalBias = 0.0005 * scale;
@@ -314,7 +323,7 @@ export class TestoSet {
    * `across` degrees wide, `only` a truck by itself, else all of it.
    */
   picture(canvas, renderer, scene, { from, to, across = 40, only = null }) {
-    const { THREE, root, trucks } = this;
+    const { THREE, root } = this;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const wide = Math.floor(Math.min(size.x, (size.y * canvas.width) / canvas.height)), high = Math.floor((wide * canvas.height) / canvas.width);
     const camera = new THREE.PerspectiveCamera((2 * Math.atan(Math.tan((across * Math.PI) / 360) * (size.y / wide)) * 180) / Math.PI, size.x / size.y, 0.01, 10);
@@ -324,7 +333,6 @@ export class TestoSet {
     const kept = { visible: root.visible, position: root.position.clone(), turn: root.quaternion.clone(), scale: root.scale.clone(), parent: root.parent };
     const hidden = [];
     const hide = (one) => { if (one.visible) { one.visible = false; hidden.push(one); } };
-    const list = this.race.trucks;
     try {
       if (!kept.parent) scene.add(root);
       root.visible = true;
@@ -336,8 +344,7 @@ export class TestoSet {
         for (const one of [this.arena.group, this.crowd.group, this.effects.group, this.yours]) hide(one);
         this.lightUp(0);
         this.fitShadow();
-        trucks.update(list.map((truck, k) => parked(0, k === only ? 0 : 9, 0)));
-        trucks.trucks.forEach(({ whole }, k) => { if (k !== only) hide(whole); });
+        this.alone(only, hide);
       } else this.update(0, camera, renderer);
       renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
@@ -352,10 +359,19 @@ export class TestoSet {
       root.scale.copy(kept.scale);
       if (!kept.parent) root.removeFromParent();
       this.shadowScale = 0;
-      trucks.update(list);
+      this.again();
       renderer.clear();
     }
   }
+
+  /** One of the trucks by itself, in the middle; and all of them where they are. */
+  alone(only, hide) {
+    const { trucks, race } = this;
+    trucks.update(race.trucks.map((truck, k) => parked(0, k === only ? 0 : 9, 0)));
+    trucks.trucks.forEach(({ whole }, k) => { if (k !== only) hide(whole); });
+  }
+
+  again() { this.trucks.update(this.race.trucks); }
 
   // -------------------------------------------------------------- in the room
 
@@ -368,6 +384,17 @@ export class TestoSet {
 
 /** The outline to aim with: the arena's edge and the way round in it, laid flat; dashed where the floor under it is only assumed. */
 export function arenaOutline(THREE, course, { dashed = false } = {}) {
+  const { group, strip } = stripsOn(THREE);
+  strip(edgeOf(ROUND), 0.004, 0xffffff, 0.95, dashed);
+  strip(course.outline ? course.samples.filter((_, i) => i % 4 === 0).map((q) => [q.x, q.z]) : [], course.half * 0.82, 0x9a5cff, dashed ? 0.34 : 0.55, false);
+  return group;
+}
+
+/** Where a round of stands ends, `[x, z]` each. */
+export const edgeOf = (round) => Array.from({ length: round.sections * 6 }, (_, k) => { const u = k / 6; const p = round.at(u, round.wall.thick + round.rowsAt(Math.floor(u)) * round.row.deep); return [p.x, p.z]; });
+
+/** Closed strips laid flat: `strip(points, half its width, colour, opacity, whether it is dashed)`. */
+export function stripsOn(THREE) {
   const group = new THREE.Group();
   const strip = (points, half, colour, opacity, gaps) => {
     const position = [], index = [];
@@ -386,10 +413,7 @@ export function arenaOutline(THREE, course, { dashed = false } = {}) {
     geometry.setIndex(index);
     group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })));
   };
-  const round = Array.from({ length: SECTIONS * 6 }, (_, k) => { const u = k / 6; const p = roundAt(u, 0.012 + rowsAt(Math.floor(u)) * 0.0165); return [p.x, p.z]; });
-  strip(round, 0.004, 0xffffff, 0.95, dashed);
-  strip(course.outline ? course.samples.filter((_, i) => i % 4 === 0).map((q) => [q.x, q.z]) : [], course.half * 0.82, 0x9a5cff, dashed ? 0.34 : 0.55, false);
-  return group;
+  return { group, strip };
 }
 
 /** A track drawn small, for its button. */

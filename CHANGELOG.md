@@ -456,6 +456,24 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Bangerdome, eight cars in a dome** (2026-12-23; `bangerdome.html`,
+  `quar-bangerdome*.js`; the user's words: "a game like twisted metal", "Or
+  maybe destruction derby like game", "Or both? :)", "8 cars at a time. One
+  player and 7 with some basic AI"). A dome of lamps on a table or a floor,
+  with some six hundred little viewers and a big screen.
+  - **Derby** (no weapons, the last one running), **battle** (a minute and a
+    half, the most knock-outs) and a **cup** of four bouts.
+  - Nine vehicles, eight at a time: TestoRace's four trucks, a grand old
+    saloon, a tow truck, a fire engine, a tractor and a van on three wheels,
+    each with a trick of its own. To pick up: rockets, mines, a gun,
+    fireworks, oil, a boxing glove on a spring, a magnet, nitro, a spanner.
+  - Four arenas that break: a scrapyard with a crane that picks cars up, three
+    levels of a car park's roof, a toy town whose clock tower falls, a volcano
+    whose lava rises.
+  - Damage to be seen, day or night, and each bout's best knock-out again in
+    slow motion, near by on the big screen.
+  - Two sticks and up to three buttons; keys; a headset's controllers.
+
 - **TestoRace's video** (2026-12-23; not on the site, and no video file in the
   repository): upright, 30 s, the four trucks turning in photographed
   landscapes, the race, and one opened up at its real size, with a theme of

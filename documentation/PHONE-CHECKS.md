@@ -1953,3 +1953,27 @@ and 3.3 to 4.2 m high: a car park, a yard or a lawn.
 - Does the chrome show the place you stand in?
 - Pinch it down to a toy, then **Real size**.
 - Under **More**, the frames a second with the engine off and on.
+
+### 65. Bangerdome, eight cars in a dome (either phone, then a Quest)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/bangerdome.html>
+
+- How long does the start screen take before Start can be pressed?
+- On a table, then on a floor: does the dome fit, and stand still?
+- Drive about. Can you tell which car is yours among the eight? Do the ribs of
+  the dome get in the way when you look in from above, or from the side?
+- **Derby**: ram the others with your nose. Do you see who is nearly out? Is
+  the last knock-out shown again on the big screen, slowly?
+- **Battle**: pick something up, fire it with the orange button; do your own
+  trick with the violet one. Is it clear what hit you?
+- **Cup**: four bouts, each arena once. Does the next arena come at once?
+- Each arena once: the crane on The Heap, the edge of Top Deck, the clock tower
+  of Toppleton, the lava on Mount Grumble.
+- Are the others too good or too easy? The sounds: too many, too loud?
+- **Night**. And under **More** the frames a second in the middle of a battle,
+  with **Full detail** on and off. Does the phone get warm?
+
+On a Quest: the left thumbstick goes, the right one steers, the right trigger
+fires, the left one is Nitro and a grip does the trick. Smooth to walk round?

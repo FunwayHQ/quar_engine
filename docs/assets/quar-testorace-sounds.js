@@ -16,6 +16,9 @@ const ENGINES = [
 ];
 
 export class TestoSounds extends KartSounds {
+  /** How each vehicle's engine sounds, by its number. */
+  get voices() { return ENGINES; }
+
   /** A running engine: pulses of a V8, through its pipes. Yours, and the others' together further off. */
   makeEngine() {
     const audio = this.context;
@@ -70,7 +73,7 @@ export class TestoSounds extends KartSounds {
 
   /** One of the two engines, sounding as truck `id`'s at `revs` (0 to 1). */
   run(engine, id, revs) {
-    const now = this.context.currentTime, kind = ENGINES[id];
+    const now = this.context.currentTime, kind = this.voices[id];
     const set = (param, value, soon) => param.setTargetAtTime(value, now, soon);
     const hz = (15 + revs * 34) * kind.pitch * (1 + (Math.random() - 0.5) * 0.03 * kind.rough * (1 - revs));
     set(engine.fire.frequency, hz, 0.03);
@@ -98,8 +101,8 @@ export class TestoSounds extends KartSounds {
     const wants = you.mode === 'air' ? 0.35 + 0.65 * load : Math.min(1, 0.12 + (0.32 + 0.55 * (gears % 1)) * (0.45 + 0.55 * load) + 0.12 * gears * 0.33 + (you.burning ? 0.2 : 0));
     this.revs += (wants - this.revs) * Math.min(1, dt * (wants > this.revs ? 9 : 5));
     this.run(this.engine.you, you.id, this.revs);
-    const rival = race.trucks.filter((one) => one !== you).sort((a, b) => Math.hypot(a.p[0] - you.p[0], a.p[2] - you.p[2]) - Math.hypot(b.p[0] - you.p[0], b.p[2] - you.p[2]))[0];
-    this.run(this.engine.others, rival.id, 0.2 + Math.min(0.75, Math.abs(rival.speed) * 1.9));
+    const rival = (race.trucks ?? race.cars).filter((one) => !(one.out > 0)).filter((one) => one !== you).sort((a, b) => Math.hypot(a.p[0] - you.p[0], a.p[2] - you.p[2]) - Math.hypot(b.p[0] - you.p[0], b.p[2] - you.p[2]))[0];
+    if (rival) this.run(this.engine.others, rival.id, 0.2 + Math.min(0.75, Math.abs(rival.speed) * 1.9));
     const slip = Math.max(...you.wheels.map((wheel) => (wheel.on ? wheel.slip : 0)));
     set(this.dirt.level.gain, Math.min(0.06, speed * 0.05 + slip * 0.05) * (you.on ? 1 : 0), 0.05);
     set(this.dirt.band.frequency, 700 + speed * 1500, 0.1);

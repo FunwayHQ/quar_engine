@@ -11,6 +11,11 @@ export const seen = (THREE, room = null) => ({
   room: { value: room }, dirt: { value: new THREE.Color(0.62, 0.42, 0.29) }, bright: { value: 1 }, inArena: { value: 1 }, floods: { value: 0.6 }, lit: { value: 1 },
 });
 
+/** How many dents a body shows at once. */
+const DENTS = 6;
+/** What `paint` reads of a body's dents: `[x, y, z, deep]` in its own metres and which way in, and how charred it is, 0 to 1. */
+export const dented = (THREE) => ({ dents: { value: Array.from({ length: DENTS }, () => new THREE.Vector4()) }, dentWays: { value: Array.from({ length: DENTS }, () => new THREE.Vector3()) }, charred: { value: 0 } });
+
 const SEES = /* glsl */ `
   uniform sampler2D room;
   uniform vec3 dirt;
@@ -48,9 +53,10 @@ const SEES = /* glsl */ `
  * The paint itself. `sheet` drawings laid over it by the points' `uv`,
  * `drawnMetal` how metal they are; `gone` which parts are not shown
  * (`PARTS`); `pane`: glass one sees through; `crushed`: each one of many is driven flat by as much as its own
- * `crush` says.
+ * `crush` says; `dents`: where a body has been hit and how charred it is
+ * (`dented`).
  */
-export function paint(THREE, shared, { sheet = null, gone = null, drawnMetal = 0, crushed = false, pane = false } = {}) {
+export function paint(THREE, shared, { sheet = null, gone = null, drawnMetal = 0, crushed = false, pane = false, dents = null } = {}) {
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, ...(pane ? { transparent: true, depthWrite: false, side: THREE.DoubleSide } : {}) });
   const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment;
   const was = 'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );';
@@ -60,8 +66,9 @@ export function paint(THREE, shared, { sheet = null, gone = null, drawnMetal = 0
   if (crushed) material.defines = { CRUSHED: 1 };
   if (pane) material.defines = { PANE: 1 };
   if (gone) material.defines = { ...material.defines, PARTS_GONE: 1 };
+  if (dents) material.defines = { ...material.defines, DENTED: DENTS };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { sheet: { value: sheet }, drawnMetal: { value: drawnMetal }, gone: gone ?? { value: [0, 0, 0, 0, 0, 0] } });
+    Object.assign(shader.uniforms, shared, dents, { sheet: { value: sheet }, drawnMetal: { value: drawnMetal }, gone: gone ?? { value: [0, 0, 0, 0, 0, 0] } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         attribute vec3 tint;
@@ -77,6 +84,11 @@ export function paint(THREE, shared, { sheet = null, gone = null, drawnMetal = 0
         #ifdef CRUSHED
           attribute float crush;
           varying float vCrush;
+        #endif
+        #ifdef DENTED
+          uniform vec4 dents[DENTED];
+          uniform vec3 dentWays[DENTED];
+          varying float vWorn;
         #endif`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vTint = tint; vCoat = coat; vBody = position; vSheet = uv;
@@ -91,24 +103,56 @@ export function paint(THREE, shared, { sheet = null, gone = null, drawnMetal = 0
           transformed.xz *= 1.0 + crush * vec2(0.13, 0.05) * smoothstep(0.1, 0.6, position.y);
           transformed.x += crush * 0.05 * dent;
           vCrush = crush;
+        #endif
+        #ifdef DENTED
+          // Pushed in where it was hit, and buckled round about.
+          vWorn = 0.0;
+          for (int k = 0; k < DENTED; k += 1) {
+            if (dents[k].w <= 0.0) continue;
+            float near = 1.0 - smoothstep(0.1, 1.15, length(position - dents[k].xyz));
+            float buckle = sin(position.x * 9.0 + position.y * 7.0) * sin(position.z * 8.0 - position.y * 5.0);
+            transformed += dentWays[k] * dents[k].w * near * (0.8 + 0.45 * buckle);
+            vWorn = max(vWorn, near * min(1.0, dents[k].w * 2.6));
+          }
         #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${SEES}\nvarying vec2 vSheet;\n#ifdef CRUSHED\nvarying float vCrush;\n#endif\nuniform sampler2D sheet;\nuniform float drawnMetal;`)
+      .replace('#include <common>', `#include <common>\n${SEES}\nvarying vec2 vSheet;\n#ifdef CRUSHED\nvarying float vCrush;\n#endif\n#ifdef DENTED\nvarying float vWorn;\nuniform float charred;\n#endif\nuniform sampler2D sheet;\nuniform float drawnMetal;`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec4 drawn = vec4(0.0);
         #ifdef SHEET
           drawn = texture2D(sheet, vSheet);
         #endif
         vec3 own = mix(vTint, drawn.rgb / max(drawn.a, 0.001), drawn.a);
+        #ifdef DENTED
+          // Scraped to the bare metal where it was hit; and when it has burnt, soot.
+          float scrape = vWorn * smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(vBody.y * 61.0 + 5.0 * sin(vBody.z * 9.0) + 7.0 * sin(vBody.x * 6.0 + vBody.y * 3.0)));
+          own = mix(own, vec3(0.3, 0.29, 0.28), 0.5 * scrape * step(vCoat.z, 0.1));
+          float soot = charred * (0.94 + 0.06 * sin(vBody.x * 7.0 + 3.0 * sin(vBody.z * 5.0)));
+          own = mix(own, vec3(0.022, 0.019, 0.018), soot);
+        #endif
         diffuseColor.rgb = own;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vCoat.y, mix(0.4, 0.14, drawnMetal), drawn.a);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(vCoat.x, drawnMetal, drawn.a);')
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `float roughnessFactor = mix(vCoat.y, mix(0.4, 0.14, drawnMetal), drawn.a);
+        #ifdef DENTED
+          roughnessFactor = mix(max(roughnessFactor, 0.3 * scrape), 0.9, charred);
+        #endif`)
+      .replace('#include <metalnessmap_fragment>', /* glsl */ `float metalnessFactor = mix(vCoat.x, drawnMetal, drawn.a);
+        #ifdef DENTED
+          metalnessFactor *= 1.0 - charred;
+        #endif`)
       // Driven flat, its metal is creased: half of the way to each piece's own flat side.
       .replace('#include <normal_fragment_begin>', /* glsl */ `#include <normal_fragment_begin>
         #ifdef CRUSHED
           normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 0.6 * vCrush));
+        #endif
+        #ifdef DENTED
+          normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 0.55 * vWorn));
         #endif`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vTint * vCoat.z * lit;')
+      .replace('#include <emissivemap_fragment>', /* glsl */ `totalEmissiveRadiance = vTint * vCoat.z * lit;
+        #ifdef DENTED
+          // Burnt out: its lamps are dead, and there are embers in its seams.
+          totalEmissiveRadiance *= 1.0 - charred;
+          totalEmissiveRadiance += vec3(1.0, 0.22, 0.03) * charred * smoothstep(0.93, 1.0, sin(vBody.x * 13.0 + 4.0 * sin(vBody.z * 6.0)) * sin(vBody.y * 11.0)) * 0.8;
+        #endif`)
       .replace('#include <envmap_physical_pars_fragment>', reflects ? chunk.replace(was, 'vec4 envMapColor = vec4(sees(reflectVec, roughness), 1.0);') : chunk)
       .replace('#include <opaque_fragment>', /* glsl */ `
         #ifdef PANE
@@ -122,13 +166,16 @@ export function paint(THREE, shared, { sheet = null, gone = null, drawnMetal = 0
         if (vCoat.w > 0.0) {
           float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
           float share = vCoat.w * (0.045 + 0.7 * pow(1.0 - facing, 5.0));
+          #ifdef DENTED
+            share *= 1.0 - charred;
+          #endif
           vec3 away = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
           outgoingLight = outgoingLight * (1.0 - 0.6 * share) + sees(away, 0.015) * share;
         }
         #endif
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => `TestoRace's paint ${sheet ? 'drawn on' : ''} ${gone ? 'in parts' : ''} ${crushed ? 'crushed' : ''} ${pane ? 'glass' : ''}`;
+  material.customProgramCacheKey = () => `TestoRace's paint ${sheet ? 'drawn on' : ''} ${gone ? 'in parts' : ''} ${crushed ? 'crushed' : ''} ${pane ? 'glass' : ''} ${dents ? 'dented' : ''}`;
   return material;
 }
 

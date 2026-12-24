@@ -153,7 +153,8 @@ export class Hull {
   }
 
   /** Rows for a grid, about `step` metres apart, from `from` up to `to`; a sharp rail is taken a little to either side. */
-  rows(step, from = 0, to = this.top) {
+  rows(apart, from = 0, to = this.top) {
+    const step = apart * weave;
     const rows = [], { long } = this.section(this.round * 0.5), nose = this.section(this.round).long;
     for (let i = Math.floor(from); i < to; i += 1) {
       const high = Math.max(long[i], nose[i]);
@@ -169,7 +170,8 @@ export class Hull {
   }
 
   /** Columns for a grid: `fine` metres apart round the ends, `coarse` along the side. */
-  columns(fine, coarse = fine, from = 0, to = this.round) {
+  columns(apart, further = apart, from = 0, to = this.round) {
+    const [fine, coarse] = [apart * weave, further * weave];
     const cols = [from];
     while (cols[cols.length - 1] < to - 1e-6) {
       const s = cols[cols.length - 1];
@@ -229,11 +231,13 @@ export const pair = (parts) => [...parts, ...parts.map(mirrored)];
 
 /** How finely round things are made: 1 for a truck on a table, more for one at its real size. */
 let fineness = 1;
-/** Whatever `make` makes, its round things `share` times as fine. */
-export function finely(share, make) {
-  const was = fineness;
-  fineness = share;
-  try { return make(); } finally { fineness = was; }
+/** How far apart a shell's points lie: 1, or more for one of many on a table. */
+let weave = 1;
+/** Whatever `make` makes, its round things `share` times as fine, its shells' points `apart` times as far apart. */
+export function finely(share, make, apart = 1) {
+  const was = [fineness, weave];
+  [fineness, weave] = [share, apart];
+  try { return make(); } finally { [fineness, weave] = was; }
 }
 const fine = (sides) => Math.round(sides * fineness);
 

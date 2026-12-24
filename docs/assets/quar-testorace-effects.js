@@ -7,13 +7,13 @@
 import { asLight } from './quar-shared.js?v=66e4bd7ac0';
 import { Cloud } from './quar-testorace-cloud.js?v=040adedff9';
 import { CELL, outside } from './quar-testorace-course.js?v=fb23723d5e';
-import { drawnInto } from './quar-testorace-arena.js?v=7b91ceb32b';
+import { drawnInto } from './quar-testorace-arena.js?v=a1a6c7a5b3';
 
 const G = 0.9;
 const between = (a, b) => a + Math.random() * (b - a);
 
 /** Small solid things thrown about: clods, broken glass, confetti. */
-class Bits {
+export class Bits {
   constructor(THREE, most) {
     this.THREE = THREE;
     this.all = Array.from({ length: most }, () => ({ life: 0 }));
@@ -74,7 +74,7 @@ class Bits {
 }
 
 /** Tongues of fire, and beams: strips that turn to face the eye. */
-class Tongues {
+export class Tongues {
   constructor(THREE, most) {
     const geometry = new THREE.InstancedBufferGeometry();
     const rows = 9;
@@ -153,7 +153,7 @@ class Tongues {
 }
 
 /** The tyres' marks, drawn from where each wheel was to where it is into the ground's own picture of them. */
-class Marks {
+export class Marks {
   constructor(THREE, wheels) {
     const geometry = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array(wheels * 4 * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -182,7 +182,8 @@ class Marks {
 
   /** `list`: for each wheel its place, how wide it presses and how deep (0: it is in the air). */
   draw(renderer, target, course, list) {
-    const [w, h] = [((course.wide - 1) * CELL) / 2, ((course.deep - 1) * CELL) / 2];
+    const cell = course.cell ?? CELL;
+    const [w, h] = [((course.wide - 1) * cell) / 2, ((course.deep - 1) * cell) / 2];
     const at = (x, z) => [(x - course.x0) / w - 1, (z - course.z0) / h - 1];
     let any = false;
     list.forEach((one, k) => {
@@ -222,20 +223,25 @@ const DUST = { dust: [0.78, 0.55, 0.36], ember: [0.4, 0.25, 0.23], mud: [0.45, 0
 const CLODS = { dust: [0.42, 0.25, 0.14], ember: [0.16, 0.09, 0.1], mud: [0.12, 0.075, 0.045], snow: [0.95, 0.98, 1] };
 const PARTY = [[0.56, 0.29, 1], [1, 0.82, 0.29], [1, 0.35, 0.48], [0.2, 0.88, 0.82], [1, 1, 1]];
 
+/** Where TestoRace's jets of fire stand at its wall. */
+const JETS = [[-0.3, -0.297], [-0.1, -0.297], [0.1, -0.297], [0.3, -0.297]];
+
 export class Effects {
-  constructor(THREE, { trucks, course = null, lite = false }) {
-    Object.assign(this, { THREE, trucks, course, lite });
+  /** `most` how many puffs, lights, bits and flames there may be at once, `wheels` how many leave marks, `within` how far a place is outside the wall. */
+  constructor(THREE, { trucks, course = null, lite = false, most = lite ? [170, 340, 120, 24] : [420, 620, 260, 24], wheels = 16, jets = JETS, within = outside }) {
+    Object.assign(this, { THREE, trucks, course, lite, within });
     this.group = new THREE.Group();
     this.group.name = 'effects';
-    this.dust = new Cloud(THREE, lite ? 170 : 420);
-    this.lights = new Cloud(THREE, lite ? 340 : 620, { light: true });
-    this.bits = new Bits(THREE, lite ? 120 : 260);
-    this.tongues = new Tongues(THREE, 24);
-    this.marks = new Marks(THREE, 16);
+    this.dust = new Cloud(THREE, most[0]);
+    this.lights = new Cloud(THREE, most[1], { light: true });
+    this.bits = new Bits(THREE, most[2]);
+    this.tongues = new Tongues(THREE, most[3]);
+    this.marks = new Marks(THREE, wheels);
     this.group.add(this.dust.points, this.lights.points, this.bits.mesh, this.tongues.mesh);
     /** Parts that have come off: up to ten lie about at once. */
     this.off = Array.from({ length: 10 }, (_, k) => {
-      const mesh = new THREE.Mesh(trucks.trucks[k % 4].loose.bonnet.geometry, trucks.trucks[k % 4].loose.bonnet.material);
+      const { geometry, material } = trucks.trucks[k % trucks.trucks.length].loose.bonnet;
+      const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = true;
       mesh.visible = false;
       mesh.frustumCulled = false;
@@ -244,15 +250,17 @@ export class Effects {
     });
     this.nextOff = 0;
     /** Jets of fire at the wall: `[x, z]`, how strong now. */
-    this.jets = [[-0.3, -0.297], [-0.1, -0.297], [0.1, -0.297], [0.3, -0.297]].map(([x, z]) => ({ x, z, power: 0, wait: 0 }));
+    this.jets = jets.map(([x, z]) => ({ x, z, power: 0, wait: 0 }));
     this.rockets = [];
     this.flashing = 0;
     this.v = { a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4() };
   }
 
-  use(course) {
+  /** `dust` and `clods` the colours of what is thrown up. */
+  use(course, { dust = DUST[course.track.ground], clods = CLODS[course.track.ground] } = {}) {
     this.course = course;
-    this.ground = course.track.ground;
+    this.ground = course.track?.ground ?? null;
+    Object.assign(this, { dusty: dust, cloddy: clods });
     this.rest();
   }
 
@@ -271,7 +279,7 @@ export class Effects {
   // -------------------------------------------------------------- what happened
 
   react(events, race) {
-    const { lights, dust, bits, ground } = this;
+    const { lights, dust, bits } = this;
     const floor = (x, z) => this.course.heightAt(x, z);
     for (const event of events) {
       const { at } = event;
@@ -280,7 +288,7 @@ export class Effects {
         for (let k = 0; k < many; k += 1) { const a = Math.random() * 6.283, v = fast * between(0.3, 1); lights.emit(at[0], at[1], at[2], Math.cos(a) * v, fast * between(0.2, 1), Math.sin(a) * v, colours[k % colours.length], size, lasts * between(0.6, 1), { fall: G, floor: floor(at[0], at[2]) + 0.002, ...more }); }
       };
       const puff = (many, fast, size, alpha = 0.5) => {
-        for (let k = 0; k < many; k += 1) { const a = Math.random() * 6.283, v = fast * between(0.5, 1); dust.emit(at[0] + Math.cos(a) * 0.015, floor(at[0], at[2]) + 0.006, at[2] + Math.sin(a) * 0.015, Math.cos(a) * v, between(0.01, 0.06), Math.sin(a) * v, DUST[ground], size, between(0.5, 1), { grow: size * 2.4, alpha, drag: 3 }); }
+        for (let k = 0; k < many; k += 1) { const a = Math.random() * 6.283, v = fast * between(0.5, 1); dust.emit(at[0] + Math.cos(a) * 0.015, floor(at[0], at[2]) + 0.006, at[2] + Math.sin(a) * 0.015, Math.cos(a) * v, between(0.01, 0.06), Math.sin(a) * v, this.dusty, size, between(0.5, 1), { grow: size * 2.4, alpha, drag: 3 }); }
       };
       if (event.type === 'land') {
         puff(Math.round(5 + 9 * event.strength), 0.18 + 0.16 * event.strength, 0.018, 0.34 + 0.2 * event.strength);
@@ -309,7 +317,7 @@ export class Effects {
 
   clods([x, , z], many, fast) {
     const floor = (a, b) => this.course.heightAt(a, b);
-    for (let k = 0; k < (this.lite ? many / 2 : many); k += 1) this.bits.throw(x, floor(x, z) + 0.004, z, between(-fast, fast), between(0.12, 0.4), between(-fast, fast), CLODS[this.ground], between(0.0016, 0.0042), between(0.7, 1.5), { floor });
+    for (let k = 0; k < (this.lite ? many / 2 : many); k += 1) this.bits.throw(x, floor(x, z) + 0.004, z, between(-fast, fast), between(0.12, 0.4), between(-fast, fast), this.cloddy, between(0.0016, 0.0042), between(0.7, 1.5), { floor });
   }
 
   party([x, y, z], many) {
@@ -372,10 +380,7 @@ export class Effects {
       this.steam(race, dt);
       this.fly(dt);
       this.launch(dt);
-      if (this.flashing > 0 && rows?.length) {
-        this.flashing -= dt;
-        for (let k = 0; k < 2; k += 1) if (Math.random() < dt * 34) { const [x, y, z] = rows[Math.floor(Math.random() * rows.length)]; lights.emit(x, y + 0.018, z, 0, 0, 0, [1.6, 1.7, 2], 0.021, 0.11); }
-      }
+      this.cameras(dt, rows);
     }
     dust.uniforms.lit.value = 1 - 0.62 * night;
     dust.update(dt);
@@ -395,6 +400,20 @@ export class Effects {
         tongues.add(from, to.map((v, k) => (v - from[k]) * long), truck.flame * 1.15, 0.0048, 0.0078, tint);
       }
     }
+    this.shine(dt, beams);
+    tongues.done(dt);
+  }
+
+  /** The viewers' cameras, while they go off. */
+  cameras(dt, rows) {
+    if (this.flashing <= 0 || !rows?.length) return;
+    this.flashing -= dt;
+    for (let k = 0; k < 2; k += 1) if (Math.random() < dt * 34) { const [x, y, z] = rows[Math.floor(Math.random() * rows.length)]; this.lights.emit(x, y + 0.018, z, 0, 0, 0, [1.6, 1.7, 2], 0.021, 0.11); }
+  }
+
+  /** The jets out of the wall, the lamps' beams. */
+  shine(dt, beams) {
+    const { lights, tongues } = this;
     for (const jet of this.jets) {
       if (jet.wait > 0) jet.wait -= dt;
       else if (jet.power > 0) {
@@ -405,7 +424,6 @@ export class Effects {
       }
     }
     for (const { from, to, power, tint, wide = 0.006, ends = 0.05 } of beams) tongues.add(from, to.map((v, k) => v - from[k]), power, wide, ends, tint, 1);
-    tongues.done(dt);
   }
 
   /** From a truck's own metres into the arena's. */
@@ -433,10 +451,10 @@ export class Effects {
         if (Math.random() < rate * dt) {
           const y = wheel.ground + 0.005;
           const size = between(0.012, 0.02) * (1 + wheel.slip);
-          dust.emit(x, y, z, truck.v[0] * 0.25 + between(-0.03, 0.03), between(0.015, 0.06), truck.v[2] * 0.25 + between(-0.03, 0.03), DUST[ground], size, between(0.5, 1.1), { grow: size * between(1.8, 3.2), alpha: (ground === 'snow' ? 0.7 : 0.55) + 0.25 * wheel.slip, drag: 2.4 });
+          dust.emit(x, y, z, truck.v[0] * 0.25 + between(-0.03, 0.03), between(0.015, 0.06), truck.v[2] * 0.25 + between(-0.03, 0.03), this.dusty, size, between(0.5, 1.1), { grow: size * between(1.8, 3.2), alpha: (ground === 'snow' ? 0.7 : 0.55) + 0.25 * wheel.slip, drag: 2.4 });
         }
         if ((mud || wheel.slip > 0.5 || wheel.kind === 1) && speed > 0.06 && Math.random() < (mud ? 26 : 7) * dt) {
-          this.bits.throw(x, wheel.ground + 0.006, z, truck.v[0] * -0.25 + between(-0.1, 0.1), between(0.16, 0.42), truck.v[2] * -0.25 + between(-0.1, 0.1), CLODS[ground], between(0.0014, 0.0036) * (mud ? 1.3 : 1), between(0.5, 1), { floor: (p, q) => course.heightAt(p, q) });
+          this.bits.throw(x, wheel.ground + 0.006, z, truck.v[0] * -0.25 + between(-0.1, 0.1), between(0.16, 0.42), truck.v[2] * -0.25 + between(-0.1, 0.1), this.cloddy, between(0.0014, 0.0036) * (mud ? 1.3 : 1), between(0.5, 1), { floor: (p, q) => course.heightAt(p, q) });
         }
       });
     }
@@ -466,7 +484,7 @@ export class Effects {
       p.y += one.v[1] * dt;
       p.z += one.v[2] * dt;
       // Not out over the wall.
-      const { by, nx, nz } = outside(p.x, p.z);
+      const { by, nx, nz } = this.within(p.x, p.z);
       const out = by + 0.03;
       if (out > 0) { p.x -= nx * out; p.z -= nz * out; one.v = [one.v[0] - nx * 0.12, one.v[1], one.v[2] - nz * 0.12]; }
       one.q.premultiply(v.q.setFromAxisAngle(one.axis, one.spin * dt));

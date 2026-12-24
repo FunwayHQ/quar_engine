@@ -10,7 +10,7 @@
  */
 import {
   along, ball, bent, block, coil, lathe, pillow, placed, plate, ring, steps, tube, unit,
-} from './quar-testorace-shapes.js?v=e2b3543e4b';
+} from './quar-testorace-shapes.js?v=3ee6a8cb18';
 
 const TAU = Math.PI * 2;
 

@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'bangerdome.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -5262,6 +5262,10 @@ test.describe('Glasswell (React)', () => {
     const middle = pieceMiddle(before.cells);
     const cell = Math.abs((await seenMove(page, middle, [middle[0], middle[1], middle[2] + 1]))[1]);
     const half = Math.max(45, Math.min(150, 0.75 * cell));
+    // (A new piece once more: on a slow machine the first can have landed by
+    // now, and the next would be measured against it.)
+    await newGlasswellGame(page, ['hook', 'hook', 'hook']);
+    before = await glasswellPiece(page);
     await fingersOn(page, '#stage', oneFinger([cx, cy + half], [cx, cy - half], 8));
     after = await glasswellPiece(page);
     expect(pieceMiddle(after.cells)[2]).toBeGreaterThan(pieceMiddle(before.cells)[2]);
@@ -7207,6 +7211,605 @@ test.describe('TestoRace, monster trucks in an arena', () => {
     await expect(page.locator('#race')).toHaveText(/^(Lights|Lap 1 of 5)$/, { timeout: 10_000 });
     await walkTheHeadset(page);
     expect(apartBy((await testoNow(page)).root, placed.root)).toBeLessThan(0.001);
+    expect(problems).toEqual([]);
+  });
+});
+
+/** Bangerdome as it stands: put down or not, the choices, and what its bout says of itself. */
+function domeNow(page) {
+  return page.evaluate(() => window.quarDemo.domeNow());
+}
+
+test.describe('Bangerdome, eight cars in a dome', () => {
+  // At one pixel per pixel: the processor draws here, and the viewers are many.
+  test.use({ deviceScaleFactor: 1 });
+
+  test('the rules: whole bouts by the cars\' own drivers in all four arenas, derby and battle; the last one running, the most knock-outs; every trick and weapon used; nobody thrown out of the dome; the same seed the same bout; parts knocked off and mended; the crane, the street, the clock tower and the lava', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?tracking=preview&seed=4&detail=lite');
+    const found = await page.evaluate(async () => {
+      const { ARENAS, Bout, CUP, Cup, FINDS, Ground, KINDS, ORDER, RING, TRICKS } = await import('/assets/quar-bangerdome.js');
+      const STEP = 1 / 60;
+      const bouts = [], used = new Set(), tricks = new Set();
+      const run = (arena, mode, seed) => {
+        const bout = new Bout(new Ground(arena), { mode, yours: 0, seed });
+        bout.start(seed);
+        bout.autopilot = true;
+        const one = { arena, mode, counts: {}, out: 0, high: 0, wild: false, lava: [Infinity, -Infinity] };
+        for (let t = 0; t < 200 && bout.phase !== 'over'; t += STEP) {
+          bout.step(STEP);
+          for (const event of bout.takeEvents()) {
+            one.counts[event.type] = (one.counts[event.type] ?? 0) + 1;
+            if (event.type === 'use') used.add(event.what ?? event.item);
+            if (event.type === 'trick') tricks.add(event.what ?? event.trick ?? bout.by(event.id).kind.trick);
+          }
+          for (const car of bout.cars) {
+            if (!car.p.every(Number.isFinite)) one.wild = true;
+            if (car.mode !== 'drive' && car.mode !== 'air') continue;
+            one.out = Math.max(one.out, Math.abs(car.p[0]) / (RING.x + 0.13), Math.abs(car.p[2]) / (RING.z + 0.13));
+            one.high = Math.max(one.high, car.p[1]);
+          }
+          if (bout.ground.lava !== null) one.lava = [Math.min(one.lava[0], bout.ground.lava), Math.max(one.lava[1], bout.ground.lava)];
+        }
+        return Object.assign(one, {
+          phase: bout.phase, clock: bout.clock, running: bout.running.length, order: bout.order.map((car) => car.id), sits: bout.sits,
+          places: bout.cars.map((car) => car.place).sort((a, b) => a - b), knocks: bout.order.map((car) => car.knocks),
+        });
+      };
+      // (Another seed for each, so that another one sits out.)
+      for (const arena of ORDER) for (const mode of ['derby', 'battle']) bouts.push(run(arena, mode, bouts.length + 1));
+      const again = run('heap', 'battle', 2);
+
+      // Knocked about until it has lost everything, then a spanner.
+      const bout = new Bout(new Ground('town'), { mode: 'battle', yours: 0, seed: 5 });
+      bout.start(5);
+      for (let k = 0; k < 4 / STEP; k += 1) bout.step(STEP);
+      bout.takeEvents();
+      const { you } = bout;
+      Object.assign(you, { harm: 0, lostParts: 0 });
+      for (let k = 0; k < 5; k += 1) bout.hurt(you, you.kind.tough * 0.18, { by: bout.cars.find((car) => car !== you).id, how: 'bang', at: you.p });
+      const broken = [you.harm, you.lostParts], off = bout.takeEvents().filter((event) => event.type === 'panel').length;
+      const [spanner] = bout.ground.finds;
+      Object.assign(spanner, { what: 'repair', gone: 0 });
+      you.p = [spanner.x, spanner.y + 0.01, spanner.z];
+      bout.step(STEP);
+      const mended = [you.harm, you.lostParts];
+
+      const cup = new Cup(0, 7), rounds = [];
+      while (cup.next) {
+        const { arena, mode } = cup.next;
+        rounds.push([arena, mode]);
+        const round = new Bout(new Ground(arena), { mode, yours: 0, seed: cup.round + 1 });
+        round.start(cup.round + 1, cup.sits);
+        round.settle();
+        cup.take(round.order);
+      }
+      return {
+        bouts, again: [again.order, again.clock, again.counts], used: [...used].sort(), tricks: [...tricks].sort(), broken, mended, off,
+        weapons: Object.keys(FINDS).filter((what) => !FINDS[what].auto).sort(), all: Object.keys(TRICKS).sort(), names: KINDS.map(({ name }) => name), arenas: Object.values(ARENAS).map(({ name }) => name),
+        cup: { rounds, table: cup.table, sits: cup.sits, plan: CUP.length },
+      };
+    });
+    expect(found.arenas).toEqual(['The Heap', 'Top Deck', 'Toppleton', 'Mount Grumble']);
+    expect(found.names).toEqual(['Quarter Ton', 'Big Dill', 'Granny Smash', 'Kettle Black', 'Duke of Dent', 'Tippy Tow', 'Wet Blanket', 'Ploughman’s Punch', 'Third Wheel']);
+    expect(found.bouts).toHaveLength(8);
+    for (const bout of found.bouts) {
+      const on = `${bout.mode} on ${bout.arena}`;
+      expect(bout.phase, on).toBe('over');
+      expect(bout.wild, on).toBe(false);
+      expect(bout.out, on).toBeLessThan(1);
+      expect(bout.high, on).toBeLessThan(0.36);
+      expect(bout.places, on).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(bout.order, on).not.toContain(bout.sits);
+      expect(bout.counts, on).toMatchObject({ light: 3, go: 1, won: 1, over: 1 });
+      for (const type of ['bang', 'panel', 'hoist', 'find']) expect(bout.counts[type], `${type} ${on}`).toBeGreaterThan(0);
+      if (bout.mode === 'derby') {
+        expect(bout.counts.out, on).toBe(7);
+        expect(bout.running, on).toBe(1);
+        expect(bout.clock, on).toBeGreaterThan(15);
+        expect(bout.clock, on).toBeLessThan(125);
+        expect([bout.counts.use, bout.counts.trick], on).toEqual([undefined, undefined]);
+      } else {
+        expect(bout.counts.out, on).toBeGreaterThan(10);
+        expect(bout.clock, on).toBeGreaterThan(89);
+        expect(bout.clock, on).toBeLessThan(100);
+        expect(bout.knocks[0], on).toBe(Math.max(...bout.knocks));
+      }
+    }
+    const counted = (arena, type) => found.bouts.filter((bout) => bout.arena === arena).reduce((sum, bout) => sum + (bout.counts[type] ?? 0), 0);
+    expect(counted('heap', 'crush')).toBeGreaterThan(0);
+    expect(counted('deck', 'fell')).toBeGreaterThan(0);
+    expect(counted('town', 'topples')).toBeGreaterThan(0);
+    expect(counted('volcano', 'lava')).toBeGreaterThan(0);
+    for (const bout of found.bouts.filter(({ arena }) => arena === 'volcano')) expect(bout.lava[1] - bout.lava[0]).toBeGreaterThan(0.005);
+    const first = found.bouts[1];
+    expect(found.again).toEqual([first.order, first.clock, first.counts]);
+    expect(found.used).toEqual(found.weapons);
+    expect(found.tricks).toEqual(found.all);
+    expect(found.broken[0]).toBeGreaterThan(0.6);
+    expect(found.broken[1]).toBeGreaterThan(2);
+    expect(found.off).toBe(found.broken[1]);
+    expect(found.mended[0]).toBeLessThan(found.broken[0] - 0.3);
+    expect(found.mended[1]).toBeLessThan(found.broken[1]);
+    // The cup: every arena once, derby and battle by turns, the same eight.
+    expect(found.cup.rounds.map(([arena]) => arena).sort()).toEqual(['deck', 'heap', 'town', 'volcano']);
+    expect(found.cup.rounds.map(([, mode]) => mode)).toEqual(['derby', 'battle', 'derby', 'battle']);
+    expect(found.cup.table).toHaveLength(8);
+    expect(found.cup.table.map(([id]) => id)).not.toContain(found.cup.sits);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the dome on the floor, larger than on a table; a battle: yours driven from the keyboard and with the sticks, a weapon fired, the trick done and rested; nothing compiled after the start screen; Move', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/bangerdome.html?tracking=preview&seed=4&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    // The dome, the four arenas and the nine vehicles drawn on the start screen and on the buttons.
+    const painted = await page.evaluate(() => [...document.querySelectorAll('#start-arena, [data-arena] canvas, [data-car] canvas')].map((canvas) => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let some = 0;
+      for (let k = 3; k < data.length; k += 4) some += data[k] > 128;
+      return some / (data.length / 4);
+    }));
+    expect(painted).toHaveLength(14);
+    for (const share of painted) expect(share).toBeGreaterThan(0.08);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const programs = () => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, -0.6]);
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    const compiled = await programs();
+    await expect.poll(async () => (await domeNow(page)).ring?.size).toBeCloseTo(1.6, 6);
+    await expect(page.locator('#hint')).toHaveText('The Heap: A bowl of scrap. Do not stop under the crane.');
+    // Smaller, and back.
+    await page.click('#smaller-btn');
+    await expect.poll(async () => (await domeNow(page)).ring.size).toBeCloseTo(1.6 / 1.2, 6);
+    await page.click('#larger-btn');
+    await expect.poll(async () => (await domeNow(page)).ring.size).toBeCloseTo(1.6, 6);
+    await page.click('[data-mode="battle"]');
+    await page.click('#place-btn');
+    await expect(page.locator('#bout')).toHaveText('Driving about');
+    await expect(page.locator('#size')).toHaveText(/^[12]\.\d+ m across$/);
+    await expect(page.locator('#choices')).toBeHidden();
+    const placed = await domeNow(page);
+    expect([placed.placed, placed.holds, placed.located, placed.visible, placed.sizedBy, placed.guess, placed.phase, placed.mode]).toEqual([true, true, true, true, 'metres', null, 'practice', 'battle']);
+    expect(Math.abs(placed.root[1] + 1.5)).toBeLessThan(0.01);
+    expect(placed.viewers).toBeGreaterThan(280);
+
+    // The keyboard drives, and the made-up room does not walk with it.
+    const eye = await page.evaluate(() => [...window.quarDemo.session.backendInUse.controls.position]);
+    const from = await domeNow(page);
+    await page.keyboard.down('KeyW');
+    await expect.poll(async () => apartBy((await domeNow(page)).yours, from.yours), { timeout: 30_000 }).toBeGreaterThan(0.12);
+    await page.keyboard.up('KeyW');
+    expect(await page.evaluate(() => [...window.quarDemo.session.backendInUse.controls.position])).toEqual(eye);
+    // Right is the vehicle's right: minus, as a turn anticlockwise from above is positive.
+    for (const [key, what, value] of [['ArrowRight', 'steer', -1], ['ArrowLeft', 'steer', 1], ['ArrowDown', 'throttle', -1], ['Space', 'fire', true], ['KeyE', 'trick', true], ['ShiftLeft', 'nitro', true]]) {
+      await page.keyboard.down(key);
+      await expect.poll(async () => (await domeNow(page)).input[what], { timeout: 10_000 }).toBe(value);
+      await page.keyboard.up(key);
+    }
+    await expect.poll(async () => (await domeNow(page)).input, { timeout: 10_000 }).toEqual({ throttle: 0, steer: 0, nitro: false, fire: false, trick: false });
+
+    // Something to fire: one press, one rocket; then the trick, which must rest.
+    await page.evaluate(() => { const { you } = window.quarDemo.bout; Object.assign(you, { item: 'rockets', uses: 3, rests: 0 }); });
+    await expect(page.locator('#fire-btn')).toHaveText('Rockets × 3');
+    await expect(page.locator('#fire-btn')).toBeEnabled();
+    for (const [id, what] of [['fire-btn', 'fire'], ['trick-btn', 'trick'], ['nitro-btn', 'nitro']]) {
+      await page.locator(`#${id}`).hover();
+      await page.mouse.down();
+      await expect.poll(async () => (await domeNow(page)).input[what], { timeout: 10_000 }).toBe(true);
+      await page.mouse.up();
+      await expect.poll(async () => (await domeNow(page)).input[what], { timeout: 10_000 }).toBe(false);
+    }
+    await expect(page.locator('#fire-btn')).toHaveText('Rockets × 2');
+    await expect(page.locator('#trick-btn')).toHaveText('Big Bounce');
+    expect((await domeNow(page)).rests).toBeGreaterThan(3);
+
+    let letGo = await pushStick(page, 'go-stick', 0, -60);
+    await expect.poll(async () => (await domeNow(page)).input.throttle, { timeout: 10_000 }).toBeGreaterThan(0.9);
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', /^Go, \d+%$/);
+    await letGo();
+    letGo = await pushStick(page, 'steer-stick', 60, 0);
+    await expect.poll(async () => (await domeNow(page)).input.steer, { timeout: 10_000 }).toBeLessThan(-0.9);
+    await letGo();
+
+    expect(await programs()).toBe(compiled);
+    await page.click('#move-btn');
+    await expect(page.locator('#choices')).toBeVisible();
+    const taken = await domeNow(page);
+    expect([taken.placed, taken.visible, taken.holds]).toEqual([false, false, false]);
+    expect(requests.filter((url) => !url.startsWith(new URL(page.url()).origin) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: a derby to its end with its lights, by night; the last knock-out shown again, skipped, watched again; the card; a win kept; every sound made; nothing compiled after the start screen', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?tracking=preview&seed=4&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, -0.6]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    const programs = () => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    const compiled = await programs();
+    await page.click('#place-btn');
+    await expect(page.locator('#bout')).toHaveText('Driving about');
+    // No weapons in a derby: only Nitro between the sticks.
+    await expect(page.locator('#fire-btn')).toBeHidden();
+    await expect(page.locator('#trick-btn')).toBeHidden();
+    // Yours driven by the bout's own driver, as the others are; hurried, for the processor draws.
+    await page.click('#race-btn');
+    await expect(page.locator('#bout')).toHaveText('Lights');
+    await expect(page.locator('#banner')).toHaveText(/^[321]$/, { timeout: 10_000 });
+    await page.evaluate(() => { window.quarDemo.bout.autopilot = true; });
+    await expect(page.locator('#bout')).toHaveText(/^[01]:\d\d$/, { timeout: 60_000 });
+    await expect(page.locator('#bout-is')).toHaveText('Derby');
+    await expect(page.locator('#count')).toHaveText(/^[2-8]$/);
+    await page.click('#night-btn');
+    await expect(page.locator('#night-btn')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => (await domeNow(page)).dark, { timeout: 30_000 }).toBeCloseTo(1, 2);
+    await page.screenshot({ path: testInfo.outputPath('bangerdome-night.png') });
+    await page.evaluate(() => {
+      // (What happens is kept on the tape as it is when drawn fast.)
+      const { bout, session, set } = window.quarDemo;
+      window.hurry = session.onFrame(() => { for (let k = 0; k < 6 && ['on', 'ending'].includes(bout.phase) && bout.you.out === null; k += 1) { bout.step(1 / 30); set.react(bout.takeEvents(), 1 / 30); } });
+      window.holds = true;
+      session.onFrame(() => { const { replay } = set; if (window.holds && replay) replay.at = Math.min(replay.at, replay.hit); });
+    });
+    await expect.poll(async () => { const { phase, out } = await domeNow(page); return phase === 'over' || out; }, { timeout: 150_000 }).toBe(true);
+    if ((await domeNow(page)).phase !== 'over') {
+      await expect(page.locator('#skip-btn')).toHaveText('Skip to the end', { timeout: 10_000 });
+      await page.click('#skip-btn');
+    }
+    await expect.poll(async () => (await domeNow(page)).phase, { timeout: 60_000 }).toBe('over');
+    await page.evaluate(() => window.hurry());
+    // The last knock-out once more, slowly, unless it is skipped. (Held at the hit: drawn by a processor it is over in six frames.)
+    await expect.poll(async () => (await domeNow(page)).again, { timeout: 20_000, intervals: [100] }).toBe(true);
+    await expect(page.locator('#skip-btn')).toHaveText('Skip');
+    await page.screenshot({ path: testInfo.outputPath('bangerdome-again.png') });
+    await page.click('#skip-btn');
+    await expect(page.locator('#race-card')).toBeVisible({ timeout: 30_000 });
+    const over = await domeNow(page);
+    await expect(page.locator('#card-title')).toHaveText(over.place === 1 ? 'You won' : /^You came [2-8](nd|rd|th)$/);
+    await expect(page.locator('#card-words')).toHaveText(/(was the last one running|of you left)\.$/);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-bangerdome-best')));
+    expect(kept.derby).toBe(over.place === 1 ? 1 : 0);
+    expect(over.canShow).toBe(true);
+    await page.click('#replay-btn');
+    await expect.poll(async () => (await domeNow(page)).again, { timeout: 10_000, intervals: [100] }).toBe(true);
+    await expect(page.locator('#bout')).toHaveText('Once more');
+    await page.evaluate(() => { window.holds = false; });
+    await expect(page.locator('#race-card')).toBeVisible({ timeout: 90_000 });
+    // Every sound there is, at its softest and its loudest: Web Audio throws at a fade to nothing.
+    await expect.poll(() => page.evaluate(() => window.quarDemo.sounds.context.state), { timeout: 10_000 }).toBe('running');
+    await page.evaluate(async () => {
+      const { FINDS, KINDS, TRICKS } = await import(new URL([...document.scripts].map((one) => one.textContent.match(/quar-bangerdome\.js\?v=\w+/)?.[0]).find(Boolean), new URL('/assets/', location)).href);
+      const { sounds, bout } = window.quarDemo;
+      const at = [0, 0, 0], all = [];
+      for (const type of ['light', 'go', 'last', 'twice', 'bang', 'bump', 'wall', 'knocked', 'smashed', 'panel', 'crush', 'roof', 'right', 'out', 'hoist', 'won', 'over', 'lands', 'find', 'crane', 'grabbed', 'dropped', 'topples', 'fallen', 'fell', 'lava', 'sinks', 'hooked', 'tangled', 'spill', 'shot']) for (const strength of [0, 1]) all.push({ type, id: bout.you.id, strength, force: strength, at, n: 1, what: 'rockets', how: 'bang', by: 1 });
+      for (const what of Object.keys(FINDS)) for (const type of ['use', 'burst', 'find']) all.push({ type, id: bout.you.id, what, how: what, at, strength: 1 });
+      for (const what of Object.keys(TRICKS)) all.push({ type: 'trick', id: KINDS.findIndex((kind) => kind.trick === what), what, trick: what, at });
+      for (const slow of [false, true]) sounds.hear(all.map((event) => ({ ...event })), bout, { slow });
+    });
+    expect(await programs()).toBe(compiled);
+    await page.click('#close-btn');
+    await expect(page.locator('#bout')).toHaveText('Driving about');
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: a cup of four bouts, one in each arena, the table on its card, the winner; nothing compiled on the way', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?tracking=preview&seed=4&detail=lite&car=tow');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, -0.6]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('[data-mode="cup"]');
+    await expect(page.locator('#arena-choice')).toBeHidden();
+    await expect(page.locator('#hint')).toHaveText('A cup: four bouts, one in each arena.');
+    const compiled = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await page.click('#place-btn');
+    await expect(page.locator('#race-btn')).toHaveText('Start the cup');
+    const arenas = [];
+    for (let round = 1; round <= 4; round += 1) {
+      await page.click(round === 1 ? '#race-btn' : '#again-btn');
+      await expect.poll(async () => (await domeNow(page)).phase, { timeout: 60_000 }).toBe('on');
+      await expect(page.locator('#mode-name')).toHaveText(new RegExp(`^Cup, bout ${round} of 4: (Derby|Battle)$`));
+      arenas.push((await domeNow(page)).arena);
+      await page.screenshot({ path: testInfo.outputPath(`bangerdome-cup-${round}.png`) });
+      await page.evaluate(() => { const { bout } = window.quarDemo; bout.autopilot = true; bout.settle(); });
+      await expect.poll(async () => { const now = await domeNow(page); return now.again || now.card; }, { timeout: 30_000 }).toBe(true);
+      if ((await domeNow(page)).again) await page.click('#skip-btn');
+      await expect(page.locator('#race-card')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#card-words')).toHaveText(new RegExp(`^Bout ${round} of 4: `));
+      const { cup } = await domeNow(page);
+      expect(cup.round).toBe(round);
+      expect(cup.table).toHaveLength(8);
+      await expect(page.locator('#cup-table li.yours')).toHaveCount(1);
+      await expect(page.locator('#cup-table li.yours')).toContainText('Tippy Tow');
+    }
+    expect([...arenas].sort()).toEqual(['deck', 'heap', 'town', 'volcano']);
+    await expect(page.locator('#card-title')).toHaveText(/^(The cup is yours|.+ takes the cup)$/);
+    await expect(page.locator('#again-btn')).toHaveText('Another cup');
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-bangerdome-best')));
+    expect(kept.cup.points).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(compiled);
+    await page.click('#close-btn');
+    await expect(page.locator('#bout')).toHaveText('Driving about');
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: on the table, as large as fits; each arena with other vehicles chosen, drawn and fought in, the last kept for the next visit; an address chooses too', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?tracking=preview&seed=4&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // The table is 1.2 by 0.8 m: the dome goes to its middle, though the view lands to one side.
+    await setPreviewView(page, [0.2, 0, -0.5], [0.25, -0.75, -1.4]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(async () => (await domeNow(page)).fitted, { timeout: 15_000 }).toBe(true);
+    const { ring } = await domeNow(page);
+    expect(ring.size).toBeGreaterThan(0.6);
+    expect(ring.size).toBeLessThanOrEqual(1);
+    const compiled = await page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    await page.click('[data-mode="battle"]');
+    for (const [arena, car, name, words, driver] of [
+      ['deck', 'fire', 'Top Deck', 'Three levels', 'Wet Blanket'],
+      ['town', 'plough', 'Toppleton', 'Such a pretty square', 'Ploughman’s Punch'],
+      ['volcano', 'van', 'Mount Grumble', 'The lava rises', 'Third Wheel'],
+    ]) {
+      await page.click(`[data-arena="${arena}"]`);
+      await page.click(`[data-car="${car}"]`);
+      await expect(page.locator('.choices [aria-pressed="true"]')).toHaveCount(3);
+      await expect(page.locator(`[data-arena="${arena}"]`)).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator(`[data-car="${car}"]`)).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#hint')).toContainText(words);
+      await expect(page.locator('#arena-name')).toHaveText(name);
+      await expect(page.locator('#car-name')).toHaveText(driver);
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+      await page.click('#place-btn');
+      await expect(page.locator('#size')).toHaveText(/ across, as large as fits the table$/);
+      const placed = await domeNow(page);
+      expect([placed.arena, placed.car, placed.holds]).toEqual([arena, car, true]);
+      expect(Math.abs(placed.root[1] + 0.75)).toBeLessThan(0.01);
+      await page.click('#race-btn');
+      await page.evaluate(() => { window.quarDemo.bout.autopilot = true; });
+      await expect.poll(async () => (await domeNow(page)).clock, { timeout: 60_000 }).toBeGreaterThan(2);
+      await page.screenshot({ path: testInfo.outputPath(`bangerdome-${arena}.png`) });
+      await page.click('#move-btn');
+      await expect(page.locator('#choices')).toBeVisible();
+    }
+    expect(await page.evaluate(() => window.quarDemo.renderer.info.programs.length)).toBe(compiled);
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    expect(await domeNow(page)).toMatchObject({ chosen: 'battle', arena: 'volcano', car: 'van' });
+    await page.goto('/bangerdome.html?tracking=preview&mode=derby&arena=town&car=duke&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    expect(await domeNow(page)).toMatchObject({ chosen: 'derby', arena: 'town', car: 'duke' });
+    expect(problems).toEqual([]);
+  });
+
+  /** The start screen gone and a floor in view, each choice named so that it can be asked for. */
+  const begun = async (page) => {
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?tracking=preview&seed=4&detail=lite&mode=battle');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.evaluate(() => { for (const what of ['mode', 'arena', 'car']) for (const button of document.querySelectorAll(`[data-${what}]`)) button.id = `${what}-${button.dataset[what]}`; });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, -0.6]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    return problems;
+  };
+
+  /** On the page at its size of seven phones: what is to be pressed clear of everything else, and a picture of each. */
+  const clearAtEverySize = async (page, testInfo, ids, when) => {
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate(([ids, width, height]) => {
+        const $ = (id) => document.getElementById(id);
+        const box = (element) => {
+          if (!element || element.closest('[hidden]')) return null;
+          const r = element.getBoundingClientRect();
+          return r.width && r.height ? r : null;
+        };
+        const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const clashes = [];
+        const others = ['photo-btn', 'record-btn', 'readout', 'hint'].map((id) => [id, box($(id))]);
+        for (const [id, at] of others.slice(0, 3)) if (!at) clashes.push(`${id} not shown`);
+        if (document.scrollingElement.scrollWidth > width) clashes.push('the page is wider than the screen');
+        const controls = ids.map((id) => [id, box($(id))]);
+        controls.forEach(([id, at], i) => {
+          if (!at) return clashes.push(`${id} not shown`);
+          if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+          if (at.width < 44 || at.height < 44) clashes.push(`${id} smaller than a fingertip`);
+          const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+          if (!pressed || pressed.closest('[id]') !== $(id)) clashes.push(`${id} not what a press on it reaches`);
+          for (const [what, other] of [...others, ...controls.slice(i + 1)]) if (other && meet(at, other)) clashes.push(`${id} on ${what}`);
+          return null;
+        });
+        return clashes;
+      }, [ids, width, height]), { message: `${when}, at ${width} by ${height}` }).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`bangerdome-${when}-${width}x${height}.png`) });
+      if (width === 390 && height === 844) {
+        const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+  };
+
+  test('in the made-up room: the choices and Place, then the sticks and buttons, clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes; every vehicle to be pushed into view', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const problems = await begun(page);
+    await clearAtEverySize(page, testInfo, ['mode-derby', 'mode-battle', 'mode-cup', 'arena-heap', 'arena-deck', 'arena-town', 'arena-volcano', 'car-quar', 'smaller-btn', 'place-btn', 'larger-btn'], 'choosing');
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The row of vehicles goes on to the side: each can be pushed into view, clear of the edge.
+    for (const car of ['van', 'duke', 'quar']) {
+      await page.locator(`#car-${car}`).scrollIntoViewIfNeeded();
+      await expect.poll(async () => { const { x, width } = await page.locator(`#car-${car}`).boundingBox(); return x >= 0 && x + width <= 390; }).toBe(true);
+      await page.click(`#car-${car}`);
+      expect((await domeNow(page)).car).toBe(car);
+    }
+    await page.click('#mode-cup');
+    await page.click('#place-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    // (A cup begins with a derby: a battle's three buttons are the most there are.)
+    await page.click('#move-btn');
+    await page.click('#mode-battle');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await page.evaluate(() => { Object.assign(window.quarDemo.bout.you, { item: 'rockets', uses: 3 }); });
+    await clearAtEverySize(page, testInfo, ['go-stick', 'steer-stick', 'fire-btn', 'trick-btn', 'nitro-btn', 'race-btn', 'night-btn', 'move-btn'], 'driving');
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the cup\'s card clear of everything else at seven phone sizes; the graphics lost and given back', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const problems = await begun(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#mode-cup');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await page.click('#race-btn');
+    await expect.poll(async () => (await domeNow(page)).phase, { timeout: 60_000 }).toBe('on');
+    await page.evaluate(() => { const { bout } = window.quarDemo; bout.autopilot = true; bout.settle(); });
+    await expect.poll(async () => { const now = await domeNow(page); return now.again || now.card; }, { timeout: 30_000 }).toBe(true);
+    if ((await domeNow(page)).again) await page.click('#skip-btn');
+    await expect(page.locator('#race-card')).toBeVisible({ timeout: 30_000 });
+    await clearAtEverySize(page, testInfo, ['again-btn', 'close-btn'], 'the card');
+
+    // Taken away and given back, the ground is painted again, and the bout goes on.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const ground = () => page.evaluate(async () => {
+      // What is seen in the middle of the dome, by the picture the page takes of it.
+      const { set, renderer, scene } = window.quarDemo;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      set.picture(canvas, renderer, scene, { from: [0.05, 0.9, 0.29], to: [0.05, 0, 0.28], across: 10 });
+      const { data } = canvas.getContext('2d').getImageData(24, 24, 16, 16);
+      const sum = [0, 0, 0];
+      for (let k = 0; k < data.length; k += 4) for (let c = 0; c < 3; c += 1) sum[c] += data[k + c] / (data.length / 4);
+      return sum;
+    });
+    const before = await ground();
+    expect(before[0]).toBeGreaterThan(before[2] + 20);
+    await page.evaluate(async () => {
+      const gl = window.quarDemo.renderer.getContext();
+      const lose = gl.getExtension('WEBGL_lose_context');
+      const back = new Promise((resolve) => { gl.canvas.addEventListener('webglcontextrestored', () => setTimeout(resolve, 300), { once: true }); });
+      lose.loseContext();
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      lose.restoreContext();
+      await back;
+    });
+    await expect.poll(async () => { const now = await ground(); return Math.max(...now.map((v, i) => Math.abs(v - before[i]))); }, { timeout: 30_000 }).toBeLessThan(16);
+    expect(problems.filter((problem) => !/context lost|Context Lost/i.test(problem))).toEqual([]);
+  });
+
+  test('on the engine in the made-up room: the dome put down on the floor the engine found; yours driven; the derby begun, the others off', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await cameraInRoom(page, 35);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?seed=4&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#aim')).toHaveText(/^(The floor|Something level)/, { timeout: 120_000 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#bout')).toHaveText('Driving about');
+    expect((await domeNow(page)).holds).toBe(true);
+    await expect.poll(async () => (await domeNow(page)).sizedBy, { timeout: 60_000 }).not.toBe('scene');
+    const at = () => page.evaluate(() => [...window.quarDemo.bout.you.p]);
+    const before = await at();
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => apartBy(await at(), before), { timeout: 40_000 }).toBeGreaterThan(0.08);
+    await page.keyboard.up('ArrowUp');
+    await page.click('#race-btn');
+    await expect.poll(async () => (await domeNow(page)).phase, { timeout: 60_000 }).toBe('on');
+    await expect.poll(async () => (await domeNow(page)).clock, { timeout: 60_000 }).toBeGreaterThan(1.5);
+    expect(await page.evaluate(() => window.quarDemo.bout.cars.filter((car) => car.id !== window.quarDemo.bout.yours && Math.hypot(car.v[0], car.v[2]) > 0.02).length)).toBeGreaterThan(3);
+    await expect.poll(async () => (await domeNow(page)).located, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('bangerdome-engine.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor 1.55 m below, driven from the keyboard, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(180_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?seed=4&arena=volcano&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await holdPhone(page, { x: 0, z: 0, down: 0 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.upright ?? null), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    await press(page, 'place-btn');
+    await expect(page.locator('#bout')).toHaveText('Driving about');
+    const placed = await domeNow(page);
+    expect(placed.sizedBy).toBe('metres');
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.03);
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => apartBy((await domeNow(page)).yours, placed.yours), { timeout: 30_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowUp');
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await domeNow(page);
+    expect(apartBy(walked.root, placed.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#bout')).toHaveText('Not placed');
+    expect((await domeNow(page)).visible).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: a battle in Toppleton with Granny Smash chosen on the panel; the trigger puts the dome down where a controller points; the left thumbstick goes, the right one steers, the triggers are Nitro and fire, a grip the trick; the battle started from the panel, which says nothing of a phone', async ({ page }) => {
+    test.setTimeout(240_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/bangerdome.html?seed=4&detail=lite');
+    for (const [name, what] of [['Battle', '[data-mode="battle"]'], ['Toppleton', '[data-arena="town"]'], ['Granny Smash', '[data-car="granny"]']]) {
+      await pressOnPanel(page, name);
+      await expect(page.locator(what)).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+    }
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#bout')).toHaveText('Driving about', { timeout: 10_000 });
+    await expect(page.locator('#driving')).toHaveText('The controllers');
+    const placed = await domeNow(page);
+    expect([placed.mode, placed.arena, placed.car]).toEqual(['battle', 'town', 'granny']);
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, -1);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 1, 0);
+    });
+    await expect.poll(async () => (await domeNow(page)).input, { timeout: 10_000 }).toMatchObject({ throttle: 1, steer: -1 });
+    await page.evaluate(() => window.xrDevice.controllers.right.updateAxes('thumbstick', 0, 0));
+    await expect.poll(async () => apartBy((await domeNow(page)).yours, placed.yours), { timeout: 20_000 }).toBeGreaterThan(0.05);
+    await page.evaluate(() => window.xrDevice.controllers.left.updateAxes('thumbstick', 0, 0));
+    for (const [hand, button, what] of [['left', 'squeeze', 'trick'], ['left', 'trigger', 'nitro'], ['right', 'trigger', 'fire']]) {
+      await page.evaluate(([hand, button]) => window.xrDevice.controllers[hand].updateButtonValue(button, 1), [hand, button]);
+      await expect.poll(async () => (await domeNow(page)).input[what], { timeout: 10_000 }).toBe(true);
+      await page.evaluate(([hand, button]) => window.xrDevice.controllers[hand].updateButtonValue(button, 0), [hand, button]);
+      await expect.poll(async () => (await domeNow(page)).input[what], { timeout: 10_000 }).toBe(false);
+    }
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Start the battle');
+    await expect.poll(async () => (await domeNow(page)).phase, { timeout: 10_000 }).toMatch(/^(countdown|on)$/);
+    await walkTheHeadset(page);
+    expect(apartBy((await domeNow(page)).root, placed.root)).toBeLessThan(0.001);
     expect(problems).toEqual([]);
   });
 });
@@ -19832,11 +20435,14 @@ test.describe('hands', () => {
     await page.evaluate((poses) => (window.handPoses = poses), [{ ...last, armOnly: true }]);
     // Once the model has let the hand go and nothing else is taken for a
     // hand: in one run of eight, the model's first look at the arm alone
-    // still found a hand there, the other way round, for a look or two.
+    // still found a hand there, the other way round, for a look or two; on
+    // GitHub's machine once again after it had let go. So: let go for a whole
+    // second.
     const settled = await page.evaluate(async () => {
       const { hands } = window.quarDemo;
       const seen = [];
       const began = performance.now();
+      let since = null;
       while (performance.now() - began < 10_000) {
         const state = {
           at: Math.round(performance.now() - began),
@@ -19844,7 +20450,9 @@ test.describe('hands', () => {
           kept: Boolean(hands.keptHand('right')),
         };
         if (!seen.length || JSON.stringify({ ...seen.at(-1), at: 0 }) !== JSON.stringify({ ...state, at: 0 })) seen.push(state);
-        if (!state.found.length && state.kept) return { ok: true, seen };
+        if (state.found.length || !state.kept) since = null;
+        else since ??= performance.now();
+        if (since !== null && performance.now() - since > 1000) return { ok: true, seen };
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       return { ok: false, seen };
@@ -22886,6 +23494,42 @@ test.describe('in VR, aimed by looking and pinching', () => {
     await page.evaluate(() => { const { session, race } = window.quarDemo; window.stunted = false; session.onFrame(() => { window.stunted ||= race.input.stunt; }); });
     await pinchInVR(page);
     await expect.poll(() => page.evaluate(() => window.stunted), { timeout: 10_000 }).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
+  test('Bangerdome: the dome put down by a pinch, the vehicle driving towards where the head looks while a pinch is held, a quick pinch the trick, or what was picked up', async ({ page }) => {
+    test.setTimeout(240_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/bangerdome.html?seed=4&detail=lite&mode=battle');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 120_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const now = () => page.evaluate(() => window.quarDemo.domeNow());
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).placed, { timeout: 20_000 }).toBe(true);
+    await expect(page.locator('#hint')).toContainText('hold a pinch and your vehicle drives towards where you look', { timeout: 10_000 });
+    const before = (await now()).yours;
+    await lookInVR(page, { pitch: -35 });
+    await page.waitForTimeout(500);
+    await holdPinch(page, true);
+    await expect.poll(async () => (await now()).input.throttle, { timeout: 10_000 }).toBeGreaterThan(0.5);
+    await expect.poll(async () => apartBy((await now()).yours, before), { timeout: 20_000 }).toBeGreaterThan(0.08);
+    await holdPinch(page, false);
+    await expect.poll(async () => (await now()).input.throttle, { timeout: 10_000 }).toBe(0);
+    // A quick one: the trick while there is nothing to fire, else what was picked up. (The frames are watched: it is short.)
+    for (const [item, what] of [[null, 'trick'], ['rockets', 'fire']]) {
+      await page.evaluate(([item, what]) => {
+        const { session, bout } = window.quarDemo;
+        Object.assign(bout.you, { item, uses: item ? 3 : 0 });
+        window.pinched = false;
+        session.onFrame(() => { window.pinched ||= window.quarDemo.bout.input[what]; });
+      }, [item, what]);
+      await pinchInVR(page);
+      await expect.poll(() => page.evaluate(() => window.pinched), { timeout: 10_000 }).toBe(true);
+    }
     expect(problems).toEqual([]);
   });
 

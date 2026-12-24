@@ -19,7 +19,7 @@
  */
 import {
   Cover, Hull, along, ball, bent, block, both, box, clamp, coil, cut, either, finely, gridOf, joined, lathe, lerp, lipped, mirrored, pair, piece, placed, plate, reversed, ribbon, ring, rolled, shape, smooth, spline, steps, tube, unit,
-} from './quar-testorace-shapes.js?v=e2b3543e4b';
+} from './quar-testorace-shapes.js?v=3ee6a8cb18';
 
 /** The body, and what comes off it (`PANELS` in the race). */
 export const PARTS = ['body', 'bonnet', 'left', 'topper', 'right', 'bumper'];
@@ -72,6 +72,8 @@ class Build {
     const names = whole ? OPENS : PARTS;
     this.parts = Object.fromEntries(names.map((name) => [name, []]));
     this.panes = Object.fromEntries(names.map((name) => [name, []]));
+    /** How much smaller than itself it is drawn on its sheet: 1, less for one too long for it. */
+    this.fit = 1;
     /** Whole: where each part is hinged: `{ at, axis, angle }`, the angle it opens to. */
     this.hinges = {};
   }
@@ -79,7 +81,7 @@ class Build {
   /** `list` (a part or several) in `how` it looks, on `to`, drawn on from the sheet's `side`. */
   add(list, how, { to = 'body', sheet = 'none' } = {}) {
     const lists = how.pane ? this.panes : this.parts;
-    for (const part of [list].flat()) (lists[to] ?? lists.body).push({ part, how, sheet });
+    for (const part of [list].flat()) (lists[to] ?? lists.body).push({ part, how, sheet, fit: this.fit });
     return this;
   }
 
@@ -129,7 +131,7 @@ const MOST = 16384;
 function packed({ points, corners, list }) {
   const out = { position: new Float32Array(points * 3), normal: new Float32Array(points * 3), tint: new Float32Array(points * 3), coat: new Float32Array(points * 4), part: new Float32Array(points), uv: new Float32Array(points * 2), index: new Uint16Array(corners) };
   let [p, i] = [0, 0];
-  for (const { part, how, sheet, number } of list) {
+  for (const { part, how, sheet, number, fit = 1 } of list) {
     const n = part.position.length / 3;
     out.position.set(part.position, p * 3);
     out.normal.set(part.normal, p * 3);
@@ -137,7 +139,7 @@ function packed({ points, corners, list }) {
     for (let k = 0; k < n; k += 1) {
       out.tint.set(how.colour, (p + k) * 3);
       out.coat.set(how.coat, (p + k) * 4);
-      const [x, y] = PLACE[sheet]([part.position[k * 3], part.position[k * 3 + 1], part.position[k * 3 + 2]]);
+      const [x, y] = PLACE[sheet]([part.position[k * 3] * fit, part.position[k * 3 + 1] * fit, part.position[k * 3 + 2] * fit]);
       out.uv[(p + k) * 2] = clamp(x / SHEET.size, 0.001, 0.999);
       out.uv[(p + k) * 2 + 1] = 1 - y / SHEET.size;
     }
@@ -947,4 +949,4 @@ const MAKERS = { quar, dill, granny, kettle };
 /** The body of one of the four (`TRUCKS` in `quar-testorace-race.js`), part by part; whole with `inside` (`quar-testorace-inside.js`) in it. */
 export const makeBody = (id, inside = null) => (inside ? finely(1.5, () => MAKERS[id](inside)) : MAKERS[id](null));
 
-export { DARK, BLACK, RUBBER, STEEL, GLASS, Build, coil, either, both, piece, pair, joined };
+export { finely, DARK, BLACK, RUBBER, STEEL, GLASS, Build, bonnet, cabin, coil, covered, either, both, grown, onSide, piece, pair, joined, roundLamp, soft, strip };
