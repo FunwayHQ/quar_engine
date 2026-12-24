@@ -1884,6 +1884,15 @@ and a floor with something on it to see.
   With a hand held in front of the ankle, is no heel drawn over the hand?
 - **More**: does the shoe model run in a worker or on the page, how long does a
   look take, how many a second? Does the phone get warm after two minutes?
+- New on 2026-12-24: take a few steps on the spot, then walk past the phone held
+  low. Does each step leave a print where the foot came down, on the floor and
+  the right way round, once and not twice? Is it heard? Do the four pairs sound
+  different, and is any of them unpleasant?
+- New on 2026-12-24: tap **Beside you**. Does the pair stand on the floor to the
+  right of your feet, the size of real shoes once "Your shoes" gives a length?
+  Does a finger turn it, does a tap on the floor move it, does it stay put as you
+  walk round it, and does its shadow lie under it?
+- Is there a shadow under the shoes on your feet now? (There was none before.)
 - Step aside and back until "Your shoes" gives a length: what does it say, and
   how long are your shoes from outside, by a tape?
 

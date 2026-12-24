@@ -506,6 +506,18 @@ All notable changes to QUAR Engine are documented in this file.
   - Not tried on a phone or a headset (`documentation/PHONE-CHECKS.md`, checks
     63 and 64).
 
+- **Lacelight: steps that leave a mark, and the pair beside you** (2026-12-24;
+  `quar-lacelight-steps.js`, `quar-lacelight-stand.js`; the user's choices:
+  "Steps with an effect", "Try them beside you"). A foot that comes down leaves
+  a print of light in the pair's own sole and colours, and a sound made in code;
+  "Beside you" puts the pair on a turning plinth on the floor, at its real size
+  once distances are in metres, turned by a finger and moved by a tap. The
+  shadow under the shoes, which was not drawn once the floor was found,
+  is there now. Not seen on a phone.
+- **A tutorial on shoes** (2026-12-24; "A slipper over your shoe"): a slipper
+  made of a few shapes over the reader's own shoe, with a ring at each step.
+  Its page and Google's Objectron come in a zip of their own.
+
 - **Shoes to try on** (2026-12-23): an optional module,
   `quar-shoes.js`, finds the shoes on a person's feet with Google's Objectron,
   hosted with the site and run beside the page in a worker, sets them on the

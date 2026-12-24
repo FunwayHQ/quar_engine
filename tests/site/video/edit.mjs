@@ -258,6 +258,8 @@ const BANGER = bangerIns();
 
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
+const OVER_PHOTO = 'Drawn over a photograph';
+const DRAWN = 'Drawn, not filmed';
 const CAMERA = 'Simulated camera';
 const PARK = "A park's panorama";
 const LANDSCAPE = "A landscape's panorama";
@@ -1095,6 +1097,57 @@ export const CUTS = {
       ],
     },
   },
+  /**
+   * Lacelight's own video (2026-12-24; upright, 30 s, a theme of its own, the
+   * end card on the demo's address). Its shoes are drawn over photographs of
+   * people's feet (CC0) and on floors made for it (shots-feet.mjs), and the
+   * corner says which. Its music is a shop window at night (music/lacelight.js,
+   * `music/render.mjs --theme lacelight`), 120 beats a minute: a bar is 2 s, and
+   * every change in the shots falls on a beat.
+   */
+  lacelight: {
+    name: 'lacelight',
+    file: 'lacelight',
+    size: [1080, 1920],
+    seconds: 30,
+    // (A beat: four of its cuts are one long.)
+    bar: 0.5,
+    music: 'lacelight-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'lace-swap', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'White sneakers under a painted 31; at 2 s a line of light goes over them, and they are the violet runners' },
+      { start: 4, end: 6, layout: 'full', clips: [{ clip: 'lace-boots', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'A canvas shoe from its side; the light at 4.5 s: chestnut boots under the jeans' },
+      { start: 6, end: 8, layout: 'full', clips: [{ clip: 'lace-colours', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'High-tops on purple paving, other colours on each beat' },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'lace-rockets', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'Feet hung out over a street: the rocket shoes light at 8 s, their other colours at 10 s' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'lace-walk', in: 0 }], wordsAt: 'top', tag: DRAWN, what: 'Each pair walks two steps by itself, one on every beat, each leaving its own mark' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'lace-stand', in: 0 }], wordsAt: 'top', tag: DRAWN, what: 'The turning stand, another pair on it each second' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'lace-page', in: 0 }], wordsAt: 'none', tag: null, what: "The demo's own start screen; a tap on its button at 21 s" },
+      { start: 22, end: 22.5, layout: 'full', clips: [{ clip: 'lace-cut-1', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'Runners by a yellow line' },
+      { start: 22.5, end: 23, layout: 'full', clips: [{ clip: 'lace-cut-2', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'High-tops before the wall' },
+      { start: 23, end: 23.5, layout: 'full', clips: [{ clip: 'lace-cut-3', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'Boots on the paving' },
+      { start: 23.5, end: 24, layout: 'full', clips: [{ clip: 'lace-cut-4', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'Rocket shoes over the street' },
+      { start: 24, end: 26, layout: 'full', clips: [{ clip: 'lace-back', in: 0 }], wordsAt: 'top', tag: OVER_PHOTO, what: 'The 31 again; at 24.5 s the light goes back up, and the white sneakers were there all along' },
+      { start: 26, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 2, text: 'Your shoes.' },
+      { start: 2, end: 4, text: 'Now these.' },
+      { start: 4, end: 6, text: 'Or boots.' },
+      { start: 6, end: 8, text: 'In four colours.' },
+      { start: 8, end: 12, text: 'Or a pair no shop sells.' },
+      { start: 12, end: 16, text: 'Every step leaves a mark.' },
+      { start: 16, end: 20, text: 'See the pair beside you.' },
+      { start: 22, end: 24, text: 'Four pairs. Sixteen looks.' },
+      { start: 24, end: 26, text: 'And keep your own on.' },
+    ],
+    card: {
+      start: 26,
+      lines: [
+        { kind: 'start', text: 'Try them on in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/lacelight.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Your camera, no app.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -1127,6 +1180,7 @@ GEOMETRY.gyrolane = GEOMETRY.vertical;
 GEOMETRY.highglass = GEOMETRY.vertical;
 GEOMETRY.testorace = GEOMETRY.vertical;
 GEOMETRY.bangerdome = GEOMETRY.vertical;
+GEOMETRY.lacelight = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

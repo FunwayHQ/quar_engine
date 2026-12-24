@@ -84,4 +84,4 @@ What has been tried: QUAR's sky demo, on the same module, was seen on a phone on
 
 <!-- page: sky.html -->
 
-Next: the same pages as tutorials 1 and 2, as an A-Frame scene.
+Next: a slipper drawn over your own shoe, where the back camera sees your feet.

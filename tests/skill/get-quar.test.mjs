@@ -438,6 +438,7 @@ test('--page refuses, before writing anything, a page that needs files it does n
   for (const [page, needs, download] of [
     ['hands', 'quar/quar-face.js, quar/quar-hands.js', 'Download faces and hands'],
     ['sky', 'quar/quar-sky.js', 'Download the sky'],
+    ['shoes', 'quar/quar-shoes.js', 'Download the shoes'],
     ['places', 'quar/quar-geo.js', 'Download the starter'],
     ['splat', 'vendor/spark/', 'Download the splat'],
   ]) {

@@ -33,15 +33,16 @@ Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
 its zip as it is (markers taken out of both).
 
-There are seven zips (DOWNLOADS), all put together in the reader's browser
+There are eight zips (DOWNLOADS), all put together in the reader's browser
 by docs/assets/quar-starter.js: the starter; faces and hands, whose
 MediaPipe and models (23 MB) the other tutorials do not need; the sky,
 with MediaPipe again, the sky model, and QUAR's session and engine;
+shoes, with QUAR's session and engine and Google's Objectron (22 MB);
 splats, with QUAR's session and engine, World Labs' Spark and the
 tutorial's splat; the React tutorial's project and the game's; and QUAR's
 skill for AI assistants. A tutorial says which holds its page
 (`download:`, the starter unless given), and `<!-- starter -->` or
-`<!-- starter: <name> -->` offers one. The first four are laid out alike:
+`<!-- starter: <name> -->` offers one. The first five are laid out alike:
 a file two hold is at the same path, the same bytes, so any can be
 unpacked over another.
 
@@ -94,6 +95,13 @@ DOWNLOADS = {
         "button": "Download the sky",
         "says": "A zip of about {size}, put together in your browser from this site's own files.",
     },
+    "shoes": {
+        "folder": "quar-shoes",
+        "readme": "README-shoes.txt",
+        "export": "SHOES_FILES",
+        "button": "Download the shoes",
+        "says": "A zip of about {size}, put together in your browser from this site's own files.",
+    },
     "splat": {
         "folder": "quar-splat",
         "readme": "README-splat.txt",
@@ -135,6 +143,7 @@ DOWNLOADS = {
 STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
 SKY = ("sky",)
+SHOES = ("shoes",)
 SPLAT = ("splat",)
 # The projects: Vite projects with QUAR's npm package as a folder.
 REACT = ("react", "game")
@@ -142,8 +151,8 @@ REACT = ("react", "game")
 # page the skill begins from, served on the site as a finished page is.
 SKILL_FOLDER = ("plugins", "quar", "skills", "ar-pages")
 SKILL_PAGES = ("three-page.html",)
-# QUAR's session and engine: the starter's, the sky's and the splat's.
-SESSION = ("starter", "sky", "splat")
+# QUAR's session and engine: the starter's, the sky's, the shoes' and the splat's.
+SESSION = ("starter", "sky", "shoes", "splat")
 # MediaPipe: faces and hands, and the sky.
 MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
 # The zips of pages that load Three.js from beside them: the projects have
@@ -153,8 +162,14 @@ ALL = tuple(name for name in DOWNLOADS if name not in (*REACT, "skill"))
 # MediaPipe's runtime as the face and hands modules use it (named by its
 # version, untagged: a new version is a new folder).
 MEDIAPIPE = "vendor/mediapipe/0.10.35/"
+# Google's Objectron, which finds shoes: an older package of MediaPipe's, named the same way.
+OBJECTRON = "vendor/mediapipe/objectron/0.4.1675468480/"
 # World Labs' Spark, which draws splats: named by its version the same way.
 SPARK = "vendor/spark/2.4.0/"
+
+# Folders a page names as a whole (with a slash at the end), at the same place on
+# the site under assets/: what is in them is in READER_FILES.
+READER_FOLDERS = (OBJECTRON,)
 
 # A reader's path, and the site's file it stands for. Each zip named holds
 # the file at the reader's path; a finished page on the site loads the
@@ -185,6 +200,17 @@ READER_FILES = [
     ("quar/quar-hands.d.ts", "assets/quar-hands.d.ts", False, FACES_AND_HANDS),
     ("quar/quar-sky.js", "assets/quar-sky.js", True, SKY),
     ("quar/quar-sky.d.ts", "assets/quar-sky.d.ts", False, SKY),
+    ("quar/quar-shoes.js", "assets/quar-shoes.js", True, SHOES),
+    ("quar/quar-shoes.d.ts", "assets/quar-shoes.d.ts", False, SHOES),
+    ("quar/quar-shoes-worker.js", "assets/quar-shoes-worker.js", True, SHOES),
+    *(
+        (OBJECTRON + name, "assets/" + OBJECTRON + name, False, SHOES)
+        for name in (
+            "objectron.js", "objectron.binarypb", "object_detection_3d_sneakers.tflite",
+            "objectron_solution_packed_assets_loader.js", "objectron_solution_packed_assets.data",
+            "objectron_solution_simd_wasm_bin.js", "objectron_solution_simd_wasm_bin.wasm", "LICENSE.txt",
+        )
+    ),
     *(
         (MEDIAPIPE + name, "assets/" + MEDIAPIPE + name, False, MEDIAPIPE_ZIPS)
         for name in ("vision_bundle.js", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "LICENSE.txt")
@@ -349,7 +375,7 @@ class FinishedPage:
             raise TutorialError(f"pages/{self.name}: [{', '.join(opened)}] not closed")
         self.text = "\n".join(clean)
         self.used = set()
-        known = {reader for reader, _, _, _ in READER_FILES}
+        known = {reader for reader, _, _, _ in READER_FILES} | set(READER_FOLDERS)
         self.names = sorted({found.group(1)[2:] for found in READER_PATH.finditer(self.text)}) if served else []
         for name in self.names:
             if name not in known:
@@ -379,6 +405,8 @@ class FinishedPage:
         for reader, site, tagged, _ in READER_FILES:
             target = f"../../{site}" + ("?v=0" if tagged else "")
             text = re.sub(rf"""(["'])\./{re.escape(reader)}(["'])""", rf"\g<1>{target}\g<2>", text)
+        for folder in READER_FOLDERS:
+            text = re.sub(rf"""(["'])\./{re.escape(folder)}(["'])""", rf"\g<1>../../assets/{folder}\g<2>", text)
         left = re.search(r"""["']\./(quar|vendor|models)/""", text)
         if left:
             raise TutorialError(f"pages/{self.name}: a path into ./{left.group(1)}/ the site does not have")
@@ -889,7 +917,7 @@ def download_files(root, source, tutorials, pages, projects):
         for t in holds:
             page = pages[t["fields"]["page"]]
             for named in [] if page.project else page.names:
-                if named not in held:
+                if named not in held and not (named in READER_FOLDERS and any(path.startswith(named) for path in held)):
                     raise TutorialError(f"pages/{page.name} names ./{named}, which its zip ({name}) does not hold")
         contents = {}
         for file in files:
@@ -902,7 +930,7 @@ def download_files(root, source, tutorials, pages, projects):
         lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
     module = (
         "// Written by scripts/build-site.py from site/tutorials/: what the zips of\n"
-        "// the tutorials hold, the starter, faces and hands, the sky, the splat,\n"
+        "// the tutorials hold, the starter, faces and hands, the sky, shoes, the splat,\n"
         "// the React project and the skill. A file with `text` is put in as it is; one with `url` is fetched\n"
         "// from the site (relative to this module). Do not edit: run the script.\n"
         + "".join(lists)

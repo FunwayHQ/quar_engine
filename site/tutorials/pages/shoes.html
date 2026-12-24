@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A slipper over your shoe</title>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #note {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    #loading { width: min(320px, 80vw); }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="note" role="status" hidden></p>
+    </div>
+
+    <div id="start">
+      <h1>A slipper over your shoe</h1>
+      <p>Point the phone down at your own feet, in closed shoes, and see
+        them in red slippers. Each step leaves a ring of light. The
+        camera's picture stays on this device.</p>
+      <p id="loading-words">Loading the shoe model.</p>
+      <progress id="loading" max="1" aria-labelledby="loading-words">
+      </progress>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    // [imports]
+    import * as THREE from 'three';
+    import { ARSession, threadFromAddress } from './quar/quar-sdk.js';
+    import { Shoes, WornShoe } from './quar/quar-shoes.js';
+    // [/imports]
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.02, 40);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x665544, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(0.4, 1, 0.2);
+    scene.add(sun);
+
+    // [session]
+    // The back camera, on QUAR's own engine everywhere: the shoes have
+    // been tried with its pictures only.
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: 'engine',
+      engineThread: threadFromAddress(),
+    });
+    // [/session]
+
+    // [shoes]
+    // The shoes on the feet, looked for in the session's camera with
+    // Google's Objectron from this folder, in a worker of its own.
+    const shoes = await Shoes.create({
+      session,
+      objectron: {
+        folder: './vendor/mediapipe/objectron/0.4.1675468480/',
+      },
+      worker: './quar/quar-shoes-worker.js',
+    });
+    // [/shoes]
+
+    // [slipper]
+    // A slipper, 30 cm long, in metres: its sole on the ground at the
+    // origin, its middle over it, its toe along +z.
+    const SIZE = [0.104, 0.12, 0.3];
+    const { smoothstep } = THREE.MathUtils;
+    const felt = new THREE.MeshStandardMaterial({
+      color: 0xd8283c, roughness: 0.9,
+    });
+    const rubber = new THREE.MeshStandardMaterial({
+      color: 0x2a2430, roughness: 0.6,
+    });
+    const wool = new THREE.MeshStandardMaterial({
+      color: 0xfff6ea, roughness: 1,
+    });
+
+    // Points on a ball or a drum one across, moved to where a foot is
+    // that wide and that high: wider at its ball, higher at the ankle.
+    function footShaped(geometry, wider, height) {
+      const points = geometry.attributes.position;
+      for (let i = 0; i < points.count; i += 1) {
+        const [x, y, z] = [0, 1, 2].map((k) => points.getComponent(i, k));
+        const wide = 0.04 + 0.01 * smoothstep(z, -0.6, 0.4) + wider;
+        // Rounder than an egg, at the toe and at the heel.
+        const cubes = Math.abs(x) ** 3 + Math.abs(z) ** 3;
+        const out = Math.hypot(x, z) / Math.cbrt(cubes || 1);
+        points.setXYZ(
+          i, x * out * wide, height(y, z), z * out * (0.146 + wider),
+        );
+      }
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+
+    function slipper() {
+      const dome = new THREE.SphereGeometry(
+        1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2,
+      );
+      const upper = new THREE.Mesh(footShaped(dome, 0,
+        (y, z) => 0.02 + y * (0.1 - 0.045 * smoothstep(z, -0.5, 0.5)),
+      ), felt);
+      const drum = new THREE.CylinderGeometry(1, 1, 1, 48);
+      const sole = new THREE.Mesh(
+        footShaped(drum, 0.002, (y) => 0.011 + y * 0.022), rubber,
+      );
+      const pompom = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.021, 3), wool,
+      );
+      pompom.position.set(0, 0.079, 0.066);
+      return new THREE.Group().add(upper, sole, pompom);
+    }
+    // [/slipper]
+
+    // [worn]
+    // One on each foot. A WornShoe follows the shoe the model found,
+    // stretches what is in it over that shoe, and takes out of it what
+    // the trousers hide in the picture.
+    const worn = {};
+    for (const side of ['left', 'right']) {
+      worn[side] = new WornShoe(THREE, shoes, side, { size: SIZE });
+      worn[side].object.add(slipper());
+      scene.add(worn[side].object);
+    }
+    // [/worn]
+
+    // [steps]
+    // A ring of light on the floor where a foot comes down.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+    let landedAt = 0;
+    shoes.onStep(({ position }) => {
+      ring.position.set(...position);
+      landedAt = performance.now();
+    });
+    session.onFrame(({ time }) => {
+      const t = (time - landedAt) / 700;
+      ring.visible = landedAt > 0 && t >= 0 && t < 1;
+      // As wide as the shoe is long, and then three times that.
+      const { length } = shoes.left;
+      ring.scale.setScalar(length * (0.5 + t));
+      ring.material.opacity = 1 - t;
+    });
+    // [/steps]
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, shoes, worn, ring,
+    };
+
+    // The model began to load when the shoes were set up.
+    const LOADED = {
+      ready: 'The shoe model is ready.',
+      failed: 'The shoe model cannot run here.',
+    };
+    shoes.onLoading(({ stage, share }) => {
+      if (share !== null) $('loading').value = share;
+      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];
+    });
+
+    // [words]
+    // What the person can do, said only when it changes.
+    const WAITING = {
+      model: 'Loading the shoe model.',
+      floor: 'Point the camera down at your shoes, and move it '
+        + 'slowly from side to side.',
+      shoes: 'Point the camera down at your shoes, about a step away.',
+    };
+    let said = null;
+    session.onFrame(() => {
+      const words = WAITING[shoes.waitingFor] ?? '';
+      if (words === said) return;
+      said = words;
+      $('note').textContent = words;
+      $('note').hidden = !words;
+    });
+    // [/words]
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        // The sensors and the camera, while the tap still counts.
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+    });
+    $('start-btn').disabled = false;
+
+    shoes.onError((err) => {
+      $('note').textContent = err.message;
+      $('note').hidden = false;
+    });
+    session.onEnd(() => {
+      shoes.forget();
+      $('start').hidden = false;
+      $('start-btn').disabled = false;
+    });
+  </script>
+</body>
+</html>

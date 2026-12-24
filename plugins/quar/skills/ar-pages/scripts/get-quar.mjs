@@ -130,6 +130,7 @@ const ALONG_WITH = {
 const DOWNLOADS = [
   [/^(quar\/quar-(face|hands)\.|models\/(face|hand)_)/, 'Download faces and hands'],
   [/^(quar\/quar-sky\.|models\/sky_)/, 'Download the sky'],
+  [/^(quar\/quar-shoes[.-]|vendor\/mediapipe\/objectron\/)/, 'Download the shoes'],
   [/^quar\/quar-geo\./, 'Download the starter'],
   [/^(vendor\/spark\/|splat\.)/, 'Download the splat'],
 ];

@@ -121,9 +121,14 @@
       height: 46px;
     }
 
+    .actions .switches {
+      gap: 6px;
+    }
+
     .actions .switches .btn {
       min-height: 44px;
-      padding-inline: 14px;
+      padding-inline: 10px;
+      font-size: 0.9rem;
       touch-action: manipulation;
     }
 
@@ -167,6 +172,8 @@
         <div><dt>Looks a second</dt><dd id="looks">0</dd></div>
         <div><dt>The floor</dt><dd id="floor">Not found yet</dd></div>
         <div><dt>Legs told from the shoes</dt><dd id="legs">Not yet</dd></div>
+        <div><dt>Steps taken</dt><dd id="steps">None yet</dd></div>
+        <div><dt>The pair beside you</dt><dd id="beside">Not put down</dd></div>
         <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
@@ -178,7 +185,8 @@
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>Google's Objectron, a model that learnt from films of shoes, finds yours in the camera's picture. It needs shoes: bare feet and socks it does not see, and slippers only sometimes. The floor then says how large they are, and between looks the engine keeps the new pair where your feet stand.</p>
-      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers over" off to tuck them in: a boot's shaft then goes round the leg.</p>
+      <p>Your trousers and legs hide the part of a shoe they fall over, told by their colour in the picture. A leg of nearly the shoe's own colour is guessed from an average one. Turn "Trousers" off to tuck them in: a boot's shaft then goes round the leg.</p>
+      <p>Each pair leaves something on the floor where a foot comes down, and is heard: the runner a print of light and the next note of a tune, the high-top chalk, the boots dust, the rockets a scorch. "Steps" turns it off. "Beside you" stands the same pair on a round stand on the floor: walk round it, drag it to turn it, or tap the floor to move it.</p>
       <p>The length is an estimate, given once the phone has measured distances: step to the side and back with it. It is the shoe's length from outside, not a shoe size.</p>
     </section>
 
@@ -196,7 +204,9 @@
       </div>
       <div class="row switches">
         <button class="btn" type="button" id="worn-btn" role="switch" aria-checked="true">New shoes</button>
-        <button class="btn" type="button" id="over-btn" role="switch" aria-checked="true">Trousers over</button>
+        <button class="btn" type="button" id="over-btn" role="switch" aria-checked="true">Trousers</button>
+        <button class="btn" type="button" id="steps-btn" role="switch" aria-checked="true">Steps</button>
+        <button class="btn" type="button" id="beside-btn" role="switch" aria-checked="false">Beside you</button>
       </div>
     </footer>
 
@@ -225,8 +235,10 @@
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, DemoError,
-      readKept, keepOnDevice, measureFoot, say,
+      readKept, keepOnDevice, measureFoot, restSounds, say, Growth,
     } from './assets/quar-demo.js?v=36d3cb435a';
+    import { sizeByEye, towardsThePhone } from './assets/quar-place.js?v=bb3bd41dc4';
+    import { isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { showModel } from './assets/quar-loading.js?v=b08d4a0eb7';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
     import { Shoes, WornShoe } from './assets/quar-shoes.js?v=fcb9bab48a';
@@ -234,6 +246,8 @@
     import * as hightop from './assets/quar-lacelight-hightop.js?v=556b8b4922';
     import * as boots from './assets/quar-lacelight-boots.js?v=fb20a3054e';
     import * as rocket from './assets/quar-lacelight-rocket.js?v=67c1132d1a';
+    import { StepMarks, StepSounds } from './assets/quar-lacelight-steps.js?v=9d73816dfb';
+    import { ShoeStand, STAND } from './assets/quar-lacelight-stand.js?v=075fc0b3c1';
 
     const PAIRS = [
       { id: 'runner', name: 'Runner', shoe: runner },
@@ -250,10 +264,23 @@
     const WORKER = new URL('./assets/quar-shoes-worker.js?v=a7c98eab64', location.href);
     const aside = new URLSearchParams(location.search).get('thread') !== 'page';
 
-    let THREE, session, renderer, scene, shoes, sun, ground, feet, coaching;
+    // So far to the right of the feet the stand goes, and so far ahead of them, in metres: an upright picture sees further ahead than to the side.
+    const BESIDE = [0.3, 0.5];
+    // How far off it is taken to be meant to be seen from, where no distance is known yet.
+    const VIEW_DISTANCE = 1.5;
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sounds = new StepSounds();
+
+    let THREE, session, renderer, camera, scene, shoes, sun, ground, feet, coaching, marks, stand, growth;
     let pair = PAIRS.find((one) => one.id === readKept(PAIR_KEY)) ?? PAIRS[0];
     let worn = true;
     let over = true;
+    let stepping = true;
+    let steps = 0;
+    let beside = false;          // whether the pair beside you is asked for
+    let stood = false;           // and whether it has found its place
+    let seenYet = false;         // and been in view since
+    let turning = null;          // the finger that turns it
     let drawn = 0;
     let since = performance.now();
     const chosen = Object.fromEntries(PAIRS.map((one) => [one.id, 0]));
@@ -288,6 +315,7 @@
         foot.worn.opening = foot.shoe.opening;
         foot.worn.legWay = !worn ? null : over ? 'over' : 'inside';
       }
+      if (stand && beside) stand.show(pair.id, glowOf(way)[0]);
       setText('trying', worn ? `${pair.name}, ${way.name.toLowerCase()}` : 'Nothing: your own shoes show');
     }
 
@@ -315,6 +343,136 @@
       over = on;
       $('over-btn').setAttribute('aria-checked', String(on));
       dress();
+    }
+
+    function setStepping(on) {
+      stepping = on;
+      $('steps-btn').setAttribute('aria-checked', String(on));
+      if (!on) marks?.clear();
+      say(on ? 'Steps are seen and heard.' : 'Steps are neither seen nor heard.');
+    }
+
+    // ---------------------------------------------------------------- a step
+
+    /** The light a way of a pair gives, and its brightest part. */
+    const glowOf = (way) => [way.accent ?? way.glow ?? way.metal, way.hot ?? '#ffffff'];
+
+    /** A foot came down: its print on the floor, and its sound. */
+    function landed({ side, position, speed }) {
+      const foot = feet.find((one) => one.side === side);
+      if (!worn || !stepping || !foot.worn.object.visible) return;
+      steps += 1;
+      const [glow, hot] = glowOf(pair.shoe.WAYS[chosen[pair.id]]);
+      const at = new THREE.Vector3(...position);
+      if (session.floor) at.y = session.floor.centre[1];
+      const hard = Math.min(1, speed / shoes[side].length / 7);
+      marks.land({ position: at, toe: new THREE.Vector3(0, 0, 1).applyQuaternion(foot.worn.object.quaternion), side, kind: pair.id, size: foot.worn.object.scale.z, hard, glow, hot }, performance.now() / 1000);
+      sounds.step(pair.id, hard, side);
+    }
+
+    // ---------------------------------------------------------------- the pair beside you
+
+    const footing = () => feet.filter((foot) => foot.worn.object.visible);
+
+    /** Where the stand would go: to the right of the feet, or, with no feet in view, on the floor the camera points at. */
+    function spotBeside() {
+      const on = footing();
+      if (on.length) {
+        const size = session.units === 'metres' ? 1 : on[0].worn.object.scale.z;
+        const middle = on.reduce((sum, foot) => sum.add(foot.worn.object.position), new THREE.Vector3()).divideScalar(on.length);
+        const toe = on.reduce((sum, foot) => sum.add(new THREE.Vector3(0, 0, 1).applyQuaternion(foot.worn.object.quaternion)), new THREE.Vector3()).setY(0).normalize();
+        const right = new THREE.Vector3(-toe.z, 0, toe.x);
+        const at = middle.addScaledVector(right, BESIDE[0] * size).addScaledVector(toe, BESIDE[1] * size);
+        if (session.floor) at.y = session.floor.centre[1];
+        return { at, size };
+      }
+      return onTheFloor(session.hitTest());
+    }
+
+    function onTheFloor(hit) {
+      if (!hit || hit.upright) return null;
+      const at = new THREE.Vector3(...hit.position);
+      return { at, size: sizeByEye(session, at.distanceTo(camera.position), VIEW_DISTANCE) };
+    }
+
+    /** Whether a place is well inside the picture. */
+    function inView(at) {
+      const { x, y, z } = at.clone().project(camera);
+      return Math.max(Math.abs(x), Math.abs(y)) < 0.8 && Math.abs(z) < 1;
+    }
+
+    function standAt({ at, size }) {
+      const { root } = stand;
+      const from = stood ? root.scale.x : size * 0.05;
+      if (stood) session.release(root);
+      growth.stop(root);
+      root.position.copy(at);
+      root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), towardsThePhone(THREE, camera, at, new THREE.Vector3(0, 1, 0)));
+      root.scale.setScalar(from);
+      root.visible = true;
+      root.updateMatrixWorld(true);
+      session.hold(root);
+      growth.to(root, size);
+      if (!stood) {
+        sounds.stand();
+        say('The pair stands beside you.');
+      }
+      stood = true;
+      seenYet = false;
+    }
+
+    function takeAway() {
+      turning = null;
+      if (stand && stood) {
+        growth.stop(stand.root);
+        session.release(stand.root);
+        stand.root.visible = false;
+      }
+      stood = false;
+    }
+
+    function setBeside(on) {
+      beside = on;
+      $('beside-btn').setAttribute('aria-checked', String(on));
+      if (!on) {
+        takeAway();
+        say('The stand is gone.');
+        return;
+      }
+      stand.show(pair.id, glowOf(pair.shoe.WAYS[chosen[pair.id]])[0]);
+      const spot = spotBeside();
+      if (spot) standAt(spot);
+    }
+
+    /** A finger on the view: drawn along, it turns the stand; a tap on the floor moves it there. */
+    function wireFingers() {
+      const { stage } = session;
+      const shareOf = (event) => {
+        const rect = stage.getBoundingClientRect();
+        return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height];
+      };
+      stage.addEventListener('pointerdown', (event) => {
+        if (isThePages(event.target) || !event.isPrimary || !session.running || !stood) return;
+        turning = { id: event.pointerId, x: event.clientX, from: [event.clientX, event.clientY], at: performance.now(), turned: false };
+        takeEvent(event);
+      }, true);
+      stage.addEventListener('pointermove', (event) => {
+        if (event.pointerId !== turning?.id) return;
+        if (!turning.turned && isTap(Math.hypot(event.clientX - turning.from[0], event.clientY - turning.from[1]), 0)) return;
+        turning.turned = true;
+        stand.turnBy((event.clientX - turning.x) * 0.011);
+        turning.x = event.clientX;
+      }, true);
+      const lift = (event) => {
+        if (event.pointerId !== turning?.id) return;
+        const done = turning;
+        turning = null;
+        if (event.type !== 'pointerup' || done.turned || !session.running || !isTap(0, performance.now() - done.at)) return;
+        const spot = onTheFloor(session.hitTest(...shareOf(event)));
+        if (spot) standAt({ at: spot.at, size: growth.grows(stand.root) ? spot.size : stand.root.scale.x });
+      };
+      stage.addEventListener('pointerup', lift, true);
+      stage.addEventListener('pointercancel', lift, true);
     }
 
     /** The two colours a way of a pair is known by. */
@@ -361,13 +519,14 @@
       scene.add(sun, sun.target, ground);
     }
 
-    /** The sun over a point on the floor, its shadow as wide as a pair of feet; `size` as the shoes are drawn. */
-    function lightOver(at, level, size) {
+    /** The sun over a point on the floor, its shadow as wide as a pair of feet unless told; `size` as the shoes are drawn. */
+    function lightOver(at, level, size, reach = 0.6) {
       sun.position.set(at.x + 0.4 * size, at.y + 1.1 * size, at.z + 0.25 * size);
       sun.target.position.copy(at);
       const seen = sun.shadow.camera;
-      if (Math.abs(seen.right - 0.6 * size) > 0.02 * size) {
-        Object.assign(seen, { left: -0.6 * size, right: 0.6 * size, top: 0.6 * size, bottom: -0.6 * size, near: 0.05 * size, far: 3 * size });
+      const wide = reach * size;
+      if (Math.abs(seen.right - wide) > 0.02 * size) {
+        Object.assign(seen, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0.05 * size, far: 3 * size });
         seen.updateProjectionMatrix();
       }
       ground.position.set(at.x, level, at.z);
@@ -385,8 +544,10 @@
         return;
       }
       coaching.options = { surfaces: wait === 'floor' ? 'level' : null, depth: wait !== null, metres: wait === null };
+      const standing = beside && !stood ? 'Point the camera at the floor where the pair is to stand.'
+        : stood && !seenYet ? 'The pair stands a step ahead of you, to the right.' : '';
       showHint(coaching.update(), {
-        aim: wait === 'shoes' ? LOOK_DOWN : '',
+        aim: standing || (wait === 'shoes' && !stood ? LOOK_DOWN : ''),
         otherwise: wait === 'floor' ? 'Point the camera down at your shoes and move it slowly from side to side.' : '',
       });
     }
@@ -406,21 +567,43 @@
       setText('looks', details.looksPerSecond.toFixed(0));
       setText('floor', session.floor ? 'Found' : shoes.waitingFor === null ? 'Guessed' : 'Not found yet');
       const told = SIDES.filter((side) => shoes[side].leg).map((side) => `${side} ${Math.round(shoes[side].leg.told * 100)}%`).join(', ');
+      setText('steps', steps ? String(steps) : 'None yet');
+      setText('beside', !stood ? (beside ? 'Looking for the floor' : 'Not put down') : session.units === 'metres' ? `Real size: the stand is ${Math.round(STAND.radius * 200)} cm wide` : 'Its size guessed until distances are measured');
       setText('legs', told ? told[0].toUpperCase() + told.slice(1) : 'Not yet');
     }
 
     // ---------------------------------------------------------------- each frame
 
-    function onFrame({ tracked }) {
+    /** The sun over the feet, or over the stand, or over both where they are near each other. */
+    function light(on) {
+      const { root } = stand;
+      ground.visible = (worn && on.length > 0) || stood;
+      if (!on.length && !stood) return;
+      if (!on.length) {
+        lightOver(root.position, root.position.y, root.scale.x);
+        return;
+      }
+      const middle = on.reduce((sum, foot) => sum.add(foot.worn.object.position), new THREE.Vector3()).divideScalar(on.length);
+      const size = on[0].worn.object.scale.z;
+      const level = session.floor ? session.floor.centre[1] : middle.y;
+      const apart = stood ? middle.distanceTo(root.position) / size : Infinity;
+      if (apart < 1.3) lightOver(middle.lerp(root.position, 0.5), level, size, 0.55 + apart / 2);
+      else lightOver(middle, level, size);
+    }
+
+    function onFrame({ tracked, delta }) {
       drawn += 1;
       const now = performance.now();
-      const on = feet.filter((foot) => foot.worn.object.visible);
-      if (on.length) {
-        const middle = on.reduce((sum, foot) => sum.add(foot.worn.object.position), new THREE.Vector3()).divideScalar(on.length);
-        lightOver(middle, session.floor ? session.floor.c : middle.y, on[0].worn.object.scale.z);
+      const on = footing();
+      if (tracked && beside && !stood) {
+        const spot = spotBeside();
+        if (spot) standAt(spot);
       }
-      ground.visible = worn && on.length > 0;
+      if (stood && !seenYet) seenYet = inView(stand.root.position);
+      light(on);
       for (const foot of feet) foot.shoe.tick?.(now / 1000, 1);
+      stand.update(Math.min(0.1, delta), turning !== null);
+      marks.update(now / 1000, renderer.domElement.height);
       if (tracked) {
         showTracking(session);
         showTheHint();
@@ -477,9 +660,9 @@
 
     // `prefer`: the browser's own AR hands its picture over in a way the shoes have not been tried with.
     const ready = prepareSession({ capture: true, near: 0.02, far: 40, prefer: 'engine', cameraPicture: 'needed', room: false, panel: null }).then(async (prepared) => {
-      ({ THREE, session, renderer, scene } = prepared);
+      ({ THREE, session, renderer, camera, scene } = prepared);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      const light = prepareRenderer(THREE, renderer, scene);
+      const lit = prepareRenderer(THREE, renderer, scene);
       makeLight();
       shoes = await Shoes.create({ session, objectron: { folder: OBJECTRON }, worker: aside ? WORKER : undefined });
       shoes.onError((err) => console.error(err));
@@ -492,21 +675,39 @@
         scene.add(foot.worn.object);
         return foot;
       });
+      marks = new StepMarks(THREE, { less: lessMotion });
+      stand = new ShoeStand(THREE, { shoes: (id, side) => shoeOf(PAIRS.find((one) => one.id === id), side), still: lessMotion });
+      growth = new Growth(session);
+      scene.add(marks.root, stand.root);
       dress();
+      shoes.onStep(landed);
       session.onFrame(onFrame);
+      restSounds(sounds, session);
+      wireFingers();
+      session.onReset(() => {
+        marks.clear();
+        takeAway();
+      });
+      session.onRescale((factor) => {
+        marks.rescale(factor);
+        if (stood && session.units === 'metres') growth.to(stand.root, 1);
+      });
       Object.assign(prepared, {
         shoes,
         feet,
+        marks,
+        stand,
+        landed,
         lacelightNow: () => ({
-          pair: pair.id, way: pair.shoe.WAYS[chosen[pair.id]].id, worn, over, waitingFor: shoes.waitingFor, ready: shoes.ready,
+          pair: pair.id, way: pair.shoe.WAYS[chosen[pair.id]].id, worn, over, waitingFor: shoes.waitingFor, ready: shoes.ready, stepping, steps, beside, stood,
           shown: feet.filter((foot) => foot.worn.object.visible && foot.body.visible).map((foot) => foot.side),
           details: { ...shoes.details },
         }),
       });
 
       // Every pair made, painted and compiled here, for both ways a leg goes, so that none does when it is chosen.
-      await makeReady(prepared, () => [...PAIRS.flatMap((one) => SIDES.map((side) => shoeOf(one, side).root)), ...feet.map((foot) => foot.worn.object), ground], {
-        light, waits: () => !session.running,
+      await makeReady(prepared, () => [...PAIRS.flatMap((one) => SIDES.map((side) => shoeOf(one, side).root)), ...feet.map((foot) => foot.worn.object), ...PAIRS.map((one) => stand.pairOf(one.id).group), stand.root, marks.root, ground], {
+        light: lit, waits: () => !session.running,
       });
       drawPair();
       showWords();
@@ -518,9 +719,17 @@
 
     showPairs();
     showColours();
-    wireSessionStart(ready, { started: () => shoes.forget(), ended: () => shoes.forget() });
+    const afresh = () => {
+      shoes.forget();
+      marks.clear();
+      takeAway();
+    };
+    wireSessionStart(ready, { started: afresh, ended: afresh });
+    $('start-btn').addEventListener('click', () => sounds.wake());
     $('worn-btn').addEventListener('click', () => setWorn(!worn));
     $('over-btn').addEventListener('click', () => setOver(!over));
+    $('steps-btn').addEventListener('click', () => setStepping(!stepping));
+    $('beside-btn').addEventListener('click', () => setBeside(!beside));
     measureFoot();
   </script>
 </body>

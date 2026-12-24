@@ -364,7 +364,7 @@
       tag.textContent = shot.tag || '';
       tag.style.display = shot.tag ? 'block' : 'none';
       // Under the words on the full-frame shots of the upright cut, a veil of night violet.
-      $('scrim').style.background = shot.layout !== 'full'
+      $('scrim').style.background = shot.layout !== 'full' || shot.wordsAt === 'none'
         ? 'none'
         : shot.wordsAt === 'top'
           ? 'linear-gradient(to top, rgba(19,12,34,0) 55%, rgba(19,12,34,0.62) 72%, rgba(19,12,34,0.8) 100%)'

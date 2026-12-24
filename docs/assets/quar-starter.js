@@ -4,7 +4,8 @@
  * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages); faces
  * and hands (their two pages, the face and hands modules, MediaPipe and its
  * models, Three.js); the sky (its page, QUAR, the sky module, MediaPipe and
- * the sky model, Three.js); the splat (its page, QUAR, World Labs' Spark,
+ * the sky model, Three.js); shoes (their page, QUAR, the shoes module,
+ * Google's Objectron, Three.js); the splat (its page, QUAR, World Labs' Spark,
  * the splat, Three.js); the React project and the game's (their sources,
  * and QUAR's npm package as a folder); and QUAR's skill for AI assistants (its folder, to
  * upload to the Claude app or ChatGPT). What goes in each is listed by
@@ -15,7 +16,8 @@
  * On a page with a `#starter-btn` button (and `#starter-status` beside it),
  * the button downloads quar-starter.zip; `#faces-and-hands-btn` (and
  * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#sky-btn` (and
- * `#sky-status`), quar-sky.zip; `#splat-btn` (and `#splat-status`),
+ * `#sky-status`), quar-sky.zip; `#shoes-btn` (and `#shoes-status`),
+ * quar-shoes.zip; `#splat-btn` (and `#splat-status`),
  * quar-splat.zip; `#react-btn` (and `#react-status`), quar-sticky-notes.zip,
  * the React tutorial's Vite project with QUAR's npm package as a folder;
  * `#game-btn` (and `#game-status`), quar-table-game.zip, the game
@@ -55,6 +57,14 @@ export const DOWNLOADS = {
     readme: 'README-sky.txt',
     what: "QUAR's sky as the tutorial there uses it, with\nQUAR's AR session and engine, MediaPipe and the\nsky model",
     again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
+  },
+  shoes: {
+    folder: 'quar-shoes',
+    files: 'SHOES_FILES',
+    source: 'quar/SOURCE-shoes.txt',
+    readme: 'README-shoes.txt',
+    what: "QUAR's shoes as the tutorial there uses them, with\nQUAR's AR session and engine and Google's Objectron",
+    again: 'download the zip again and copy its quar/ and\nvendor/ folders over these.',
   },
   splat: {
     folder: 'quar-splat',
@@ -203,7 +213,7 @@ function sourceText(download, date) {
  */
 export async function makeStarter({ name = 'starter', onProgress = () => {}, date = new Date() } = {}) {
   const download = DOWNLOADS[name];
-  const lists = await import('./quar-starter-files.js?v=0392fc920d');
+  const lists = await import('./quar-starter-files.js?v=5802048bb0');
   const encoder = new TextEncoder();
   const files = [...lists[download.files], { path: download.source, text: sourceText(download, date) }];
   let done = 0;

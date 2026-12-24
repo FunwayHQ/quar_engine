@@ -27,7 +27,7 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s), Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it), Quaylight's (quaylight.js, 30 s), the Red Mill's (moara.js, 30 s), Gyrolane's (gyrolane.js, 30 s), Highglass's (highglass.js, 30 s), TestoRace's (testorace.js, 30 s) or Bangerdome's (bangerdome.js, 30 s).
+// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s), Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it), Quaylight's (quaylight.js, 30 s), the Red Mill's (moara.js, 30 s), Gyrolane's (gyrolane.js, 30 s), Highglass's (highglass.js, 30 s), TestoRace's (testorace.js, 30 s) Bangerdome's (bangerdome.js, 30 s) or Lacelight's (lacelight.js, 30 s).
 const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
 const THEMES = {
   quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
@@ -46,6 +46,7 @@ const THEMES = {
   highglass: { file: 'highglass.js', label: 'highglass-theme', title: 'Highglass theme', versions: [30], cues: 'highglass-cues.json', report: 'highglass-report' },
   testorace: { file: 'testorace.js', label: 'testorace-theme', title: 'TestoRace theme', versions: [30], cues: 'testorace-cues.json', report: 'testorace-report' },
   bangerdome: { file: 'bangerdome.js', label: 'bangerdome-theme', title: 'Bangerdome theme', versions: [30], cues: 'bangerdome-cues.json', report: 'bangerdome-report' },
+  lacelight: { file: 'lacelight.js', label: 'lacelight-theme', title: 'Lacelight theme', versions: [30], cues: 'lacelight-cues.json', report: 'lacelight-report' },
 };
 if (!THEMES[THEME]) throw new Error(`no theme called ${THEME}`);
 const theme = THEMES[THEME];

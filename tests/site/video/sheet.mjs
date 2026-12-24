@@ -2,7 +2,7 @@
  * A contact sheet for each cut: one still from the middle of every shot of
  * the rendered video, with its time, what it shows, its words and its tag.
  *
- *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell] [skidway] [icewell] [feltway] [kite] [bees] [brookboard] [hoverlea] [mogsworth] [quaylight] [moara] [gyrolane] [highglass] [testorace] [bangerdome]
+ *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell] [skidway] [icewell] [feltway] [kite] [bees] [brookboard] [hoverlea] [mogsworth] [quaylight] [moara] [gyrolane] [highglass] [testorace] [bangerdome] [lacelight]
  *
  * Reads quar-engine-<cut>.mp4 and quar-engine-<cut>-edit.json from the
  * outputs (or the cut's own `file` name: glasswell.mp4), writes
@@ -18,7 +18,7 @@ import { CUTS } from './edit.mjs';
 const TITLES = {
   glasswell: 'Glasswell', skidway: 'Skidway', icewell: 'Icewell', feltway: 'Feltway', kite: 'The kite in the real sky', bees: 'Bees in your wall',
   brookboard: 'Brookboard', hoverlea: 'Hoverlea', mogsworth: 'Mogsworth', quaylight: 'Quaylight', moara: 'Moara Roșie, the Red Mill',
-  gyrolane: 'Gyrolane', highglass: 'Highglass', testorace: 'TestoRace', bangerdome: 'Bangerdome',
+  gyrolane: 'Gyrolane', highglass: 'Highglass', testorace: 'TestoRace', bangerdome: 'Bangerdome', lacelight: 'Lacelight',
 };
 
 function still(video, t) {

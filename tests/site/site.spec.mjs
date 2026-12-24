@@ -76,7 +76,7 @@ function notThePages(page, message) {
   if (text === 'THREE.WARNING: Multiple instances of Three.js being imported.') return EMULATED.has(page);
   if (text === 'THREE.WebGLRenderer: Can\'t change size while VR device is presenting.') return /\/vendor\/aframe\.min\.js(\?|$)/.test(message.location().url);
   if (text === 'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.') return /\/vendor\/mediapipe\//.test(message.location().url);
-  if (/^[EWI]\d{4} .*solutions_wasm\.embind\.cc|^-{26}$|^\s*$|^\s*(ConstantSidePacketCalculator|objectrongpusubgraph__)\w+$/.test(text)) return /\/lacelight\.html(\?|#|$)/.test(page.url());
+  if (/^[EWI]\d{4} .*solutions_wasm\.embind\.cc|^-{26}$|^\s*$|^\s*(ConstantSidePacketCalculator|objectrongpusubgraph__)\w+$/.test(text)) return /\/(lacelight|shoes)\.html(\?|#|$)/.test(page.url());
   return false;
 }
 
@@ -1480,6 +1480,161 @@ test('Lacelight: all four pairs are ready on the start screen, and each can be c
   expect(await page.evaluate(() => localStorage.getItem('quar-lacelight-pair'))).toBe('runner');
   expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
   expect(problems).toEqual([]);
+});
+
+test.describe('Lacelight, beyond the feet', () => {
+  // At one pixel per pixel: the processor draws here.
+  test.use({ deviceScaleFactor: 1 });
+
+  const now = (page) => page.evaluate(() => window.quarDemo.lacelightNow());
+
+  /**
+   * The page on the engine in the made-up room, its floor found unless told
+   * otherwise. The room moves on with each picture drawn and the shoe model
+   * looks once (there are no shoes in it): the processor draws here, and
+   * by the clock it would be left behind.
+   */
+  const begun = async (page, { floor = true } = {}) => {
+    await cameraInRoom(page, 35, { paced: true });
+    const { problems } = watch(page);
+    await page.goto('/lacelight.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.evaluate(() => { window.quarDemo.shoes.every = 1e9; });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
+    if (floor) await page.waitForFunction(() => window.quarDemo.session.floor !== null, null, { timeout: 120_000 });
+    return problems;
+  };
+
+  test('a step: a print on the floor the session found, however high the foot was last seen, in the pair\'s own shape and colours, for as long as it lasts; none with Steps off, and none for shoes taken off', async ({ page }) => {
+    test.setTimeout(300_000);
+    const problems = await begun(page);
+    expect(await now(page)).toMatchObject({ stepping: true, steps: 0 });
+    /** A foot in the picture comes down, seen 5 cm too high. */
+    const step = (side) => page.evaluate((side) => {
+      const { session, shoes, feet, marks, landed } = window.quarDemo;
+      const foot = feet.find((one) => one.side === side);
+      const floor = session.floor.centre;
+      const was = Object.getOwnPropertyDescriptor(foot.worn.object, 'visible');
+      foot.worn.object.visible = true;
+      Object.defineProperty(shoes[side], 'length', { value: 0.29, configurable: true, writable: true });
+      const from = marks.next;
+      landed({ side, position: [floor[0], floor[1] + 0.05, floor[2]], speed: 1.4 });
+      foot.worn.object.visible = was.value;
+      const { group, look } = marks.marks[from];
+      return { visible: group.visible, up: group.position.y - floor[1], mirrored: group.scale.x < 0, kind: look.kind.value, lasts: look.lasts.value, glow: `#${look.glow.value.getHexString()}` };
+    }, side);
+    const left = await step('left');
+    expect(left).toMatchObject({ visible: true, mirrored: true, kind: 0 });
+    expect(left.up).toBeGreaterThan(0);
+    expect(left.up).toBeLessThan(0.01);
+    expect(await step('right')).toMatchObject({ visible: true, mirrored: false, kind: 0, glow: left.glow });
+    await expect(page.locator('#steps')).toHaveText('2');
+    await page.click('#pairs label:has(#pair-rocket)');
+    const rocket = await step('left');
+    expect(rocket.kind).toBe(3);
+    expect(rocket.glow).not.toBe(left.glow);
+    // Each is gone when its time is up.
+    await expect.poll(() => page.evaluate(() => window.quarDemo.marks.shown), { timeout: 30_000 }).toBe(0);
+    await page.click('#steps-btn');
+    await expect(page.locator('#steps-btn')).toHaveAttribute('aria-checked', 'false');
+    expect((await step('right')).visible).toBe(false);
+    await page.click('#steps-btn');
+    await page.click('#worn-btn');
+    expect((await step('right')).visible).toBe(false);
+    expect((await now(page)).steps).toBe(3);
+    expect(problems).toEqual([]);
+  });
+
+  test('the pair beside you: on the floor the camera looks at, its shadow on it, the pair and colours chosen; turned by a finger, moved by a tap, and gone when it is put away', async ({ page }) => {
+    test.setTimeout(300_000);
+    const problems = await begun(page);
+    await page.click('#beside-btn');
+    await expect(page.locator('#beside-btn')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => now(page).then((state) => state.stood), { timeout: 60_000 }).toBe(true);
+    const seen = () => page.evaluate(() => {
+      const { session, stand, camera, scene, THREE } = window.quarDemo;
+      const at = stand.root.position.clone().project(camera);
+      const ground = scene.children.find((one) => one.material?.isShadowMaterial);
+      return {
+        up: stand.root.position.y - session.floor.centre[1], at: [at.x, at.y], place: stand.root.position.toArray(), turned: stand.turned,
+        shadow: ground.visible ? ground.position.y - stand.root.position.y : null, size: stand.root.scale.x,
+        pairs: [...stand.pairs].filter(([, pair]) => pair.group.visible).map(([id]) => id), child: stand.root.parent === scene,
+        glow: `#${stand.lit.emissive.getHexString(THREE.SRGBColorSpace)}`,
+      };
+    });
+    const first = await seen();
+    expect(first).toMatchObject({ pairs: ['runner'], child: true });
+    expect(Math.abs(first.up)).toBeLessThan(0.05);
+    expect(Math.abs(first.at[0])).toBeLessThan(0.8);
+    expect(Math.abs(first.at[1])).toBeLessThan(0.8);
+    await expect.poll(() => seen().then(({ shadow }) => shadow !== null && Math.abs(shadow) < 0.02)).toBe(true);
+    // The pair chosen, and its light, are the stand's.
+    await page.click('#pairs label:has(#pair-boots)');
+    await page.locator('#colours label').nth(3).click();
+    const boots = await seen();
+    expect(boots.pairs).toEqual(['boots']);
+    expect(boots.glow).not.toBe(first.glow);
+    // A finger drawn along turns it; the stand stays where it is.
+    const { width, height } = page.viewportSize();
+    const before = await seen();
+    await page.mouse.move(width * 0.4, height * 0.5);
+    await page.mouse.down();
+    for (let k = 1; k <= 6; k += 1) await page.mouse.move(width * 0.4 + k * 20, height * 0.5);
+    const after = await seen();
+    await page.mouse.up();
+    expect(after.turned - before.turned).toBeGreaterThan(0.8);
+    expect(Math.hypot(...after.place.map((v, i) => v - before.place[i]))).toBeLessThan(0.1);
+    // A tap on the floor moves it there.
+    await expect.poll(async () => {
+      const was = await seen();
+      await page.mouse.click(width * 0.25, height * 0.62);
+      const is = await seen();
+      return Math.hypot(...is.place.map((v, i) => v - was.place[i])) > 0.03 || is.at[0] < -0.2;
+    }, { timeout: 60_000 }).toBe(true);
+    await page.click('#beside-btn');
+    expect(await now(page)).toMatchObject({ beside: false, stood: false });
+    expect(await page.evaluate(() => window.quarDemo.stand.root.visible)).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('its pairs, colours and switches: clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const problems = await begun(page, { floor: false });
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate(([width, height]) => {
+        const box = (element) => {
+          const r = element?.getBoundingClientRect();
+          return r?.width && r.height ? r : null;
+        };
+        const meet = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        const clashes = [];
+        const name = (element) => element.id || element.querySelector('input')?.id || element.querySelector('input')?.value;
+        const others = ['photo-btn', 'record-btn', 'readout', 'hint'].map((id) => [id, box(document.getElementById(id))]);
+        for (const [id, at] of others.slice(0, 3)) if (!at) clashes.push(`${id} not shown`);
+        if (document.scrollingElement.scrollWidth > width) clashes.push('the page is wider than the screen');
+        const controls = [...document.querySelectorAll('#pairs label, #colours label, #worn-btn, #over-btn, #steps-btn, #beside-btn')].map((one) => [name(one), box(one), one]);
+        if (controls.length !== 12) clashes.push(`${controls.length} controls`);
+        controls.forEach(([id, at, one], i) => {
+          if (!at) return clashes.push(`${id} not shown`);
+          if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
+          if (at.width < 43.5 || at.height < 43.5) clashes.push(`${id} smaller than a fingertip: ${at.width.toFixed(0)} by ${at.height.toFixed(0)}`);
+          const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+          if (!pressed || !one.contains(pressed)) clashes.push(`${id} not what a press on it reaches`);
+          for (const [what, other] of [...others, ...controls.slice(i + 1)]) if (other && meet(at, other)) clashes.push(`${id} on ${what}`);
+          return null;
+        });
+        return clashes;
+      }, [width, height]), { message: `at ${width} by ${height}` }).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`lacelight-${width}x${height}.png`) });
+      if (width === 390 && height === 844) {
+        const found = await new AxeBuilder({ page }).include('#dock').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
 });
 
 // Until 2026-12-23 an average ankle stood in the shaft, taller than a phone is
@@ -26390,22 +26545,20 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#starter-btn')).toBeEnabled();
     await expect(page.locator('#faces-and-hands-btn')).toBeEnabled();
     await expect(page.locator('#sky-btn')).toBeEnabled();
+    await expect(page.locator('#shoes-btn')).toBeEnabled();
     await expect(page.locator('#splat-btn')).toBeEnabled();
     await expect(page.locator('#react-btn')).toBeEnabled();
     await expect(page.locator('#game-btn')).toBeEnabled();
     // The skill's zip is offered on the tutorials on the skill, not here.
     await expect(page.locator('#skill-btn')).toHaveCount(0);
     // Each button says how large its zip comes out: faces and hands, the
-    // sky and the splat, larger than the starter; the React project and the
+    // sky, the shoes and the splat, larger than the starter; the React project and the
     // game's, with QUAR's package but neither Three.js nor React (npm brings
     // those), smaller.
     const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
-    expect(sizes).toHaveLength(6);
-    expect(sizes[4]).toBeLessThan(sizes[0]);
-    expect(sizes[5]).toBeLessThan(sizes[0]);
-    expect(sizes[1]).toBeGreaterThan(sizes[0]);
-    expect(sizes[2]).toBeGreaterThan(sizes[0]);
-    expect(sizes[3]).toBeGreaterThan(sizes[0]);
+    expect(sizes).toHaveLength(7);
+    for (const larger of [1, 2, 3, 4]) expect(sizes[larger]).toBeGreaterThan(sizes[0]);
+    for (const smaller of [5, 6]) expect(sizes[smaller]).toBeLessThan(sizes[0]);
   });
 
   for (const name of ['index', ...order]) {
@@ -26447,17 +26600,18 @@ test.describe('the tutorials', () => {
     for (const needed of ['index.html', 'README.txt', 'quar/SOURCE.txt', 'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/LICENSE-aframe.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts']) {
       expect(names).toContain(needed);
     }
-    // Faces and hands, the sky and the splat come in zips of their own: none
+    // Faces and hands, the sky, shoes and the splat come in zips of their own: none
     // of their pages, their modules, MediaPipe, its models, Spark or the
     // splat is in the starter.
-    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('splat'), ...pagesIn('react'), ...pagesIn('game')]) expect(names).not.toContain(file);
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('shoes'), ...pagesIn('splat'), ...pagesIn('react'), ...pagesIn('game')]) expect(names).not.toContain(file);
     expect(pagesIn('react')).toEqual(['sticky-notes.html']);
     expect(pagesIn('game')).toEqual(['table-game.html']);
     expect(names.filter((name) => name.startsWith('quar-engine/') || name.startsWith('src/'))).toEqual([]);
     expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
     expect(pagesIn('sky')).toEqual(['sky.html']);
+    expect(pagesIn('shoes')).toEqual(['shoes.html']);
     expect(pagesIn('splat')).toEqual(['splat.html']);
-    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-sky|spark|Pass\.min|\.spz$|^splat\./.test(name))).toEqual([]);
+    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-sky|quar-shoes|spark|Pass\.min|\.spz$|^splat\./.test(name))).toEqual([]);
     // The engine and the session are the site's own, byte for byte.
     expect(files['quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
     expect(files['quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
@@ -28797,6 +28951,69 @@ test.describe('the tutorials', () => {
         fs.rmSync(folder, { recursive: true, force: true });
       }
     });
+  });
+
+  // Shoes need Objectron, which no other zip holds, so they come in a zip of
+  // their own, laid out as the others are, and it runs by itself. (No shoe is
+  // shown to the page: the module's own tests give it what a look finds.)
+  test('the shoes: a zip of its own, laid out as the others, unpacked by itself and served, its page loads the model in its worker, starts on the engine and asks for the floor, then for shoes', async ({ page }) => {
+    test.setTimeout(300_000);
+    await cameraInRoom(page, 35, { paced: true });
+    await page.goto('/tutorials/');
+    const files = await downloaded(page, 'shoes', 'quar-shoes');
+    const starter = await downloaded(page, 'starter', 'quar-starter');
+    const names = Object.keys(files);
+    const objectron = 'vendor/mediapipe/objectron/0.4.1675468480/';
+    expect(pagesIn('shoes')).toEqual(['shoes.html']);
+    expect(files['shoes.html'].toString('utf8')).toBe(asWritten('shoes.html'));
+    for (const [, named] of asWritten('shoes.html').matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+      expect(names.some((name) => name === named.slice(2) || (named.endsWith('/') && name.startsWith(named.slice(2)))), `shoes.html names ${named}`).toBe(true);
+    }
+    for (const needed of ['README-shoes.txt', 'quar/SOURCE-shoes.txt', 'quar/LICENSE.txt', 'quar/quar-shoes.d.ts', 'quar/quar-sdk.d.ts', 'vendor/LICENSE-three.txt', `${objectron}LICENSE.txt`]) expect(names).toContain(needed);
+    // All of Objectron as the site has it, and QUAR's own files, byte for byte.
+    const inFolder = fs.readdirSync(path.join(repo, 'docs', 'assets', objectron)).sort();
+    expect(names.filter((name) => name.startsWith(objectron)).map((name) => name.slice(objectron.length)).sort()).toEqual(inFolder);
+    for (const [inZip, onSite] of [
+      ...inFolder.map((name) => [objectron + name, `assets/${objectron}${name}`]),
+      ['quar/quar-shoes.js', 'assets/quar-shoes.js'],
+      ['quar/quar-sdk.js', 'assets/quar-sdk.js'],
+      ['quar/pkg/quar_engine_bg.wasm', 'pkg/quar_engine_bg.wasm'],
+    ]) expect(files[inZip].equals(fs.readFileSync(path.join(repo, 'docs', onSite))), inZip).toBe(true);
+    // What it shares with the starter is the same files at the same places.
+    const shared = names.filter((name) => name in starter).sort();
+    expect(shared).toEqual([
+      'quar/LICENSE.txt', 'quar/pkg/quar_engine.d.ts', 'quar/pkg/quar_engine.js', 'quar/pkg/quar_engine_bg.wasm', 'quar/quar-engine-worker.js',
+      'quar/quar-sdk.d.ts', 'quar/quar-sdk.js', 'vendor/LICENSE-three.txt', 'vendor/three.module.min.js',
+    ]);
+    for (const name of shared) expect(files[name].equals(starter[name]), name).toBe(true);
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-shoes-'));
+    try {
+      for (const [name, data] of Object.entries(files)) {
+        const to = path.join(folder, name);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, data);
+      }
+      const server = await serveFolder(folder, 0);
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      try {
+        // (The made-up room's own script, which is the site's and in no zip.)
+        await page.route(`${origin}/assets/quar-sim.js*`, (route) => route.fulfill({ path: path.join(repo, 'docs', 'assets', 'quar-sim.js'), contentType: 'text/javascript' }));
+        const { problems, requests } = watch(page);
+        await page.goto(`${origin}/shoes.html`);
+        await expect(page.locator('#loading-words')).toHaveText('The shoe model is ready.', { timeout: 120_000 });
+        // (A look a few seconds is enough: the processor does the model's work here as well as the page's.)
+        await page.evaluate(() => { window.ar.shoes.every = 5000; });
+        await start(page);
+        await page.waitForFunction(() => window.ar.session.floor !== null && window.ar.shoes.waitingFor === 'shoes', null, { timeout: 120_000 });
+        expect(await page.evaluate(() => [window.ar.session.backend, window.ar.shoes.details.aside, window.ar.worn.left.object.visible, window.ar.worn.right.object.visible])).toEqual(['engine', true, false, false]);
+        expect(requests.filter((url) => !url.startsWith(origin) && !/^(data|blob):/.test(url))).toEqual([]);
+        expect(problems).toEqual([]);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test.describe('the splat tutorial', () => {

@@ -240,6 +240,11 @@ write a page that pretends otherwise. The QUAR repository's
   its model, and to the SDK's README ("Faces: an optional module",
   "Hands: an optional module", "The sky: an optional module"). Do not
   write a face, hands or sky page from memory.
+- Shoes on a person's feet are an optional module as well (`quar-shoes.js`,
+  with Google's Objectron), tried on an iPhone by eye only and nowhere else:
+  get-quar.mjs does not fetch it. Point the person to the demo
+  (`lacelight.html`), to the tutorial "A slipper over your shoe" and to its
+  download ("Download the shoes"), which holds all of it.
 - QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:
   register the picture at about the camera frame's size; a picture seen
   larger than it was registered is not found. A label round a bottle or cup

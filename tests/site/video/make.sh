@@ -6,7 +6,7 @@
 #   sh tests/site/video/make.sh <demo>     a demo's own, upright (30 s), one of:
 #     glasswell, skidway, icewell, feltway, kite, bees, brookboard,
 #     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace,
-#     bangerdome
+#     bangerdome, lacelight
 #
 # Needs the site served from this checkout on port 8813 first:
 #   (cd tests/site && node serve.mjs ../../docs 8813)
@@ -112,8 +112,14 @@ case "$name" in
     # Bangerdome. The shots note when things happen, for the cut (bangerIns).
     room="banger-ram banger-out banger-place banger-lights banger-rocket banger-glove banger-pickles banger-crane banger-edge banger-tower banger-lava banger-sticks banger-replay"
     ;;
+  lacelight)
+    # Lacelight. Its shoes are drawn over photographs of feet, which want five
+    # of them and two floors first: shots-feet.mjs says which, and from where.
+    feet=1
+    room=""
+    ;;
   *)
-    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome" >&2
+    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome, lacelight" >&2
     exit 2
     ;;
 esac
@@ -122,6 +128,7 @@ node "$here/music/render.mjs" --theme "$name"
 # (Unquoted: a list of shots.)
 if [ -n "${camera:-}" ]; then node "$here/shots-camera.mjs" --hd $camera; fi
 if [ -n "${nature:-}" ]; then node "$here/shots-nature.mjs" $nature; fi
-node "$here/shots-room.mjs" $room
+if [ -n "${feet:-}" ]; then node "$here/shots-feet.mjs"; fi
+if [ -n "$room" ]; then node "$here/shots-room.mjs" $room; fi
 node "$here/render.mjs" "$name"
 node "$here/sheet.mjs" "$name"
