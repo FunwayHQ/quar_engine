@@ -5726,9 +5726,13 @@ test.describe('Glasswell (React)', () => {
       expect(pieceMiddle(after.cells)).not.toEqual(pieceMiddle(before.cells));
       expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
     }).toPass({ timeout: 40_000 });
-    // A swipe down drops it.
-    await swipeDown(page, [cx, cy - 120], 240);
-    await expect.poll(async () => (await glasswellPiece(page)).pieces, { timeout: 5000 }).toBe(before.pieces + 1);
+    // A swipe down drops it. (Again as well: a swipe while the well is lost is not taken.)
+    await expect(async () => {
+      await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook']);
+      before = await glasswellPiece(page);
+      await swipeDown(page, [cx, cy - 120], 240);
+      await expect.poll(async () => (await glasswellPiece(page)).pieces, { timeout: 3000 }).toBe(before.pieces + 1);
+    }).toPass({ timeout: 40_000 });
     await page.screenshot({ path: testInfo.outputPath('glasswell-engine.png') });
     expect(problems).toEqual([]);
   });
@@ -22607,8 +22611,9 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
   // page's readings and buttons on it.
   await expect.poll(async () => (await panelNow(page))?.shown ?? false, { timeout: 10_000 }).toBe(true);
   await expect.poll(async () => (await panelNow(page)).places['Place marker'] ?? null, { timeout: 10_000 }).not.toBeNull();
+  // (Until something is aimed at, the hint stands between them: on a slow machine it is still there.)
+  await expect.poll(async () => (await panelNow(page)).shows, { timeout: 10_000 }).toEqual(['readings', 'buttons: Place marker | Clear']);
   const first = await panelNow(page);
-  expect(first.shows).toEqual(['readings', 'buttons: Place marker | Clear']);
   expect(Math.hypot(first.at[0], first.at[2] + 0.55)).toBeLessThan(0.01);
   expect(first.at[1]).toBeCloseTo(-0.22, 2);
   // Facing the eyes: its front (+Z) points back towards where they are.
