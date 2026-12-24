@@ -277,13 +277,13 @@
       engine: async () => {
         const engine = await import('../../pkg/quar_engine.js?v=40267be2c4');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f379c5016a',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=20f6062169',
         });
         return engine;
       },
       // On Chrome the engine runs in this worker: drawing the meadow
       // and tracking the camera do not wait for each other there.
-      engineWorker: '../../assets/quar-engine-worker.js?v=9953c97a7e',
+      engineWorker: '../../assets/quar-engine-worker.js?v=8fef6937cd',
       // On the engine, sizes come from the phone held 1.4 m above the
       // floor, once the floor is found.
       phoneHeight: 1.4,

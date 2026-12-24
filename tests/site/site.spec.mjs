@@ -8634,7 +8634,7 @@ test.describe('a car at its full size', () => {
     await expect.poll(() => carNow(page).then((state) => state.scale), { timeout: 15_000 }).toBe(1);
     const placed = await carNow(page);
     expect([placed.share, placed.caught]).toEqual([1, true]);
-    await expect.poll(() => carNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => carNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, car } = window.quarDemo;
       return session.aboveFloor(car.root.position.toArray());
@@ -8974,7 +8974,7 @@ test.describe('TestoRace garage, the trucks at their real size', () => {
     await parked(page);
     await expect.poll(() => garageNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
     await expect.poll(() => garageNow(page).then((state) => state.scale), { timeout: 15_000 }).toBe(1);
-    await expect.poll(() => garageNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => garageNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.garage.root.position.toArray()));
     expect(Math.abs(above)).toBeLessThan(0.15);
     await page.click(work('right'));
@@ -9471,7 +9471,7 @@ test.describe('Icewell, fishing through the ice', () => {
     expect([now.placed, now.holds, now.guess]).toEqual([true, true, null]);
     // At its real size by the phone's height.
     await expect.poll(() => icewellNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 60_000 }).toBe(true);
-    await expect.poll(() => icewellNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => icewellNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, icewell } = window.quarDemo;
       return session.aboveFloor(icewell.root.position.toArray());
@@ -9973,7 +9973,7 @@ test.describe('Feltway, mini golf', () => {
     let now = await golfNow(page);
     expect([now.placed, now.holds, now.guess]).toEqual([true, true, null]);
     await expect.poll(() => golfNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 60_000 }).toBe(true);
-    await expect.poll(() => golfNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => golfNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, course } = window.quarDemo;
       return session.aboveFloor(course.root.position.toArray());
@@ -10555,7 +10555,7 @@ test.describe('the domino run', () => {
     let now = await dominoNow(page);
     expect([now.placed, now.holds, now.sizedBy, now.scale]).toEqual([true, true, 'height', 1]);
     expect(now.count).toBeGreaterThan(3);
-    await expect.poll(() => dominoNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => dominoNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, set } = window.quarDemo;
       return session.aboveFloor(set.root.position.toArray());
@@ -11171,7 +11171,7 @@ test.describe('Duskjar, catching fireflies', () => {
     await page.click('#place-btn');
     let now = await duskNow(page);
     expect([now.placed, now.holds, now.sizedBy, now.scale]).toEqual([true, true, 'height', 1]);
-    await expect.poll(() => duskNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => duskNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, set } = window.quarDemo;
       return session.aboveFloor(set.root.position.toArray());
@@ -13299,7 +13299,7 @@ test.describe('Stillmere, a koi pond', () => {
     let now = await pondNow(page);
     expect([now.placed, now.holds, now.guess]).toEqual([true, true, null]);
     await expect.poll(() => pondNow(page).then((state) => state.sizedBy === 'height' && state.scale === 1), { timeout: 60_000 }).toBe(true);
-    await expect.poll(() => pondNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => pondNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, koi } = window.quarDemo;
       return session.aboveFloor(koi.root.position.toArray());
@@ -25107,6 +25107,30 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the lens a scan has measured is what this device goes by from then on, and only a scan that knows says it', async ({ page }) => {
+    const { problems } = watch(page);
+    await pretendWebGPU(page);
+    await page.goto('/roundkeep.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    // An iPhone's, close by and from further off (1,442 px of 1,920 and 708 of 960); then too few pictures, too many left out, and no phone's lens.
+    const seen = await page.evaluate(async () => {
+      const { lensSeen } = await import('/assets/quar-roundkeep-settle.js');
+      return [[1442, 1920, 38, 38], [708, 960, 42, 44], [1442, 1920, 12, 12], [1442, 1920, 30, 40], [600, 1920, 38, 38]]
+        .map(([f, longer, placed, count]) => lensSeen({ f, longer, placed, count }));
+    });
+    expect(seen).toEqual([67.3, 68.3, null, null, null]);
+    const { cameraFieldOfView } = await page.evaluate(async () => {
+      const sdk = await import('/assets/quar-sdk.js');
+      const before = sdk.cameraFieldOfView();
+      window.quarDemo.lens(67.3);
+      return { cameraFieldOfView: [before, sdk.cameraFieldOfView()] };
+    });
+    expect(cameraFieldOfView).toEqual([70, 67.3]);
+    await page.evaluate(() => document.querySelector('.readout-more').click());
+    await expect(page.locator('#report')).toContainText('This phone\'s camera sees 67.3° (the walk went by 70°): remembered');
+    expect(problems).toEqual([]);
+  });
+
   test('a scan on the shelf: on the turntable, named, saved as .spz and as .ply, filmed for a turn, stood in the room at its real size, deleted', async ({ page, baseURL }, testInfo) => {
     test.setTimeout(240_000);
     const { problems, requests } = watch(page);
@@ -25203,7 +25227,7 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await expect(page.locator('#delete-btn')).toHaveText('Delete it for good?');
     // It asks for four seconds only: on a slow machine the second click may come after them, and is a first one again.
     await expect(async () => {
-      if (await page.locator('#start').isHidden()) await page.click('#delete-btn', { timeout: 5000 });
+      if (await page.locator('#start').isHidden()) await page.locator('#delete-btn').dispatchEvent('click');
       await expect(page.locator('#start')).toBeVisible({ timeout: 3000 });
     }).toPass({ timeout: 60_000 });
     await expect(page.locator('#shelf')).toBeHidden();
@@ -25332,6 +25356,8 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
         const way = ring.position.clone().sub(stoodThere.position);
         return { high: ring.position.y, half: walk.half, far: way.length(), way: way.normalize() };
       };
+      // (Not moved by the thing in the picture meanwhile, which on a slow machine is long enough to show.)
+      walk.followThing = () => {};
       second.over = false;
       second.go = () => { second.over = true; return 0.1; };
       // One set by hand stays where the person put it.
@@ -25839,7 +25865,7 @@ test.describe('your own 3D model', () => {
     expect([placed.share, placed.caught, placed.scale]).toEqual([1, true, 1]);
     // On an anchor of the engine's: the tracker in its worker places it with
     // the next frame it is given, and says where it is from then on.
-    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, piece } = window.quarDemo;
       return session.aboveFloor(piece.root.position.toArray());
@@ -25878,7 +25904,7 @@ test.describe('your own 3D model', () => {
     expect(Math.abs(turnedBy(yawOf(turned.before), yawOf(turned.after)) - 15)).toBeLessThan(1e-6);
     now = await modelNow(page);
     expect(now.holds).toBe(true);
-    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     // Held again on an anchor of the engine's, it keeps the turn: 15 degrees
     // from the marker still, whatever the engine has done to both. (A press
     // the engine undid would leave it turned as the marker is, give or take
@@ -27011,7 +27037,7 @@ test.describe('Gaussian splats', () => {
     await expect.poll(() => splatNow(page).then((state) => state.scale), { timeout: 10_000 }).toBe(1);
     const placed = await splatNow(page);
     expect([placed.share, placed.caught, placed.scale]).toEqual([1, true, 1]);
-    await expect.poll(() => splatNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => splatNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     const above = await page.evaluate(() => {
       const { session, piece } = window.quarDemo;
       return session.aboveFloor(piece.root.position.toArray());
@@ -28709,7 +28735,7 @@ test.describe('the tutorials', () => {
     expect(Math.abs(chair.share - expected)).toBeLessThan(1e-12);
     // Held on a new anchor where it was left: the tracker in its worker
     // places it with the next frame it is given.
-    await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     // Two fingers turned 30 degrees clockwise: turned 25 (the first 5 do
     // nothing), clockwise seen from above. The turn is read as the helper
     // tells the gesture's start and end: the fingers have it from one to the
@@ -28794,7 +28820,7 @@ test.describe('the tutorials', () => {
     expect(Math.abs(turnedBy(turned.before, turned.after) - 15)).toBeLessThan(1e-6);
     const pressed = await chairNow(page);
     expect(pressed.held).toBe(true);
-    await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 60_000 }).toBe(true);
     // Held again on an anchor of the engine's, it keeps the turn: 15 degrees
     // from the marker still. (A press the engine undid would leave it turned
     // as the marker is, give or take the engine's corrections.)

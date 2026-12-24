@@ -20,7 +20,7 @@
  */
 
 import { cutWindows, linedUp, middlesOf, seenByWindows } from './quar-roundkeep-windows.js?v=93153c3524';
-import { picturePairs, settle } from './quar-roundkeep-settle.js?v=f35e688671';
+import { lensSeen, picturePairs, settle } from './quar-roundkeep-settle.js?v=a8cfa224e1';
 import { insideOf, trimmed } from './quar-roundkeep-trim.js?v=c985357e54';
 import { depthPoints, smallPicture, splatsOf } from './quar-roundkeep-depth.js?v=54a0945cb4';
 
@@ -103,6 +103,7 @@ export class Making {
    * - `trained({ splats, db, pace })`: it is done, and `whole` is there to be trimmed.
    * - `keep(state)`: a copy to be kept on the device; a promise.
    * - `reload(line, iter)`: only the page loaded again will get graphics; it goes on from the last copy.
+   * - `lens(degrees)`: what the phone's camera sees along the longer side of its picture, by the pictures themselves.
    * - `failed(error)`, `note(line)`.
    */
   constructor(canvas, page, settings = {}) {
@@ -256,6 +257,8 @@ export class Making {
       const { off, most, size, cameras: placed } = settle(recon, cameras);
       const found = recon.cams[0].f / (session.frames[0].fw / w);
       this.tell(`Settled in ${this.seconds(began)}: ${placed} of ${cameras.length} pictures, ${count(recon.points.length)} points, lens ${lens.toFixed(0)} to ${found.toFixed(0)} px, places moved ${(off * 100).toFixed(1)} cm (most ${(most * 100).toFixed(1)})`);
+      const degrees = lensSeen({ f: found, longer: Math.max(w, h), placed, count: cameras.length });
+      if (degrees && size > 0) this.page.lens(degrees);
       if (placed >= 0.7 * cameras.length && size > 0) return true;
       this.tell("Too few of them: the engine's own places are used");
     } catch (error) {

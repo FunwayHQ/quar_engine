@@ -743,16 +743,17 @@
   <script type="module">
     import {
       $, setText, setState, say, prepareSession, wireSessionStart, wireReadout, showTracking, readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=36d3cb435a';
+      cameraFieldOfView, setCameraFieldOfView,
+    } from './assets/quar-demo.js?v=b9030de81d';
     import { SmallSounds } from './assets/quar-sound.js?v=ad696cbbb7';
     import { lengthWords, PLANT } from './assets/quar-splat.js?v=eb2ef74043';
-    import { PHONE_HEIGHT } from './assets/quar-size.js?v=0014227f69';
+    import { PHONE_HEIGHT } from './assets/quar-size.js?v=e17d88d80f';
     import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=ea26cc49b7';
     import { Dial } from './assets/quar-roundkeep-dial.js?v=c6758002ac';
     import { Globe, litBy, lookedFrom, roundsLeft, TILES } from './assets/quar-roundkeep-globe.js?v=70faa9ea89';
     import { farFor, Orbit } from './assets/quar-roundkeep-orbit.js?v=0ba618830c';
     import { ALONG, drawColumn } from './assets/quar-roundkeep-trim.js?v=c985357e54';
-    import { loadTrainer, Making, whyNot } from './assets/quar-roundkeep-make.js?v=abaccd97ba';
+    import { loadTrainer, Making, whyNot } from './assets/quar-roundkeep-make.js?v=0d0f7b0fc6';
     import { fileName, plyFrom, save, spzFrom } from './assets/quar-roundkeep-file.js?v=1d877a4759';
     import * as shelf from './assets/quar-roundkeep-shelf.js?v=cba54d6595';
 
@@ -1124,6 +1125,12 @@
       keep: (state) => (example ? Promise.resolve() : shelf.keepWork({ ...state, trim: column, scan: known?.id ?? null })
         .catch((error) => note(`The splat could not be kept on this device: ${error.message}`))),
       reload: loadAgain,
+      /** Every walk after this one, here and in the other demos, begins with the lens this phone really has. */
+      lens(degrees) {
+        if (example) return;
+        note(`This phone's camera sees ${degrees}° (the walk went by ${cameraFieldOfView()}°): remembered`);
+        setCameraFieldOfView(degrees);
+      },
       failed,
     };
 
@@ -1589,7 +1596,7 @@
 
     // Everything the walk needs is made before the tap: the browser gives the
     // camera and the motion sensors only from inside one.
-    const handles = { shelf, orbit, note, go, column: () => column, scan: () => scan };
+    const handles = { lens: (degrees) => forMaking.lens(degrees), shelf, orbit, note, go, column: () => column, scan: () => scan };
     tell(handles);
     const prepare = () => whyNot().then(async (why) => {
       if (/OculusBrowser|PicoBrowser|Wolvic/.test(navigator.userAgent)) throw new Error('Scanning takes a phone: a headset’s browser keeps its cameras’ pictures to itself. You can look at a finished scan here');

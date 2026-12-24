@@ -81,7 +81,7 @@
       $, loadEngine, openCamera, undoLater, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
       watchMotion, trackFrame, frameTime, rememberedGyroReading, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=36d3cb435a';
+    } from './assets/quar-demo.js?v=b9030de81d';
 
     // The page's one hint: the advice to slow down, while the phone turns
     // faster than the picture can be followed (by the gyroscope): 3 degrees
@@ -98,7 +98,7 @@
 
     function startWorker() {
       return new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./assets/tracker-worker.js?v=5faa6ff565', import.meta.url), { type: 'module' });
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=c1d91cb570', import.meta.url), { type: 'module' });
         const timeout = setTimeout(() => {
           w.terminate();
           reject(new DemoError('The background worker did not start. This browser may not support module workers.'));

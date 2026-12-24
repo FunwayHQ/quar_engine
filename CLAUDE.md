@@ -216,6 +216,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-389 unit and 112 ground-truth tests (Rust), 755 of the SDK (Jest), 29 of the
+394 unit and 112 ground-truth tests (Rust), 755 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
 about 565). Say so here when they change.

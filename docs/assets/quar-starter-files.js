@@ -117,7 +117,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f379c5016a"
+  "url": "../pkg/quar_engine_bg.wasm?v=20f6062169"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -281,7 +281,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f379c5016a"
+  "url": "../pkg/quar_engine_bg.wasm?v=20f6062169"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -363,7 +363,7 @@ export const SHOES_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f379c5016a"
+  "url": "../pkg/quar_engine_bg.wasm?v=20f6062169"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -453,7 +453,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f379c5016a"
+  "url": "../pkg/quar_engine_bg.wasm?v=20f6062169"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -587,7 +587,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f379c5016a"
+  "url": "../pkg/quar_engine_bg.wasm?v=20f6062169"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",
@@ -697,7 +697,7 @@ export const GAME_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=f379c5016a"
+  "url": "../pkg/quar_engine_bg.wasm?v=20f6062169"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",

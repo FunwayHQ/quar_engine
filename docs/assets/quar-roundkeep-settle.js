@@ -67,6 +67,26 @@ export function settle(recon, given) {
   return { size, off: off[n >> 1], most: off.at(-1), cameras: n };
 }
 
+/** So many pictures have to say the same of the lens before it is taken to be the phone's, */
+const LENS_BY = 20;
+
+/** and no phone's camera sees more or less along the longer side of its picture than this (degrees). */
+const LENSES = [50, 85];
+
+/**
+ * What the phone's camera sees along the longer side of its picture, in
+ * degrees, by a scan that was settled: the lens the solver found (`f`, pixels
+ * of a picture `longer` pixels long) for `placed` of `count` pictures. The
+ * tracker assumes 70 until it is told, and with a lens two or three degrees
+ * off a walk all the way round drifts more (after one round in a made-up room
+ * 3.0 cm in place of 2.0 on one cloth, 2.9 in place of 2.6 on another). Null
+ * where the scan does not say it well enough.
+ */
+export function lensSeen({ f, longer, placed, count }) {
+  const degrees = (2 * Math.atan(longer / 2 / f) * 180) / Math.PI;
+  return placed >= LENS_BY && placed >= 0.9 * count && degrees > LENSES[0] && degrees < LENSES[1] ? Math.round(degrees * 10) / 10 : null;
+}
+
 /** Pictures from within so many degrees round the thing are held against each other. */
 const TOGETHER = Math.cos((70 * Math.PI) / 180);
 

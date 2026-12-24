@@ -684,6 +684,7 @@ splat: yes
 <script>
     import {
       $, setText, setState, say, prepareSession, wireSessionStart, wireReadout, showTracking, readKept, keepOnDevice,
+      cameraFieldOfView, setCameraFieldOfView,
     } from './assets/quar-demo.js?v=0';
     import { SmallSounds } from './assets/quar-sound.js?v=0';
     import { lengthWords, PLANT } from './assets/quar-splat.js?v=0';
@@ -1065,6 +1066,12 @@ splat: yes
       keep: (state) => (example ? Promise.resolve() : shelf.keepWork({ ...state, trim: column, scan: known?.id ?? null })
         .catch((error) => note(`The splat could not be kept on this device: ${error.message}`))),
       reload: loadAgain,
+      /** Every walk after this one, here and in the other demos, begins with the lens this phone really has. */
+      lens(degrees) {
+        if (example) return;
+        note(`This phone's camera sees ${degrees}° (the walk went by ${cameraFieldOfView()}°): remembered`);
+        setCameraFieldOfView(degrees);
+      },
       failed,
     };
 
@@ -1530,7 +1537,7 @@ splat: yes
 
     // Everything the walk needs is made before the tap: the browser gives the
     // camera and the motion sensors only from inside one.
-    const handles = { shelf, orbit, note, go, column: () => column, scan: () => scan };
+    const handles = { lens: (degrees) => forMaking.lens(degrees), shelf, orbit, note, go, column: () => column, scan: () => scan };
     tell(handles);
     const prepare = () => whyNot().then(async (why) => {
       if (/OculusBrowser|PicoBrowser|Wolvic/.test(navigator.userAgent)) throw new Error('Scanning takes a phone: a headset’s browser keeps its cameras’ pictures to itself. You can look at a finished scan here');

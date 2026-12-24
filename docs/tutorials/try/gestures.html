@@ -193,11 +193,11 @@
       engine: async () => {
         const engine = await import('../../pkg/quar_engine.js?v=40267be2c4');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=f379c5016a',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=20f6062169',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=9953c97a7e',
+      engineWorker: '../../assets/quar-engine-worker.js?v=8fef6937cd',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the engine, sizes by the phone held 1.4 m above the floor.

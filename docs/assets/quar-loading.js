@@ -3,7 +3,7 @@
  * line on the start screen, and the same in the hint over the camera.
  */
 
-import { $, setText } from './quar-demo.js?v=36d3cb435a';
+import { $, setText } from './quar-demo.js?v=b9030de81d';
 
 /** How far a model is (the module's `loading`), in words; `what` is 'hand', 'face' or 'sky'. */
 export function modelWords({ stage, share, received }, what) {

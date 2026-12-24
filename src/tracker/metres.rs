@@ -670,7 +670,7 @@ impl Metres {
             .fold((0.0, 0.0), |(felt, both), s| {
                 (felt + s.felt, both + s.both.abs())
             });
-        (both > 0.0).then(|| felt / both)
+        (both > 0.0).then_some(felt / both)
     }
 
     /// Where the accelerometer has been found to sit from the camera, in the

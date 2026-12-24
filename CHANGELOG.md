@@ -476,6 +476,12 @@ All notable changes to QUAR Engine are documented in this file.
     15,000 steps, every ten of them shown. It begins from the points the
     pictures were lined up by and from depths measured between them, which
     gives detail early.
+  - The lens it finds while lining the pictures up is remembered for this
+    device: the next walk, and every other demo, goes by the phone's own
+    field of view in place of the 70 degrees assumed. In a made-up room a
+    lens two or three degrees off made a walk all the way round drift more:
+    after one round 3.0 cm in place of 2.0 on one cloth, 2.9 in place of 2.6
+    on another.
   - Trimmed with a ring that is tapped or slid into place, sharpened from the
     pictures at their full size, saved as `.spz` or `.ply`.
   - A shelf of scans on the phone; a walk or a training that was cut off is
