@@ -362,6 +362,20 @@ export class StepSounds extends MadeSounds {
     }
   }
 
+  /** The line of light over the feet: a shimmer that opens as a pair comes (`on`), and closes as it goes. */
+  light(on) {
+    if (!this.ready) return;
+    const s = this.toward(null);
+    const [low, high] = on ? [700, 5600] : [4800, 600];
+    hiss(s, low, high, 0.95, 0.05, { rise: 0.3, q: 1.6 });
+    hiss(s, low * 1.5, high * 1.3, 0.8, 0.02, { at: 0.06, rise: 0.3, q: 5 });
+    const notes = on ? [587.33, 880, 1174.66] : [880, 587.33];
+    notes.forEach((note, i) => {
+      tone(s, note, note, 0.9, 0.045, 'sine', 0.12 + i * 0.2, 0.05);
+      tone(s, note * 2.005, note * 2.005, 0.6, 0.014, 'sine', 0.12 + i * 0.2, 0.05);
+    });
+  }
+
   /** The stand comes: three soft notes going up. */
   stand() {
     if (!this.ready) return;

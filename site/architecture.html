@@ -21,14 +21,14 @@ checked: 2026-12-21
 
 <p><strong>The back end</strong> is chosen when the session starts. Where the browser offers its own AR (<code>immersive-ar</code> in WebXR: ARCore on Android, a headset's browser), the session takes it, and falls back to the engine if it is refused; elsewhere, an iPhone among them, it runs the engine. The address can choose (<code>?tracking=engine</code>, <code>webxr</code>, <code>preview</code> or <code>vr</code>). The preview is a made-up room for working at a desk: it tracks nothing, and says nothing about how a page fares on a phone. Where a headset's browser has VR and no AR of its own (Safari on Apple Vision Pro), the session draws that room all round in a VR view (<code>immersive-vr</code>), aimed by looking and pinching; it has been tried only on an emulated headset.</p>
 
-<p><strong>The optional modules</strong> find faces, hands and the sky, and lay the session's world on the map. They stand beside the session rather than in it: see <a href="#modules">below</a>, and <a href="#places">places on a map</a>.</p>
+<p><strong>The optional modules</strong> find faces, hands, the sky and the shoes on a person's feet, and lay the session's world on the map. They stand beside the session rather than in it: see <a href="#modules">below</a>, and <a href="#places">places on a map</a>.</p>
 
 <p><strong>The engine</strong> offers four handles. The 6DoF tracker is the one the session drives. The QR code and picture detectors are called by the pages that look for codes and pictures, with the camera's picture the session hands them, on either back end. The lighting estimator is used by the lighting demo. Under them is plain Rust, with no dependencies but those that bind it to JavaScript and serde: its own linear algebra, corner detector, optical flow and solvers.</p>
 
 <h2 id="modules">Faces, hands and the sky</h2>
 
 <!-- figure: modules -->
-<figcaption>The three optional modules: where each one's frames come from, the model that looks at them, and what the module makes of it.</figcaption>
+<figcaption>Three of the optional modules: where each one's frames come from, the model that looks at them, and what the module makes of it.</figcaption>
 
 <p>Three files sit beside the SDK's session: <code>quar-face.js</code> for faces, <code>quar-hands.js</code> for hands and <code>quar-sky.js</code> for the sky. A page loads only the ones it uses, and neither the engine nor <code>quar-sdk.js</code> holds any of their work. Each is handed the page's own Three.js where it draws, as the session is.</p>
 
@@ -43,6 +43,10 @@ checked: 2026-12-21
 <p>A fourth file, <code>quar-geo.js</code>, looks at no camera frames and runs no model. It listens to the phone's GPS and its compass, and pairs each GPS fix and each compass reading with the pose the AR session tracked at the same moment. From those pairs it fits four numbers: which way north is in the session's world, where that world's origin is on the map, and, on the engine, how large the world is in metres, held to the session's own measure as far as that deserves. Magnetic north is put right to true north with the World Magnetic Model, written into the module. Once the phone has walked some metres between fixes, the walk says which way north is better than a compass near steel can, and a compass that plainly disagrees is left out.</p>
 
 <p>A thing given a latitude and longitude is then stood on the ground the session has found, and moved each frame as the fit gets better, gliding rather than jumping. Between two GPS fixes it is the session that keeps it still against the room: the map says only roughly where it is, to within the few metres the GPS can say. The module asks the browser for the GPS and the compass itself, beside the session, which is the line down the right of the first drawing; a page that does not load it never asks for the person's location.</p>
+
+<h2 id="feet">Feet</h2>
+
+<p>A fifth file, <code>quar-shoes.js</code>, finds the shoes a person is wearing in the AR session's camera, on either back end where the camera's picture is handed over. The model is Google's Objectron, from before MediaPipe's tasks, and it runs in a worker of its own, or in the page where that does not start. It draws a box round each shoe, which gives the shoe's proportions and not how far off it is: that the session's floor says, so nothing is shown before there is a floor. The module tells left from right, holds a foot that stands still, says when one comes down, and works out from the picture's colours where the leg is, so that a shoe drawn over the person's own goes in under their trousers.</p>
 
 <h2 id="frame">One frame through the engine</h2>
 
@@ -93,6 +97,6 @@ checked: 2026-12-21
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its four back ends.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>, and the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> for building it all from source.</li>
 <li><a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a>: a note on how the engine comes to trust a phone's gyroscope.</li>
-<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/modules">sdk/src/modules/</a>: the four optional modules, faces, hands, the sky and the map.</li>
+<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/modules">sdk/src/modules/</a>: the five optional modules, faces, hands, the sky, the map and feet.</li>
 <li><a href="../tutorials/">The tutorials</a>, from a first page to things on floors, tables, walls, codes and pictures, and <a href="../tutorials/places.html">at places on a map</a>.</li>
 </ul>

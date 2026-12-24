@@ -1884,6 +1884,11 @@ and a floor with something on it to see.
   With a hand held in front of the ankle, is no heel drawn over the hand?
 - **More**: does the shoe model run in a worker or on the page, how long does a
   look take, how many a second? Does the phone get warm after two minutes?
+- New on 2026-12-24: as the shoes come onto your feet, a line of light runs over
+  each from the toe to the heel, your own shoe ahead of it. Does it lie across
+  the foot, smoothly and without a stutter? Does it come again when you choose
+  another pair or colour, and run back when you turn **New shoes** off? Does it
+  come when it should not, while you just stand there?
 - New on 2026-12-24: take a few steps on the spot, then walk past the phone held
   low. Does each step leave a print where the foot came down, on the floor and
   the right way round, once and not twice? Is it heard? Do the four pairs sound

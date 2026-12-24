@@ -506,6 +506,18 @@ All notable changes to QUAR Engine are documented in this file.
   - Not tried on a phone or a headset (`documentation/PHONE-CHECKS.md`, checks
     63 and 64).
 
+- **The feet module is named beside the others** (2026-12-24): in what works on
+  the landing page, in the README and on the architecture page, which still
+  counted four optional modules.
+- **A test of the beating heart counts by the frames' own times** (2026-12-24):
+  on GitHub's machines, which draw it without a graphics chip, it once counted
+  a beat too few. The page was right.
+- **Lacelight's pairs come with a line of light** (2026-12-24;
+  `quar-lacelight-reveal.js`; the user's words: "when the shoes appear on the
+  foot, can we make it with some effect like on a video?"). It runs over the
+  foot from the toe to the heel, the person's own shoe ahead of it and the new
+  one behind it; for another pair or colour too, and back when the shoes are
+  taken off. Not seen on a phone.
 - **Lacelight: steps that leave a mark, and the pair beside you** (2026-12-24;
   `quar-lacelight-steps.js`, `quar-lacelight-stand.js`; the user's choices:
   "Steps with an effect", "Try them beside you"). A foot that comes down leaves

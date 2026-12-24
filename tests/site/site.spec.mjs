@@ -1475,7 +1475,9 @@ test('Lacelight: all four pairs are ready on the start screen, and each can be c
   });
   expect(await programs()).toBe(before);
   await page.click('#worn-btn');
-  expect(await now()).toMatchObject({ worn: false, shown: [] });
+  expect(await now()).toMatchObject({ worn: false });
+  // (Off as they came: when the line of light has gone over them.)
+  await expect.poll(() => now().then(({ shown }) => shown), { timeout: 20_000 }).toEqual([]);
   // The choice is kept for the next visit.
   expect(await page.evaluate(() => localStorage.getItem('quar-lacelight-pair'))).toBe('runner');
   expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
@@ -1596,6 +1598,113 @@ test.describe('Lacelight, beyond the feet', () => {
     expect(await now(page)).toMatchObject({ beside: false, stood: false });
     expect(await page.evaluate(() => window.quarDemo.stand.root.visible)).toBe(false);
     expect(problems).toEqual([]);
+  });
+
+  test('a pair comes onto a foot by a line of light from the toe to the heel, the person\'s own shoe ahead of it; so does another pair, or colour; it goes from the heel to the toe; a foot lost for a moment keeps its shoe; nothing is compiled for it, and with less motion there is no line', async ({ page }) => {
+    test.setTimeout(300_000);
+    await begun(page, { floor: false });
+    // Two feet in the room, given to the page as the module gives them; and each time the light sets off, noted.
+    await page.evaluate(() => {
+      const { shoes, feet, camera, THREE } = window.quarDemo;
+      const at = camera.position.clone().add(new THREE.Vector3(0, -1, -0.5));
+      window.feetIn = true;
+      window.played = [];
+      for (const [side, x] of [['left', -0.09], ['right', 0.09]]) {
+        const foot = { visible: true, resting: true, position: [at.x + x, at.y, at.z], rotation: [0, 1, 0, 0], length: 0.29, width: 0.1, height: 0.1, leg: null, seen: 1 };
+        Object.defineProperty(shoes, side, { configurable: true, get: () => (window.feetIn ? foot : { ...foot, visible: false }) });
+        const { reveal } = feet.find((one) => one.side === side);
+        const play = reveal.play.bind(reveal);
+        reveal.play = (how) => {
+          window.played.push([side, how.on]);
+          play(how);
+          // (Looked at there and then: the processor draws a frame here in longer than the light takes.)
+          if (side === 'left') window.moments = [0, 0.425, 0.86].map((after) => window.drawnAt(after));
+        };
+      }
+      /** From straight above a foot, at a moment of its light: how much is drawn over its front, its middle and its heel. */
+      window.drawnAt = (after) => {
+        const { renderer, scene } = window.quarDemo;
+        const { reveal, worn } = feet[0];
+        const eye = new THREE.PerspectiveCamera(24, 1, 0.02, 10);
+        eye.position.copy(worn.object.position).add(new THREE.Vector3(0, 1, 0));
+        eye.up.set(0, 0, -1);
+        eye.lookAt(worn.object.position);
+        const from = reveal.playing.at;
+        reveal.update(from + after);
+        const share = reveal.share === null ? null : Number(reveal.share.toFixed(6));
+        const [size, ratio] = [renderer.getSize(new THREE.Vector2()), renderer.getPixelRatio()];
+        renderer.setPixelRatio(1);
+        renderer.setSize(200, 200, false);
+        renderer.render(scene, eye);
+        const gl = renderer.getContext();
+        const pixels = new Uint8Array(200 * 200 * 4);
+        gl.readPixels(0, 0, 200, 200, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(size.x, size.y, false);
+        const over = (z) => {
+          let [n, drawn] = [0, 0];
+          const spot = new THREE.Vector3();
+          for (let a = -4; a <= 4; a += 1) for (let b = -2; b <= 2; b += 1) {
+            spot.set(a * 0.004, 0.03, z + b * 0.005).applyMatrix4(worn.object.matrixWorld).project(eye);
+            n += 1;
+            drawn += pixels[(Math.round((spot.y * 0.5 + 0.5) * 200) * 200 + Math.round((spot.x * 0.5 + 0.5) * 200)) * 4 + 3] > 200;
+          }
+          return drawn / n;
+        };
+        return { share, front: over(0.1), heel: over(-0.125) };
+      };
+    });
+    const programs = () => page.evaluate(() => window.quarDemo.renderer.info.programs.length);
+    const before = await programs();
+    const played = () => page.evaluate(() => window.played.splice(0));
+    /** The first foot as its light sets off, halfway, and when it is through. */
+    const seen = async () => {
+      await page.waitForFunction(() => window.moments, null, { timeout: 30_000 });
+      return page.evaluate(() => {
+        const { moments } = window;
+        window.moments = null;
+        return moments;
+      });
+    };
+    const settled = () => page.waitForFunction(() => window.quarDemo.feet.every((foot) => !foot.reveal.playing), null, { timeout: 30_000 });
+
+    // They come: none of the shoe, then its front alone, then all of it.
+    await page.waitForFunction(() => window.played.length === 2, null, { timeout: 30_000 });
+    expect(await seen()).toEqual([{ share: 0, front: 0, heel: 0 }, { share: 0.5, front: 1, heel: 0 }, { share: null, front: 1, heel: 1 }]);
+    expect(await played()).toEqual([['left', true], ['right', true]]);
+    await settled();
+    // Lost for a moment: the shoe is simply there again.
+    await page.evaluate(() => { window.feetIn = false; });
+    await expect.poll(() => now(page).then(({ shown }) => shown)).toEqual([]);
+    await page.evaluate(() => { window.feetIn = true; });
+    await expect.poll(() => now(page).then(({ shown }) => shown)).toEqual(['left', 'right']);
+    // Another pair, and another colour, come by the light too.
+    await page.click('#pairs label:has(#pair-boots)');
+    expect((await seen())[1]).toEqual({ share: 0.5, front: 1, heel: 0 });
+    await settled();
+    await page.locator('#colours label').nth(1).click();
+    expect((await seen())[1]).toEqual({ share: 0.5, front: 1, heel: 0 });
+    await settled();
+    expect((await played()).filter(([, on]) => on)).toHaveLength(4);
+    // Taken off: from the heel, and the person's own shoes are left.
+    await page.click('#worn-btn');
+    expect(await seen()).toEqual([{ share: 1, front: 1, heel: 1 }, { share: 0.5, front: 1, heel: 0 }, { share: null, front: 0, heel: 0 }]);
+    expect(await played()).toEqual([['left', false], ['right', false]]);
+    await settled();
+    expect(await now(page)).toMatchObject({ worn: false, shown: [] });
+    expect(await programs()).toBe(before);
+    // With less motion, the whole shoe comes at once, softly, without a line.
+    const still = await page.evaluate(async () => {
+      const { Reveal } = await import('/assets/quar-lacelight-reveal.js');
+      const { THREE, feet } = window.quarDemo;
+      const reveal = new Reveal(THREE, { less: true });
+      reveal.play({ on: true, shoe: feet[0].shoe.root, glow: '#ffffff', at: 10 });
+      reveal.update(10.425);
+      const half = [Number(reveal.share.toFixed(6)), Number(reveal.keep.value.x.toFixed(6)), reveal.line.visible, reveal.laid.some(({ pair }) => pair.visible)];
+      reveal.update(10.9);
+      return [...half, reveal.playing];
+    });
+    expect(still).toEqual([0.5, 0.5, false, false, null]);
   });
 
   test('its pairs, colours and switches: clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
@@ -19183,21 +19292,26 @@ async function watchTheBeat(page, seconds) {
   // by frame (`delta / period`). The phase alone cannot say: where the
   // processor draws the shader, a frame can take longer than a beat, and
   // the phase then comes round past where it was (CI once counted 1.97
-  // beats in 3 s at 68 a minute that way).
+  // beats in 3 s at 68 a minute that way). And from one frame to another,
+  // by their own times: with frames of half a second and more, a look by
+  // the test's clock misses the one being drawn (CI once counted 0.27 of a
+  // beat in 2 s, slowed down to one in 4).
   await page.evaluate(() => {
     const heart = window.quarDemo.display.story;
     if (heart.turned !== undefined) return;
     const update = heart.update.bind(heart);
     heart.turned = 0;
+    heart.lived = 0;
     heart.update = (delta, period) => {
       heart.turned += delta / period;
+      heart.lived = performance.now() / 1000;
       update(delta, period);
     };
   });
-  const seen = { looks: 0, followed: true, turns: 0 };
+  const seen = { looks: 0, followed: true, aMinute: 0, seconds: 0 };
   let first = null;
-  const until = Date.now() + seconds * 1000;
-  while (Date.now() < until) {
+  const until = Date.now() + seconds * 1000 + 30_000;
+  while (Date.now() < until && seen.seconds < seconds) {
     const now = await page.evaluate(() => {
       const { display, beatAt } = window.quarDemo;
       const heart = display.story;
@@ -19205,12 +19319,15 @@ async function watchTheBeat(page, seconds) {
       const u = heart.beatUniforms;
       const drawn = [u.uSqueeze.value, u.uAtrial.value, heart.av.morphTargetInfluences[0], heart.sl.morphTargetInfluences[0]];
       const wanted = [asked.squeeze, asked.atrial, asked.av, asked.sl];
-      return { turned: heart.turned, follows: drawn.every((value, i) => Math.abs(value - wanted[i]) < 1e-9) };
+      return { turned: heart.turned, lived: heart.lived, follows: drawn.every((value, i) => Math.abs(value - wanted[i]) < 1e-9) };
     });
     seen.looks += 1;
     if (!now.follows) seen.followed = false;
-    if (first === null) first = now.turned;
-    seen.turns = now.turned - first;
+    if (now.lived) {
+      first ??= now;
+      seen.seconds = now.lived - first.lived;
+      if (seen.seconds > 0) seen.aMinute = (60 * (now.turned - first.turned)) / seen.seconds;
+    }
     await page.waitForTimeout(60);
   }
   return seen;
@@ -19521,7 +19638,8 @@ test('heart on the engine: placed in the made-up room, beating, through a heart 
   await checkTheBeatShape(page);
   const beating = await watchTheBeat(page, 3);
   expect(beating.followed).toBe(true);
-  expect(beating.turns).toBeGreaterThan(2);
+  expect(beating.aMinute).toBeGreaterThan(50);
+  expect(beating.aMinute).toBeLessThan(90);
   await expect(page.locator('#rate')).toHaveText('68 a minute');
 
   await checkTheHeartStory(page);
@@ -19537,8 +19655,8 @@ test('heart on the engine: placed in the made-up room, beating, through a heart 
   const slowly = await watchTheBeat(page, 2);
   expect(slowly.followed).toBe(true);
   expect((await heartNow(page)).slow).toBe(true);
-  expect(slowly.turns).toBeGreaterThan(0.3);
-  expect(slowly.turns).toBeLessThan(0.75);
+  expect(slowly.aMinute).toBeGreaterThan(11);
+  expect(slowly.aMinute).toBeLessThan(19);
   await press(page, 'slow-btn');
   await expect(page.locator('#rate')).toHaveText('70 a minute');
 
@@ -19656,7 +19774,8 @@ test('heart on the browser\'s own AR: life size on the table, held while the pho
   await checkTheBeatShape(page);
   const beating = await watchTheBeat(page, 3);
   expect(beating.followed).toBe(true);
-  expect(beating.turns).toBeGreaterThan(2);
+  expect(beating.aMinute).toBeGreaterThan(50);
+  expect(beating.aMinute).toBeLessThan(90);
 
   await checkTheHeartStory(page);
   await checkTheFold(page, null, heartNow);

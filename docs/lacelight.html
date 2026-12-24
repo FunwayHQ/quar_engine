@@ -246,8 +246,9 @@
     import * as hightop from './assets/quar-lacelight-hightop.js?v=556b8b4922';
     import * as boots from './assets/quar-lacelight-boots.js?v=fb20a3054e';
     import * as rocket from './assets/quar-lacelight-rocket.js?v=67c1132d1a';
-    import { StepMarks, StepSounds } from './assets/quar-lacelight-steps.js?v=9d73816dfb';
+    import { StepMarks, StepSounds } from './assets/quar-lacelight-steps.js?v=c505b414cf';
     import { ShoeStand, STAND } from './assets/quar-lacelight-stand.js?v=075fc0b3c1';
+    import { Reveal } from './assets/quar-lacelight-reveal.js?v=21b695bbc5';
 
     const PAIRS = [
       { id: 'runner', name: 'Runner', shoe: runner },
@@ -268,6 +269,11 @@
     const BESIDE = [0.3, 0.5];
     // How far off it is taken to be meant to be seen from, where no distance is known yet.
     const VIEW_DISTANCE = 1.5;
+    // A foot out of view for so long, in seconds, gets its shoe with the light again; one lost for a moment does not.
+    const GONE_S = 1.5;
+    // And the second foot's light sets off so long after the first's.
+    const ONE_THEN_THE_OTHER_S = 0.14;
+    const SHADE = 0.38;
     const lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const sounds = new StepSounds();
 
@@ -303,6 +309,24 @@
       return made.get(key);
     }
 
+    /** A foot as it is, or in its new shoe. */
+    function bare(foot, on) {
+      foot.body.visible = !on;
+      foot.worn.opening = foot.shoe.opening;
+      foot.worn.legWay = on ? null : over ? 'over' : 'inside';
+    }
+
+    /** The line of light over the feet given: their new shoes come, or go. */
+    function lightOverFeet(which, on = true) {
+      const now = performance.now() / 1000;
+      const [glow] = glowOf(pair.shoe.WAYS[chosen[pair.id]]);
+      which.forEach((foot, i) => {
+        if (!on) foot.body.visible = true;
+        foot.reveal.play({ on, shoe: foot.shoe.root, glow, at: now + i * ONE_THEN_THE_OTHER_S, done: () => bare(foot, !on) });
+      });
+      if (which.length) sounds.light(on);
+    }
+
     /** The chosen pair, in its chosen colours, on both feet. */
     function dress() {
       const way = pair.shoe.WAYS[chosen[pair.id]];
@@ -311,9 +335,8 @@
         foot.shoe.wear(way);
         foot.body.clear();
         foot.body.add(foot.shoe.root);
-        foot.body.visible = worn;
-        foot.worn.opening = foot.shoe.opening;
-        foot.worn.legWay = !worn ? null : over ? 'over' : 'inside';
+        foot.reveal.stop();
+        bare(foot, !worn);
       }
       if (stand && beside) stand.show(pair.id, glowOf(way)[0]);
       setText('trying', worn ? `${pair.name}, ${way.name.toLowerCase()}` : 'Nothing: your own shoes show');
@@ -324,12 +347,14 @@
       keepOnDevice(PAIR_KEY, id);
       showColours();
       dress();
+      if (worn) lightOverFeet(footing());
       say(`${pair.name}, in ${pair.shoe.WAYS[chosen[id]].name.toLowerCase()}.`);
     }
 
     function chooseColour(at) {
       chosen[pair.id] = at;
       dress();
+      if (worn) lightOverFeet(footing());
       say(`In ${pair.shoe.WAYS[at].name.toLowerCase()}.`);
     }
 
@@ -337,6 +362,7 @@
       worn = on;
       $('worn-btn').setAttribute('aria-checked', String(on));
       dress();
+      lightOverFeet(footing(), on);
     }
 
     function setOver(on) {
@@ -513,7 +539,7 @@
       sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.normalBias = 0.0009;
       sun.shadow.radius = 4;
-      ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38 }));
+      ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: SHADE }));
       ground.receiveShadow = true;
       ground.visible = false;
       scene.add(sun, sun.target, ground);
@@ -577,7 +603,9 @@
     /** The sun over the feet, or over the stand, or over both where they are near each other. */
     function light(on) {
       const { root } = stand;
-      ground.visible = (worn && on.length > 0) || stood;
+      const there = on.filter((foot) => foot.body.visible).map((foot) => foot.reveal.share ?? 1);
+      ground.visible = there.length > 0 || stood;
+      ground.material.opacity = SHADE * (stood ? 1 : there.reduce((sum, share) => sum + share, 0) / Math.max(1, there.length));
       if (!on.length && !stood) return;
       if (!on.length) {
         lightOver(root.position, root.position.y, root.scale.x);
@@ -600,8 +628,13 @@
         if (spot) standAt(spot);
       }
       if (stood && !seenYet) seenYet = inView(stand.root.position);
+      if (worn) lightOverFeet(on.filter((foot) => foot.lostAt !== null && now / 1000 - foot.lostAt > GONE_S));
+      for (const foot of feet) foot.lostAt = foot.worn.object.visible ? null : foot.lostAt ?? now / 1000;
+      for (const foot of feet) {
+        foot.shoe.tick?.(now / 1000, 1);
+        foot.reveal.update(now / 1000, renderer.domElement.height);
+      }
       light(on);
-      for (const foot of feet) foot.shoe.tick?.(now / 1000, 1);
       stand.update(Math.min(0.1, delta), turning !== null);
       marks.update(now / 1000, renderer.domElement.height);
       if (tracked) {
@@ -659,7 +692,7 @@
     }
 
     // `prefer`: the browser's own AR hands its picture over in a way the shoes have not been tried with.
-    const ready = prepareSession({ capture: true, near: 0.02, far: 40, prefer: 'engine', cameraPicture: 'needed', room: false, panel: null }).then(async (prepared) => {
+    const ready = prepareSession({ capture: true, near: 0.02, far: 40, stencil: true, prefer: 'engine', cameraPicture: 'needed', room: false, panel: null }).then(async (prepared) => {
       ({ THREE, session, renderer, camera, scene } = prepared);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       const lit = prepareRenderer(THREE, renderer, scene);
@@ -670,8 +703,8 @@
       wireCapture(session, { dock: $('dock') });
       coaching = new Coaching(session);
       feet = SIDES.map((side) => {
-        const foot = { side, worn: new WornShoe(THREE, shoes, side, { size: SIZE }), body: new THREE.Group(), shoe: null };
-        foot.worn.object.add(foot.body);
+        const foot = { side, worn: new WornShoe(THREE, shoes, side, { size: SIZE }), body: new THREE.Group(), shoe: null, reveal: new Reveal(THREE, { less: lessMotion }), lostAt: -Infinity };
+        foot.worn.object.add(foot.body, foot.reveal.root);
         scene.add(foot.worn.object);
         return foot;
       });
@@ -721,6 +754,8 @@
     showColours();
     const afresh = () => {
       shoes.forget();
+      dress();
+      for (const foot of feet) foot.lostAt = -Infinity;
       marks.clear();
       takeAway();
     };
