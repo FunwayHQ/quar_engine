@@ -29,7 +29,7 @@
  * (`bringHere`).
  */
 
-import { LoadingDots } from './quar-demo.js?v=fe7465d7b8';
+import { LoadingDots } from './quar-demo.js?v=151edbbf50';
 import { pictureTexture, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The groups and their parts, in the order the page offers them. */

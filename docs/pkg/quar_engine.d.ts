@@ -299,10 +299,11 @@ export class Tracker6DoFHandle {
    * and the accelerometer did. `metres_doubt` is how far off
    * `metres_per_unit()` may be (a share, one standard deviation; 0 while
    * nothing is known). `metres_slipped` is the factor by which what is in
-   * view was made larger in this frame, about the camera, where its size
-   * had slipped against the rest of the map (0 otherwise): nothing moves
-   * in the picture, the world's units stay, what was anchored there keeps
-   * its size and glides to its place, and a page has nothing to do.
+   * view was made larger in this frame where its size had slipped against
+   * what was mapped before (0 otherwise). It is put right along the walk,
+   * from where it slipped: the camera's place changes with it, the
+   * world's units stay, and what is anchored keeps its size and glides to
+   * its place, so a page that anchors what it places has nothing to do.
    * `metres_applied` is the factor every position was multiplied by, about
    * the world's origin, when the world was put in metres in this frame
    * (0 otherwise). Once in metres, the part of the map the camera is on

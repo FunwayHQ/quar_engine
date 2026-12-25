@@ -48,6 +48,7 @@ mod easing;
 mod keyframe;
 mod mapping;
 mod relocalize;
+mod slip;
 
 use circle::{CIRCLE_INTERVAL, CIRCLE_LONGEST};
 use easing::{Followed, Glide, Seen, EASE_S};
@@ -202,8 +203,6 @@ const SLIP_OFF_IT: f64 = 0.015;
 /// How far apart in size two parts of the map may be where they meet, once
 /// one has been carried over into the other.
 const REJOINED: f64 = 0.1;
-/// Points seen within so many frames are in view, or were a moment ago.
-const SEEN_LATELY: u32 = 30;
 
 /// The map is looked over for surfaces every so many frames (five times a
 /// second at thirty frames a second).
@@ -350,10 +349,10 @@ pub struct FrameReport {
     /// may be (one standard deviation, as a share of it: 0.05 is 5%). 0
     /// while it has none.
     pub metres_doubt: f32,
-    /// What is in view had slipped from metres against the rest of the map
-    /// and was made larger by this in this frame, about the camera: nothing
-    /// moves in the picture, nor does the camera, and the world's units stay
-    /// what they are. 0 otherwise.
+    /// What is in view had slipped from metres against what was mapped
+    /// before and was made larger by this in this frame, along the walk from
+    /// where it slipped (`slip.rs`): the camera's place changes with it, and
+    /// the world's units stay what they are. 0 otherwise.
     pub metres_slipped: f32,
     /// The world was put in metres in this frame: every position was
     /// multiplied by this (about the world's origin). 0 otherwise.
@@ -429,6 +428,11 @@ pub struct Tracker6DoF {
     map: Map,
     /// Whether the pose of the frame last processed was taken from the map
     map_tracking: bool,
+    /// Since when the pose has not come from it, the last time it did not.
+    off_the_map_since: u32,
+    /// The points placed since by the way as it was reckoned, and how far
+    /// off that may be, as a share of it.
+    placed_by_reckoning: Vec<(u32, f64)>,
     /// Tracking was lost and has begun again somewhere not yet tied to the
     /// map: the map is being searched for more widely
     finding_the_map: bool,
@@ -622,6 +626,8 @@ impl Tracker6DoF {
             tracks: Vec::new(),
             map: Map::new(),
             map_tracking: false,
+            off_the_map_since: 0,
+            placed_by_reckoning: Vec::new(),
             finding_the_map: false,
             stood_on_the_map: false,
             frames_off_the_map: 0,
@@ -805,7 +811,7 @@ impl Tracker6DoF {
     /// Put the world in metres once the accelerometer has said how large its
     /// units are, and keep it there: where the size has slipped, at the next
     /// keyframe, the part of the map the tracker stands on is made larger or
-    /// smaller, or what is in view.
+    /// smaller, or the walk from where it slipped (`slip.rs`).
     fn measure_metres(&mut self) {
         let (unit, doubt) = self.metres.unit();
         self.frame_report.metres_doubt = if doubt.is_finite() { doubt as f32 } else { 0.0 };
@@ -830,38 +836,9 @@ impl Tracker6DoF {
                 self.frame_report.metres_applied = unit as f32;
                 self.frame_report.metres_again = true;
             } else {
-                self.rescale_what_is_in_view(unit);
+                self.spread_the_slip(unit);
                 self.frame_report.metres_slipped = unit as f32;
             }
-        }
-    }
-
-    /// Make what is in view `factor` times larger about the camera: the
-    /// points seen lately, where the followed ones were first seen, and what
-    /// is anchored among them. Nothing moves in the picture, and what is
-    /// anchored keeps its size in metres: it glides nearer or further off
-    /// (`easing.rs`).
-    fn rescale_what_is_in_view(&mut self, factor: f64) {
-        self.metres.rescaled(factor);
-        let camera = pose_position(&self.current_pose);
-        let shift = camera.scale(1.0 - factor);
-        let rescaled = |position: &Vec3| position.scale(factor).add(&shift);
-        let lately = self.frame_count.saturating_sub(SEEN_LATELY);
-        self.map.rescale_since(self.island, lately, factor, &shift);
-        let ahead =
-            quaternion_to_mat3(&self.current_pose.rotation).mul_vec(&Vec3::new(0.0, 0.0, 1.0));
-        for anchor in self.anchors.iter_mut().flatten() {
-            let off = anchor.position.sub(&camera);
-            if anchor.island == self.island && off.dot(&ahead) > easing::IN_VIEW * off.norm() {
-                anchor.position = rescaled(&anchor.position);
-            }
-        }
-        let keyframe = rescaled(&pose_position(&self.keyframe_pose));
-        self.keyframe_pose.translation = [keyframe.x as f32, keyframe.y as f32, keyframe.z as f32];
-        self.scene_depth_lately *= factor;
-        self.recent_step *= factor;
-        for first in self.tracks.iter_mut().filter_map(|t| t.first_seen.as_mut()) {
-            first.centre = rescaled(&first.centre);
         }
     }
 
@@ -1773,6 +1750,7 @@ impl Tracker6DoF {
                 let was_on_the_map = self.map_tracking;
                 self.map_tracking =
                     came_round || self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
+                self.stand_on_what_was_reckoned(&tracks, &last_pose, was_on_the_map);
                 self.reckon_with_the_map(frame_ms);
                 if self.map_tracking {
                     self.stood_on_the_map = true;
@@ -1857,6 +1835,7 @@ impl Tracker6DoF {
                             // The next map sets a scale of its own.
                             self.metres.forget();
                             self.map.clear();
+                            self.placed_by_reckoning.clear();
                             self.walk_broken = true;
                             self.forget_surfaces();
                             self.scene_depth_lately = self.scale as f64;
@@ -2167,7 +2146,7 @@ impl Tracker6DoF {
         self.keyframe_point_count = self.tracks.len();
         self.keyframe_frame = self.frame_count;
         self.keyframe_pose = self.current_pose;
-        self.metres.keyframe(
+        let before = self.metres.keyframe(
             &quaternion_to_mat3(&self.current_pose.rotation),
             if self.map_tracking {
                 SLIP_ON_THE_MAP
@@ -2178,11 +2157,13 @@ impl Tracker6DoF {
             },
         );
         // And the walk remembers it, for spreading a correction along it.
+        self.map.share_less(before, self.frame_count);
         self.map.remember_keyframe(Keyframe {
             frame: self.frame_count,
             centre: pose_position(&self.current_pose),
             island: self.island,
             joined: !self.walk_broken,
+            share: 1.0,
         });
         self.walk_broken = false;
 
@@ -2199,6 +2180,7 @@ impl Tracker6DoF {
             track.keyframe_point = Some(track.point);
             if track.map_point.is_none() && (from_here || track.first_seen.is_none()) {
                 track.first_seen = Some(Sighting {
+                    frame: self.frame_count,
                     rotation,
                     centre,
                     at: self
@@ -2262,6 +2244,7 @@ impl Tracker6DoF {
         self.prev_pyramid = None;
         self.tracks.clear();
         self.map.clear();
+        self.placed_by_reckoning.clear();
         self.forget_surfaces();
         self.up.reset();
         self.map_tracking = false;
@@ -2477,6 +2460,7 @@ impl Tracker6DoF {
         // The next map sets a scale of its own.
         self.metres.elsewhere(&Mat3::identity(), 1.0, REJOINED);
         self.map.clear();
+        self.placed_by_reckoning.clear();
         self.walk_broken = true;
         self.forget_surfaces();
         self.scene_depth_lately = self.scale as f64;
@@ -2694,6 +2678,7 @@ mod tests {
                     centre: Vec3::new(x, 0.0, 0.0),
                     island,
                     joined: joined || island == 0,
+                    share: 1.0,
                 });
             }
             // As a keyframe begun says: nothing has broken the walk since.

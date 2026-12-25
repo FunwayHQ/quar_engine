@@ -49,6 +49,9 @@ pub(crate) struct Keyframe {
     /// showed. Not after the picture was lost, a frame that could not be
     /// matched, or a pose that leapt onto the map.
     pub joined: bool,
+    /// How much of a change in how long a unit is found to be now goes for
+    /// what was mapped then: all of it (1) while nothing has slipped since.
+    pub share: f64,
 }
 
 /// A move of the world: turned by `turn`, made `size` times larger about
@@ -169,6 +172,29 @@ pub(crate) fn spread(
     }
     // The camera of the moment takes the correction itself.
     moves.push((now_frame, *end));
+    Some(Spread { moves })
+}
+
+/// A walk whose steps were taken too short: every keyframe of `chain` (oldest
+/// first: `(frame, centre, size)`) and what was mapped by it made `size` times
+/// larger, and each step between two of them by what lies half way between
+/// theirs. The first stays where it is. `None` for a chain without keyframes.
+pub(crate) fn grown(chain: &[(u32, Vec3, f64)]) -> Option<Spread> {
+    let mut moves: Vec<(u32, Move)> = Vec::with_capacity(chain.len());
+    let (_, mut was, mut larger) = *chain.first()?;
+    let mut now = was;
+    for &(frame, centre, size) in chain {
+        now = now.add(&centre.sub(&was).scale((larger * size).sqrt()));
+        (was, larger) = (centre, size);
+        moves.push((
+            frame,
+            Move {
+                turn: Mat3::identity(),
+                size,
+                shift: now.sub(&centre.scale(size)),
+            },
+        ));
+    }
     Some(Spread { moves })
 }
 
@@ -305,6 +331,33 @@ mod tests {
         // The walk ends where the correction puts the camera.
         let last = spread.at(30).apply(&now);
         assert!(last.sub(&end.apply(&now)).norm() < 1e-12);
+    }
+
+    #[test]
+    fn a_walk_that_slipped_half_way_is_put_right_from_there_on() {
+        // A metre a step; from the third keyframe on everything was mapped
+        // at half its size, the steps as well.
+        let chain: Vec<(u32, Vec3, f64)> = [
+            (0, 0.0, 1.0),
+            (10, 1.0, 1.0),
+            (20, 2.0, 1.0),
+            (21, 2.0, 2.0),
+            (30, 2.5, 2.0),
+            (40, 3.0, 2.0),
+        ]
+        .iter()
+        .map(|&(frame, x, size)| (frame, Vec3::new(x, 0.0, 0.0), size))
+        .collect();
+        let spread = grown(&chain).unwrap();
+        let moved = |frame: u32, x: f64| spread.at(frame).apply(&Vec3::new(x, 0.0, 0.0)).x;
+        // What was mapped before stays, wherever it lies.
+        assert!((moved(5, 3.0) - 3.0).abs() < 1e-12);
+        // The camera is where it truly went, and a thing half a unit ahead
+        // of it is a whole one ahead.
+        assert!((moved(40, 3.0) - 4.0).abs() < 1e-12);
+        assert!((moved(40, 3.5) - 5.0).abs() < 1e-12);
+        assert!((moved(30, 2.5) - 3.0).abs() < 1e-12);
+        assert!(grown(&[]).is_none());
     }
 
     #[test]

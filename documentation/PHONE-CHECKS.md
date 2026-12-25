@@ -2087,3 +2087,18 @@ The engine holds the size of its world with the accelerometer all the time
 - A recording to send: on <https://engine.quar.pro/record.html>, the length at
   30 s, all the way round something, on foot, with the printed sheet lying
   beside it.
+
+### 70. The ring stays on the thing while you walk round it (the iPhone that saw it move)
+
+On 2026-12-25 Roundkeep's ring moved along with the phone (engine 0.7.0).
+Mended since on the recording of that walk, not yet seen live.
+
+<https://engine.quar.pro/roundkeep.html>, the same thing on the same table.
+
+- Put the ring round the thing and walk all the way round it, at the speed you
+  would film it. Does the ring stay on the thing, in front of it, beside it and
+  behind it?
+- Then swing the phone away and back quickly, once or twice, and go on. The ring
+  may be off for a second or two; does it glide back?
+- If it moves again: the page's report (**More**, then the report) and a
+  recording of the same walk on <https://engine.quar.pro/record.html> say why.

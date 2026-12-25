@@ -10,8 +10,8 @@ let loading = null;
 /** The engine, loaded once (the same promise every time). */
 export function loadEngine() {
   if (!loading) {
-    loading = import('../pkg/quar_engine.js?v=b4c084a088').then(async (engine) => {
-      await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=07a0e6f286', import.meta.url) });
+    loading = import('../pkg/quar_engine.js?v=8ff41ef64e').then(async (engine) => {
+      await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=d2bfd33743', import.meta.url) });
       return engine;
     });
     // A failed load (the network gone for a moment) is tried again with the next start.
@@ -22,5 +22,5 @@ export function loadEngine() {
 
 /** A new worker for the engine's tracker: the AR session's own. */
 export function engineWorker() {
-  return new Worker(new URL('./quar-engine-worker.js?v=53bd8ee38c', import.meta.url), { type: 'module' });
+  return new Worker(new URL('./quar-engine-worker.js?v=139bc4bc08', import.meta.url), { type: 'module' });
 }

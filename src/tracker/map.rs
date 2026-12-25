@@ -408,6 +408,31 @@ impl Map {
         }
     }
 
+    /// How long a unit is may have slipped since `frame`: what is found of
+    /// it from here on goes for what was mapped before by so much less.
+    pub fn share_less(&mut self, by: f64, frame: u32) {
+        for keyframe in self.keyframes.iter_mut().filter(|k| k.frame < frame) {
+            keyframe.share *= by;
+        }
+    }
+
+    /// Note where the camera was in `frame`, no keyframe though it was.
+    pub fn mark_the_walk(&mut self, frame: u32, centre: Vec3, island: u32) {
+        if self
+            .keyframes
+            .last()
+            .is_some_and(|last| last.frame < frame && last.island == island)
+        {
+            self.remember_keyframe(Keyframe {
+                frame,
+                centre,
+                island,
+                joined: true,
+                share: 1.0,
+            });
+        }
+    }
+
     /// Forget the keyframes: the walk so far cannot be told in the world's
     /// terms any more (its orientation was put right underneath it).
     pub fn forget_keyframes(&mut self) {
@@ -475,21 +500,6 @@ impl Map {
         }
     }
 
-    /// Make the points of a part seen since a frame larger about a place.
-    pub fn rescale_since(&mut self, part: u32, since: u32, size: f64, shift: &Vec3) {
-        for point in self
-            .slots
-            .iter_mut()
-            .flatten()
-            .filter(|point| point.island == part && point.last_seen >= since)
-        {
-            point.position = point.position.scale(size).add(shift);
-            if let Some(looks) = point.looks.as_mut() {
-                looks.from *= size;
-            }
-        }
-    }
-
     /// Make a part of its own (`into`) of the points of the part `from` that
     /// were put in the map after the frame `since`. Returns how many.
     pub fn part_off(&mut self, from: u32, since: u32, into: u32) -> usize {
@@ -551,14 +561,20 @@ impl Map {
     /// what was mapped lately by the whole correction. The keyframes of
     /// `from` move by their own moves.
     #[inline(never)]
-    pub fn carry_over_along(&mut self, from: u32, into: u32, spread: &Spread) {
+    pub fn carry_over_along(
+        &mut self,
+        from: u32,
+        into: u32,
+        spread: &Spread,
+        goes_by: fn(&MapPoint) -> u32,
+    ) {
         for point in self
             .slots
             .iter_mut()
             .flatten()
             .filter(|point| point.island == from)
         {
-            let by = spread.at(point.placed);
+            let by = spread.at(goes_by(point));
             point.position = by.apply(&point.position);
             if let Some(looks) = point.looks.as_mut() {
                 looks.right = by.turn.mul_vec(&looks.right);
@@ -689,6 +705,7 @@ mod tests {
             centre: Vec3::new(x, 0.0, 0.0),
             island,
             joined: true,
+            share: 1.0,
         }
     }
 
@@ -725,7 +742,7 @@ mod tests {
             .map(|keyframe| (keyframe.frame, keyframe.centre))
             .collect();
         let spread = spread(&chain, 30, &Vec3::new(3.0, 0.0, 0.0), &end).unwrap();
-        map.carry_over_along(1, 0, &spread);
+        map.carry_over_along(1, 0, &spread, |point| point.placed);
 
         let moved = |id: u32| map.get(id).unwrap().position.sub(&Vec3::new(0.0, 0.0, 1.0));
         assert!(moved(early).sub(&Vec3::new(1.0, 0.0, 0.1)).norm() < 1e-12);

@@ -656,9 +656,9 @@ impl Metres {
     /// The camera's way since the keyframe, in the world's units, while it
     /// is known well enough to be of use.
     pub fn way(&self) -> Option<Vec3> {
-        let off = (0..3).map(|k| self.sigma(WAY + k)).fold(0.0, f64::max);
-        let bridged = self.unseen_s < BRIDGE_S && off < WAY_SURE_M * self.held.x[METRE];
-        (self.knows() && bridged).then(|| self.whole_way())
+        let sure = WAY_SURE_M * self.held.x[METRE];
+        let bridged = self.unseen_s < BRIDGE_S && self.way_off().is_some_and(|off| off < sure);
+        bridged.then(|| self.whole_way())
     }
 
     /// Whether it has found its feet: how large a unit is, is known well
@@ -790,9 +790,9 @@ impl Metres {
     /// typical point in view is another one, and the size of a unit may have
     /// slipped by a share of `slip` with what is newly mapped (none where
     /// nothing is).
-    pub fn keyframe(&mut self, rotation: &Mat3, slip: f64) {
+    pub fn keyframe(&mut self, rotation: &Mat3, slip: f64) -> f64 {
         if self.at.is_none() {
-            return;
+            return 1.0;
         }
         let mut off = SAME;
         for r in 0..3 {
@@ -808,9 +808,28 @@ impl Metres {
         } else {
             slip
         };
+        self.held.p[DEPTH][DEPTH] += (NEW_DEPTH * self.held.x[DEPTH]).powi(2);
+        self.slips(slip)
+    }
+
+    /// A unit may be longer or shorter from here on, by this share. How much
+    /// of what is found of it later goes for the time before as well: as
+    /// much as what was in doubt of it then is of what is in doubt now.
+    pub fn slips(&mut self, slip: f64) -> f64 {
+        let before = (self.sigma(METRE) / self.held.x[METRE]).powi(2);
         self.doubt_the_unit(slip);
         self.slipped += slip * slip;
-        self.held.p[DEPTH][DEPTH] += (NEW_DEPTH * self.held.x[DEPTH]).powi(2);
+        if self.at.is_some() && before.is_finite() {
+            before / (before + slip * slip).max(1e-12)
+        } else {
+            1.0
+        }
+    }
+
+    /// How far off the way since the keyframe may be, once it is reckoned.
+    pub fn way_off(&self) -> Option<f64> {
+        self.knows()
+            .then(|| (0..3).map(|k| self.sigma(WAY + k)).fold(0.0, f64::max))
     }
 
     /// Change the numbers held, and how they are doubted with them.
@@ -951,7 +970,7 @@ impl Metres {
     /// By how much the world has to be made larger for a unit to be a metre
     /// again, once that is clear, and whether that goes for the whole part
     /// of the map the tracker stands on. (Otherwise the size has slipped
-    /// with what was mapped lately, and only what is in view is in question.)
+    /// with what was mapped since, and is put right along the walk.)
     pub fn out_of_metres(&self) -> Option<(f64, bool)> {
         let (unit, sure) = self.unit();
         let times = if sure < AGAIN_SURE {
@@ -1308,6 +1327,21 @@ mod tests {
         metres.rescaled(1.0 / 2.0);
         let (factor, _) = metres.out_of_metres().expect("plainly out");
         assert!((factor - 3.0).abs() < 1e-6, "{factor}");
+    }
+
+    #[test]
+    fn what_is_found_after_a_slip_goes_little_for_the_time_before() {
+        let (mut metres, _) = run(&Phone::usual(), 6.0);
+        let (unit, _) = metres.unit();
+        metres.rescaled(unit);
+        metres.settled();
+        // Known to a few hundredths and doubted by hardly anything more, a
+        // unit is what it was; doubted by a third, it may be any other.
+        assert!(metres.slips(0.001) > 0.95);
+        assert!(metres.slips(0.3) < 0.1);
+        assert!(metres.unit().1 > 0.1);
+        // Before there is a reckoning there is nothing to doubt.
+        assert_eq!(Metres::new().slips(0.3), 1.0);
     }
 
     #[test]

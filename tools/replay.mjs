@@ -1341,7 +1341,7 @@ function reportMetres(shown, frames, log) {
     log(`  Measured again at frame ${i} (${seconds(i)} s): the part of the map the camera was on, with the camera, made ${shown.results[i].report.metres_applied.toFixed(3)} times as large.`);
   }
   shown.results.forEach((r, i) => {
-    if (r.report?.metres_slipped > 0) log(`  What was in view had slipped by frame ${i} (${seconds(i)} s), and was made ${r.report.metres_slipped.toFixed(3)} times as large.`);
+    if (r.report?.metres_slipped > 0) log(`  What was mapped lately had slipped in size by frame ${i} (${seconds(i)} s), and was made ${r.report.metres_slipped.toFixed(3)} times as large.`);
   });
   const reckoned = shown.results.filter((r) => r.report?.reckoned).length;
   if (reckoned) log(`  In ${reckoned} frames the accelerometer, and not the picture, said where the camera is.`);

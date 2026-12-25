@@ -726,7 +726,8 @@ impl Tracker6DoF {
             let end = Move { turn, size, shift };
             match self.spread_along_the_walk(other, &here.1, &end) {
                 Some(spread) => {
-                    self.map.carry_over_along(self.island, other, &spread);
+                    self.map
+                        .carry_over_along(self.island, other, &spread, |point| point.placed);
                     self.carry_anchors_along(self.island, other, &spread);
                     self.frame_report.spread_over = spread.keyframes() as u32;
                     // Where the points followed were first sighted from has
@@ -1861,11 +1862,18 @@ impl Tracker6DoF {
         // first one is), and which way is up in it.
         let mut describer: Option<Describer> = None;
         let up = self.up_in_the_camera();
+        // Off the map a point is placed by the way as it was reckoned, which
+        // may be this far off.
+        let off = (!self.map_tracking)
+            .then(|| self.metres.way_off())
+            .flatten();
+        let waits = self.frames_off_the_map < slip::WAITS_AT_MOST;
         for track in tracks.iter_mut() {
             let at = self
                 .camera
                 .normalize_point(track.point.x as f64, track.point.y as f64);
             let here = Sighting {
+                frame: self.frame_count,
                 rotation,
                 centre,
                 at,
@@ -1896,6 +1904,10 @@ impl Tracker6DoF {
                 PLACING_PARALLAX
             };
             if opened < wanted {
+                continue;
+            }
+            let way = centre.sub(&first.centre).norm();
+            if waits && off.is_some_and(|off| off > slip::LONG_ENOUGH * way) {
                 continue;
             }
             let Some((place, far_then, far_now, gap)) =
@@ -1976,6 +1988,9 @@ impl Tracker6DoF {
                     }));
                     track.map_misses = 0;
                     track.placed_at = opened;
+                    if let (Some(id), Some(off)) = (track.map_point, off) {
+                        self.placed_by_reckoning.push((id, off / way));
+                    }
                 }
                 None => {
                     // The sight lines miss each other: a wrong match, or

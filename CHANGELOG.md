@@ -4,6 +4,19 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **What is placed no longer moves along with the phone after a quick swing**
+  (2026-12-25, reported from Roundkeep on an iPhone: "the ring/sphere is moved
+  as I move"). When a swing smears the picture close to a thing, the map drops
+  out of view for a moment, and what was mapped next came out at about half
+  its size. 0.7.0 put that right about the camera, and carried what had been
+  put down before along with it. The size is now put right along the walk,
+  from where it slipped, and new points wait for a way long enough to place
+  them by. On the recording of that walk a ring put down more than 8 seconds
+  before is typically 20 px from its place, where it was 56. On walks round a
+  room it is as it was. Not yet seen live on a phone.
+
 ## [0.7.0] - 2026-12-25
 
 ### Tried on a phone

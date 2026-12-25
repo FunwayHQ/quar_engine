@@ -12,6 +12,8 @@ use super::types::Point2;
 /// far enough from there.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Sighting {
+    /// The frame it was seen in.
+    pub frame: u32,
     /// Camera-to-world rotation at that moment.
     pub rotation: Mat3,
     /// The camera's position at that moment.

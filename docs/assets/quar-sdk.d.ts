@@ -309,10 +309,11 @@ interface FrameReport {
      */
     metres_doubt: number;
     /**
-     * What is in view had slipped in size against the rest of the map, and was
-     * made larger by this, about the camera. Nothing moves in the picture, the
-     * world's units stay, and what was anchored there keeps its size and
-     * glides to its place: a page has nothing to do. 0 in every other frame.
+     * What is in view had slipped in size against what was mapped before, and
+     * was made larger by this, along the walk from where it slipped. The
+     * camera's place changes with it, the world's units stay, and what is
+     * anchored keeps its size and glides to its place: a page that anchors
+     * what it places has nothing to do. 0 in every other frame.
      */
     metres_slipped: number;
     /**

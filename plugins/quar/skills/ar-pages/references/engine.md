@@ -283,9 +283,9 @@ field of view let go of all of them.
   `'readings'`, `'times'`, `'tracking'`, or `''` while measuring) and
   `metres_progress()` say how that stands. The accelerometer goes on
   holding the size: where what is in view has slipped from metres, it is put
-  right about the camera, which a page has nothing to do for
-  (`frame_report().metres_slipped`; what is anchored there glides to its
-  place). Rarely, the whole part of the map the camera is on is made larger
+  right along the walk, from where it slipped, the camera's place with it
+  (`frame_report().metres_slipped`; what is anchored glides to its place,
+  so a page that anchors what it places has nothing to do). Rarely, the whole part of the map the camera is on is made larger
   or smaller, with the camera and its anchors (`metres_applied` gives the
   factor, as when the world was put in metres, and `metres_again` is true;
   `metres_measured_again()` counts). `set_scale` afterwards takes the

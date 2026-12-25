@@ -86,13 +86,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=b4c084a088');
+        const engine = await import('../../pkg/quar_engine.js?v=8ff41ef64e');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=07a0e6f286',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=d2bfd33743',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=53bd8ee38c',
+      engineWorker: '../../assets/quar-engine-worker.js?v=139bc4bc08',
       prefer: 'engine',
       engineThread: threadFromAddress(),
     });
