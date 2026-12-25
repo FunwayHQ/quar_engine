@@ -67,7 +67,17 @@ splat: yes
     }
 
     .stage[data-phase="find"] .viewfinder {
-      bottom: calc(var(--safe-bottom) + 210px);
+      bottom: calc(var(--safe-bottom) + 254px);
+    }
+
+    /* The ring's and the dome's shape: with the button that puts the ring down, and, once one walks, where it is asked for. */
+    .stage[data-phase="walk"] #ring-btn,
+    .stage[data-phase="walk"]:not([data-shaping]) .shape {
+      display: none;
+    }
+
+    .stage[data-phase="walk"][data-shaping] .viewfinder {
+      bottom: calc(var(--safe-bottom) + 350px);
     }
 
     /* ---------------------------------------------------------- the dial */
@@ -208,9 +218,15 @@ splat: yes
       gap: 12px;
     }
 
-    .round > .btn {
+    .round .btn {
+      width: 100%;
       padding: 0 0.5rem;
       line-height: 1.15;
+    }
+
+    .pair {
+      display: grid;
+      gap: 8px;
     }
 
     /* A slider with its name before it and its value after. */
@@ -574,7 +590,7 @@ splat: yes
       <dl data-in="find walk">
         {{part: engine.html}}
       </dl>
-      <p>Put the ring round the foot of the thing. Then walk round it slowly, a small step at a time: whenever the phone is held still, a picture is taken by itself. The globe at the foot, and the little phones round the thing, are the ways it can be seen from: you are the white dot, which climbs as you lift the phone; a tile is lit once a picture was taken from there, and the amber one is the next to go to: a phone of the same colour goes ahead of you in the room. One round at one height is enough for a splat. A second from high up and a third from low down show its top, and what hangs over.</p>
+      <p>Put the ring round the foot of the thing, and draw the dome of little phones out until it is as high as the thing: with Width and Height, or with two fingers, moved apart sideways for the one and up and down for the other. It can be shaped while you walk as well, under Shape. Then walk round it slowly, a small step at a time: whenever the phone is held still, a picture is taken by itself. The globe at the foot, and the little phones round the thing, are the ways it can be seen from: you are the white dot, which climbs as you lift the phone; a tile is lit once a picture was taken from there, and the amber one is the next to go to: a phone of the same colour goes ahead of you in the room. One round at one height is enough for a splat. A second from high up and a third from low down show its top, and what hangs over.</p>
       <p>It does best with a thing that stands still, in good light, on something with a pattern: a rug, a newspaper, a printed cloth. Glass, mirrors and one plain colour are hard for it.</p>
       <p>QUAR's engine says where the camera was for every picture. From there Splat.js (MIT, Stratum1 GmbH) works out the last pixels and trains the splat on the phone's graphics chip, over WebGPU, and World Labs' Spark draws the finished scan. All of it runs in this page.</p>
       <p>Everything stays on this device. The scans, and the pictures of the last walk, are kept in this browser's own store. Safari may clear a page's store when you have not opened the page for a week: save the file of a scan you want for good.</p>
@@ -611,13 +627,17 @@ splat: yes
     </section>
 
     <footer class="actions" id="actions" hidden>
-      <div class="foot card" data-in="find" hidden>
-        <label class="slide">Ring <input type="range" id="ring-size" min="0" max="1" step="0.004" value="0.5" aria-label="How large the ring is"><output id="ring-size-said">…</output></label>
-        <label class="slide">Height <input type="range" id="ring-up" min="-0.6" max="0.6" step="0.005" value="0" aria-label="How high the ring lies"><output id="ring-up-said">found</output></label>
+      <div class="foot card shape" id="shape" data-in="find walk" hidden>
+        <label class="slide">Width <input type="range" id="ring-size" min="0" max="1" step="0.004" value="0.5" aria-label="How wide the ring is"><output id="ring-size-said">…</output></label>
+        <label class="slide">Height <input type="range" id="dome-high" min="0" max="1" step="0.004" value="0.5" aria-label="How high the dome over the thing is"><output id="dome-high-said">…</output></label>
+        <label class="slide">Level <input type="range" id="ring-up" min="-0.6" max="0.6" step="0.005" value="0" aria-label="How high the ring lies"><output id="ring-up-said">found</output></label>
         <button class="btn btn-primary" type="button" id="ring-btn" disabled>Put the ring here</button>
       </div>
       <div class="foot round" data-in="walk" hidden>
-        <button class="btn" type="button" id="ring-again-btn">Set the ring again</button>
+        <div class="pair">
+          <button class="btn" type="button" id="shape-btn" aria-expanded="false" aria-controls="shape">Shape</button>
+          <button class="btn" type="button" id="ring-again-btn">Ring again</button>
+        </div>
         <div id="walk-globe"></div>
         <button class="btn btn-primary" type="button" id="done-btn" disabled>Done</button>
         <button class="btn btn-primary" type="button" id="restart-btn" hidden>Start again</button>
@@ -691,7 +711,7 @@ splat: yes
     import { PHONE_HEIGHT } from './assets/quar-size.js?v=0';
     import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=0';
     import { Dial } from './assets/quar-roundkeep-dial.js?v=0';
-    import { Globe, litBy, lookedFrom, roundsLeft, TILES } from './assets/quar-roundkeep-globe.js?v=0';
+    import { Globe, litBy, roundsLeft, TILES } from './assets/quar-roundkeep-globe.js?v=0';
     import { farFor, Orbit } from './assets/quar-roundkeep-orbit.js?v=0';
     import { ALONG, drawColumn } from './assets/quar-roundkeep-trim.js?v=0';
     import { loadTrainer, Making, whyNot } from './assets/quar-roundkeep-make.js?v=0';
@@ -716,6 +736,9 @@ splat: yes
     /** The ring's slider: from six centimetres across, fifty times as large and more, by equal shares. */
     const RING_LEAST = 0.03;
     const RING_TIMES = 50;
+    /** The dome's height on its slider: from 4 cm to 3 m, as the ring's width is. */
+    const DOME_LEAST = 0.04;
+    const DOME_TIMES = 75;
 
     const stage = $('stage');
     /** For whoever looks from the console, and for the tests. */
@@ -776,6 +799,7 @@ splat: yes
       $('readout').hidden = false;
       $('actions').hidden = phase === 'look';
       $('hint').hidden = phase !== 'find' && phase !== 'walk';
+      if (phase !== 'walk') shaping(false);
       if (phase !== 'find' && phase !== 'walk') setState('tracking');
       for (const part of document.querySelectorAll('[data-in]')) part.hidden = !part.dataset.in.split(' ').includes(phase);
     }
@@ -847,6 +871,11 @@ splat: yes
         // A size only once it is known: before, it was out by twice and more.
         setText('ring-size-said', metres ? lengthWords(2 * half) : 'by eye');
       },
+      shaped(high, metres, tall) {
+        $('dome-high').value = Math.log(high / DOME_LEAST) / Math.log(DOME_TIMES);
+        setText('dome-high-said', metres ? lengthWords(high) : 'by eye');
+        walkGlobe.shape(tall);
+      },
       raised(up, metres) {
         $('ring-up').value = up;
         setText('ring-up-said', !up ? 'found' : metres ? `${up > 0 ? '+' : '−'}${Math.abs(Math.round(up * 100))} cm` : up > 0 ? 'higher' : 'lower');
@@ -860,7 +889,7 @@ splat: yes
     const viewsWords = (tiles) => `${tiles.filter(Boolean).length}/${TILES.length}`;
 
     const FIND_WORDS = {
-      sure: 'The surface is found. Put the ring round the foot of the thing.',
+      sure: 'The surface is found. Put the ring round the foot of the thing, and the dome over all of it.',
       looking: 'First the surface it stands on: point at it, and move the phone slowly from side to side.',
       unsure: 'No clear surface here, but it can be done: put the ring round the foot of the thing.',
       none: 'No surface here, but it can be done: point at the thing.',
@@ -882,9 +911,21 @@ splat: yes
     }
 
     $('ring-size').addEventListener('input', () => walk?.size(RING_LEAST * RING_TIMES ** Number($('ring-size').value)));
+    $('dome-high').addEventListener('input', () => walk?.stretch(DOME_LEAST * DOME_TIMES ** Number($('dome-high').value)));
     $('ring-up').addEventListener('input', () => walk?.raise(Number($('ring-up').value)));
     $('ring-btn').addEventListener('click', () => walk?.choose());
     $('ring-again-btn').addEventListener('click', () => walk?.ringAgain());
+    /** While one walks the shape is asked for, and put away again. */
+    function shaping(open) {
+      const was = 'shaping' in stage.dataset;
+      if (open === was) return;
+      if (open) stage.dataset.shaping = '';
+      else delete stage.dataset.shaping;
+      $('shape-btn').setAttribute('aria-expanded', String(open));
+      if (walk) walk.shaping = open;
+      if (!open) note(`Shaped anew: ${walk?.sizeWords()}`);
+    }
+    $('shape-btn').addEventListener('click', () => shaping(!('shaping' in stage.dataset)));
     $('restart-btn').addEventListener('click', () => location.reload());
     $('done-btn').addEventListener('click', async () => {
       $('done-btn').disabled = true;
@@ -903,23 +944,36 @@ splat: yes
       }
     });
 
-    // Two fingers on the view make the ring larger and smaller too.
+    // Two fingers on the view shape it too: side by side its width, one above
+    // the other the dome's height, and aslant both, by how far they are apart.
     const pinch = new Map();
     let apart = 0;
-    const across = () => {
+    let shapes = {};
+    const between = () => {
       const [a, b] = [...pinch.values()];
-      return Math.hypot(a[0] - b[0], a[1] - b[1]);
+      return [Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
+    };
+    const across = () => {
+      const [x, y] = between();
+      return shapes.wide && shapes.high ? Math.hypot(x, y) : Math.max(20, shapes.wide ? x : y);
     };
     stage.addEventListener('pointerdown', (event) => {
-      if (stage.dataset.phase !== 'find' || event.target.closest('.actions, .details, .readout')) return;
+      if (!['find', 'walk'].includes(stage.dataset.phase) || event.target.closest('.actions, .details, .readout')) return;
       pinch.set(event.pointerId, [event.clientX, event.clientY]);
-      if (pinch.size === 2) apart = across();
+      if (pinch.size !== 2) return;
+      const [x, y] = between();
+      shapes = { wide: y < 2 * x, high: x < 2 * y };
+      apart = across();
     });
     stage.addEventListener('pointermove', (event) => {
       if (!pinch.has(event.pointerId)) return;
       pinch.set(event.pointerId, [event.clientX, event.clientY]);
       if (pinch.size !== 2 || !apart || !walk) return;
-      walk.size((walk.half * across()) / apart);
+      const times = across() / apart;
+      const high = walk.domeRound * walk.tall * times;
+      if (shapes.wide) walk.size(walk.half * times);
+      // Aslant, a dome that is half a globe stays one.
+      if (shapes.high && (!shapes.wide || walk.high !== null)) walk.stretch(high);
       apart = across();
     });
     for (const kind of ['pointerup', 'pointercancel']) {
@@ -933,7 +987,7 @@ splat: yes
 
     /** The globe as it was seen from where the walk began, with nobody before it. */
     function startOf({ cameras: { frames: [{ transform_matrix: m }] } }) {
-      return { turn: lookedFrom(m[0][3], m[1][3], m[2][3]).turn, rise: null };
+      return { turn: Math.atan2(m[0][3], m[2][3]), rise: null };
     }
 
     /** From which heights it was not gone round, in words: what only shows from there is guessed. */
@@ -952,6 +1006,7 @@ splat: yes
       const tiles = litBy(set);
       go('look');
       readings(['Step', 'Pictures'], ['Pictures', String(files.length)], ['Views', viewsWords(tiles)]);
+      lookGlobe.shape(set.dome ? set.dome.high / set.dome.round : 1);
       lookGlobe.light(tiles);
       lookGlobe.stand(startOf(set));
       lookGlobe.words(String(files.length), files.length === 1 ? 'picture' : 'pictures');
@@ -1140,7 +1195,7 @@ splat: yes
     const sliders = {
       round: { at: () => [0.02 * taken.set.far, taken.set.far], log: true, words: (v) => lengthWords(2 * v) },
       from: { at: () => [-0.3 * taken.set.far, 0.5 * taken.set.far], words: signed },
-      to: { at: () => [0.02 * taken.set.far, 1.3 * taken.set.far], words: signed },
+      to: { at: () => [0.02 * taken.set.far, Math.max(1.3 * taken.set.far, 1.4 * taken.set.crop.to)], words: signed },
       x: { at: () => reach(0), words: signed },
       z: { at: () => reach(1), words: signed },
     };

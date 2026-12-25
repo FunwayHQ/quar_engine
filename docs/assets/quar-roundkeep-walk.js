@@ -14,8 +14,8 @@
  */
 
 import { compiled } from './quar-compile.js?v=4f7750d627';
-import { lookedFrom, nextTile, ROUNDS, roundsLeft, roundsOf, tileAt, TILES } from './quar-roundkeep-globe.js?v=70faa9ea89';
-import { Guide, phoneShape, upright } from './quar-roundkeep-guide.js?v=2a08457327';
+import { lookedFrom, nextTile, onDome, ROUNDS, roundsLeft, roundsOf, TALL, tileAt, TILES } from './quar-roundkeep-globe.js?v=98b3f30725';
+import { Guide, phoneShape, upright } from './quar-roundkeep-guide.js?v=be5c66acb8';
 import { Follow, Still } from './quar-roundkeep-still.js?v=c50f93a2ff';
 import { greyPicture, Levels, LEVEL_LONG, SecondLook, stoodAt } from './quar-roundkeep-level.js?v=f6df9c7130';
 
@@ -66,6 +66,9 @@ const NEXT = 0xffd27a;
 /** The dome of little phones round the thing, one for every tile of the globe: how far out, in halves of the ring, and how plainly each kind is seen (behind the thing, less). */
 const DOME = 1.3;
 const PLAIN = { lit: 0.8, unlit: 0.5 };
+/** Before the ring is put down the dome is only a shape to be fitted, and it has a cage of lines: how thick they are, how plain, and how long they stay once nothing is shaped any more. */
+const FITTED = 0.6;
+const CAGE = { thick: 0.009, plain: 0.6, ms: 1400 };
 const LITTLE = 0.2;
 const BEHIND = 0.4;
 
@@ -82,12 +85,13 @@ export class Walk {
    * - `changed(state)`: how far it has come (`state` below).
    * - `stands({ turn, rise })`: which side of the thing the camera is on and how high, in radians, with every frame.
    * - `sized(half, metres)`, `raised(up, metres)`: the ring's size and height, by hand or found, and whether they are in metres.
+   * - `shaped(high, metres, tall)`: how high the dome over it is, and that in halves of its width.
    * - `keep(file, set, first)`: one more picture is ready, and all that is known of them.
    * - `note(line)`: for the report.
    */
   constructor(prepared, page, { least = LEAST, most = MOST } = {}) {
     Object.assign(this, prepared);
-    this.page = { tell() {}, hold() {}, changed() {}, stands() {}, sized() {}, raised() {}, keep() {}, note() {}, ...page };
+    this.page = { tell() {}, hold() {}, changed() {}, stands() {}, sized() {}, shaped() {}, raised() {}, keep() {}, note() {}, ...page };
     this.least = least;
     this.most = most;
     /** Where on the screen one points: its middle. */
@@ -144,14 +148,20 @@ export class Walk {
     this.hollow = phoneShape(THREE, LITTLE, 0.014);
     this.dome = new THREE.Group();
     this.dome.visible = false;
-    this.dots = TILES.map(({ way }) => {
+    this.dots = TILES.map(() => {
       const mesh = new THREE.Mesh(this.hollow, new THREE.MeshBasicMaterial({ ...flat, color: UNLIT }));
-      mesh.position.set(...way).multiplyScalar(DOME);
-      mesh.quaternion.copy(upright(THREE, mesh.position, new THREE.Vector3(0, 0, -1)));
       this.dome.add(mesh);
       return mesh;
     });
     this.guide = new Guide(THREE, this.dome, { radius: DOME, colour: NEXT, calm: this.calm });
+    // Its cage, while it is shaped: over its top four times, and round it where one row of tiles ends and the next begins.
+    this.cage = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ ...flat, color: LIT, opacity: CAGE.plain }));
+    this.dome.add(this.cage);
+    this.shaping = false;
+    this.shapedAt = -Infinity;
+    /** How high the person made the dome, in the session's units; null, and it is half a globe. */
+    this.high = null;
+    this.standDome();
     this.disc.add(this.dome);
     scene.add(this.ring);
     // Where a picture was taken: a small viewfinder, looking where the camera looked.
@@ -162,6 +172,57 @@ export class Walk {
     this.markPaint = new THREE.LineBasicMaterial({ color: LIT, transparent: true, opacity: 0.9 });
     this.sheetPaint = new THREE.MeshBasicMaterial({ ...flat, color: 0x9b6bff, opacity: 0.22 });
     this.sheets = new Map();
+  }
+
+  /** The little phones where the dome's shape has them, each looking straight at its side of the thing. */
+  standDome() {
+    const { THREE, tall, guide } = this;
+    if (this.stands && Math.abs(tall / this.stands - 1) < 0.002) return;
+    this.stands = tall;
+    guide.tall = tall;
+    this.dots.forEach((dot, i) => {
+      const { at, way } = onDome(TILES[i], tall);
+      dot.position.set(...at).multiplyScalar(DOME);
+      dot.quaternion.copy(upright(THREE, new THREE.Vector3(...way), new THREE.Vector3(0, 0, -1)));
+    });
+    this.cage.geometry.dispose();
+    this.cage.geometry = this.cageOf(tall);
+  }
+
+  /** The cage's lines, each a thin rod of four sides: its place on the dome at every step, by `turn` and `rise`. */
+  cageOf(tall) {
+    const { THREE } = this;
+    const half = Math.PI / 2;
+    const lines = [
+      ...[0, 1, 2, 3].map((i) => [48, (k) => ({ turn: (i * Math.PI) / 4 + (k < 0.5 ? 0 : Math.PI), rise: half - Math.abs(k - 0.5) * 2 * half })]),
+      ...ROUNDS.slice(1).map(({ from }) => [64, (k) => ({ turn: k * 4 * half, rise: from / DEG })]),
+    ];
+    const corners = [];
+    const sides = [];
+    const p = new THREE.Vector3();
+    for (const [steps, on] of lines) {
+      const points = Array.from({ length: steps + 1 }, (_, k) => new THREE.Vector3(...onDome(on(k / steps), tall).at).multiplyScalar(DOME));
+      points.forEach((point, k) => {
+        const along = points[Math.min(steps, k + 1)].clone().sub(points[Math.max(0, k - 1)]).normalize();
+        const out = new THREE.Vector3(point.x, 0, point.z);
+        // On the very top, out is whichever way the line goes on.
+        if (out.length() < 1e-4) out.set(0, 1, 0);
+        const across = along.clone().cross(out).normalize();
+        const up = across.clone().cross(along);
+        const first = corners.length / 3;
+        for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) corners.push(...p.copy(point).addScaledVector(across, a * CAGE.thick).addScaledVector(up, b * CAGE.thick).toArray());
+        if (k < steps) for (let s = 0; s < 4; s += 1) sides.push(first + s, first + ((s + 1) % 4), first + 4 + s, first + 4 + s, first + ((s + 1) % 4), first + 4 + ((s + 1) % 4));
+      });
+    }
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners, 3)).setIndex(sides);
+  }
+
+  /** The cage: there until the ring is put down, and after that while the dome is shaped and for a moment longer. */
+  showCage() {
+    const { cage, chosen, shaping, shapedAt } = this;
+    const left = !chosen || shaping ? 1 : 1 - (performance.now() - shapedAt) / CAGE.ms;
+    cage.visible = left > 0;
+    cage.material.opacity = CAGE.plain * Math.min(1, 2 * Math.max(0, left));
   }
 
   /** Every shader compiled before the camera is asked for. */
@@ -335,6 +396,7 @@ export class Walk {
 
   /** The world was put in metres: all that is kept in its units goes with it. */
   rescale(factor) {
+    if (this.high !== null) this.high *= factor;
     if (!this.chosen && this.sizedByHand) this.size(this.half * factor);
     if (this.by) {
       this.by.from *= factor;
@@ -353,7 +415,7 @@ export class Walk {
     const { session, ring, camera } = this;
     if (this.resized) {
       this.resized = false;
-      this.page.sized(this.half, session.units === 'metres');
+      this.tellSize();
     }
     if (!this.chosen) {
       this.find();
@@ -372,15 +434,40 @@ export class Walk {
     this.watchFor(copy, frame);
   }
 
+  /** How far off the thing is: from its foot, or higher up its middle line where the dome is drawn out and one stands higher. */
+  farFrom(eye) {
+    const { ring, tall, domeRound } = this;
+    const foot = onDome(this.onGlobe(eye), tall).foot * domeRound;
+    return Math.hypot(eye.x - ring.position.x, eye.y - ring.position.y - Math.max(0, foot), eye.z - ring.position.z);
+  }
+
+  /**
+   * What of the thing is looked at from `eye` along `way`: its middle, half
+   * the ring's width above its foot. A thing that is taller has more of a
+   * middle, up to a little under the dome's top, and any of it will do: held up
+   * to its head, the phone has its foot out of the picture.
+   */
+  lookedAt(eye, way) {
+    const { ring, half, domeRound, tall } = this;
+    const top = domeRound * tall - (DOME - 1) * half;
+    const low = Math.min(half, top);
+    const down = ring.position.clone().sub(eye);
+    const slant = 1 - way.y * way.y;
+    // Where the line one looks along passes the thing's middle line.
+    const at = slant < 1e-3 ? top : (way.y * way.dot(down) - down.y) / slant;
+    const middle = ring.position.clone();
+    middle.y += Math.min(top, Math.max(low, at));
+    return middle;
+  }
+
   /** Takes a picture where one is due and the camera stands still. */
   watchFor(copy, frame) {
-    const { THREE, ring, page } = this;
+    const { THREE, page } = this;
     const from = new THREE.Vector3(...frame.position);
-    const far = from.distanceTo(ring.position);
+    const far = this.farFrom(from);
     const now = performance.now();
     // Where the middle of the thing is in the picture.
-    const middle = ring.position.clone();
-    middle.y += this.half;
+    const middle = this.lookedAt(from, new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(...frame.rotation)));
     middle.sub(from).applyQuaternion(new THREE.Quaternion(...frame.rotation).invert());
     const u = frame.cx - (frame.fx * middle.x) / middle.z;
     const v = frame.cy + (frame.fy * middle.y) / middle.z;
@@ -566,11 +653,13 @@ export class Walk {
     rim.material.color.set(sure ? 0xb98cff : 0xffffff);
     rim.material.opacity = sure ? 0.95 : 0.35;
     this.drawSurfaces();
+    if (this.dome.visible) this.showShape(this.camera.position);
     const aimed = sure || now - this.began > (flat ? 10_000 : 15_000);
     const found = sure ? 'sure' : !aimed ? 'looking' : flat ? 'unsure' : 'none';
     if (found === this.found) return;
     this.found = found;
     this.aimed = aimed;
+    this.dome.visible = aimed;
     this.changed();
   }
 
@@ -706,12 +795,44 @@ export class Walk {
     return this.disc.scale.x * this.ring.scale.x;
   }
 
-  /** The ring's size. By the person's own hand it stays that large, however far off one points. */
+  /** The dome over the ring: across half of it, and how high it is in halves of its width. */
+  get domeRound() {
+    return DOME * this.half;
+  }
+
+  get tall() {
+    return this.high === null ? 1 : Math.min(TALL[1], Math.max(TALL[0], this.high / this.domeRound));
+  }
+
+  /** The ring's size. By the person's own hand it stays that large, however far off one points; and the dome as high as it was made. */
   size(half, byHand = true) {
     const now = Math.min(HALF_MOST, Math.max(HALF_LEAST, half));
     this.sizedByHand ||= byHand;
     this.disc.scale.setScalar(now / this.ring.scale.x);
-    this.page.sized(now, this.session.units === 'metres');
+    this.reshaped();
+  }
+
+  /** The dome's height, by the person's own hand: as high as the thing is, or a little higher. From then on the ring stays as large as it is, too. */
+  stretch(high) {
+    const { domeRound } = this;
+    this.sizedByHand = true;
+    this.high = Math.min(TALL[1] * domeRound, Math.max(TALL[0] * domeRound, high));
+    this.reshaped();
+  }
+
+  /** The dome has another shape: the little phones go there, and which tiles the pictures are in is asked again. */
+  reshaped() {
+    this.standDome();
+    if (this.chosen) this.shapedAt = performance.now();
+    this.tellSize();
+    if (this.chosen && this.pictures.length) this.lookRound();
+    else if (this.chosen) this.paintDome(this.camera.position);
+  }
+
+  tellSize() {
+    const metres = this.session.units === 'metres';
+    this.page.sized(this.half, metres);
+    this.page.shaped(this.domeRound * this.tall, metres, this.tall);
   }
 
   /** The ring so much higher or lower than it was found, by the person's own hand; null, and it is found again. */
@@ -732,6 +853,7 @@ export class Walk {
     if (!(k > 0.05)) return;
     ring.position.sub(eye).multiplyScalar(k).add(eye);
     this.session.hold(ring);
+    if (this.pictures.length) this.lookRound();
   }
 
   /**
@@ -749,12 +871,13 @@ export class Walk {
       const to = 1 + (k - 1) * share * share * (3 - 2 * share);
       ring.position.sub(eye).multiplyScalar(to / gone).add(eye);
       this.disc.scale.multiplyScalar(to / gone);
+      if (this.high !== null) this.high *= to / gone;
       session.hold(ring);
       this.glide.gone = to;
       if (share < 1) return;
       this.glide = null;
       this.follow.forget();
-      this.page.sized(this.half, session.units === 'metres');
+      this.tellSize();
       this.page.note(`The ring lay too high: ${(100 * by).toFixed(0)} cm lower now, ${(200 * this.half).toFixed(0)} cm across, by the first ${second.said.length} pictures`);
       this.lookRound();
       return;
@@ -789,9 +912,14 @@ export class Walk {
     this.follow.forget();
     this.dome.visible = true;
     this.showSurfaces(false);
-    this.page.note(`The ring: ${(200 * this.half).toFixed(0)} cm across, on ${this.stoodOn}`);
+    this.page.note(`The ring: ${this.sizeWords()}, on ${this.stoodOn}`);
     if (this.pictures.length) this.lookRound();
+    else this.paintDome(camera.position);
     this.changed();
+  }
+
+  sizeWords() {
+    return `${(200 * this.half).toFixed(0)} cm across, its dome ${(100 * this.domeRound * this.tall).toFixed(0)} cm high`;
   }
 
   /** The ring once more, where it lies wrong: the pictures taken stay. */
@@ -818,13 +946,25 @@ export class Walk {
 
   /** From where on the globe a place looks at the thing. */
   onGlobe({ x, y, z }) {
-    const { position } = this.ring;
-    return lookedFrom(x - position.x, y - position.y, z - position.z);
+    const { ring: { position }, domeRound } = this;
+    return lookedFrom(x - position.x, y - position.y, z - position.z, { round: domeRound, high: domeRound * this.tall });
+  }
+
+  /** Before the ring is put down: the little phones, plainer before the thing than behind it. */
+  showShape(eye) {
+    this.showCage();
+    const at = this.onGlobe(eye);
+    const here = tileAt(at);
+    if (here !== this.here) {
+      this.here = here;
+      this.paintDome(eye);
+    }
   }
 
   /** The little phone before the camera is white: this is where one stands. And the guide goes to the next. */
   showPlace(eye) {
     const at = this.onGlobe(eye);
+    this.showCage();
     this.page.stands(at);
     // Which way round one walks, by the last tenth of a radian and more.
     this.stood ??= at.turn;
@@ -849,15 +989,18 @@ export class Walk {
   }
 
   paintDome(eye) {
-    const towards = eye.clone().sub(this.ring.position).normalize();
+    const { ring, tall, domeRound, chosen } = this;
+    const towards = eye.clone().sub(ring.position);
     this.dots.forEach((dot, i) => {
       const { tiles, here, next, whole, hollow } = this;
       const { material } = dot;
-      const before = TILES[i].way[0] * towards.x + TILES[i].way[1] * towards.y + TILES[i].way[2] * towards.z > 0;
+      const { way, foot } = onDome(TILES[i], tall);
+      const before = way[0] * towards.x + way[1] * (towards.y - foot * domeRound) + way[2] * towards.z > 0;
+      const stood = chosen && i === here;
       dot.visible = i !== next;
-      dot.geometry = tiles[i] || i === here ? whole : hollow;
-      material.color.set(tiles[i] && i !== here ? LIT : UNLIT);
-      material.opacity = (i === here ? 0.9 : tiles[i] ? PLAIN.lit : PLAIN.unlit) * (before ? 1 : BEHIND);
+      dot.geometry = tiles[i] || stood ? whole : hollow;
+      material.color.set(tiles[i] && !stood ? LIT : UNLIT);
+      material.opacity = (stood ? 0.9 : tiles[i] ? PLAIN.lit : PLAIN.unlit) * (before ? 1 : BEHIND) * (chosen ? 1 : FITTED);
     });
   }
 
@@ -890,9 +1033,10 @@ export class Walk {
     if (TILES[this.here]?.round === next.round && roundsOf(this.tiles)[next.round] > 0.15) {
       return `. Go on round it ${{ high: 'from up here', low: 'from down here', middle: 'at this height', top: 'from above' }[name]}, after the phone ahead, or press Done.`;
     }
+    const tall = this.tall > 1.6;
     return `. ${{
-      high: 'Now lift the phone and go round once more, looking down on it',
-      low: 'Now go round once more from low down, level with it',
+      high: tall ? 'Now hold the phone up, about level with its top, and go round once more' : 'Now lift the phone and go round once more, looking down on it',
+      low: `Now go round once more from low down, level with ${tall ? 'its foot' : 'it'}`,
       middle: 'Now go round once more at half height',
       top: 'Now hold the phone over it, looking straight down',
     }[name]}, or press Done.`;
@@ -1024,6 +1168,7 @@ export class Walk {
     });
     const far = middleOf(pictures.map(({ mark }) => mark.position.distanceTo(centre)));
     const byHand = Boolean(this.sizedByHand);
+    const high = this.domeRound * this.tall;
     return {
       files: pictures.map(({ file }) => file),
       set: {
@@ -1032,13 +1177,14 @@ export class Walk {
         own: true,
         metres: session.units === 'metres',
         sides: [...this.sides],
-        look: [0, 0.18 * far, 0],
-        far: far * 1.1,
+        dome: { round: this.domeRound, high },
+        look: [0, Math.max(0.18 * far, this.high === null ? 0 : 0.45 * high), 0],
+        far: Math.max(far, this.high === null ? 0 : 1.2 * high) * 1.1,
         crop: {
           at: [0, 0],
           round: byHand ? this.half : 0.35 * far,
           from: this.stoodOn === 'surface' ? 0.008 * far : -0.05 * far,
-          to: byHand ? Math.min(0.8 * far, 4 * this.half) : 0.8 * far,
+          to: this.high !== null ? 1.05 * high : byHand ? Math.min(0.8 * far, 4 * this.half) : 0.8 * far,
         },
       },
     };

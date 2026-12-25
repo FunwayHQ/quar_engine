@@ -8,8 +8,12 @@
  * It stands on the line from the thing to that place, nearer to the thing: at
  * the place itself it would be beside whoever holds the real one, out of the
  * picture. Its size is chosen by how far it is, so that it always looks about
- * as large. Lengths are in halves of the ring, as the dome has them.
+ * as large. Lengths are in halves of the ring, as the dome has them; where the
+ * dome is drawn out for a tall thing (`tall`), it stands before the dome's side
+ * and looks straight at it.
  */
+
+import { lookedFrom, onDome } from './quar-roundkeep-globe.js?v=98b3f30725';
 
 /** A phone's width, for a height of one, and how round its corners are. */
 const WIDE = 0.49;
@@ -80,8 +84,19 @@ export class Guide {
     this.group.add(this.phone, ...this.arrows);
     this.group.visible = false;
     dome.add(this.group);
+    /** How high the dome is, in halves of its width. */
+    this.tall = 1;
     this.way = null;
     this.seen = 0;
+  }
+
+  /** Where one way (a unit vector) leads to: on the dome where `near` is its radius, nearer to its middle line where it is less; and which way it looks from there. */
+  place(way, near) {
+    const { THREE, tall, radius } = this;
+    const { at, way: out, foot } = onDome({ turn: Math.atan2(way.x, way.z), rise: Math.asin(Math.max(-1, Math.min(1, way.y))) }, tall);
+    const from = new THREE.Vector3(0, foot * radius, 0);
+    const place = new THREE.Vector3(...at).multiplyScalar(radius).sub(from).multiplyScalar(near / radius);
+    return { long: place.length(), at: place.add(from), out: new THREE.Vector3(...out) };
   }
 
   /** Nowhere to go. */
@@ -92,14 +107,15 @@ export class Guide {
   }
 
   /**
-   * On its way to `to` (a unit vector from the ring's middle), for a camera at
+   * On its way to `to` (a tile's `way`), for a camera at
    * `camera`; `dt` in seconds. `flat`: the phone is held on its side.
    */
   show(to, camera, dt, flat = false) {
     const { THREE, group, phone, dome } = this;
     dome.updateWorldMatrix(true, false);
     const eye = dome.worldToLocal(camera.position.clone());
-    const off = eye.length();
+    const stood = lookedFrom(eye.x, eye.y, eye.z, { round: this.radius, high: this.radius * this.tall });
+    const off = eye.distanceTo(new THREE.Vector3(0, onDome(stood, this.tall).foot * this.radius, 0));
     if (!(off > 0.05)) return this.hide();
     const target = new THREE.Vector3(...to);
     if (!this.way || this.way.angleTo(target) > FAR) {
@@ -111,27 +127,27 @@ export class Guide {
     this.seen = clamp(this.seen + dt * 3);
     const { way } = this;
     const near = Math.min(this.radius, NEAR * off);
-    const size = HIGH * (off - near);
+    const there = this.place(way, near);
+    const size = HIGH * Math.max(0.2 * off, off - there.long);
     // Over the thing its top points away from whoever holds it.
     const away = new THREE.Vector3(-eye.x, 0, -eye.z);
-    phone.position.copy(way).multiplyScalar(near);
-    phone.quaternion.copy(upright(THREE, way, away.lengthSq() > 1e-6 ? away.normalize() : new THREE.Vector3(0, 0, -1)));
+    phone.position.copy(there.at);
+    phone.quaternion.copy(upright(THREE, there.out, away.lengthSq() > 1e-6 ? away.normalize() : new THREE.Vector3(0, 0, -1)));
     if (flat) phone.rotateZ(Math.PI / 2);
     phone.scale.setScalar(size);
-    const mine = eye.divideScalar(off);
+    const mine = new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2 - stood.rise, stood.turn);
     const apart = mine.angleTo(way);
     // Hardly there where one stands right: the thing is behind it.
-    const there = clamp((apart - THERE[0]) / (THERE[1] - THERE[0]));
-    for (const { material } of phone.children) material.opacity = material.userData.plain * this.seen * (0.3 + 0.7 * there);
+    const plain = clamp((apart - THERE[0]) / (THERE[1] - THERE[0]));
+    for (const { material } of phone.children) material.opacity = material.userData.plain * this.seen * (0.3 + 0.7 * plain);
     this.arrows.forEach((arrow, i) => {
       arrow.visible = apart > SHORT && apart < 2.8;
       if (!arrow.visible) return;
-      const at = this.between(mine, way, ARROWS[i], apart);
-      const on = this.between(mine, way, ARROWS[i] + 0.02, apart).sub(at);
-      const back = at.clone();
+      const { at, out: back } = this.place(this.between(mine, way, ARROWS[i], apart), near);
+      const on = this.place(this.between(mine, way, ARROWS[i] + 0.02, apart), near).at.sub(at);
       const along = on.addScaledVector(back, -on.dot(back)).normalize();
       arrow.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, back.clone().cross(along), back));
-      arrow.position.copy(at).multiplyScalar(near);
+      arrow.position.copy(at);
       arrow.scale.setScalar(0.09 * size);
       const beat = this.calm ? 1 : 0.55 + 0.45 * Math.sin(performance.now() / 160 - 1.3 * i);
       arrow.material.opacity = 0.95 * this.seen * beat;

@@ -469,6 +469,14 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Roundkeep's dome can be drawn out for a tall thing** (2026-12-25, the
+  user's words: "can we make the sphere deformable, so that we could manipulate
+  it a bit? I want to make it higher for my scene to scan"). Its height is a
+  slider beside the ring's width, or two fingers moved apart up and down; while
+  one walks, both are under **Shape**. The phone to follow, the globe and the
+  first trimming go by that shape, and a phone held to the upper half of a tall
+  thing takes its pictures, where it asked to keep the thing in the picture
+  before. Seen in the made-up room only, not yet on a phone.
 - **Roundkeep, a thing scanned into a splat** (2026-12-24; `roundkeep.html`,
   `quar-roundkeep-*.js`; the user's words: "Can we train on a phone?", then
   "a fully polished splat scanner as a demo"). Walk round a thing and the

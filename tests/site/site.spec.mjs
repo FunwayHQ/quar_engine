@@ -24924,7 +24924,7 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await pretendWebGPU(page);
     await page.goto('/roundkeep.html');
     const seen = await page.evaluate(async () => {
-      const [{ slide }, { trimmed, insideOf }, { Orbit, farFor }, { Dial }, { Globe, TILES, tileAt, lookedFrom, nextTile, roundsLeft, litBy }] = await Promise.all(['still', 'trim', 'orbit', 'dial', 'globe'].map((name) => import(`/assets/quar-roundkeep-${name}.js`)));
+      const [{ slide }, { trimmed, insideOf }, { Orbit, farFor }, { Dial }, { Globe, TILES, tileAt, lookedFrom, nextTile, roundsLeft, litBy, onDome }] = await Promise.all(['still', 'trim', 'orbit', 'dial', 'globe'].map((name) => import(`/assets/quar-roundkeep-${name}.js`)));
       // A soft pattern, and the same one 3.5 pixels to the right and 2 up.
       const pattern = (dx, dy) => Float32Array.from({ length: 112 * 112 }, (_, i) => {
         const [x, y] = [(i % 112) - dx, Math.floor(i / 112) - dy];
@@ -24980,6 +24980,16 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
         enough: TILES[nextTile(round.map((v, i) => v && i < 28), { turn: 280 * deg, rise: 36 * deg }, 1)].round,
         left: [unlit(), round, both].map((all) => roundsLeft(all).map(({ name }) => name).join(' ')),
         shown: ball.querySelectorAll('.tile.lit').length, next: ball.querySelectorAll('.tile.next').length, climbs: low - dot(),
+        // A half globe is what it was; drawn out, one stands before the place that is nearest, there and back from any distance.
+        plain: onDome({ turn: 0, rise: 60 * deg }).way.map((v) => Math.round(v * 1000)),
+        straight: Math.max(...[0.6, 1, 2, 4, 8].flatMap((tall) => TILES.flatMap((tile) => [0.05, 1, 4].map((off) => {
+          const { at: on, way } = onDome(tile, tall);
+          return Math.abs(lookedFrom(...on.map((v, i) => 0.4 * (v + off * way[i])), { round: 0.4, high: 0.4 * tall }).rise - tile.rise);
+        })))) < 0.001,
+        // Round a thing of a metre and a half, 1.2 m off: crouching, at half height, and with the phone held up.
+        rounds: [0.4, 1.0, 1.8].map((y) => TILES[tileAt(lookedFrom(0, y, 1.2, { round: 0.4, high: 1.5 }))].round),
+        asGlobe: [0.4, 1.0, 1.8].map((y) => TILES[tileAt(lookedFrom(0, y, 1.2))].round),
+        tallSet: litBy({ ...pictured, dome: { round: 0.3, high: 1.2 } }).flatMap((v, i) => (v ? [i] : [])),
         behindIt: ball.querySelectorAll('.globe-back .tile').length, pictured: litBy(pictured).flatMap((v, i) => (v ? [i] : [])),
       };
       return { views, moved, kept, opacities: [0, 1, 2].map((i) => data[i * 16 + 13]), first: inside(0.1, 0.2, 0), met, at: [0.31, 0.05, 0.12], quarter: lit(), far: [farFor(1, 1, 0.5), farFor(1, 1, 0.5, { broad: 0.5, high: 1 })] };
@@ -24996,6 +25006,7 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     expect(views).toEqual({
       tiles: 43, each: true, four: [0, 16, 41, 42, 15], side: 90, ahead: 17, behind: 31, above: 2, none: -1, enough: 2,
       left: ['high low middle', 'high low', 'low'], shown: 16, next: 1, pictured: [4, 16],
+      plain: [0, 866, 500], straight: true, rounds: [0, 1, 2], asGlobe: [0, 1, 2], tallSet: [4, 16],
     });
     expect(climbs).toBeGreaterThan(5);
     expect(behindIt).toBeGreaterThan(8);
@@ -25334,10 +25345,83 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await page.fill('#ring-up', '0.1');
     await expect(page.locator('#ring-up-said')).toHaveText(/^\+10 cm$|^higher$/);
     await page.fill('#ring-up', '0');
+    // The dome over it: half a globe, until it is drawn out for a tall thing; the ring stays as wide as it was.
+    const shape = () => page.evaluate(() => {
+      const { walk } = window.quarDemo;
+      const top = walk.dots.at(-1).position.y * walk.half;
+      return { half: walk.half, high: walk.domeRound * walk.tall, tall: walk.tall, top, seen: walk.dome.visible };
+    });
+    const globe = await shape();
+    expect(globe.seen).toBe(true);
+    expect(globe.high).toBeCloseTo(1.3 * globe.half, 6);
     await page.screenshot({ path: testInfo.outputPath('roundkeep-find.png') });
+    await page.fill('#dome-high', '0.8');
+    const drawn = await shape();
+    expect(drawn.high).toBeCloseTo(0.04 * 75 ** 0.8, 2);
+    expect([drawn.top, drawn.half]).toEqual([expect.closeTo(drawn.high, 6), expect.closeTo(globe.half, 6)]);
+    expect(drawn.tall).toBeGreaterThan(2);
+    await expect(page.locator('#dome-high-said')).toHaveText(/m$|^by eye$/);
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-find-tall.png') });
+    /** Two fingers on the view, from so far apart to so far. */
+    const pinch = (from, to) => page.evaluate(([from, to]) => {
+      const stage = document.getElementById('stage');
+      const say = (kind, id, [x, y]) => stage.dispatchEvent(new PointerEvent(kind, { pointerId: id, clientX: x, clientY: y, bubbles: true }));
+      const [x, y] = [195, 330];
+      say('pointerdown', 71, [x, y]);
+      say('pointerdown', 72, [x + from[0], y + from[1]]);
+      say('pointermove', 72, [x + to[0], y + to[1]]);
+      for (const id of [71, 72]) say('pointerup', id, [x, y]);
+    }, [from, to]);
+    // Side by side they make it wider, one above the other higher.
+    await pinch([100, 0], [110, 10]);
+    const wider = await shape();
+    expect([wider.half / drawn.half, wider.high / drawn.high]).toEqual([expect.closeTo(1.1, 2), expect.closeTo(1, 2)]);
+    await pinch([0, 100], [5, 80]);
+    const shorter = await shape();
+    expect([shorter.half / wider.half, shorter.high / wider.high]).toEqual([expect.closeTo(1, 2), expect.closeTo(0.8, 2)]);
+    await page.fill('#ring-size', '0.6');
     await page.click('#ring-btn');
     await expect.poll(() => phase(page)).toBe('walk');
+    // Held to the head of a tall thing the phone has its foot out of the picture, and the thing is in it all the same; one no taller than wide has one middle.
+    const looked = await page.evaluate(() => {
+      const { walk } = window.quarDemo;
+      const { THREE, ring, high } = walk;
+      const from = ring.position.clone().add(new THREE.Vector3(0, 1.5, 2));
+      const at = (rise) => walk.lookedAt(from, new THREE.Vector3(0, Math.sin(rise), -Math.cos(rise))).y - ring.position.y;
+      const said = { half: walk.half, high: walk.domeRound * walk.tall, up: at(0.2), down: at(-1.2), between: at(-Math.atan2(0.9, 2)) };
+      walk.stretch(1.8);
+      said.between = at(-Math.atan2(0.9, 2));
+      walk.high = null;
+      said.one = [at(0.2), at(-1.2)];
+      walk.high = high;
+      walk.reshaped();
+      return said;
+    });
+    expect(looked.up).toBeCloseTo(looked.high - 0.3 * looked.half, 4);
+    expect(looked.down).toBeCloseTo(looked.half, 4);
+    expect(looked.between).toBeCloseTo(0.6, 4);
+    looked.one.forEach((v) => expect(v).toBeCloseTo(looked.half, 6));
+    // While one walks it is shaped where it is asked for.
+    await expect(page.locator('#dome-high')).toBeHidden();
+    await page.click('#shape-btn');
+    await expect(page.locator('#dome-high')).toBeVisible();
+    await expect(page.locator('#ring-btn')).toBeHidden();
+    await page.fill('#dome-high', '0.7');
+    expect((await shape()).high).toBeCloseTo(0.04 * 75 ** 0.7, 2);
+    // Its cage of lines is as high as the dome, and there while it is shaped.
+    const cage = () => page.evaluate(() => {
+      const { cage, half } = window.quarDemo.walk;
+      cage.geometry.computeBoundingBox();
+      return { shown: cage.visible, top: cage.geometry.boundingBox.max.y * half };
+    });
+    expect((await cage()).shown).toBe(true);
+    expect((await cage()).top).toBeCloseTo(0.04 * 75 ** 0.7, 1);
     await expect.poll(() => page.evaluate(() => window.quarDemo.walk.state.taken), { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-walk-shape.png') });
+    await page.click('#shape-btn');
+    await expect(page.locator('#dome-high')).toBeHidden();
+    await expect(page.locator('#shape-btn')).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(async () => (await cage()).shown).toBe(false);
     await page.screenshot({ path: testInfo.outputPath('roundkeep-walk.png') });
     expect(await page.locator('#walk-globe .tile.lit').count()).toBeGreaterThanOrEqual(1);
     await expect(page.locator('#third')).toHaveText(/^[1-9]\d*\/43$/);
@@ -25381,11 +25465,14 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
       const { lastWalk } = await import('/assets/quar-roundkeep-shelf.js');
       const { files, set } = await lastWalk();
       const [frame] = set.cameras.frames;
-      return { files: files.map(({ name, size }) => [name, size > 2000]), frames: set.cameras.frames.length, matrix: frame.transform_matrix.length, points: set.points.length, long: Math.max(set.cameras.w, set.cameras.h) };
+      return { files: files.map(({ name, size }) => [name, size > 2000]), dome: set.dome.high / set.dome.round, crop: set.crop.to / set.dome.high, frames: set.cameras.frames.length, matrix: frame.transform_matrix.length, points: set.points.length, long: Math.max(set.cameras.w, set.cameras.h) };
     });
     expect(kept.files.length).toBe(kept.frames);
     expect(kept.files.every(([, whole]) => whole)).toBe(true);
     expect([kept.matrix, kept.long]).toEqual([4, 640]);
+    // What was shaped is where the trimming begins.
+    expect(kept.dome).toBeGreaterThan(1.2);
+    expect(kept.crop).toBeCloseTo(1.05, 3);
     expect(kept.points).toBeGreaterThan(20);
     await expect(page.locator('#start')).toBeHidden();
     // The ring's own report goes nowhere.
@@ -25398,9 +25485,11 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await pretendWebGPU(page);
     await page.goto('/roundkeep.html');
     await page.waitForFunction(() => window.quarDemo?.go);
-    for (const step of ['find', 'walk', 'look', 'make', 'trim', 'scan', 'trouble']) {
+    for (const step of ['find', 'walk', 'walk, shaping', 'look', 'make', 'trim', 'scan', 'trouble']) {
       await page.evaluate((step) => {
-        window.quarDemo.go(step);
+        const [phase, open] = step.split(', ');
+        window.quarDemo.go(phase);
+        if (open) document.getElementById('shape-btn').click();
         document.getElementById('name').value = 'Scan 1';
         document.getElementById('trouble-said').textContent = 'The graphics of this device stopped answering. Load the page again.';
         document.getElementById('scan-said').textContent = '24 cm wide, 31 cm high, 22 cm deep · 38 pictures · 24 December';

@@ -2015,7 +2015,7 @@ the page as published not yet, and nothing of it on Android.
   too high")? Is it right then?
 - Does the phone stand up to 60 pictures and more?
 - **Behind the thing**: does the ring stay round it? If it leaves, does it come
-  back? **Set the ring again** keeps the pictures.
+  back? **Ring again** keeps the pictures.
 - **Done**, then **Good**. How long does it take, against what it said? Turn it
   with a finger meanwhile. Leave the page for a minute and come back: does it
   go on?
@@ -2045,3 +2045,23 @@ a table or a floor.
   <https://engine.quar.pro/record.html>, the length at 30 s, once round in about
   22 seconds and on past where you began for the rest. (It holds the camera's
   pictures: it is looked at on the Mac only.)
+
+### 68. Something tall, with Roundkeep's dome drawn out (the iPhone, then an Android phone)
+
+The dome round the thing can be made higher and wider (2026-12-25). Seen in the
+made-up room only.
+
+<https://engine.quar.pro/roundkeep.html>, and something clearly higher than wide:
+a lamp, a tall plant, a scene with several things on it.
+
+- Before **Put the ring here**: draw the dome up with **Height**, then with two
+  fingers one above the other. Side by side they make it wider. Do the lines show
+  well enough against the room? Is it easy to fit it over all of the thing?
+- Walk: does the amber phone go to heights you can reach: near the foot, half way
+  up, about level with the top?
+- Hold the phone to the upper half, the foot out of the picture: are pictures
+  taken there, without "Keep the thing in the picture"?
+- **Shape**, in the middle of the walk: make it higher. Do the lit tiles still fit
+  where you took pictures? Does it count on?
+- After the making: does the trimming begin with all of the thing inside, its top
+  too? Is its upper half as sharp as its foot?
