@@ -2026,3 +2026,22 @@ the page as published not yet, and nothing of it on Android.
 - Close the page and open it again: is the scan on the shelf?
 - If anything stops: **More**, **Copy the report**, and send it.
 
+
+### 67. All the way round a thing, on the engine (the iPhone, then an Android phone)
+
+The tracker takes the drift of a walk round a thing out where it knows the
+beginning again (2026-12-25). Seen in drawn walks only.
+
+<https://engine.quar.pro/roundkeep.html>, or any demo that stands something on
+a table or a floor.
+
+- Put the ring round a thing on a patterned cloth or a rug, and walk all the way
+  round it at **one height**, in half a minute or more.
+- When you are back where you began: does the ring glide back to the foot of the
+  thing within a few seconds, and stay there as you walk on? Does it ever jump
+  to a wrong place (a square of the cloth aside, say)?
+- A second round at the same height: is it steadier than the first?
+- **A recording of it says the most**, as none so far goes all the way round:
+  <https://engine.quar.pro/record.html>, the length at 30 s, once round in about
+  22 seconds and on past where you began for the rest. (It holds the camera's
+  pictures: it is looked at on the Mac only.)

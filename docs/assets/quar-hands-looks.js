@@ -22,7 +22,7 @@
  */
 
 import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=041c3749f9';
-import { LoadingDots } from './quar-demo.js?v=b9030de81d';
+import { LoadingDots } from './quar-demo.js?v=23381fc75d';
 import { pictureTexture, repainted, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The looks, in the order the page offers them. */

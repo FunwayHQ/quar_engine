@@ -43,6 +43,19 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **What stands on a table drifts less when one walks all the way round it**
+  (2026-12-25, the user's words: "The ring still can drift especially when you
+  move behind the object and go 360"). After a round the engine looks for what
+  it saw at the beginning, all of it together, and where it knows it again
+  takes out the drift of the walk, that of its size too. In drawn walks round a
+  toy truck, from the second round on, the thing's foot was typically 0.8 cm
+  from its place, where it was 1.4 cm, on a cloth of equal squares, and 0.7 for
+  1.0 on one with leaves. It takes a view from about the same height as before,
+  and a pattern that is not all alike: in eight of twelve shorter walks, once
+  and a quarter round on equal squares, the beginning was not known again in
+  time, and nothing changed. Not yet tried on a phone. The engine is 296 KB
+  gzipped (291 before).
+
 - **A sound too soft to hear stops nothing** (2026-12-23): a landing with no
   force in it asked for a sound of no loudness, which a browser refuses with an
   error, and the page stopped. Found in TestoRace before it was published; put

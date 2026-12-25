@@ -213,7 +213,7 @@ function sourceText(download, date) {
  */
 export async function makeStarter({ name = 'starter', onProgress = () => {}, date = new Date() } = {}) {
   const download = DOWNLOADS[name];
-  const lists = await import('./quar-starter-files.js?v=f870ed40c2');
+  const lists = await import('./quar-starter-files.js?v=fd5d345ab8');
   const encoder = new TextEncoder();
   const files = [...lists[download.files], { path: download.source, text: sourceText(download, date) }];
   let done = 0;

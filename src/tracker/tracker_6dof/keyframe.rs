@@ -121,7 +121,7 @@ fn median_parallax_deg(motion: &RelativeMotion) -> f64 {
     if angles.is_empty() {
         return 0.0;
     }
-    angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    angles.sort_unstable_by(f64::total_cmp);
     angles[angles.len() / 2]
 }
 
@@ -135,7 +135,7 @@ pub(super) fn median_displacement(from: &[Point2], to: &[Point2]) -> f32 {
     if distances.is_empty() {
         return 0.0;
     }
-    distances.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    distances.sort_unstable_by(f32::total_cmp);
     distances[distances.len() / 2]
 }
 
@@ -240,7 +240,7 @@ impl Tracker6DoF {
         if rho.len() < MIN_POSE_INLIERS {
             return None;
         }
-        rho.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        rho.sort_unstable_by(f64::total_cmp);
         let median_inverse_depth = rho[rho.len() / 2];
         if median_inverse_depth <= 0.0 {
             return None;

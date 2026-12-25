@@ -6,7 +6,7 @@
 #   sh tests/site/video/make.sh <demo>     a demo's own, upright (30 s), one of:
 #     glasswell, skidway, icewell, feltway, kite, bees, brookboard,
 #     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace,
-#     bangerdome, lacelight
+#     bangerdome, lacelight, roundkeep
 #
 # Needs the site served from this checkout on port 8813 first:
 #   (cd tests/site && node serve.mjs ../../docs 8813)
@@ -118,8 +118,14 @@ case "$name" in
     feet=1
     room=""
     ;;
+  roundkeep)
+    # Roundkeep. A real scan of a made-up room, step by step (shots-scan.mjs);
+    # its training alone takes hours here, on the processor.
+    scan=1
+    room=""
+    ;;
   *)
-    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome, lacelight" >&2
+    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome, lacelight, roundkeep" >&2
     exit 2
     ;;
 esac
@@ -129,6 +135,7 @@ node "$here/music/render.mjs" --theme "$name"
 if [ -n "${camera:-}" ]; then node "$here/shots-camera.mjs" --hd $camera; fi
 if [ -n "${nature:-}" ]; then node "$here/shots-nature.mjs" $nature; fi
 if [ -n "${feet:-}" ]; then node "$here/shots-feet.mjs"; fi
+if [ -n "${scan:-}" ]; then node "$here/shots-scan.mjs" draw walk places train screen truck grow trim table stand shelf; fi
 if [ -n "$room" ]; then node "$here/shots-room.mjs" $room; fi
 node "$here/render.mjs" "$name"
 node "$here/sheet.mjs" "$name"

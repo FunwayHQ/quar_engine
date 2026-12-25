@@ -25,7 +25,7 @@
   <sub>The demos as they run in their made-up room on a computer (<code>?tracking=preview</code>), not filmed on a phone.</sub>
 </p>
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 291 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 296 KB gzipped), and runs entirely on the device.
 
 Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
 
@@ -413,7 +413,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | typically 5.5 ms per frame in Node on a laptop at 480x360 (13 to 14 ms until 2026-12-23, when the following of points was made faster); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, before that) |
-| WASM binary | <300 KB gzipped | 725.6 KB / 291.0 KB gzipped |
+| WASM binary | <300 KB gzipped | 711.2 KB / 296.0 KB gzipped |
 | JS bindings | - | 59 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |

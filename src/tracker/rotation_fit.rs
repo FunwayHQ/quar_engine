@@ -225,7 +225,7 @@ pub fn fit_rotation_ransac(
             .map(|(a, b)| rotation_residual(a, b, &rotation))
             .collect();
         let mut sorted = residuals.clone();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        sorted.sort_unstable_by(f64::total_cmp);
         // The typical miss; not allowed to be so small that honest matches
         // are thrown away over rounding.
         let typical = sorted[sorted.len() / 2].max(0.05 * tolerance);

@@ -200,7 +200,7 @@
       <p>Drag on the view to slide the piece: it goes along whichever side of the well lies nearest the way you drag, as you see it now, so walking round the well keeps left and right where you expect them. Tap to turn it, or turn two fingers on the view. Swipe down to drop it. The buttons do the same: the cross moves it left, right, away from you and nearer, the middle turns it, and two tip it over, its top away from you or to your right. On a computer, drag on the well with the mouse.</p>
       <p>The game waits while the page is out of sight, and while the tracking has lost the well; it goes on by itself once the camera finds the well again.</p>
       <p>This page is written with React and React Three Fiber: the buttons are React's, the well and its cubes are drawn by React Three Fiber, and QUAR's React components (<code>quar-engine/react</code>) hold the well where you put it while the tracking puts itself right. The sounds are made in the page as they play, with the browser's own audio, and begin with your first tap. Nothing is downloaded for the game.</p>
-      <p>What React costs: React, React DOM and React Three Fiber add 121 KB to the download, compressed as the site sends it, and the game's own code 12 KB. Every demo here loads Three.js (185 KB) and QUAR's session (65 KB) as well, and the engine (290 KB) where it does the tracking.</p>
+      <p>What React costs: React, React DOM and React Three Fiber add 121 KB to the download, compressed as the site sends it, and the game's own code 12 KB. Every demo here loads Three.js (185 KB) and QUAR's session (65 KB) as well, and the engine (295 KB) where it does the tracking.</p>
       <p data-backend="engine">The engine finds a table top once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see. The well is 20 cm square once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then it is drawn as large as a well of that size would look from about 75 cm.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the well is 20 cm square. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
       <p>Not yet tried on a phone.</p>
@@ -238,7 +238,7 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, landingOn, Coaching,
-    } from './assets/quar-demo.js?v=b9030de81d';
+    } from './assets/quar-demo.js?v=23381fc75d';
     import { startGlasswell, CELL, WIDE, DEEP, TALL } from './assets/quar-glasswell.js?v=d9b6ccd889';
 
     // The React app: its canvas in the stage, its buttons in the footer,

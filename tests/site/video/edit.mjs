@@ -37,6 +37,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const BAR = 2.5;
+/** When each of the walk's pictures is taken in Roundkeep's video, as its music has it (music/roundkeep.js): seconds of the cut. */
+export const CLICKS = [...Array.from({ length: 16 }, (_, k) => 4.25 + 0.25 * k), ...Array.from({ length: 12 }, (_, k) => 8.125 + 0.125 * k)];
 const BAR_SECONDS = BAR;
 
 /**
@@ -260,6 +262,8 @@ const BANGER = bangerIns();
 const ROOM = 'Made-up room';
 const OVER_PHOTO = 'Drawn over a photograph';
 const DRAWN = 'Drawn, not filmed';
+const SCANNED = 'Scanned by the demo';
+const FASTER = 'Made-up room, sped up';
 const CAMERA = 'Simulated camera';
 const PARK = "A park's panorama";
 const LANDSCAPE = "A landscape's panorama";
@@ -1148,6 +1152,58 @@ export const CUTS = {
       ],
     },
   },
+  /**
+   * Roundkeep's own video (2026-12-24; made as the others were: upright, 30 s,
+   * a theme of its own, the demo first and QUAR last). Its theme is a music
+   * box with a camera's shutter (music/roundkeep.js, `music/render.mjs --theme
+   * roundkeep`), 120 beats a minute: a bar is 2 s. A toy truck on a table, and
+   * at 1 s its scan from the same side; then how it was made, by the page
+   * itself (shots-scan.mjs): the ring, the walk with a picture on every eighth
+   * and then on every sixteenth (`CLICKS`), the training, the trimming; the scan
+   * turning, stood in a room, on its shelf.
+   */
+  roundkeep: {
+    name: 'roundkeep',
+    file: 'roundkeep',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 1,
+    music: 'roundkeep-theme-30s.wav',
+    shots: [
+      { start: 0, end: 1, layout: 'full', clips: [{ clip: 'scan-truck', in: 0 }], wordsAt: 'top', tag: ROOM, what: 'A toy truck on a table, the camera going round it' },
+      { start: 1, end: 2, layout: 'full', clips: [{ clip: 'scan-hook', in: 0 }], wordsAt: 'top', tag: SCANNED, what: 'From the same side, on the same way round: its scan' },
+      { start: 2, end: 4, layout: 'full', clips: [{ clip: 'scan-ring', in: 0, y: 480 }], wordsAt: 'top', tag: ROOM, what: 'The ring drawn in to the truck, and put down at 3.5 s' },
+      { start: 4, end: 10, layout: 'full', clips: [{ clip: 'scan-walk', in: 0, y: 480 }], wordsAt: 'top', tag: FASTER, what: 'Round it at three heights: a picture on every eighth, then on every sixteenth, the globe filling' },
+      { start: 10, end: 14, layout: 'full', clips: [{ clip: 'scan-grow', in: 0, y: 480 }], wordsAt: 'top', tag: FASTER, what: 'The splat grows out of a fog, 3,000 steps in 4 s' },
+      { start: 14, end: 16, layout: 'full', clips: [{ clip: 'scan-trim', in: 0, y: 480 }], wordsAt: 'top', tag: null, what: 'The ring closes round the truck, and the room is gone at 15.5 s' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'scan-table', in: 0, y: 480 }], wordsAt: 'top', tag: null, what: 'The scan turns on its table' },
+      { start: 20, end: 24, layout: 'full', clips: [{ clip: 'scan-stand', in: 0 }], wordsAt: 'top', tag: ROOM, what: 'It is put down on a floor at 20.5 s, and walked round' },
+      { start: 24, end: 26, layout: 'full', clips: [{ clip: 'scan-shelf', in: 0 }], wordsAt: 'none', tag: null, what: "The demo's own start screen with its shelf" },
+      { start: 26, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
+    ],
+    words: [
+      { start: 0, end: 1, text: 'A toy truck.' },
+      { start: 1, end: 2, text: 'And its scan.' },
+      { start: 2, end: 4, text: 'Put a ring round it.' },
+      { start: 4, end: 6, text: 'Walk round it.' },
+      { start: 6, end: 8, text: 'It takes the pictures itself.' },
+      { start: 8, end: 10, text: 'High and low.' },
+      { start: 10, end: 12, text: 'Your phone makes the splat.' },
+      { start: 12, end: 14, text: 'Nothing is uploaded.' },
+      { start: 14, end: 16, text: 'Trim it.' },
+      { start: 16, end: 18, text: 'Turn it. Film it.' },
+      { start: 18, end: 20, text: 'Save it as .spz or .ply.' },
+      { start: 20, end: 24, text: 'Stand it in your room.' },
+    ],
+    card: {
+      start: 26,
+      lines: [
+        { kind: 'start', text: 'Scan a thing in your browser' },
+        { kind: 'address', text: 'engine.quar.pro/roundkeep.html' },
+        { kind: 'plugin', text: 'Open source, MIT. Needs WebGPU, no app.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -1181,6 +1237,7 @@ GEOMETRY.highglass = GEOMETRY.vertical;
 GEOMETRY.testorace = GEOMETRY.vertical;
 GEOMETRY.bangerdome = GEOMETRY.vertical;
 GEOMETRY.lacelight = GEOMETRY.vertical;
+GEOMETRY.roundkeep = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

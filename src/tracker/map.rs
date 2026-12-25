@@ -65,14 +65,19 @@ pub(crate) struct Looks {
     /// Which way was "right" in the picture, as a direction of the world
     /// (the camera's X axis).
     pub right: Vec3,
+    /// Which way the point lay from the camera, as a direction of the
+    /// world: the side it was seen from.
+    pub way: Vec3,
 }
 
 impl Looks {
     /// Cut the picture around (`x`, `y`) out of a grey image, taken with
-    /// the camera `from` away from the point and its X axis along `right`.
+    /// the camera `from` away from the point, which lay along `way` from it,
+    /// and its X axis along `right`.
     /// `None` if the small square would reach over the edge. (Where only
     /// the wider one does, the picture's edge is carried on outwards: that
     /// part is looked at only from further away, and then only in passing.)
+    #[allow(clippy::too_many_arguments)]
     pub fn cut(
         image: &[u8],
         width: usize,
@@ -81,6 +86,7 @@ impl Looks {
         y: i64,
         from: f64,
         right: Vec3,
+        way: Vec3,
     ) -> Option<Self> {
         let r = PATCH_RADIUS as i64;
         if x < r || y < r || x + r >= width as i64 || y + r >= height as i64 {
@@ -94,7 +100,12 @@ impl Looks {
                 wide[row * WIDE_SIDE + col] = image[v * width + u];
             }
         }
-        Some(Self { wide, from, right })
+        Some(Self {
+            wide,
+            from,
+            right,
+            way,
+        })
     }
 
     /// The small square as it was cut.
@@ -503,6 +514,7 @@ impl Map {
             point.position = turn.mul_vec(&point.position).scale(size).add(shift);
             if let Some(looks) = point.looks.as_mut() {
                 looks.right = turn.mul_vec(&looks.right);
+                looks.way = turn.mul_vec(&looks.way);
                 // How far off it was seen from is a length too.
                 looks.from *= size;
             }
@@ -535,6 +547,7 @@ impl Map {
             point.position = by.apply(&point.position);
             if let Some(looks) = point.looks.as_mut() {
                 looks.right = by.turn.mul_vec(&looks.right);
+                looks.way = by.turn.mul_vec(&looks.way);
                 looks.from *= by.size;
             }
             point.island = into;
@@ -970,7 +983,16 @@ mod tests {
     }
 
     fn cut(image: &[u8], w: usize, h: usize, x: i64, y: i64) -> Option<Looks> {
-        Looks::cut(image, w, h, x, y, 2.0, Vec3::new(1.0, 0.0, 0.0))
+        Looks::cut(
+            image,
+            w,
+            h,
+            x,
+            y,
+            2.0,
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        )
     }
 
     #[test]

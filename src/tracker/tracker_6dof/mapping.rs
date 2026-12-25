@@ -575,9 +575,16 @@ impl Tracker6DoF {
             return;
         }
 
+        self.part_from(since);
+    }
+
+    /// Make a part of the map of its own of what was mapped, and anchored,
+    /// since the frame `since`, and stand on it. Returns the part that was
+    /// stood on until now, or `None` if nothing was mapped since.
+    pub(super) fn part_from(&mut self, since: u32) -> Option<u32> {
         let (older, younger) = (self.island, self.next_island);
         if self.map.part_off(older, since, younger) == 0 {
-            return;
+            return None;
         }
         self.part_anchors_off(older, since, younger);
         // What the accelerometer found while standing on the older part was
@@ -586,6 +593,7 @@ impl Tracker6DoF {
         self.metres.forget(older);
         self.next_island += 1;
         self.island = younger;
+        Some(older)
     }
 
     /// See whether the followed points that sit on another part of the map
@@ -671,15 +679,11 @@ impl Tracker6DoF {
             }
             return false;
         };
-
+        // How many times larger the other part has the scene.
         let here = (
             quaternion_to_mat3(&self.current_pose.rotation),
             pose_position(&self.current_pose),
         );
-        for (&index, &fits) in which.iter().zip(fit.fits.iter()) {
-            tracks[index].map_misses = if fits { 0 } else { 1 };
-        }
-        // How many times larger the other part has the scene.
         let size = self.size_of_another_part(
             tracks,
             which
@@ -690,6 +694,28 @@ impl Tracker6DoF {
             &here,
             &(fit.rotation, fit.centre),
         );
+        self.join_parts(tracks, other, &which, fit, size)
+    }
+
+    /// Put the part `other` of the map and the tracker's own together, the
+    /// followed points `which` sitting on the other and the camera standing
+    /// at `fit` by its reckoning (`MapFit::fits`: which of them agree), which
+    /// has the scene `size` times larger. See `meet_another_part`.
+    pub(super) fn join_parts(
+        &mut self,
+        tracks: &mut [Track],
+        other: u32,
+        which: &[usize],
+        fit: MapFit,
+        size: f64,
+    ) -> bool {
+        let here = (
+            quaternion_to_mat3(&self.current_pose.rotation),
+            pose_position(&self.current_pose),
+        );
+        for (&index, &fits) in which.iter().zip(fit.fits.iter()) {
+            tracks[index].map_misses = if fits { 0 } else { 1 };
+        }
         if other < self.island {
             // The camera is where the older part says. A point that the
             // pose so far had at `p` was seen from `here`; seen the same
@@ -978,7 +1004,7 @@ impl Tracker6DoF {
             return *centre;
         }
         let middle = |values: &mut Vec<f64>| {
-            values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            values.sort_unstable_by(f64::total_cmp);
             values[values.len() / 2]
         };
         let (dx, dy, z) = (middle(&mut across), middle(&mut down), middle(&mut far));
@@ -1403,7 +1429,7 @@ impl Tracker6DoF {
         }
         let part = lost[middle.0].island;
         let middle_of = |mut values: Vec<f64>| {
-            values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            values.sort_unstable_by(f64::total_cmp);
             values[values.len() / 2]
         };
         let mut step = Vec3::new(
@@ -1927,6 +1953,7 @@ impl Tracker6DoF {
                         track.point.y.round() as i64,
                         far_now,
                         rotation.mul_vec(&Vec3::new(1.0, 0.0, 0.0)),
+                        place.sub(&centre).scale(1.0 / far_now),
                     );
                     // And written down at a few sizes, for when the tracker
                     // has lost its place.
@@ -1997,7 +2024,7 @@ impl Tracker6DoF {
         if baselines.len() < 5 {
             return None;
         }
-        baselines.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        baselines.sort_unstable_by(f64::total_cmp);
         Some(baselines[baselines.len() / 2])
     }
 }
@@ -2030,7 +2057,16 @@ mod tests {
         // look as it was cut.
         let id = tracker.map.add(MapPoint {
             position: Vec3::new(0.0, 0.0, 2.0),
-            looks: Looks::cut(&image, w, h, 80, 60, 2.0, Vec3::new(1.0, 0.0, 0.0)),
+            looks: Looks::cut(
+                &image,
+                w,
+                h,
+                80,
+                60,
+                2.0,
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(0.0, 0.0, 1.0),
+            ),
             tracked: true,
             last_seen: 0,
             opened: 0.1,
@@ -2134,7 +2170,16 @@ mod tests {
             let (x, y) = (20 + 16 * k as i64, 30 + 8 * (k as i64 % 5));
             let id = tracker.map.add(MapPoint {
                 position: Vec3::new(0.0, 0.0, 2.0),
-                looks: Looks::cut(&image, w, h, x, y, 2.0, Vec3::new(1.0, 0.0, 0.0)),
+                looks: Looks::cut(
+                    &image,
+                    w,
+                    h,
+                    x,
+                    y,
+                    2.0,
+                    Vec3::new(1.0, 0.0, 0.0),
+                    Vec3::new(0.0, 0.0, 1.0),
+                ),
                 tracked: true,
                 last_seen: 0,
                 opened: 0.1,

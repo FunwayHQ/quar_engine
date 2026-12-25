@@ -412,6 +412,16 @@ impl Scene {
         self
     }
 
+    /// The same scene with each thing painted as the one that `like` names
+    /// for it (its place in the order given): a cloth whose squares are all
+    /// alike, say.
+    pub fn painted_like(mut self, like: &dyn Fn(usize) -> usize) -> Scene {
+        for index in 0..self.points.len() {
+            self.points[index].texture = self.points[like(index)].texture;
+        }
+        self
+    }
+
     /// The same scene without the points that `hidden` picks out (given
     /// each point's place): what is left to see of it when something
     /// stands in the way.

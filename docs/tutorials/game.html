@@ -677,7 +677,7 @@ export function play(what: Happened) {
 <figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>useEffect(() =&gt; well.hear(play), []);</code></pre></figure>
 <p>Each tone rises from almost nothing in 5 ms and dies away exponentially. A tone that starts or stops at full volume clicks.</p>
 <h2 id="what-react-costs">What React costs</h2>
-<p>React, React DOM and React Three Fiber come to 121 KB, compressed as a web server sends them; QUAR's React layer adds 2 KB, and this game's own code 4 KB. The page loads Three.js (185 KB) and QUAR's session (65 KB) as well, as any page made with QUAR does, and the engine (290 KB) where it does the tracking. Written with Three.js alone, the same game would download about a fifth less.</p>
+<p>React, React DOM and React Three Fiber come to 121 KB, compressed as a web server sends them; QUAR's React layer adds 2 KB, and this game's own code 4 KB. The page loads Three.js (185 KB) and QUAR's session (65 KB) as well, as any page made with QUAR does, and the engine (295 KB) where it does the tracking. Written with Three.js alone, the same game would download about a fifth less.</p>
 <h2 id="on-a-phone">On a phone</h2>
 <p><code>npm run build</code> writes the page to <code>dist/</code>. Put it on any HTTPS host, and open it on the phone. The README in the zip says how to serve <code>npm run dev</code> to an Android phone over a cable.</p>
 <p>On an Android phone with ARCore, the browser's own AR does the tracking, and the well is its real size from the start. Elsewhere, the QUAR engine does. It finds a table top once the phone has moved a step sideways while looking at it, and only where there is something on the table to see. Move the phone side to side for a few seconds and it measures distances; a well put down before that keeps the size it was given against the room.</p>
@@ -695,6 +695,6 @@ export function play(what: Happened) {
       </nav>
     </div>
   </footer>
-  <script type="module" src="../assets/quar-starter.js?v=cc5c03ffc2"></script>
+  <script type="module" src="../assets/quar-starter.js?v=90158311ba"></script>
 </body>
 </html>

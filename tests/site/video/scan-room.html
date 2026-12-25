@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The made-up room of Roundkeep's video, with a toy truck on a table, as a phone walked round it sees it</title>
+<!-- Opened by shots-scan.mjs. Everything in it is made here; the truck is TestoRace's Quarter Ton, 30 cm long and in dull paint. -->
+<script type="importmap">{ "imports": { "three": "/assets/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { TOP } from '/__scan/scan-path.js';
+
+const [W, H, LONG] = [1200, 1600, 66];
+let s = 11;
+const random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+Math.random = random;
+const { Garage } = await import('/assets/quar-testorace-garage.js');
+
+const canvas = document.createElement('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xded6ca);
+
+/** A picture painted here, for a surface: something on it to see everywhere. */
+function painted(w, h, paint, repeat = null) {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 16;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
+  return t;
+}
+const grain = (g, w, h, n, dark, light, long = 60) => {
+  for (let i = 0; i < n; i += 1) {
+    g.fillStyle = random() < 0.5 ? dark : light;
+    g.globalAlpha = 0.04 + random() * 0.1;
+    g.fillRect(random() * w, random() * h, 2 + random() * long, 1 + random() * 2);
+  }
+  g.globalAlpha = 1;
+};
+const boards = painted(2048, 2048, (g, w, h) => {
+  for (let i = 0; i < 10; i += 1) {
+    g.fillStyle = `hsl(${27 + random() * 7} ${34 + random() * 10}% ${47 + random() * 12}%)`;
+    g.fillRect((i * w) / 10, 0, w / 10, h);
+    const cut = random() * h;
+    g.fillStyle = `hsl(${27 + random() * 7} ${34 + random() * 10}% ${47 + random() * 12}%)`;
+    g.fillRect((i * w) / 10, 0, w / 10, cut);
+    g.fillStyle = 'rgba(30,16,6,.6)';
+    g.fillRect((i * w) / 10, cut, w / 10, 4);
+    g.fillRect((i * w) / 10, 0, 4, h);
+  }
+  g.save(); g.rotate(Math.PI / 2); g.translate(0, -w); grain(g, h, w, 9000, '#2a1606', '#ffdfb0', 200); g.restore();
+}, [2, 2]);
+/** Leaves and dots, none like the next: what a tracker likes to see on a cloth. */
+const leaves = (ground, tints, n, large) => (g, w, h) => {
+  g.fillStyle = ground;
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < n; i += 1) {
+    const x = random() * w, y = random() * h, size = large * (0.5 + random());
+    g.save();
+    g.translate(x, y);
+    g.rotate(random() * 7);
+    g.fillStyle = tints[Math.floor(random() * tints.length)];
+    const kind = random();
+    for (let k = 0; k < (kind < 0.5 ? 5 : 1); k += 1) {
+      g.rotate((Math.PI * 2) / 5);
+      g.beginPath();
+      if (kind < 0.78) g.ellipse(0, -size * 0.55, size * 0.2, size * 0.5, 0, 0, 7);
+      else g.arc(0, 0, size * 0.18, 0, 7);
+      g.fill();
+    }
+    g.restore();
+  }
+  grain(g, w, h, 6000, '#223', '#fff');
+};
+const rug = painted(2048, 2048, (g, w, h) => {
+  leaves('#23535d', ['#2f6b73', '#3f8f8b', '#1b434c', '#5aa39b', '#c9a75c'], 460, 90)(g, w, h);
+  g.strokeStyle = '#f0e6d2'; g.lineWidth = 26; g.strokeRect(60, 60, w - 120, h - 120);
+  g.strokeStyle = '#e07a5f'; g.lineWidth = 9; g.strokeRect(110, 110, w - 220, h - 220);
+});
+const cloth = painted(1024, 1024, leaves('#f1eadb', ['#9db8a6', '#e0b48c', '#c9d2b6', '#7fa39e', '#e9cd8f', '#c98f6a'], 210, 60));
+const paper = (hue, light) => painted(1024, 640, (g, w, h) => {
+  g.fillStyle = `hsl(${hue} 26% ${light}%)`;
+  g.fillRect(0, 0, w, h);
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 13; x += 1) {
+      g.save();
+      g.translate(x * 80 + (y % 2) * 40, y * 80 + 40);
+      g.fillStyle = `hsl(${hue + 10} 26% ${light - 8 + ((x * 7 + y * 3) % 5) * 2}%)`;
+      for (let k = 0; k < 5; k += 1) { g.rotate((Math.PI * 2) / 5); g.beginPath(); g.ellipse(0, -15, 5, 13, 0, 0, 7); g.fill(); }
+      g.restore();
+    }
+  }
+  grain(g, w, h, 4000, '#554', '#fff');
+});
+const poster = (k) => painted(400, 520, (g, w, h) => {
+  g.fillStyle = ['#f2e6cf', '#1f3a4d', '#e9b44c'][k];
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 22; i += 1) {
+    g.fillStyle = `hsl(${[18, 42, 178, 200, 262][(k + i) % 5]} ${45 + (i % 3) * 8}% ${36 + (i % 4) * 12}%)`;
+    g.beginPath();
+    if (i % 2) g.arc(random() * w, random() * h, 14 + random() * 70, 0, 7);
+    else g.rect(random() * w, random() * h, 20 + random() * 130, 16 + random() * 90);
+    g.fill();
+  }
+});
+const oak = painted(1024, 1024, (g, w, h) => { g.fillStyle = '#c99e6b'; g.fillRect(0, 0, w, h); grain(g, w, h, 9000, '#6b3f18', '#ffe9c4', 260); });
+
+const add = (geometry, material, x, y, z, turn = 0) => {
+  const m = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.85, ...material }));
+  m.position.set(x, y, z);
+  m.rotation.y = turn;
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  return m;
+};
+const flat = (w, h) => new THREE.PlaneGeometry(w, h);
+const box = (...size) => new THREE.BoxGeometry(...size);
+add(flat(5, 5).rotateX(-Math.PI / 2), { map: boards, roughness: 0.6 }, 0, 0, 0);
+add(flat(2.3, 2.3).rotateX(-Math.PI / 2), { map: rug, roughness: 1 }, 0.05, 0.004, 0.05, 0.16);
+[[0, -2.5, 0, 38, 82], [2.5, 0, -Math.PI / 2, 38, 80], [0, 2.5, Math.PI, 176, 70], [-2.5, 0, Math.PI / 2, 38, 82]].forEach(([x, z, turn, hue, light], i) => {
+  add(flat(5, 2.6), { map: paper(hue, light) }, x, 1.3, z, turn);
+  const inwards = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn)), along = new THREE.Vector3(Math.cos(turn), 0, -Math.sin(turn));
+  const skirting = new THREE.Vector3(x, 0.06, z).addScaledVector(inwards, 0.012);
+  add(box(5, 0.12, 0.024), { color: 0xf6f1e8, roughness: 0.6 }, skirting.x, skirting.y, skirting.z, turn);
+  for (const k of [-1, 1]) {
+    const at = new THREE.Vector3(x, 1.35, z).addScaledVector(inwards, 0.02).addScaledVector(along, k * (0.8 + i * 0.12));
+    add(box(0.68, 0.86, 0.025), { color: 0x3a2a1c }, at.x, at.y, at.z, turn);
+    at.addScaledVector(inwards, 0.004);
+    add(box(0.6, 0.78, 0.03), { map: poster((i + k + 3) % 3) }, at.x, at.y, at.z, turn);
+  }
+});
+// A chair, a low shelf with books, a ball, a lamp, a pot: what else stands in a room.
+for (const [x, z] of [[-1.75, -1.7], [-1.3, -1.7], [-1.75, -1.25], [-1.3, -1.25]]) add(box(0.045, 0.45, 0.045), { map: oak }, x, 0.225, z);
+add(box(0.52, 0.05, 0.52), { map: oak }, -1.525, 0.47, -1.475);
+add(box(0.52, 0.5, 0.04), { map: oak }, -1.525, 0.78, -1.72);
+add(box(1.3, 0.04, 0.34), { map: oak }, 1.45, 0.5, -2.28);
+add(box(1.3, 0.04, 0.34), { map: oak }, 1.45, 0.1, -2.28);
+for (const x of [0.82, 2.08]) add(box(0.04, 0.5, 0.34), { map: oak }, x, 0.25, -2.28);
+let along = 0.9;
+[0x2d6a78, 0xc8553d, 0xe0b33c, 0x4b3b63, 0xf0e6d2, 0x3f8f8b, 0xe07a5f, 0x23405a, 0xd9a441, 0x7a4b8c, 0x8bb39a, 0xb8452f].forEach((color, i) => {
+  const thick = 0.045 + ((i * 7) % 5) * 0.012, high = 0.24 + ((i * 5) % 4) * 0.028;
+  add(box(thick, high, 0.2), { color, roughness: 0.7 }, along + thick / 2, 0.12 + high / 2, -2.26);
+  along += thick + 0.008;
+});
+add(new THREE.SphereGeometry(0.17, 48, 24), { map: poster(2), roughness: 0.4 }, 1.55, 0.17, 1.35);
+add(new THREE.CylinderGeometry(0.018, 0.018, 1.4, 16), { color: 0x2a2320, roughness: 0.4 }, -1.8, 0.7, 1.7);
+add(new THREE.CylinderGeometry(0.13, 0.21, 0.26, 40, 1, true), { color: 0xf7e7c2, emissive: 0x7a6432, side: THREE.DoubleSide }, -1.8, 1.5, 1.7);
+add(new THREE.CylinderGeometry(0.17, 0.13, 0.28, 40), { color: 0xd97b52 }, 1.95, 0.14, -0.6);
+for (let i = 0; i < 26; i += 1) {
+  const leaf = add(new THREE.SphereGeometry(0.1, 12, 8).scale(0.35, 1.9, 0.08), { color: new THREE.Color().setHSL(0.36 + random() * 0.06, 0.4, 0.24 + random() * 0.14) }, 1.95, 0.42 + random() * 0.12, -0.6);
+  leaf.rotation.set(0.25 + random() * 0.75, (i / 26) * 14, 0, 'YXZ');
+  leaf.translateY(0.12);
+}
+
+// The table, and its cloth hanging a little over the edge.
+const wide = 0.46;
+for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(box(0.036, TOP - 0.03, 0.036), { map: oak }, x * (wide / 2 - 0.035), (TOP - 0.03) / 2, z * (wide / 2 - 0.035));
+add(box(wide, 0.03, wide), { map: oak }, 0, TOP - 0.019, 0);
+add(box(wide + 0.012, 0.05, wide + 0.012), { color: 0xf1eadb, roughness: 1 }, 0, TOP - 0.0262, 0);
+add(flat(wide + 0.012, wide + 0.012).rotateX(-Math.PI / 2), { map: cloth, roughness: 1 }, 0, TOP, 0);
+
+// The light of a window, and of the room.
+scene.add(new THREE.HemisphereLight(0xfffaf2, 0xb79f86, 2.0));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.3);
+sun.position.set(1.4, 2.6, 0.9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.radius = 5;
+sun.shadow.normalBias = 0.004;
+Object.assign(sun.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 0.2, far: 7 });
+scene.add(sun);
+
+// The truck: as a toy of it would be, its paint dull, no light of its own.
+const garage = await Garage.make(THREE, {});
+garage.root.visible = true;
+garage.choose('quar');
+const camera = new THREE.PerspectiveCamera(LONG, W / H, 0.05, 20);
+garage.update(0, camera, H);
+garage.root.traverse((o) => {
+  if (o.isLight) o.visible = false;
+  if (o.isPoints || o.isSprite) o.visible = false;
+});
+const truck = new THREE.Group();
+truck.add(garage.root);
+scene.add(truck);
+truck.updateMatrixWorld(true);
+const size = new THREE.Box3();
+garage.root.traverseVisible((o) => { if (o.isMesh && o.castShadow) size.expandByObject(o); });
+const long = Math.max(size.max.x - size.min.x, size.max.z - size.min.z);
+const share = 0.3 / long;
+truck.scale.setScalar(share);
+truck.position.set(0, TOP + 0.0005 - size.min.y * share, 0);
+truck.rotation.y = 0.5;
+const seen = new Set();
+truck.traverse((o) => {
+  if (!o.isMesh) return;
+  for (const material of [o.material].flat()) {
+    if (seen.has(material)) continue;
+    seen.add(material);
+    for (const what of ['clearcoat', 'iridescence', 'sheen']) if (what in material) material[what] = 0;
+    if ('roughness' in material) material.roughness = Math.max(0.62, material.roughness);
+    if ('metalness' in material) material.metalness = Math.min(0.12, material.metalness);
+    // Its darks lifted: dull plastic, not lacquer.
+    if (material.isMeshStandardMaterial) {
+      const was = material.onBeforeCompile, key = material.customProgramCacheKey();
+      material.onBeforeCompile = (shader, by) => {
+        was.call(material, shader, by);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', 'diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.004)), vec3(0.66));\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + vec3(0.05, 0.02, 0.09), smoothstep(0.1, 0.3, diffuseColor.b - diffuseColor.g) * step(diffuseColor.g, diffuseColor.r));\n#include <lights_physical_fragment>');
+      };
+      material.customProgramCacheKey = () => `${key} dull`;
+    }
+    material.envMap = null;
+    if ('envMapIntensity' in material) material.envMapIntensity = 0.2;
+    material.needsUpdate = true;
+  }
+});
+scene.updateMatrixWorld(true);
+window.truck = { long, share, seen: [...seen].map((m) => `${m.name || m.type} ${m.roughness?.toFixed?.(2)} ${m.metalness?.toFixed?.(2)}`), size: [size.min.toArray(), size.max.toArray()] };
+
+/** What the phone sees from a place, as a JPEG; at another size and with another lens for the video's own picture of the truck. */
+window.shoot = ({ position, target, angle = LONG, size: [w, h] = [W, H] }) => {
+  if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
+  Object.assign(camera, { fov: angle, aspect: w / h });
+  camera.updateProjectionMatrix();
+  camera.position.fromArray(position);
+  camera.lookAt(...target);
+  camera.updateMatrixWorld(true);
+  renderer.render(scene, camera);
+  return canvas.toDataURL('image/jpeg', 0.88).split(',')[1];
+};
+/** The same with where it was taken from (`matrix`, camera to world) and some `many` points where the picture has detail, each with its colour. */
+window.placed = (at, many, seed) => {
+  const picture = window.shoot(at);
+  const { width: w, height: h } = canvas;
+  const copy = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+  copy.drawImage(canvas, 0, 0);
+  const { data } = copy.getImageData(0, 0, w, h);
+  const green = (x, y) => data[4 * (y * w + x) + 1];
+  let state = seed * 7919 + 13;
+  const chance = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
+  const ray = new THREE.Raycaster();
+  const found = [];
+  for (let tries = 0; tries < 60 * many && found.length < many; tries += 1) {
+    const [x, y] = [4 + Math.floor(chance() * (w - 8)), 4 + Math.floor(chance() * (h - 8))];
+    if (Math.min(Math.abs(green(x + 2, y) - green(x - 2, y)), Math.abs(green(x, y + 2) - green(x, y - 2))) < 14) continue;
+    ray.setFromCamera(new THREE.Vector2(((x + 0.5) / w) * 2 - 1, 1 - ((y + 0.5) / h) * 2), camera);
+    const hit = ray.intersectObject(scene, true).find(({ object }) => object.visible);
+    // (A phone places them to a millimetre or two.)
+    if (hit) found.push([...hit.point.toArray().map((v) => v + (chance() - 0.5) * 0.003), ...data.slice(4 * (y * w + x), 4 * (y * w + x) + 3)]);
+  }
+  const m = camera.matrixWorld.elements;
+  return { picture, found, matrix: [0, 1, 2, 3].map((row) => [m[row], m[4 + row], m[8 + row], m[12 + row]]) };
+};
+window.set = { W, H };
+</script>
+</body>
+</html>

@@ -43,11 +43,13 @@ use super::types::{Point2, Pose3D, TrackerConfig};
 use super::up::{Up, UpSource};
 use super::{GrayImage, LucasKanadeTracker};
 
+mod circle;
 mod easing;
 mod keyframe;
 mod mapping;
 mod relocalize;
 
+use circle::{CIRCLE_INTERVAL, CIRCLE_LONGEST};
 use easing::{Followed, Glide, Seen, EASE_S};
 use mapping::{
     ELSEWHERE_INTERVAL, ELSEWHERE_LONGEST, FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS,
@@ -552,6 +554,10 @@ pub struct Tracker6DoF {
     /// finds nothing (`look_for_the_map_elsewhere`).
     elsewhere_next: u32,
     elsewhere_wait: u32,
+    /// When what was mapped long ago is next looked for all together
+    /// (`come_full_circle`), and how long the look after that waits.
+    circle_next: u32,
+    circle_wait: u32,
     /// An estimate that leapt and was held back: where it put the camera,
     /// and how many frames running an estimate has landed there
     leap_seen: Option<(Vec3, u8)>,
@@ -648,6 +654,8 @@ impl Tracker6DoF {
             looked_sharp: None,
             elsewhere_next: 0,
             elsewhere_wait: ELSEWHERE_INTERVAL,
+            circle_next: 0,
+            circle_wait: CIRCLE_INTERVAL,
             leap_seen: None,
             frame_report: FrameReport::default(),
             up: Up::default(),
@@ -1664,6 +1672,19 @@ impl Tracker6DoF {
                         self.elsewhere_wait = (2 * self.elsewhere_wait).min(ELSEWHERE_LONGEST);
                     }
                 }
+                // And what was mapped long ago, all of it together: a walk
+                // round a thing comes back to where it began.
+                let mut came_round = false;
+                if !adrift && self.frame_count >= self.circle_next {
+                    let found = self.come_full_circle(&curr_gray, &mut corners, &mut tracks);
+                    came_round = found == Some(true);
+                    self.circle_wait = if found == Some(false) {
+                        (2 * self.circle_wait).min(CIRCLE_LONGEST)
+                    } else {
+                        CIRCLE_INTERVAL
+                    };
+                    self.circle_next = self.frame_count + self.circle_wait;
+                }
                 // And while the pose may be anywhere, the whole picture is
                 // compared with the whole map: the camera may have been
                 // carried far while the picture was lost.
@@ -1686,7 +1707,7 @@ impl Tracker6DoF {
                 let before = self.current_pose;
                 let was_on_the_map = self.map_tracking;
                 self.map_tracking =
-                    self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
+                    came_round || self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
                 if self.map_tracking {
                     self.stood_on_the_map = true;
                     self.frames_off_the_map = 0;
@@ -1993,7 +2014,7 @@ impl Tracker6DoF {
                 Point2::new(u as f32, v as f32)
             })
             .collect();
-        shifts.sort_by(f64::total_cmp);
+        shifts.sort_unstable_by(f64::total_cmp);
         let typical = shifts.get(shifts.len() / 2).copied().unwrap_or(0.0);
         Some((expected, typical))
     }
@@ -2170,6 +2191,8 @@ impl Tracker6DoF {
         self.looked_sharp = None;
         self.elsewhere_next = 0;
         self.elsewhere_wait = ELSEWHERE_INTERVAL;
+        self.circle_next = 0;
+        self.circle_wait = CIRCLE_INTERVAL;
         self.leap_seen = None;
         self.frame_count = 0;
         self.last_max_parallax = 0.0;

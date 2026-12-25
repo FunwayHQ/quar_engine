@@ -95,13 +95,13 @@
       engine: async () => {
         const engine = await import('../../pkg/quar_engine.js?v=40267be2c4');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=20f6062169',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=c56e26f4ca',
         });
         return engine;
       },
       // On Chrome the engine runs in this worker, off the page's
       // main thread.
-      engineWorker: '../../assets/quar-engine-worker.js?v=8fef6937cd',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9c02e52938',
       // ?tracking=engine, webxr or preview in the address chooses;
       // otherwise the browser's own AR, where it has one.
       prefer: preferenceFromAddress(),
