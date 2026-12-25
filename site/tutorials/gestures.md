@@ -70,7 +70,7 @@ On the QUAR engine the world is made larger or smaller as the tracking learns mo
 
 The helper was made before this was registered, so its own `onRescale` comes first, and the page reads the share and `sizeFrom` as they now are.
 
-> Sized by the phone's height, "real size" is as right as that height: held at 1.2 m, not 1.4, the armchair comes out a seventh too small. On the QUAR engine, distances in metres from the phone's motion have been checked once against something of known size, about 7% short.
+> Sized by the phone's height, "real size" is as right as that height: held at 1.2 m, not 1.4, the armchair comes out a seventh too small. On the QUAR engine, distances in metres from the phone's motion are right to a few percent: 2 to 7% long on replays of two iPhone recordings with something of known size in view (version 0.7.0; not yet tried live on a phone).
 
 ## Without two fingers
 

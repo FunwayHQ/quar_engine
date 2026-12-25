@@ -475,6 +475,21 @@ impl Map {
         }
     }
 
+    /// Make the points of a part seen since a frame larger about a place.
+    pub fn rescale_since(&mut self, part: u32, since: u32, size: f64, shift: &Vec3) {
+        for point in self
+            .slots
+            .iter_mut()
+            .flatten()
+            .filter(|point| point.island == part && point.last_seen >= since)
+        {
+            point.position = point.position.scale(size).add(shift);
+            if let Some(looks) = point.looks.as_mut() {
+                looks.from *= size;
+            }
+        }
+    }
+
     /// Make a part of its own (`into`) of the points of the part `from` that
     /// were put in the map after the frame `since`. Returns how many.
     pub fn part_off(&mut self, from: u32, since: u32, into: u32) -> usize {

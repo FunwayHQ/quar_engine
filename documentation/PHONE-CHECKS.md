@@ -2065,3 +2065,25 @@ a lamp, a tall plant, a scene with several things on it.
   where you took pictures? Does it count on?
 - After the making: does the trimming begin with all of the thing inside, its top
   too? Is its upper half as sharp as its foot?
+
+### 69. Distances that hold their size (the iPhone, then an Android phone)
+
+The engine holds the size of its world with the accelerometer all the time
+(version 0.7.0, 2026-12-25). Judged on recordings, not yet live on a phone.
+
+<https://engine.quar.pro/distance-check.html>, then
+<https://engine.quar.pro/tutorials/coaching-and-measuring.html>.
+
+- The distance check, as in check 21, on the engine: type the code's true width
+  under **More** first. What do the two lines on the card say after ten seconds
+  of sliding, and after half a minute? Then walk about the room for half a
+  minute and come back to the code: do they say the same?
+- The tutorial's tape: mark the long side of an A4 sheet (29.7 cm) three times.
+  How far apart are the three readings?
+- Any demo that stands something on the floor: put it down before moving much,
+  walk to the other end of the room and back. Does it glide to a better place
+  now and then, and ever by so much that it looks wrong? Is it where you put it
+  when you come back?
+- A recording to send: on <https://engine.quar.pro/record.html>, the length at
+  30 s, all the way round something, on foot, with the printed sheet lying
+  beside it.

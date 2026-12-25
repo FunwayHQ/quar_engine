@@ -224,12 +224,11 @@ is placed (`hit.distance`), or by the height, and say that sizes are
 approximate. Coaching
 with `metres: true` asks for the motion. The measure has been checked on
 recordings from an iPhone and in simulation, and three times against
-something of known size, on an iPhone: a bank card and an A4 sheet came out
-6 to 7% short, and once the way the engine works it out had been changed
-(2026-12-17), the sheet 11 to 13% long. Most of that last error is taken out
-since (2026-12-19), in simulation; not yet tried on a phone. Measuring again has been tried
-only in simulation. A phone that hands the page few
-sensor readings never measures.
+something of known size, live on an iPhone, as it was worked out before
+version 0.7.0: 6 to 7% short, then 11 to 13% long. Since then (2026-12-25)
+the accelerometer holds the size all the time: 2 to 7% long on replays of
+two iPhone recordings with a printed code of known size, not yet tried live
+on a phone. A phone that hands the page few sensor readings never measures.
 
 ## Moving, turning and sizing with the fingers
 

@@ -274,8 +274,8 @@ export class Tracker6DoFHandle {
    * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
    * parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
    * map_points, map_refound, map_size, map_reseated, map_parted,
-   * relocalized, metres_stretch, metres_agreement, metres_lag,
-   * metres_applied, metres_again, spread_over }`.
+   * relocalized, reckoned, metres_doubt, metres_slipped, metres_applied,
+   * metres_again, spread_over }`.
    *
    * `mode` is how the frame was explained relative to the keyframe:
    * "first", "turned" (the camera only turned since the keyframe),
@@ -294,16 +294,19 @@ export class Tracker6DoFHandle {
    * keyframe, or the frame came without a time). `relocalized` is true
    * when the tracker recognised its map in this picture and took its
    * place from it, after the picture was lost or the pose came adrift.
-   * `metres_stretch` and `metres_agreement` are, where two seconds of the
-   * accelerometer's readings were held against the tracker's motion in
-   * this frame, the metres per unit they came to (with the readings'
-   * sign) and how closely they agreed (a correlation; 0 otherwise), and
-   * `metres_lag` how much later than the frames the readings were found
-   * to show the same motion (milliseconds);
+   * `reckoned` is true when the picture did not say where the camera is
+   * in this frame (it was lost, or could be read in more than one way)
+   * and the accelerometer did. `metres_doubt` is how far off
+   * `metres_per_unit()` may be (a share, one standard deviation; 0 while
+   * nothing is known). `metres_slipped` is the factor by which what is in
+   * view was made larger in this frame, about the camera, where its size
+   * had slipped against the rest of the map (0 otherwise): nothing moves
+   * in the picture, the world's units stay, what was anchored there keeps
+   * its size and glides to its place, and a page has nothing to do.
    * `metres_applied` is the factor every position was multiplied by, about
    * the world's origin, when the world was put in metres in this frame
    * (0 otherwise). Once in metres, the part of the map the camera is on
-   * goes on being measured, and where it has come away from metres it is
+   * goes on being measured, and where all of it proves to be off it is
    * made larger or smaller the same way (about the place where the
    * tracker walked onto it from another part, where it did so without a
    * break, so that the two stay joined): `metres_applied` is then that
@@ -327,9 +330,9 @@ export class Tracker6DoFHandle {
   /**
    * Where the accelerometer has been found to sit from the camera,
    * `[x, y, z]` in metres in the camera's axes (X right, Y down, Z
-   * ahead), with the sign the readings come with (reversed in WebKit):
-   * the measure of metres takes out its swing about the camera as the
-   * phone turns. `[0, 0, 0]` until a stretch has been compared.
+   * ahead): its swing about the camera as the phone turns is taken out of
+   * the measure. It shows only as the phone is turned; until then it is
+   * next to `[0, 0, 0]`.
    */
   metres_lever(): Float64Array;
   /**
@@ -422,9 +425,8 @@ export class Tracker6DoFHandle {
   /**
    * Metres per unit of the world, by the accelerometer so far: before the
    * world is put in metres, the factor it would be multiplied by; after,
-   * by the stretches on the part of the map the camera is on since it
-   * was last measured, close to 1 for as long as that part keeps its
-   * scale. NaN before any stretch of motion has agreed.
+   * close to 1 for as long as the map keeps its scale. NaN until it is
+   * known to within a half (`frame_report().metres_doubt` says how well).
    */
   metres_per_unit(): number;
   /**
@@ -508,11 +510,13 @@ export class Tracker6DoFHandle {
    * `screen.orientation.angle`.
    *
    * Do not convert anything: browsers disagree about the readings' sign
-   * (WebKit gives the opposite of the standard). The tracker holds
-   * stretches of two seconds of them against its own account of how the
-   * phone moved, and once four agree it puts its world in metres
+   * (WebKit gives the opposite of the standard). From them and the
+   * picture together the tracker finds how long a unit of its world is,
+   * and once that is known to within 5% it puts the world in metres
    * (`units()`). That takes the phone being moved, side to side say, for
-   * five seconds or so. Frames must be given with `process_frame_at`.
+   * some seconds. From then on they hold the world at that size, and
+   * carry the camera on where the picture is lost for a moment. Frames
+   * must be given with `process_frame_at`.
    */
   push_acceleration(time_ms: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screen_angle: number): void;
   /**
@@ -534,10 +538,8 @@ export class Tracker6DoFHandle {
    * than a tenth of a second apart), "times" (frames come without their
    * capture time), "motion" (the phone has to be moved, side to side say,
    * with something near enough in view for the picture to show it: no map
-   * has formed yet, or the last two seconds showed too little motion, or
-   * the picture and the accelerometer did not agree on it), or "tracking"
-   * (the pose was held back, lost or put right too often for two seconds
-   * of it to be compared). Empty while stretches are being compared, and
+   * has formed yet, or the phone is held still), or "tracking" (the pose
+   * is held back or lost). Empty while the measure is being taken, and
    * once the world is in metres.
    */
   metres_waiting_for(): string;

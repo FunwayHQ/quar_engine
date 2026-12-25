@@ -45,7 +45,7 @@ const STEP_TURN: f64 = 0.01745;
 
 /// What is further than this from the middle of the view, by the cosine of
 /// the angle (60 degrees), is out of it, however large.
-const IN_VIEW: f64 = 0.5;
+pub(super) const IN_VIEW: f64 = 0.5;
 
 /// This many followed points have to say the same of the camera's motion...
 const LEAST_POINTS: usize = 8;

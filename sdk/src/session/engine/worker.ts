@@ -109,8 +109,8 @@ export interface MetresState {
   /** How many times a part of the map has been measured again (`metres_measured_again`). */
   again: number;
   /**
-   * Metres per unit by the accelerometer so far on the part of the map the
-   * tracker stands on (`metres_per_unit`): NaN before any stretch counted.
+   * Metres per unit by the accelerometer so far (`metres_per_unit`): NaN
+   * until it is known to within a half.
    */
   perUnit: number;
 }

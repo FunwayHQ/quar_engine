@@ -602,7 +602,7 @@ test('readings by a clock that starts again are heard', () => {
   tracker.push_rotation_rate(1e12, 0, 0, 0, 0);
   tracker.push_acceleration(1e12, 0, 0, 0, 0, 0, 9.81, 0);
   let sent = -100;
-  // (Long enough for a stretch of two seconds of them to be compared.)
+  // (Long enough for the measure of metres to have used them.)
   for (let i = 0; i < 120; i += 1) {
     const ms = (i * 1000) / 30;
     for (; sent <= ms + 40; sent += 10) {

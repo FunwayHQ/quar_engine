@@ -24,7 +24,7 @@ Two ways to have it, both from QUAR itself:
   user's project and install it the same way.
 - From a checkout of QUAR's repository: `cd sdk && npm install &&
   npm pack` (after `make site`, which builds the engine) writes
-  `quar-engine-0.6.0.tgz`; `npm install ./quar-engine-0.6.0.tgz`.
+  `quar-engine-0.7.0.tgz`; `npm install ./quar-engine-0.7.0.tgz`.
 
 Once it is on npm, `npm install quar-engine` replaces either. Nothing in the
 code changes.

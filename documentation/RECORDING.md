@@ -159,9 +159,8 @@ node tools/replay.mjs recording.zip --metres on
 
 A recording made from 2026-12-14 on (format version 4) notes that the
 accelerometer's readings went to the engine, and they are given to it again
-in the replay unless `--metres off`. With `QUAR_STRETCHES=1` in front of the
-command it lists every stretch of two seconds compared with the
-accelerometer.
+in the replay unless `--metres off`. With `QUAR_METRES=1` in front of the
+command it lists what they made of the size of a unit, second by second.
 
 To check those metres against a QR code of known size in view (the sheet
 above has one 14 cm wide):

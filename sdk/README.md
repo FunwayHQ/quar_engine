@@ -25,7 +25,7 @@ installs it from a folder or from the packed file:
 
 ```bash
 npm install ./quar-engine            # a folder (the React tutorial's zip has one)
-npm install ./quar-engine-0.6.0.tgz  # the packed file
+npm install ./quar-engine-0.7.0.tgz  # the packed file
 ```
 
 On the [project site](https://engine.quar.pro/), the demos
@@ -47,7 +47,7 @@ cd sdk
 npm install
 npm run build
 
-# The package, quar-engine-0.6.0.tgz: the build, the engine (from ../docs/pkg,
+# The package, quar-engine-0.7.0.tgz: the build, the engine (from ../docs/pkg,
 # copied into engine/ first) and the licence
 npm pack
 
@@ -160,7 +160,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `photo(options?)`, `record(options?)`, `recording` | A photo of the AR view, or a recording of it (below). |
 | `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs the frame loop itself (`loop: 'page'`): before the scene is drawn (the camera and what is held are put where they are, and `onFrame` is called; false while the session takes no part in the frame), and after (photos and recordings). On WebXR, `xrFrame` is the browser's frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
-| `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, before that frame's `onFrame`. It goes on measuring, and calls back again whenever the part of its map the camera is on has clearly come away from metres (only that part is made larger or smaller then, with the camera and what is held on it, about the place where the camera came onto it from another part where it did so without a break, so that the two stay joined; `details.metresMeasuredAgain` counts these). Before it measures, where the page gave `phoneHeight`, it calls back when its world is sized by the floor it found, and again for another floor or another height. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too, each time. That is right for a length; a place on a part made larger about where it joins another (the callback is not told where) comes out off by `factor - 1` times the distance from the origin to where they join, so hold what has a place. |
+| `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, before that frame's `onFrame`. It holds the world's size from then on, putting right what slips in view without a word (what is held there glides to its place), and calls back again only where the whole part of its map the camera is on has come away from metres (only that part is made larger or smaller then, with the camera and what is held on it, about the place where the camera came onto it from another part where it did so without a break, so that the two stay joined; `details.metresMeasuredAgain` counts these). Before it measures, where the page gave `phoneHeight`, it calls back when its world is sized by the floor it found, and again for another floor or another height. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too, each time. That is right for a length; a place on a part made larger about where it joins another (the callback is not told where) comes out off by `factor - 1` times the distance from the origin to where they join, so hold what has a place. |
 
 ### Moving, turning and sizing with the fingers
 
@@ -937,15 +937,13 @@ What still differs between the two, by design or by what the browser gives:
   `units` stays `assumed`, `onRescale` is called), and again for another
   floor (the real one, where a table top was taken for it first) or another
   height. Those sizes are as right as the height, and the measure from the
-  phone's motion replaces them. The measure has been checked live three
-  times, on an iPhone, with the tutorials' measuring tape: a bank card
-  (85.6 mm) read about 7% short, an A4 sheet 6.4% short, and, once the way
-  the engine works it out had been changed (2026-12-17), the A4 sheet 11 to
-  13% long, a little differently at each marking. In simulation that is what
-  a phone turned as it is swayed does, its accelerometer sitting a few
-  centimetres from its camera; the engine has found where the accelerometer
-  sits and allowed for it since 2026-12-19, which has not yet been tried on a
-  phone. The height has not been measured on one either.
+  phone's motion replaces them. Since version 0.7.0 (2026-12-25) the
+  accelerometer holds the size all the time: 2 to 7% long on replays of two
+  iPhone recordings with a printed code of known size in view, not yet tried
+  live on a phone. Three live checks of how it was worked out before, with
+  the tutorials' measuring tape on an iPhone, read a bank card (85.6 mm)
+  about 7% short, an A4 sheet 6.4% short and then 11 to 13% long. The height
+  has not been measured on one either.
 - **Level.** WebXR's world is level from the start. The engine's is
   levelled once the orientation sensor has been heard from (`levelled`).
   Before that, up is the screen's up as it was at the start.

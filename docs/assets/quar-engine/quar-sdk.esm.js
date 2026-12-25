@@ -13492,6 +13492,7 @@ class Tracker6DoF {
      * distances with the accelerometer (`pushAcceleration`), "metres" after:
      * the world was then made larger or smaller about its origin, poses, map
      * and anchors together (`getAnchor` says by how much under each anchor).
+     * From then on the accelerometer holds it at that size.
      * Setting `sceneDistance` after that takes the world out of metres again
      * until tracking starts afresh.
      */
@@ -13507,8 +13508,7 @@ class Tracker6DoF {
      * - `times`: frames are given without their capture time.
      * - `motion`: the phone has to be moved, side to side say, with something
      *   near enough in view for the picture to show the motion.
-     * - `tracking`: the pose was held back, lost or put right too often for
-     *   two seconds of it to be compared.
+     * - `tracking`: the pose is held back or lost.
      */
     get metresWaitingFor() {
         const waiting = this.ensureNotDisposed().metres_waiting_for();
@@ -13521,12 +13521,12 @@ class Tracker6DoF {
         return this.ensureNotDisposed().metres_progress();
     }
     /**
-     * Metres per unit of the world by the accelerometer so far, on the part
-     * of the map the camera stands on, or null before any stretch of motion
-     * there has agreed. Before the world is put in metres it is the factor it
-     * would be made larger by; after, it stays near 1 for as long as that
-     * part keeps its scale, and where it clearly does not, the part is
-     * measured again (`metresMeasuredAgain`).
+     * Metres per unit of the world by the accelerometer so far, or null until
+     * it is known to within a half (`frameReport().metres_doubt` says how
+     * well). Before the world is put in metres it is the factor it would be
+     * made larger by; after, it stays near 1 for as long as the map keeps its
+     * scale, and where that clearly has not, it is put right
+     * (`metresMeasuredAgain`, `frameReport().metres_slipped`).
      */
     get metresPerUnit() {
         const perUnit = this.ensureNotDisposed().metres_per_unit();

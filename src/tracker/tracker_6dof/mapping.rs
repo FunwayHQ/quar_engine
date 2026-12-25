@@ -587,10 +587,6 @@ impl Tracker6DoF {
             return None;
         }
         self.part_anchors_off(older, since, younger);
-        // What the accelerometer found while standing on the older part was
-        // found, lately, on what is now the younger: neither can be told
-        // apart, so neither counts.
-        self.metres.forget(older);
         self.next_island += 1;
         self.island = younger;
         Some(older)
@@ -756,7 +752,7 @@ impl Tracker6DoF {
             self.scene_depth_lately *= size;
             self.recent_step *= size;
             // The tracker's units are now the older part's.
-            self.metres.carried(self.island, other, size);
+            self.metres.elsewhere(&turn, size, REJOINED);
             self.island = other;
             self.current_pose.rotation = rotation_matrix_to_quaternion(&fit.rotation);
             self.current_pose.translation = [
@@ -779,7 +775,6 @@ impl Tracker6DoF {
             self.map
                 .carry_over(other, self.island, &turn, 1.0 / size, &shift);
             self.carry_anchors(Some(other), self.island, &turn, 1.0 / size, &shift);
-            self.metres.carried(other, self.island, 1.0 / size);
             false
         }
     }

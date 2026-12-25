@@ -13,21 +13,18 @@
 //!
 //! From one end of the sheet to the other the phone turns 20 to 40 degrees,
 //! and its accelerometer, some centimetres from the camera, swings with it
-//! while the camera hardly moves. A stretch of that can agree well enough
-//! with the tracker's account of the camera's small travel to count, and
-//! say that the world has another scale. Until 2026-12-17 the part of the
-//! map the phone stood on was measured again from such stretches. With the
-//! marks put down from places a few centimetres apart it was, 11 times in 9
-//! of 24 sessions (the sheet along the view and across it), by 0.91 to
-//! 1.43 times, so that in one session the same sheet read up to 44% apart
-//! from one marking to the next; from one spot, in none of 12. Once the
-//! world is in metres, a stretch counts towards measuring it again only
-//! where the camera itself travelled (`metres::AGAIN_TRAVEL`), and none of
-//! those sessions is measured again.
+//! while the camera hardly moves. Taken for travel, that swing says that the
+//! world has another scale: until 2026-12-17 the part of the map the phone
+//! stood on was measured again from it, 11 times in 9 of 24 sessions with
+//! the marks put down from places a few centimetres apart, by 0.91 to 1.43
+//! times, so that in one session the same sheet read up to 44% apart from
+//! one marking to the next. The measure now finds where the accelerometer
+//! sits and counts the camera's own travel only, and while the map is
+//! followed it lets the size slip by next to nothing (`SLIP_ON_THE_MAP`).
 //!
 //! `cargo test --release --test tape_ground_truth -- --ignored --nocapture report`
 //! prints every session; `QUAR_SEEDS=1,2,3` chooses them, `QUAR_VERBOSE=1`
-//! adds every stretch and mark, and the rest of `Setup::from_env` changes
+//! adds every mark, and the rest of `Setup::from_env` changes
 //! the table, the sheet and the hand.
 
 mod common;
@@ -500,8 +497,9 @@ struct Outcome {
     /// Frames at which the world, or the part of the map the tracker stood
     /// on (`true`), was made larger or smaller, and by what.
     applied: Vec<(usize, f64, bool)>,
-    /// Stretches compared: frame, metres per unit, agreement.
-    stretches: Vec<(usize, f64, f64)>,
+    /// Every time what was in view had slipped from metres and was put
+    /// right: frame, factor.
+    slipped: Vec<(usize, f64)>,
     r0: Mat3,
     /// How far below the camera's start the table top is (metres).
     drop: f64,
@@ -551,12 +549,11 @@ fn run(seed: u64, setup: &Setup) -> Outcome {
         rotations: Vec::new(),
         times: Vec::new(),
         applied: Vec::new(),
-        stretches: Vec::new(),
+        slipped: Vec::new(),
         r0,
         drop: room.drop,
         tracker: Tracker6DoF::new(WIDTH, HEIGHT),
     };
-    let mut last_stretch = (0.0f32, 0.0f32);
     // Pairs to read again later: the pair's index, the frame to read at, and
     // the two anchors.
     let mut to_read: Vec<(usize, usize, u32, u32)> = Vec::new();
@@ -606,15 +603,8 @@ fn run(seed: u64, setup: &Setup) -> Outcome {
             .process_frame_at(&frame, WIDTH, HEIGHT, stamped_ms)
             .expect("a pose for every frame");
         let report = tracker.frame_report();
-        if (report.metres_stretch, report.metres_agreement) != last_stretch {
-            last_stretch = (report.metres_stretch, report.metres_agreement);
-            if report.metres_stretch != 0.0 {
-                outcome.stretches.push((
-                    i,
-                    report.metres_stretch as f64,
-                    report.metres_agreement as f64,
-                ));
-            }
+        if report.metres_slipped != 0.0 {
+            outcome.slipped.push((i, report.metres_slipped as f64));
         }
         if report.metres_applied != 0.0 {
             outcome
@@ -707,75 +697,6 @@ fn mean_sd(values: &[f64]) -> (f64, f64) {
     (mean, var.sqrt())
 }
 
-/// `values` less the quadratic in `times` that fits them best.
-fn detrended(times: &[f64], values: &[Vec3]) -> Vec<Vec3> {
-    let n = times.len();
-    let t0 = times[0];
-    let mut m = [[0.0f64; 3]; 3];
-    let mut b = [[0.0f64; 3]; 3];
-    for i in 0..n {
-        let t = times[i] - t0;
-        let basis = [1.0, t, t * t];
-        let v = [values[i].x, values[i].y, values[i].z];
-        for r in 0..3 {
-            for c in 0..3 {
-                m[r][c] += basis[r] * basis[c];
-            }
-            for k in 0..3 {
-                b[k][r] += basis[r] * v[k];
-            }
-        }
-    }
-    let det3 = |a: [[f64; 3]; 3]| {
-        a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-            - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
-    };
-    let d = det3(m);
-    // Cramer's rule, for each of the three coordinates.
-    let solve = |rhs: [f64; 3]| {
-        let column = |c: usize| {
-            let mut a = m;
-            for r in 0..3 {
-                a[r][c] = rhs[r];
-            }
-            det3(a) / d
-        };
-        [column(0), column(1), column(2)]
-    };
-    let coefficients: Vec<[f64; 3]> = (0..3).map(|k| solve(b[k])).collect();
-    (0..n)
-        .map(|i| {
-            let t = times[i] - t0;
-            let fit = |k: usize| {
-                let c = coefficients[k];
-                c[0] + c[1] * t + c[2] * t * t
-            };
-            Vec3::new(
-                values[i].x - fit(0),
-                values[i].y - fit(1),
-                values[i].z - fit(2),
-            )
-        })
-        .collect()
-}
-
-/// How far the camera travelled in frames `from..to` (rms, once the
-/// quadratic in time is taken out), and how far it turned from its middle
-/// orientation at most (degrees), by the truth.
-fn travel_and_turn(o: &Outcome, from: usize, to: usize) -> (f64, f64) {
-    let camera = detrended(&o.times[from..to], &o.truth[from..to]);
-    let travel = (camera.iter().map(|c| c.dot(c)).sum::<f64>() / camera.len() as f64).sqrt();
-    let middle = o.rotations[from + (to - from) / 2];
-    let mut turned: f64 = 0.0;
-    for r in &o.rotations[from..to] {
-        let d = middle.transpose().mul(r);
-        let c = ((d.get(0, 0) + d.get(1, 1) + d.get(2, 2) - 1.0) / 2.0).clamp(-1.0, 1.0);
-        turned = turned.max(c.acos().to_degrees());
-    }
-    (travel, turned)
-}
-
 /// What a session came to.
 struct Summary {
     /// Each pair's length against the true one: at the true scale (the
@@ -835,27 +756,12 @@ fn summarise(o: &Outcome, verbose: bool) -> Summary {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    if verbose {
-        for &(frame, per_unit, agreement) in &o.stretches {
-            let to = frame + 1;
-            let from = to.saturating_sub(60);
-            if from == 0 {
-                continue;
-            }
-            let (travel, turned) = travel_and_turn(o, from, to);
-            let tracked = detrended(&o.times[from..to], &o.estimates[from..to]);
-            let tracked =
-                (tracked.iter().map(|c| c.dot(c)).sum::<f64>() / tracked.len() as f64).sqrt();
-            println!(
-                "    stretch at {:.1} s{}: agreement {agreement:+.3}, metres per unit {:.4} = x{:.3} the truth; the camera travelled {:.1} mm (the tracker: {:.1} milli-units) and turned {turned:.0} degrees",
-                frame as f64 * FRAME_MS / 1000.0,
-                if frame >= o.aiming { " (aiming)" } else { "" },
-                per_unit.abs(),
-                per_unit.abs() * u_at(frame.saturating_sub(1)),
-                travel * 1000.0,
-                tracked * 1000.0,
-            );
-        }
+    for &(frame, factor) in &o.slipped {
+        println!(
+            "    in view x{factor:.3} at {:.1} s{}",
+            frame as f64 * FRAME_MS / 1000.0,
+            if frame >= o.aiming { " (aiming)" } else { "" },
+        );
     }
     let up = o.r0.transpose().mul_vec(&Vec3::new(0.0, -1.0, 0.0));
     let last = n - 1;
@@ -1043,9 +949,9 @@ fn report() {
 /// not make the world larger or smaller between marks: the world is put in
 /// metres while the phone is swayed, then never measured again while it is
 /// aimed, and the same sheet reads the same each time. From one spot, and
-/// from places a few centimetres apart; before `metres::AGAIN_TRAVEL`, the
-/// part was measured again while aiming in both sessions of the second kind
-/// below (seed 5 once, seed 8 twice). Each session is a test of its own, so
+/// from places a few centimetres apart (in both sessions of the second kind
+/// below the part was once measured again while aiming: seed 5 once, seed 8
+/// twice). Each session is a test of its own, so
 /// that they run side by side: one takes two to three minutes unoptimised.
 fn marking_again_and_again_keeps_the_worlds_size(seed: u64, one_spot: bool) {
     let setup = Setup {

@@ -250,19 +250,22 @@ export interface FrameReport {
    */
   relocalized: boolean;
   /**
-   * Metres per unit by a stretch of two seconds of the accelerometer that
-   * ended with this frame (negative where the browser gives its readings
-   * the other way round), or 0 if none ended.
+   * The picture did not say where the camera is in this frame (it was lost,
+   * or could be read in more than one way), and the accelerometer did.
    */
-  metres_stretch: number;
-  /** How well that stretch's motion matched the tracker's: -1 to 1. */
-  metres_agreement: number;
+  reckoned: boolean;
   /**
-   * How much later than the frames the accelerometer's readings were found
-   * to show the same motion in that stretch, in milliseconds (0 if none
-   * ended).
+   * How far off `metresPerUnit` may be, as a share (one standard deviation:
+   * 0.05 is 5%). 0 while nothing is known.
    */
-  metres_lag: number;
+  metres_doubt: number;
+  /**
+   * What is in view had slipped in size against the rest of the map, and was
+   * made larger by this, about the camera. Nothing moves in the picture, the
+   * world's units stay, and what was anchored there keeps its size and
+   * glides to its place: a page has nothing to do. 0 in every other frame.
+   */
+  metres_slipped: number;
   /**
    * With this frame the world was put in metres: every position was
    * multiplied by this (about the world's origin). Also when the part of
@@ -581,6 +584,7 @@ export class Tracker6DoF {
    * distances with the accelerometer (`pushAcceleration`), "metres" after:
    * the world was then made larger or smaller about its origin, poses, map
    * and anchors together (`getAnchor` says by how much under each anchor).
+   * From then on the accelerometer holds it at that size.
    * Setting `sceneDistance` after that takes the world out of metres again
    * until tracking starts afresh.
    */
@@ -597,8 +601,7 @@ export class Tracker6DoF {
    * - `times`: frames are given without their capture time.
    * - `motion`: the phone has to be moved, side to side say, with something
    *   near enough in view for the picture to show the motion.
-   * - `tracking`: the pose was held back, lost or put right too often for
-   *   two seconds of it to be compared.
+   * - `tracking`: the pose is held back or lost.
    */
   get metresWaitingFor(): MetresWaitingFor | null {
     const waiting = this.ensureNotDisposed().metres_waiting_for();
@@ -613,12 +616,12 @@ export class Tracker6DoF {
   }
 
   /**
-   * Metres per unit of the world by the accelerometer so far, on the part
-   * of the map the camera stands on, or null before any stretch of motion
-   * there has agreed. Before the world is put in metres it is the factor it
-   * would be made larger by; after, it stays near 1 for as long as that
-   * part keeps its scale, and where it clearly does not, the part is
-   * measured again (`metresMeasuredAgain`).
+   * Metres per unit of the world by the accelerometer so far, or null until
+   * it is known to within a half (`frameReport().metres_doubt` says how
+   * well). Before the world is put in metres it is the factor it would be
+   * made larger by; after, it stays near 1 for as long as the map keeps its
+   * scale, and where that clearly has not, it is put right
+   * (`metresMeasuredAgain`, `frameReport().metres_slipped`).
    */
   get metresPerUnit(): number | null {
     const perUnit = this.ensureNotDisposed().metres_per_unit();

@@ -13,9 +13,9 @@ and compiled to WebAssembly, a TypeScript SDK (`quar-engine`) whose one AR
 session runs on that engine or on the browser's own AR (WebXR), and the site
 with its demos and tutorials (`engine.quar.pro`, GitHub Pages from `main`).
 
-- Version 0.6.0 (crate and SDK, tag `v0.6.0`). Nothing is on crates.io or npm
+- Version 0.7.0 (crate and SDK, tag `v0.7.0`). Nothing is on crates.io or npm
   yet. What changes goes under `[Unreleased]` in `CHANGELOG.md`.
-- The engine is about 296 KB gzipped; keep it under 300 (plain numbers are
+- The engine is about 293 KB gzipped; keep it under 300 (plain numbers are
   sorted by `sort_unstable_by(f64::total_cmp)`: each other way is a copy more).
 
 ## Read before you touch
@@ -121,14 +121,16 @@ its failures can be read as annotations without signing in
   orientation. Smoothing is off by default and touches the output only.
 - **One camera has no scale**: units are the engine's own until the
   accelerometer has put the world in metres (`units()`); then everything held
-  is rescaled at once, and `set_scale` would take it out of metres again.
+  is rescaled at once, and `set_scale` would take it out of metres again. The
+  accelerometer goes on holding the size (`metres.rs`, a filter told in the
+  world's units): judge a change on walks with a known path as well.
 - **What is placed goes on an anchor** (`place_anchor`), read again every
   frame: the tracker moves its map, and anchors with it. A correction in view
   is eased over half a second (`tracker_6dof/easing.rs`), the pose never.
 - **Do not go back to** what was tried and left (each with its reason in
   `ENGINE.md`): bundle adjustment at each keyframe, fitting all mapped points
   together across parts of the map, moving an unbroken walk in one piece,
-  the forward fit for metres, leading the flow by the gyroscope from fewer
+  metres from stretches compared, leading the flow by the gyroscope from fewer
   than 25 px, beginning surfaces from the best-fitting plane, SIMD by
   compiler flag.
 - **A change to tracking needs a ground-truth test** (`tests/`), and judging
@@ -217,6 +219,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-397 unit and 114 ground-truth tests (Rust), 755 of the SDK (Jest), 29 of the
+386 unit and 115 ground-truth tests (Rust), 755 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
 about 565). Say so here when they change.

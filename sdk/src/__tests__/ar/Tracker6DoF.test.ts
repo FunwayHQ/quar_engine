@@ -36,9 +36,9 @@ const REPORT: FrameReport = {
   map_reseated: 0,
   map_parted: 0,
   relocalized: false,
-  metres_stretch: 0,
-  metres_agreement: 0,
-  metres_lag: 0,
+  reckoned: false,
+  metres_doubt: 0,
+  metres_slipped: 0,
   metres_applied: 0,
   metres_again: false,
   spread_over: 0,
@@ -274,7 +274,7 @@ describe('Tracker6DoF', () => {
       expect(tracker.units).toBe('assumed');
       expect(tracker.metresWaitingFor).toBe('motion');
       expect(tracker.metresProgress).toBe(0.25);
-      expect(tracker.metresPerUnit).toBeNull(); // no stretch has agreed
+      expect(tracker.metresPerUnit).toBeNull(); // nothing is known yet
       expect(tracker.metresMeasuredAgain).toBe(0);
     });
 

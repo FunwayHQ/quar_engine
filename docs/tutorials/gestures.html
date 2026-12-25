@@ -152,7 +152,7 @@ session.onRescale(() =&gt; {
   if (placed) showSize();
 });</code></pre></figure>
 <p>The helper was made before this was registered, so its own <code>onRescale</code> comes first, and the page reads the share and <code>sizeFrom</code> as they now are.</p>
-<aside class="lesson-note"><p>Sized by the phone's height, "real size" is as right as that height: held at 1.2 m, not 1.4, the armchair comes out a seventh too small. On the QUAR engine, distances in metres from the phone's motion have been checked once against something of known size, about 7% short.</p></aside>
+<aside class="lesson-note"><p>Sized by the phone's height, "real size" is as right as that height: held at 1.2 m, not 1.4, the armchair comes out a seventh too small. On the QUAR engine, distances in metres from the phone's motion are right to a few percent: 2 to 7% long on replays of two iPhone recordings with something of known size in view (version 0.7.0; not yet tried live on a phone).</p></aside>
 <h2 id="without-two-fingers">Without two fingers</h2>
 <p>Not everyone can pinch or twist: a hand that shakes, a stylus, a switch, a screen reader. The Web Content Accessibility Guidelines ask that what two fingers do can also be done with one pointer and no path to trace (WCAG 2.1, 2.5.1 Pointer Gestures, level A). Four buttons under the size do it, a press at a time:</p>
 <figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code>&lt;div id="adjust" role="group" aria-label="Turn and size it" hidden&gt;

@@ -18,7 +18,7 @@ write a page that pretends otherwise. The QUAR repository's
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
   for; distances measured with the accelerometer as they are worked out
-  since 2026-12-17 (two checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the
+  since version 0.7.0 (three checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the
   engine (since 2026-12-16; before, a hand's tremor showed as the drawing
   shaking on an iPhone); coaching's advice to slow down (`tooFast`, since
   2026-12-16), whose threshold, 3 degrees for each frame the engine tracks
@@ -77,26 +77,18 @@ write a page that pretends otherwise. The QUAR repository's
 - **Sizes are approximate at first.** One camera cannot measure distance.
   The world's units are taken to be about metres until the person has moved
   the phone side to side for a few seconds with something near in view;
-  then the accelerometer puts the world in metres, and goes on measuring:
-  where the part of the map the camera is on has clearly come away from
-  metres, that part is measured again (`onRescale` is called again; tried
-  only in simulation). The first measure has been checked on recordings and
-  in simulation, and three times against something of known size, on an iPhone:
-  a bank card came out about 7% short (2026-12-16) and an A4 sheet 6.4%
-  short (2026-12-17). The way each stretch was worked out took the
-  tracker's positions as exact, which makes distances short; it was changed
-  on 2026-12-17, and the same sheet then read 11 to 13% long. A phone
-  turned as it is swayed moves its accelerometer more or less than its
-  camera: in simulation, turned to keep one place in view, distances came
-  out 11% long, and slid without turning, right. Since 2026-12-19 the
-  engine finds where the accelerometer sits and takes its swing out
-  (within 1% in that simulation; not yet tried on a phone). Coach a slide
-  that keeps the phone facing the same way (the tape tutorial's words do),
-  and have
-  lengths marked from above each end. Since the evening of 2026-12-17,
-  turning the phone to aim at things no longer makes the engine measure
-  again; not yet tried on a phone. On one recording it gave a scale that
-  looks wrong and is unexplained. A phone held still, or only turned, is never measured, and
+  then the accelerometer puts the world in metres, and holds it there
+  (since version 0.7.0, 2026-12-25; not yet tried live on a phone). Where the
+  size slips on the way it is put right in view, and rarely the whole part of
+  the map the camera is on (`onRescale` is called again). Expect a few
+  percent: on replays of two iPhone recordings with something of known size
+  in view distances came out 2 to 7% long, on public recordings of walks
+  round a room typically 4% short. Three live checks on an iPhone, of how it
+  was worked out before, came out 7% short, 6.4% short and 11 to 13% long
+  (2026-12-16 and 17). On long, brisk walks through a building the size still
+  wanders, and the place with it. Coach a slide that keeps the phone facing
+  the same way (the tape tutorial's words do), and have lengths marked from
+  above each end. A phone held still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the
   page). A page can give the phone's height above the floor instead

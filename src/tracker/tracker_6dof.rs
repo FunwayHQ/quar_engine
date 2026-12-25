@@ -32,7 +32,7 @@ use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
 use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
 use super::map::{meeting_point, turned_about, Glance, Looks, Map, MapPoint, Patch};
 use super::map_pose::{pose_from_map, MapFit, RotationPrior};
-use super::metres::{Measured, Metres, Units, Waiting, USUAL_DELAY_MS};
+use super::metres::{Metres, Units, Waiting, USUAL_DELAY_MS};
 use super::pose_filter::PoseSmoother;
 use super::pose_graph::{Keyframe, Spread};
 use super::pyramid::build_pyramid;
@@ -193,6 +193,18 @@ struct Anchor {
 const USUAL_FRAME_S: f64 = 1.0 / 30.0;
 const LONGEST_FRAME_S: f64 = 0.1;
 
+/// By what share the size of things may slip at a keyframe while the map is
+/// followed, and while it is not (each keyframe then hands its measure on to
+/// the next by what the two have in common, or by the accelerometer; one
+/// that begins with new points has nothing to hand on).
+const SLIP_ON_THE_MAP: f64 = 0.003;
+const SLIP_OFF_IT: f64 = 0.015;
+/// How far apart in size two parts of the map may be where they meet, once
+/// one has been carried over into the other.
+const REJOINED: f64 = 0.1;
+/// Points seen within so many frames are in view, or were a moment ago.
+const SEEN_LATELY: u32 = 30;
+
 /// The map is looked over for surfaces every so many frames (five times a
 /// second at thirty frames a second).
 const SURFACES_INTERVAL: u32 = 6;
@@ -331,15 +343,18 @@ pub struct FrameReport {
     /// or the pose rested on nothing mapped for a while): the pose was set
     /// to where the map says the camera is.
     pub relocalized: bool,
-    /// Where a stretch of the accelerometer's readings was compared with
-    /// the tracker's motion in this frame: metres per unit of the world,
-    /// with the sign the readings came with, how closely the two accounts
-    /// agreed (a correlation), and how much later than the frames the
-    /// readings were found to show the same motion (milliseconds). 0 for
-    /// all three otherwise.
-    pub metres_stretch: f32,
-    pub metres_agreement: f32,
-    pub metres_lag: f32,
+    /// The picture did not say where the camera is in this frame (it was
+    /// lost, or read in more than one way), and the accelerometer did.
+    pub reckoned: bool,
+    /// How far from right the accelerometer's word on the size of a unit
+    /// may be (one standard deviation, as a share of it: 0.05 is 5%). 0
+    /// while it has none.
+    pub metres_doubt: f32,
+    /// What is in view had slipped from metres against the rest of the map
+    /// and was made larger by this in this frame, about the camera: nothing
+    /// moves in the picture, nor does the camera, and the world's units stay
+    /// what they are. 0 otherwise.
+    pub metres_slipped: f32,
     /// The world was put in metres in this frame: every position was
     /// multiplied by this (about the world's origin). 0 otherwise.
     pub metres_applied: f32,
@@ -382,9 +397,9 @@ impl Default for FrameReport {
             map_reseated: 0,
             map_parted: 0,
             relocalized: false,
-            metres_stretch: 0.0,
-            metres_agreement: 0.0,
-            metres_lag: 0.0,
+            reckoned: false,
+            metres_doubt: 0.0,
+            metres_slipped: 0.0,
             metres_applied: 0.0,
             metres_again: false,
             spread_over: 0,
@@ -474,6 +489,11 @@ pub struct Tracker6DoF {
     gyro: Gyro,
     /// The accelerometer, and what it says the world's units are in metres
     metres: Metres,
+    /// How many times a part of the map has been put in metres again
+    measured_again: u32,
+    /// The reckoning stands at the frame being processed, so that what the
+    /// picture shows can be told to it
+    reckoning: bool,
     /// The pose in the frame being processed does not run on from the one
     /// before: it was found again, carried onto another part of the map, or
     /// put right as the gyroscope came into use
@@ -633,6 +653,8 @@ impl Tracker6DoF {
             current_pose: Pose3D::identity(),
             gyro: Gyro::new(),
             metres: Metres::new(),
+            measured_again: 0,
+            reckoning: false,
             pose_jumped: false,
             frame_time_ms: None,
             previous_frame_time_ms: None,
@@ -780,44 +802,66 @@ impl Tracker6DoF {
         true
     }
 
-    /// Hand the frame just placed to the measure of metres, and put the
-    /// world in metres when it says. Only a pose that runs on from the one
-    /// before, and rests on a map (whose scale the world's units are), is
-    /// compared with the accelerometer.
+    /// Put the world in metres once the accelerometer has said how large its
+    /// units are, and keep it there: where the size has slipped, at the next
+    /// keyframe, the part of the map the tracker stands on is made larger or
+    /// smaller, or what is in view.
     fn measure_metres(&mut self) {
-        let steady = matches!(self.frame_report.mode, "turned" | "travelled") && !self.pose_jumped;
-        let delay_ms = self
-            .gyro
-            .chosen()
-            .map_or(USUAL_DELAY_MS, |(_, delay_ms)| delay_ms);
-        let rotation = quaternion_to_mat3(&self.current_pose.rotation);
-        let centre = pose_position(&self.current_pose);
-        // (`previous_frame_time_ms` is this frame's time by now.)
-        let measured = self.metres.note_frame(
-            self.previous_frame_time_ms,
-            delay_ms,
-            &rotation,
-            &centre,
-            self.map.len() > 0,
-            steady,
-            self.island,
-        );
-        if let Some(stretch) = self.metres.last_stretch() {
-            self.frame_report.metres_stretch = stretch.per_unit as f32;
-            self.frame_report.metres_agreement = stretch.agreement as f32;
-            self.frame_report.metres_lag = stretch.lag_ms as f32;
+        let (unit, doubt) = self.metres.unit();
+        self.frame_report.metres_doubt = if doubt.is_finite() { doubt as f32 } else { 0.0 };
+        if !matches!(self.frame_report.mode, "travelled" | "turned") {
+            return;
         }
-        match measured {
-            Some(Measured::World(factor)) => {
-                self.rescale_world(self.scale * factor as f32);
-                self.frame_report.metres_applied = factor as f32;
+        if self.metres.wanted() {
+            if self.metres.sure() && self.map.len() > 0 {
+                self.rescale_world(self.scale * unit as f32);
+                self.metres.settled();
+                self.frame_report.metres_applied = unit as f32;
             }
-            Some(Measured::Part(factor)) => {
-                self.rescale_own_part(factor);
-                self.frame_report.metres_applied = factor as f32;
+        } else if let Some((unit, whole)) = self
+            .metres
+            .out_of_metres()
+            .filter(|_| self.frame_report.new_keyframe)
+        {
+            if whole {
+                self.rescale_own_part(unit);
+                self.metres.settled();
+                self.measured_again += 1;
+                self.frame_report.metres_applied = unit as f32;
                 self.frame_report.metres_again = true;
+            } else {
+                self.rescale_what_is_in_view(unit);
+                self.frame_report.metres_slipped = unit as f32;
             }
-            None => {}
+        }
+    }
+
+    /// Make what is in view `factor` times larger about the camera: the
+    /// points seen lately, where the followed ones were first seen, and what
+    /// is anchored among them. Nothing moves in the picture, and what is
+    /// anchored keeps its size in metres: it glides nearer or further off
+    /// (`easing.rs`).
+    fn rescale_what_is_in_view(&mut self, factor: f64) {
+        self.metres.rescaled(factor);
+        let camera = pose_position(&self.current_pose);
+        let shift = camera.scale(1.0 - factor);
+        let rescaled = |position: &Vec3| position.scale(factor).add(&shift);
+        let lately = self.frame_count.saturating_sub(SEEN_LATELY);
+        self.map.rescale_since(self.island, lately, factor, &shift);
+        let ahead =
+            quaternion_to_mat3(&self.current_pose.rotation).mul_vec(&Vec3::new(0.0, 0.0, 1.0));
+        for anchor in self.anchors.iter_mut().flatten() {
+            let off = anchor.position.sub(&camera);
+            if anchor.island == self.island && off.dot(&ahead) > easing::IN_VIEW * off.norm() {
+                anchor.position = rescaled(&anchor.position);
+            }
+        }
+        let keyframe = rescaled(&pose_position(&self.keyframe_pose));
+        self.keyframe_pose.translation = [keyframe.x as f32, keyframe.y as f32, keyframe.z as f32];
+        self.scene_depth_lately *= factor;
+        self.recent_step *= factor;
+        for first in self.tracks.iter_mut().filter_map(|t| t.first_seen.as_mut()) {
+            first.centre = rescaled(&first.centre);
         }
     }
 
@@ -853,6 +897,7 @@ impl Tracker6DoF {
         if let Some(followed) = &mut self.followed {
             followed.resized = true;
         }
+        self.metres.rescaled(factor);
         let joins = self.where_the_part_joins();
         let about = joins.unwrap_or_else(Vec3::zero);
         let same = Mat3::identity();
@@ -1003,7 +1048,19 @@ impl Tracker6DoF {
     /// What the measure of metres is waiting for, while the world is not in
     /// metres (see `Waiting`).
     pub fn metres_waiting_for(&self) -> Waiting {
-        self.metres.waiting_for()
+        if !self.metres.wanted() {
+            Waiting::Nothing
+        } else if self.frame_count > 0 && self.previous_frame_time_ms.is_none() {
+            Waiting::Times
+        } else if !self.metres.feels() {
+            Waiting::Readings
+        } else if !matches!(self.frame_report.mode, "travelled" | "turned") {
+            Waiting::Tracking
+        } else if self.map.len() == 0 || !self.metres.moves() {
+            Waiting::Motion
+        } else {
+            Waiting::Nothing
+        }
     }
 
     /// How far the measure of metres has come: 0 to 1.
@@ -1013,10 +1070,11 @@ impl Tracker6DoF {
 
     /// Metres per unit of the world by the accelerometer so far: before the
     /// world is put in metres, what it would be multiplied by; after, close
-    /// to 1 for as long as the map keeps its scale. `None` before any
-    /// stretch of motion has agreed.
+    /// to 1 for as long as the map keeps its scale. `None` until it is known
+    /// to within a half.
     pub fn metres_per_unit(&self) -> Option<f64> {
-        self.metres.per_unit()
+        let (unit, doubt) = self.metres.unit();
+        (doubt < 0.5).then_some(unit)
     }
 
     /// Whether this browser reports the accelerometer with the opposite
@@ -1026,10 +1084,8 @@ impl Tracker6DoF {
     }
 
     /// Where the accelerometer has been found to sit from the camera, in
-    /// the camera's axes (X right, Y down, Z ahead), in metres, with the
-    /// sign the readings come with (reversed where they are, as WebKit's):
-    /// its swing about the camera as the phone turns is taken out of the
-    /// measure of metres.
+    /// the camera's axes (X right, Y down, Z ahead), in metres: its swing
+    /// about the camera as the phone turns is taken out of the measure.
     pub fn metres_lever(&self) -> Vec3 {
         self.metres.lever()
     }
@@ -1038,7 +1094,7 @@ impl Tracker6DoF {
     /// map the tracker stood on was measured again and made larger or
     /// smaller (`FrameReport::metres_again`).
     pub fn metres_measured_again(&self) -> u32 {
-        self.metres.measured_again()
+        self.measured_again
     }
 
     /// Give the tracker a reading of the orientation sensor exactly as a
@@ -1336,6 +1392,7 @@ impl Tracker6DoF {
             self.island = self.next_island;
             self.next_island += 1;
         }
+        self.metres.a_part_begins();
     }
 
     /// Whether the pose may have come away from the map: the picture was
@@ -1448,6 +1505,13 @@ impl Tracker6DoF {
         };
         self.followed = None;
         self.previous_frame_time_ms = frame_ms;
+        // The gyroscope says how the camera is held now, before the picture
+        // has been looked at.
+        self.reckoning = false;
+        if let Some(turn) = &gyro_turn {
+            let rotation = quaternion_to_mat3(&self.current_pose.rotation).mul(turn);
+            self.carry_the_reckoning_on(frame_ms, &rotation);
+        }
 
         // Convert to grayscale
         let gray_data = rgba_to_grayscale(rgba);
@@ -1563,6 +1627,7 @@ impl Tracker6DoF {
                 // than one way, and a wrong reading puts the camera far from
                 // where it was a frame ago. That is held back.
                 self.hold_back_a_leap(&last_pose, &prev_matched, &curr_points);
+                self.place_by_the_reckoning();
 
                 // Every way of reading the gyroscope has to explain this
                 // frame's matches: how it is read, and whether it is
@@ -1708,6 +1773,7 @@ impl Tracker6DoF {
                 let was_on_the_map = self.map_tracking;
                 self.map_tracking =
                     came_round || self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
+                self.reckon_with_the_map(frame_ms);
                 if self.map_tracking {
                     self.stood_on_the_map = true;
                     self.frames_off_the_map = 0;
@@ -1720,9 +1786,10 @@ impl Tracker6DoF {
                         // The camera moved and nothing said how far (a
                         // swing of the arm that smeared the picture): what
                         // is mapped from here on does not hang together
-                        // with what was mapped up to here.
+                        // with what was mapped up to here. (Where the
+                        // accelerometer says how far, the walk goes on.)
                         self.begin_a_part();
-                        self.walk_broken = true;
+                        self.walk_broken |= !self.frame_report.reckoned;
                     }
                 }
 
@@ -1788,7 +1855,7 @@ impl Tracker6DoF {
                         }
                         if self.map.len() > 0 {
                             // The next map sets a scale of its own.
-                            self.metres.rescaled(None);
+                            self.metres.forget();
                             self.map.clear();
                             self.walk_broken = true;
                             self.forget_surfaces();
@@ -1916,10 +1983,12 @@ impl Tracker6DoF {
                 self.finding_the_map = self.map.len() > 0;
                 self.begin_a_part();
                 self.turn_by_gyro(gyro_turn);
+                self.place_by_the_reckoning();
                 self.detect_features(&curr_gray);
-                self.walk_broken = true;
-                self.start_keyframe();
+                self.walk_broken |= !self.frame_report.reckoned;
+                self.metres.lost_sight();
                 self.frame_report.mode = "restarted";
+                self.start_keyframe();
                 self.frame_report.new_keyframe = true;
                 self.frame_report.gyro_used = gyro_turn.is_some();
             }
@@ -1929,13 +1998,15 @@ impl Tracker6DoF {
             self.finding_the_map = self.map.len() > 0;
             self.begin_a_part();
             self.turn_by_gyro(gyro_turn);
+            self.place_by_the_reckoning();
             self.detect_features(&curr_gray);
-            self.walk_broken = true;
-            self.start_keyframe();
+            self.walk_broken |= !self.frame_report.reckoned;
+            self.metres.lost_sight();
             if self.frame_count > 1 {
                 self.frame_report.mode = "restarted";
                 self.frame_report.gyro_used = gyro_turn.is_some();
             }
+            self.start_keyframe();
             self.frame_report.new_keyframe = true;
         }
 
@@ -2030,6 +2101,50 @@ impl Tracker6DoF {
         }
     }
 
+    /// Carry the accelerometer's reckoning on to this frame, held as
+    /// `rotation` has it.
+    fn carry_the_reckoning_on(&mut self, frame_ms: Option<f64>, rotation: &Mat3) {
+        if let Some(time_ms) = frame_ms {
+            let delay_ms = self.gyro.chosen().map_or(USUAL_DELAY_MS, |chosen| chosen.1);
+            let depth = self.assumed_scene_depth();
+            self.metres
+                .carry_on(time_ms - delay_ms, rotation, depth, self.up.latest());
+            self.reckoning = true;
+        }
+    }
+
+    /// Where the picture has not said where the camera is, it is where the
+    /// accelerometer has it, for as long as that is known.
+    fn place_by_the_reckoning(&mut self) {
+        if !self.reckoning || matches!(self.frame_report.mode, "turned" | "travelled") {
+            return;
+        }
+        if let Some(way) = self.metres.way() {
+            let at = pose_position(&self.keyframe_pose).add(&way);
+            self.current_pose.translation = [at.x as f32, at.y as f32, at.z as f32];
+            self.frame_report.reckoned = true;
+        }
+    }
+
+    /// Tell the reckoning where the map has the camera. (Without a
+    /// gyroscope it has waited for the picture to say how the camera is
+    /// held; one still being weighed may yet show that the picture is wrong
+    /// about that.)
+    fn reckon_with_the_map(&mut self, frame_ms: Option<f64>) {
+        let rotation = quaternion_to_mat3(&self.current_pose.rotation);
+        if !self.reckoning && self.gyro.status() != GyroStatus::Checking {
+            self.carry_the_reckoning_on(frame_ms, &rotation);
+        }
+        if !self.reckoning {
+            return;
+        }
+        self.metres.held_so(&rotation);
+        if self.map_tracking && !self.relocalized && !self.rejoined {
+            let way = pose_position(&self.current_pose).sub(&pose_position(&self.keyframe_pose));
+            self.metres.saw_the_way(&way, self.frame_report.map_points);
+        }
+    }
+
     /// With no picture to go by, keep the orientation going from the
     /// gyroscope alone.
     fn turn_by_gyro(&mut self, gyro_turn: Option<Mat3>) {
@@ -2052,6 +2167,16 @@ impl Tracker6DoF {
         self.keyframe_point_count = self.tracks.len();
         self.keyframe_frame = self.frame_count;
         self.keyframe_pose = self.current_pose;
+        self.metres.keyframe(
+            &quaternion_to_mat3(&self.current_pose.rotation),
+            if self.map_tracking {
+                SLIP_ON_THE_MAP
+            } else if self.frame_report.mode == "restarted" {
+                0.0
+            } else {
+                SLIP_OFF_IT
+            },
+        );
         // And the walk remembers it, for spreading a correction along it.
         self.map.remember_keyframe(Keyframe {
             frame: self.frame_count,
@@ -2069,7 +2194,7 @@ impl Tracker6DoF {
         // put together.
         let rotation = quaternion_to_mat3(&self.current_pose.rotation);
         let centre = pose_position(&self.current_pose);
-        let from_here = !self.map_tracking;
+        let from_here = !self.map_tracking && !self.metres.knows();
         for track in &mut self.tracks {
             track.keyframe_point = Some(track.point);
             if track.map_point.is_none() && (from_here || track.first_seen.is_none()) {
@@ -2167,6 +2292,7 @@ impl Tracker6DoF {
         self.frame_report = FrameReport::default();
         // The new world is in units of its own until measured again.
         self.metres.reset();
+        self.measured_again = 0;
         self.pose_jumped = false;
         self.smoother.reset();
         self.shown_pose = Pose3D::identity();
@@ -2259,7 +2385,7 @@ impl Tracker6DoF {
         }
         // The page's word on the scale: it replaces a guess, and once the
         // world is in metres it takes the world out of them.
-        self.metres.told((scale / self.scale) as f64);
+        self.metres.told();
         self.rescale_world(scale);
     }
 
@@ -2272,6 +2398,7 @@ impl Tracker6DoF {
         }
         let factor = (scale / self.scale) as f64;
         self.scale = scale;
+        self.metres.rescaled(factor);
         if (factor - 1.0).abs() < 1e-9 {
             return;
         }
@@ -2348,7 +2475,7 @@ impl Tracker6DoF {
     /// new map as the camera moves.
     pub fn clear_map_points(&mut self) {
         // The next map sets a scale of its own.
-        self.metres.rescaled(None);
+        self.metres.elsewhere(&Mat3::identity(), 1.0, REJOINED);
         self.map.clear();
         self.walk_broken = true;
         self.forget_surfaces();

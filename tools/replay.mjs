@@ -22,7 +22,7 @@
  *                       with which it puts its world in metres, or withhold
  *                       them (default: as on the device; recordings made
  *                       before the engine took them did not give them)
- *                       (QUAR_STRETCHES=1 lists every two seconds compared)
+ *                       (QUAR_METRES=1 lists what they say, second by second)
  *   --code-size <cm>    a QR code of this width (in centimetres, from the
  *                       outer edge of one corner square to the other's) was
  *                       in view: read it in every frame with the engine's QR
@@ -360,6 +360,7 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
       surfaces: typeof tracker.surface_count === 'function' ? tracker.surface_count() : null,
       units: typeof tracker.units === 'function' ? tracker.units() : 'assumed',
       scale: tracker.get_scale(),
+      perUnit: typeof tracker.metres_per_unit === 'function' ? tracker.metres_per_unit() : NaN,
     });
   }
   const metresUse = metres ? {
@@ -1319,34 +1320,40 @@ function reportSurfaces(engine, session, frameFiles, settings, log) {
 
 /**
  * What the accelerometer made of the recording: when the world was put in
- * metres and by how much, or what the measure was waiting for, and the
- * stretches compared (`QUAR_STRETCHES=1` lists them).
+ * metres and by how much, or what the measure was waiting for, what was put
+ * right since, and where the accelerometer carried the camera on without the
+ * picture (`QUAR_METRES=1` lists what a unit was said to be, second by
+ * second).
  */
 function reportMetres(shown, frames, log) {
   const m = shown.metresUse;
-  const stretches = [];
-  shown.results.forEach((r, i) => {
-    if (r.report && r.report.metres_stretch) stretches.push({ i, perUnit: r.report.metres_stretch, agreement: r.report.metres_agreement, lag: r.report.metres_lag });
-  });
-  const agreed = stretches.filter((s) => Math.abs(s.agreement) >= 0.9);
   const applied = shown.results.findIndex((r) => r.report && r.report.metres_applied > 0);
   const seconds = (i) => ((frames[i].at - frames[0].at) / 1000).toFixed(1);
+  const give = (r) => (r.report?.metres_doubt > 0 ? `, give or take ${(100 * r.report.metres_doubt).toFixed(1)}%` : '');
+  const last = shown.results[shown.results.length - 1];
   if (applied >= 0) {
     const factor = shown.results[applied].report.metres_applied;
-    log(`  Distances: the world was put in metres at frame ${applied} (${seconds(applied)} s), every position multiplied by ${factor.toFixed(3)}: the typical scene point was ${shown.results[applied].scale.toFixed(2)} m away when the map began. Since then ${Number.isNaN(m.perUnit) ? 'no stretch has agreed' : `the accelerometer makes a unit ${m.perUnit.toFixed(3)} m`}.`);
+    log(`  Distances: the world was put in metres at frame ${applied} (${seconds(applied)} s), every position multiplied by ${factor.toFixed(3)}: the typical scene point was ${shown.results[applied].scale.toFixed(2)} m away when the map began. At the end ${Number.isNaN(m.perUnit) ? 'the accelerometer had no word on it' : `the accelerometer makes a unit ${m.perUnit.toFixed(3)} m${give(last)}`}.`);
   } else {
-    log(`  Distances: not put in metres (waiting for ${m.waiting || 'nothing'}; ${Math.round(m.progress * 4)} of the 4 stretches needed agreed${Number.isNaN(m.perUnit) ? '' : `, at ${m.perUnit.toFixed(3)} m per unit`}).`);
+    log(`  Distances: not put in metres (waiting for ${m.waiting || 'nothing'}; ${Math.round(m.progress * 100)}% of the way there${Number.isNaN(m.perUnit) ? '' : `: a unit is ${m.perUnit.toFixed(3)} m${give(last)}`}).`);
   }
   for (const i of measuredAgain(shown.results)) {
     log(`  Measured again at frame ${i} (${seconds(i)} s): the part of the map the camera was on, with the camera, made ${shown.results[i].report.metres_applied.toFixed(3)} times as large.`);
   }
-  log(`  ${stretches.length} stretches of two seconds compared with the accelerometer, ${agreed.length} agreeing (correlation 0.9 or more).`);
+  shown.results.forEach((r, i) => {
+    if (r.report?.metres_slipped > 0) log(`  What was in view had slipped by frame ${i} (${seconds(i)} s), and was made ${r.report.metres_slipped.toFixed(3)} times as large.`);
+  });
+  const reckoned = shown.results.filter((r) => r.report?.reckoned).length;
+  if (reckoned) log(`  In ${reckoned} frames the accelerometer, and not the picture, said where the camera is.`);
   if (m.lever && m.lever.some((v) => v !== 0)) {
     const [x, y, z] = m.lever.map((v) => (v * 100).toFixed(1));
-    log(`  The accelerometer was found at ${x} cm across, ${y} cm down and ${z} cm ahead of the camera, in the camera's axes, with the sign the readings came with (reversed in WebKit).`);
+    log(`  The accelerometer was found at ${x} cm across, ${y} cm down and ${z} cm ahead of the camera, in the camera's axes.`);
   }
-  if (process.env.QUAR_STRETCHES) {
-    for (const s of stretches) log(`    frame ${String(s.i).padStart(3)} (${seconds(s.i).padStart(5)} s): ${s.perUnit.toFixed(3).padStart(7)} m per unit, agreement ${s.agreement.toFixed(3)}${s.lag === undefined ? '' : `, the readings ${s.lag.toFixed(1)} ms later`}`);
+  if (process.env.QUAR_METRES) {
+    shown.results.forEach((r, i) => {
+      const next = i === 0 || Math.floor((frames[i].at - frames[0].at) / 1000) > Math.floor((frames[i - 1].at - frames[0].at) / 1000);
+      if (next && r.perUnit > 0) log(`    ${seconds(i).padStart(5)} s: ${r.perUnit.toFixed(3).padStart(7)} m per unit${give(r)}`);
+    });
   }
 }
 
@@ -1753,7 +1760,7 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false, metres: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale,metres_again,spread_over,metres_lag'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,reckoned,metres_slipped,metres_applied,units,scale,metres_again,spread_over,metres_doubt'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
       ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
@@ -1766,7 +1773,7 @@ export async function replay(options, log = console.log) {
         ? `${r.report.map_reseated ?? ''},${r.report.map_parted ?? ''},${r.report.relocalized === undefined ? '' : r.report.relocalized ? 1 : 0}`
         : ',,';
       const metres = r.report
-        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0},${r.report.spread_over ?? ''},${r.report.metres_lag ?? ''}`
+        ? `${r.report.reckoned === undefined ? '' : r.report.reckoned ? 1 : 0},${r.report.metres_slipped ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0},${r.report.spread_over ?? ''},${r.report.metres_doubt ?? ''}`
         : `,,,${r.units},${r.scale},,,`;
       rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held},${metres}`);
     });

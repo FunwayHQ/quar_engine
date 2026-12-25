@@ -108,9 +108,9 @@ The starter pages expect exactly these paths beside them. Without `--ref`
 the files come from the repository's main branch, every one from the same
 commit (the session and the engine must be built together). QUAR changes
 often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
-No release tag works with these starter pages yet (v0.6.0's session has no
+The tag v0.6.0 does not work with these starter pages (its session has no
 panel for headsets and no room to hide things behind, which they import), so
-pin a commit, not a tag.
+pin a commit, not that tag.
 
 Run it as a command of its own, as written above: in Claude Code the skill
 lets that run without asking. Copy a starter page by reading it and writing it into the
@@ -205,7 +205,7 @@ page on the phones it is for before handing it over.
    `'assumed'`, about metres: the typical point in view is taken to be 1.5
    units away) until the person has moved the phone side to side for a few
    seconds; the engine then puts its world in metres, and
-   `session.onRescale(factor)` is called. It is called again whenever the
+   `session.onRescale(factor)` is called. It is called again where the
    part of the map the camera is on is measured again. Held things grow
    with the world; any other length the page keeps (a path, a distance)
    must be multiplied by `factor`, each time. Hold anything that has a
@@ -458,16 +458,14 @@ The code, and the rest of the engine's interface, are in
 Say so plainly when a request runs into these; do not promise them:
 
 - On the engine, sizes are approximate until the phone has been moved side
-  to side for a few seconds, and the measure has been checked against
-  something of known size three times on an iPhone: a bank card and an A4
-  sheet came out 6 to 7% short, and once the way it is worked out was
-  changed (2026-12-17), the sheet 11 to 13% long. A phone turned as it is
-  swayed threw the measure out (11% long in simulation, turned to keep one
-  place in view); since 2026-12-19 the engine finds where the accelerometer
-  sits and takes that out (within 1% in simulation, not yet tried on a
-  phone). Still coach a slide that keeps the phone facing the same way.
-  Measuring again as the map grows has been tried only in simulation. Phones that hand the page few sensor readings (seen on a
-  slow Android phone) never measure.
+  to side for a few seconds, and right to a few percent after: 2 to 7% long
+  on replays of two iPhone recordings with something of known size in view.
+  Since version 0.7.0 (2026-12-25) the accelerometer holds the size all the
+  time; that has not been tried live on a phone (three live checks of how it
+  was worked out before came out 6 to 7% short and 11 to 13% long). Coach a
+  slide that keeps the phone facing the same way. Phones that hand the page
+  few sensor readings (seen on a slow Android phone) never measure.
+- Long, brisk walks through a building: the size and the place still wander.
 - A surface is found only where there is something on it to see, and only
   once the phone has moved a little while looking at it: a bare white wall
   or a plain floor gives nothing. Until the real floor has been seen, the

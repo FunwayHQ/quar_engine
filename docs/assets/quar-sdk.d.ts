@@ -299,19 +299,22 @@ interface FrameReport {
      */
     relocalized: boolean;
     /**
-     * Metres per unit by a stretch of two seconds of the accelerometer that
-     * ended with this frame (negative where the browser gives its readings
-     * the other way round), or 0 if none ended.
+     * The picture did not say where the camera is in this frame (it was lost,
+     * or could be read in more than one way), and the accelerometer did.
      */
-    metres_stretch: number;
-    /** How well that stretch's motion matched the tracker's: -1 to 1. */
-    metres_agreement: number;
+    reckoned: boolean;
     /**
-     * How much later than the frames the accelerometer's readings were found
-     * to show the same motion in that stretch, in milliseconds (0 if none
-     * ended).
+     * How far off `metresPerUnit` may be, as a share (one standard deviation:
+     * 0.05 is 5%). 0 while nothing is known.
      */
-    metres_lag: number;
+    metres_doubt: number;
+    /**
+     * What is in view had slipped in size against the rest of the map, and was
+     * made larger by this, about the camera. Nothing moves in the picture, the
+     * world's units stay, and what was anchored there keeps its size and
+     * glides to its place: a page has nothing to do. 0 in every other frame.
+     */
+    metres_slipped: number;
     /**
      * With this frame the world was put in metres: every position was
      * multiplied by this (about the world's origin). Also when the part of
@@ -4171,8 +4174,8 @@ interface MetresState {
     /** How many times a part of the map has been measured again (`metres_measured_again`). */
     again: number;
     /**
-     * Metres per unit by the accelerometer so far on the part of the map the
-     * tracker stands on (`metres_per_unit`): NaN before any stretch counted.
+     * Metres per unit by the accelerometer so far (`metres_per_unit`): NaN
+     * until it is known to within a half.
      */
     perUnit: number;
 }

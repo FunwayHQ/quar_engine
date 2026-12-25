@@ -252,7 +252,7 @@ function sizeWords() {
   }
   return 'At a guessed size, until the floor is found.';
 }</code></pre></figure>
-<aside class="lesson-note"><p>Sized by the phone's height, the model is its real size as nearly as that height is right: held at 1.2 m, not 1.4, it comes out a seventh too small. Until the real floor has been mapped, a table top can be taken for it. On the QUAR engine, distances in metres from the phone's motion have been checked twice against something of known size, 6 to 7% short, before the engine worked them out differently (2026-12-17; not yet tried on a phone).</p></aside>
+<aside class="lesson-note"><p>Sized by the phone's height, the model is its real size as nearly as that height is right: held at 1.2 m, not 1.4, it comes out a seventh too small. Until the real floor has been mapped, a table top can be taken for it. On the QUAR engine, distances in metres from the phone's motion are right to a few percent: 2 to 7% long on replays of two iPhone recordings with something of known size in view (version 0.7.0; not yet tried live on a phone).</p></aside>
 <h2 id="its-own-animations">Its own animations</h2>
 <p>A glTF model can carry animations: a fan that turns, a dog that wags its tail. The armchair has none, and the page works the same either way. Where there are some, an <code>AnimationMixer</code> plays them, all at once and from the start, moved on in each frame by <code>frame.delta</code>:</p>
 <figure class="cut"><figcaption>model.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Its own animations, all of them at once, from the start.</span>

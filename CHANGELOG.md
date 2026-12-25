@@ -4,6 +4,8 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Tried on a phone
 
 - **The room planner works on an iPhone** (2026-12-18, the user's word:
@@ -42,6 +44,36 @@ All notable changes to QUAR Engine are documented in this file.
   tried only on IWER's emulated Meta Quest 3.
 
 ### Fixed
+
+- **The world keeps its size as you walk: the accelerometer holds it all the
+  time** (2026-12-25, the user's words: "Fix the size slip"). One camera sees
+  how far it went only as a share of how far away things are, so the size
+  slipped a little at each part newly mapped, and the place with it; until now
+  the accelerometer was used to find the size once, by comparing stretches of
+  two seconds. A filter now carries the phone's way, its speed, which way down
+  is and how large a unit is from frame to frame, told by the accelerometer
+  and by what the map says (`src/tracker/metres.rs`). Judged on public
+  recordings of walks round a room whose true path is known (TUM-VI, Schubert
+  et al., 2018, CC BY 4.0: a rig in a hand; two rooms to choose the numbers on,
+  four held back), on the held-back ones: the camera comes typically 16 cm
+  away from its true path in five seconds, where it came 49; lengths come out
+  typically 4% short, where they came 20% (and one in ten 63%) short even
+  where each walk was given the size that fitted it best; and the world is in
+  metres in every walk, within 2 to 17 seconds, where it never was. On replays
+  of two iPhone recordings with a printed code of known size in view,
+  distances come out 2 to 7% long. In simulation, carried along a wall while
+  it looks up and down it, the world keeps its size within 5%, where it had
+  become 28% too small.
+  Long, brisk walks through a building are no better: checked, and only
+  checked, on three walks recorded with an iPhone 6s (ADVIO), the camera was
+  1, 5 and 16 m from the truth after 21, 70 and 136 m, as before or a little
+  worse. Nothing of this has been tried live on a phone.
+  What a page may notice: metres come sooner; where the size is put right on
+  the way, only what is in view changes, and what is placed glides there,
+  without `onRescale`; "measured again" is now rare. The frame report has
+  `reckoned`, `metres_doubt` and `metres_slipped`, and no longer
+  `metres_stretch`, `metres_agreement` and `metres_lag`. The engine is 293 KB
+  gzipped (296 before), and takes 0.2 to 1 ms more a frame in Node on a laptop.
 
 - **What stands on a table drifts less when one walks all the way round it**
   (2026-12-25, the user's words: "The ring still can drift especially when you
@@ -7159,6 +7191,7 @@ Nothing is published on crates.io or npm.
 
 | Version | WASM Size (gzip) | Tests | Features |
 |---------|------------------|-------|----------|
+| 0.7.0   | ~293KB           | 501 Rust, 755 SDK | The world's size held by the accelerometer, walks closed all the way round a thing, headsets and VR, places on a map, shoes, and many demos |
 | 0.6.0   | ~302KB           | 641 Rust, 751 SDK | Finding its place again, metres from the accelerometer, pictures followed and labels, coaching, photos and video, A-Frame, faces, hands and the sky |
 | 0.5.0   | ~255KB           | 659 Rust, 468 SDK | Surfaces, anchors, one AR session on the engine or the browser's own AR |
 | 0.4.0   | ~205KB           | 627 Rust, 540 SDK | Tracking that is checked against ground truth, gyroscope, map, QR reading |

@@ -481,6 +481,9 @@ impl Tracker6DoF {
                 self.current_pose.translation = self.keyframe_pose.translation;
                 self.last_max_parallax = 0.0;
                 self.frame_report.mode = "turned";
+                if self.reckoning {
+                    self.metres.saw_no_way();
+                }
                 if gyro_contradicted {
                     // Its record since the keyframe is of no use any more.
                     self.gyro_since_keyframe = None;
@@ -522,8 +525,27 @@ impl Tracker6DoF {
                         self.scene_depth_lately = 0.8 * self.scene_depth_lately + 0.2 * depth;
                     }
                 }
-                let baseline =
-                    by_map.or_else(|| inverse_depth.map(|rho| self.assumed_scene_depth() * rho));
+                if let Some(share) = inverse_depth.filter(|_| self.reckoning) {
+                    let back = motion.rotation.transpose();
+                    let course = r_wc_kf
+                        .mul_vec(&back.mul_vec(&motion.translation).neg())
+                        .normalize();
+                    let assumed = self.assumed_scene_depth();
+                    // While nobody knows how long a unit is, it is what the
+                    // assumed distance makes it.
+                    if let Some(units) = by_map
+                        .map(|by_map| by_map / share)
+                        .or_else(|| self.metres.depth().is_none().then_some(assumed))
+                    {
+                        self.metres.told_depth(units);
+                    }
+                    self.metres.saw_the_course(&course, share);
+                }
+                let depth = self
+                    .metres
+                    .depth()
+                    .unwrap_or_else(|| self.assumed_scene_depth());
+                let baseline = by_map.or_else(|| inverse_depth.map(|rho| depth * rho));
                 let share = if baseline.is_some() {
                     travel_share
                 } else {
@@ -567,6 +589,12 @@ impl Tracker6DoF {
                     }
                     // Indistinguishable from the keyframe's viewpoint.
                     _ => self.current_pose.translation = self.keyframe_pose.translation,
+                }
+                // Where the accelerometer has found its feet, the two are
+                // one reckoning, and steadier than the picture alone.
+                if let Some(way) = self.metres.way().filter(|_| self.reckoning) {
+                    let at = centre_kf.add(&way);
+                    self.current_pose.translation = [at.x as f32, at.y as f32, at.z as f32];
                 }
             }
             _ => {

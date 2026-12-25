@@ -88,7 +88,7 @@ The hint says what the size goes by:
 
 <!-- code: model.html#hint -->
 
-> Sized by the phone's height, the model is its real size as nearly as that height is right: held at 1.2 m, not 1.4, it comes out a seventh too small. Until the real floor has been mapped, a table top can be taken for it. On the QUAR engine, distances in metres from the phone's motion have been checked twice against something of known size, 6 to 7% short, before the engine worked them out differently (2026-12-17; not yet tried on a phone).
+> Sized by the phone's height, the model is its real size as nearly as that height is right: held at 1.2 m, not 1.4, it comes out a seventh too small. Until the real floor has been mapped, a table top can be taken for it. On the QUAR engine, distances in metres from the phone's motion are right to a few percent: 2 to 7% long on replays of two iPhone recordings with something of known size in view (version 0.7.0; not yet tried live on a phone).
 
 ## Its own animations
 

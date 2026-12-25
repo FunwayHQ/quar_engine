@@ -351,9 +351,9 @@ impl Tracker6DoF {
         if part < self.island {
             self.map.carry_over(self.island, part, &turn, 1.0, &shift);
             self.carry_anchors(Some(self.island), part, &turn, 1.0, &shift);
-            self.metres.carried(self.island, part, 1.0);
         }
         self.island = part;
+        self.metres.elsewhere(&turn, 1.0, REJOINED);
 
         let keyframe = (
             turn.mul(&quaternion_to_mat3(&self.keyframe_pose.rotation)),

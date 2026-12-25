@@ -121,7 +121,7 @@
       </dl>
       <p>The code is read in the camera's picture, and each time the page keeps where the phone was and where it saw the code's corners and middle. The lines of sight from those places meet where the code is, in the phone's own world. Two things are measured there: the code's width, against its printed width, and the phone's distance to it, against the distance its size in the picture gives. Both say how far the phone's metres are from true ones.</p>
       <p>The width does not depend on the lens the phone is taken to have; the distance does. Where the two disagree, that lens may be wrong. Both are only as right as the printed width given above: measure the code itself, the black square, not the white round it.</p>
-      <p data-backend="engine">On the engine, distances are in metres once the accelerometer has measured them, a few seconds after the phone is slid side to side; until then they are in the engine's own units. The accelerometer goes on comparing afterwards: its metres per unit stay close to 1 while the world keeps its size. Each time the engine measures the part of its map the camera is on again, its sizes change and the check starts afresh.</p>
+      <p data-backend="engine">On the engine, distances are in metres once the accelerometer has measured them, a few seconds after the phone is slid side to side; until then they are in the engine's own units. From then on the accelerometer holds the size: its metres per unit stay close to 1, and where they come away the engine puts its world right. Where that changes all of the map the camera is on, the check starts afresh.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, which measures distances itself, and hands the page its camera's picture, in which the code is read. Add <code>?tracking=engine</code> to the address to check the QUAR engine instead.</p>
       <p>Not yet tried on a phone.</p>
     </section>
@@ -165,7 +165,7 @@
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
       readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=23381fc75d';
+    } from './assets/quar-demo.js?v=fe7465d7b8';
     import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=a87f08df81';
 
     // The browser's AR has a picture with every frame; reading it back costs

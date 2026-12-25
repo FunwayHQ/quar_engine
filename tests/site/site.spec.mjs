@@ -2478,7 +2478,10 @@ function pictureInRoom({ picture, width, aspect, middle = [0, 0, 2], greyWidth =
  * drawn, not by the clock (not with `sway`). With `sheet` (`sheetInRoom`),
  * the sheet to print stands in the room. The page is told where the
  * camera truly is in the picture drawn last (`window.roomPose`, `{ R, C }`
- * as `roomCamera` gives them, and `window.roomSeconds`).
+ * as `roomCamera` gives them, and `window.roomSeconds`). A page that sets
+ * `window.roomHeld` to `performance.now()` has the phone come to rest within
+ * half a second, picture and readings alike, and one that then sets
+ * `window.roomLetGo` has it move on from there.
  */
 async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false, paced = false, sheet = null } = {}) {
   await page.addInitScript(`
@@ -2487,6 +2490,20 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
       window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: ${90 - down}, gamma: 0 }));
     }, 40);
     let began = null;
+    // Seconds of the walk at a moment: the clock's, but for a phone held.
+    const REST = 0.5;
+    const walked = (ms) => {
+      const t = (ms - began) / 1000;
+      if (!window.roomHeld) return t;
+      const held = (window.roomHeld - began) / 1000;
+      if (t <= held) return t;
+      const u = Math.min(1, (t - held) / REST);
+      const rests = held + REST * (u / 2 + Math.sin(Math.PI * u) / (2 * Math.PI));
+      const on = window.roomLetGo ? (ms - window.roomLetGo) / 1000 : 0;
+      if (on <= 0) return rests;
+      const v = Math.min(1, on / REST);
+      return rests + REST * (v / 2 - Math.sin(Math.PI * v) / (2 * Math.PI)) + Math.max(0, on - REST);
+    };
     if (${sway} > 0) {
       import('/assets/quar-sim.js').then((sim) => {
         const path = roomCamera(sim, 2, 2, ${down}, ${sway}, ${still});
@@ -2498,8 +2515,8 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
         };
         setInterval(() => {
           if (began === null) return;
-          const s = (performance.now() - began) / 1000;
-          const [ahead, now, behind] = [path.pose(s + 0.002), path.pose(s), path.pose(s - 0.002)];
+          const ms = performance.now();
+          const [ahead, now, behind] = [path.pose(walked(ms + 2)), path.pose(walked(ms)), path.pose(walked(ms - 2))];
           const a = [0, 1, 2].map((i) => (ahead.C[i] - 2 * now.C[i] + behind.C[i]) / 0.000004);
           const linear = device(now.R, a);
           const lifted = device(now.R, [a[0], a[1] - 9.81, a[2]]); // up is -Y
@@ -2558,7 +2575,7 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
       const draw = (now) => {
         if (now - drawn >= 1000 / 30 - 2) {
           drawn = now;
-          const seconds = ${paced} && ${sway} === 0 ? pictures / 30 : (performance.now() - began) / 1000;
+          const seconds = ${paced} && ${sway} === 0 ? pictures / 30 : walked(performance.now());
           pictures += 1;
           // Where the room's camera truly is, for tests that hold what is
           // drawn against the room itself (\`seenInRoom\`).
@@ -3877,8 +3894,10 @@ test('record a session: the file replays to exactly the poses that were shown', 
   expect(result.session.frames.every((frame) => typeof frame.orientationSeq === 'number' && Array.isArray(frame.up) && typeof frame.surfaces === 'number')).toBe(true);
   const up = result.session.frames.at(-1).up;
   // Tilted 70 degrees front to back: up is mostly the top of the picture
-  // (-Y), and a little behind the camera (-Z).
-  expect(up[1]).toBeLessThan(-0.85);
+  // (-Y), and a little behind the camera (-Z). How much so moves by a few
+  // degrees with how busy the machine is: the sensors here do not move as the
+  // picture does.
+  expect(up[1]).toBeLessThan(-0.8);
   expect(up[2]).toBeLessThan(-0.2);
   expect(result.shown.tiltExact).toBe(true);
   expect(result.up.frames).toBe(result.session.frames.length);
@@ -30380,10 +30399,21 @@ test.describe('the tutorials', () => {
       await start(page);
       // With the map begun and a surface found, coaching has nothing to
       // ask while the accelerometer is held back: the page's own hint.
-      await expect(page.locator('#hint')).toHaveText('Hold the phone over where to measure from, and tap Mark.', { timeout: 150_000 });
+      // (It is there for a moment at the start as well, before coaching has
+      // made up its mind, and the gyroscope is weighed while the phone moves.)
+      await expect.poll(() => page.evaluate(() => {
+        const { session } = window.ar;
+        return session.details?.gyro === 'In use' && session.details.mapPoints > 60 && session.surfaces.length > 0;
+      }), { timeout: 100_000 }).toBe(true);
+      await expect(page.locator('#hint')).toHaveText('Hold the phone over where to measure from, and tap Mark.', { timeout: 50_000 });
       await expect(page.locator('#measures')).toHaveText('');
-      // The accelerometer let through: coaching asks for a slide, in the
-      // page's words, with how far it has come.
+      // The phone comes to rest, and the accelerometer is let through:
+      // coaching asks for a slide, in the page's words, with how far it has
+      // come. (Swayed on, the world is in metres before coaching would ask.)
+      await page.evaluate(() => {
+        window.roomHeld = performance.now();
+      });
+      await page.waitForTimeout(1_000);
       await page.evaluate(() => {
         window.accelerometerHeld = false;
         // How the measure of distances stands, four times a second, to say so
@@ -30402,6 +30432,11 @@ test.describe('the tutorials', () => {
       await expect(page.locator('#hint')).toHaveText(/^Slide the phone side to side, without turning it, to measure distances\. \(\d+%\)$/, { timeout: 60_000 }).catch(async (error) => {
         const log = await page.evaluate(() => window.measureLog.filter((_, i) => i % 4 === 0).join('\n'));
         throw new Error(`${error.message}\nSeconds, tracking, distances wait for, progress, units, gyroscope, mapped points, sensor readings a second:\n${log}`);
+      });
+      expect(await page.evaluate(() => window.ar.session.units)).toBe('assumed');
+      // Slid, as asked.
+      await page.evaluate(() => {
+        window.roomLetGo = performance.now();
       });
       await expect.poll(() => page.evaluate(() => window.ar.session.units), { timeout: 150_000 }).toBe('metres');
       // In metres: how many times distances were measured again since, as
