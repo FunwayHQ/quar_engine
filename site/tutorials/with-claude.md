@@ -72,4 +72,4 @@ The skill knows what QUAR's demos and tutorials do, and teaches Claude the sessi
 - moving, turning and sizing it with the fingers, and photos and video of what the phone sees;
 - an A-Frame scene, a React page, or the engine driven by itself.
 
-Faces, hands and the sky are optional modules the skill does not set up: their tutorials come with zips of their own, on the [tutorials' index](./).
+Faces, hands and shoes are optional modules the skill does not set up: their tutorials come with zips of their own, on the [tutorials' index](./).

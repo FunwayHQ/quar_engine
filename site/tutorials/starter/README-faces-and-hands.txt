@@ -8,7 +8,7 @@ in a browser.
 What is in it
 
   faces.html             glasses and a red nose on a face
-  hands.html             a light on a fingertip, and a band round the wrist
+  hands.html             a light on a fingertip, and a moon that goes round it
   quar/                  QUAR's face module (quar-face.js) and hands module
                          (quar-hands.js), their types (.d.ts), and QUAR's
                          licence

@@ -28,8 +28,6 @@ import {
   startCamera,
   stopCamera,
   threadFromAddress,
-  vrInsteadOfAR,
-  vrSupported,
   watchCamera,
 } from './quar-sdk.js?v=a87f08df81';
 
@@ -702,7 +700,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=041c3749f9'), import('./quar-face.js?v=4acd87fdc3')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=99b92122ab'), import('./quar-face.js?v=4acd87fdc3')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -718,73 +716,6 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   const front = await faceModule.FaceSession.create({ THREE, renderer, scene, camera, stage, faces: 0, ...forFront });
   const hands = await handsModule.Hands.create({ session: [session, front], ...handsOptions(forHands) });
   const prepared = { THREE, renderer, scene, camera, session, front, hands, module: handsModule, face: faceModule };
-  window.quarDemo = prepared;
-  return prepared;
-}
-
-// --------------------------------------------------------- the sky module
-
-/**
- * Where the site hosts what the sky module (`quar-sky.js`) runs: the face
- * module's MediaPipe, shared, and 8th Wall's sky model (MIT), named by its
- * version like MediaPipe's models, with its size in bytes for the same
- * reason.
- */
-export const SKY_FILES = {
-  mediapipe: FACE_FILES.mediapipe,
-  model: 'assets/models/sky_segmenter-8thwall-float16-1.tflite',
-  modelSize: 2528624,
-};
-
-/**
- * The sky's options as the demos give them, with `options` added: where
- * MediaPipe and the model are, and where the model runs as the address says
- * (`?delegate=gpu` or `?delegate=cpu`).
- */
-export function skyOptions(options = {}) {
-  const delegate = new URLSearchParams(location.search).get('delegate');
-  return { ...SKY_FILES, ...(delegate === 'gpu' || delegate === 'cpu' ? { delegate } : {}), ...options };
-}
-
-/**
- * What the sky demo needs before the tap: Three.js, a renderer on the
- * page's `#scene` canvas, a scene, a camera that sees far, the AR session
- * for the back camera (with its camera's picture, which the sky is looked
- * for in on the browser's AR: a small one does, since the model looks at
- * 256 by 144), then the sky on it and its mask for Three.js. The sky module
- * is loaded here and nowhere else, and its model starts loading at once.
- * `session` and `sky`: more options for each.
- */
-export async function prepareSky({ near = 0.05, far = 4000, session: forSession = {}, sky: forSky = {} } = {}) {
-  const THREE = await loadThree();
-  let module;
-  try {
-    module = await import('./quar-sky.js?v=18f0b1d7ff');
-  } catch (err) {
-    throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
-  }
-  const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
-  // The sky is worked out for every pixel of the view: at most one and a
-  // half to each of the page's, where the other demos draw two.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, 1, near, far);
-  const session = await ARSession.create({
-    renderer, scene, camera, stage: $('stage'),
-    ...sessionOptions({ cameraPicture: 'needed', pictureSize: 384, ...forSession }),
-  });
-  const sky = await module.Sky.create({ session, ...skyOptions(forSky) });
-  const mask = new module.SkyMask(THREE, sky);
-  // In a headset's VR view (where the page needs no camera picture, as the
-  // kite in VR), a controller's ray and the page's controls on a panel in
-  // the view, as `prepareSession` gives the other demos. Neither is drawn
-  // on a phone.
-  const pointer = new PointerRay(THREE);
-  scene.add(pointer.object);
-  session.onFrame(() => pointer.update(session));
-  const panel = new XRPanel(THREE, session, { from: PANEL_FROM });
-  scene.add(panel.object);
-  const prepared = { THREE, renderer, scene, camera, session, sky, mask, module, panel };
   window.quarDemo = prepared;
   return prepared;
 }
@@ -1016,21 +947,6 @@ const AHEAD_COS = 0.5;
  */
 export function inTheMadeUpRoom(session) {
   return session.backend === 'preview' || session.backend === 'vr';
-}
-
-/**
- * Whether a session made now would show the made-up room in a headset's VR
- * view (`?tracking=vr` where the browser has VR; on 'auto', a WebKit browser
- * with VR and no AR, as Apple Vision Pro's Safari): for a page that asks for
- * other options there (the kite wants the camera's picture only where there
- * is one). Asked before the tap.
- */
-export async function runsInVR() {
-  const prefer = preferenceFromAddress();
-  if (prefer === 'vr') return vrSupported();
-  if (prefer !== 'auto') return false;
-  if (await ARSession.supportsWebXR()) return false;
-  return vrInsteadOfAR();
 }
 
 /** Which back end runs the session, in words for a readout. */
@@ -1532,7 +1448,7 @@ export function showHint(advice, { aim = '', otherwise = '' } = {}) {
 
 /**
  * The advice to slow down, for a page that says what it says by itself (the
- * hands, the sky, and the demos that drive the engine themselves), settled
+ * hands, and the demos that drive the engine themselves), settled
  * as coaching settles its advice. `rate` gives how fast the phone turns, in
  * degrees a second: a session's `turnRate`, or by default the gyroscope's
  * (`watchMotion` must have been called). `framesPerSecond` gives how many
@@ -1681,10 +1597,9 @@ function onADesktop() {
 /**
  * Under the start button: on a desktop, the way into the made-up room
  * (`?tracking=preview`) for a page that can run there (not one that needs
- * the camera's picture, unless `always`); in the room, how to move about in
- * it.
+ * the camera's picture); in the room, how to move about in it.
  */
-function offerThePreview(session, button, always = false) {
+function offerThePreview(session, button) {
   if (document.querySelector('.start-preview')) return;
   const line = document.createElement('p');
   line.className = 'start-preview';
@@ -1693,7 +1608,7 @@ function offerThePreview(session, button, always = false) {
   } else if (session.backend === 'preview') {
     line.innerHTML = 'In the made-up room, drag to look round and walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrow keys; <kbd>Q</kbd> and <kbd>E</kbd> crouch and rise.';
   } else {
-    if (!onADesktop() || (session.can.cameraPicture && !always)) return;
+    if (!onADesktop() || session.can.cameraPicture) return;
     const address = new URLSearchParams(location.search);
     address.set('tracking', 'preview');
     const link = document.createElement('a');
@@ -1757,11 +1672,9 @@ function showRoomSetup(session) {
  * starts `prepared.session` unless `start(prepared)` starts another, and
  * while the page moves from one to another (`switching()` true) the end of
  * one does not bring the start screen back. Where that move fails, the page
- * calls `backToStart(err)` on what this returns. With `preview`, a desktop
- * is offered the made-up room even where the page asks for the camera's
- * picture (the kite: it has no sky there, and flies all the same).
+ * calls `backToStart(err)` on what this returns.
  */
-export function wireSessionStart(ready, { started, ended, start, sessions, switching, preview = false } = {}) {
+export function wireSessionStart(ready, { started, ended, start, sessions, switching } = {}) {
   const button = $('start-btn');
   let label = button.textContent;
   const errorBox = $('start-error');
@@ -1782,7 +1695,7 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
     // The AR session's own: which back end runs, and the made-up room.
     if (session instanceof ARSession) {
       showBackend(session);
-      offerThePreview(session, button, preview);
+      offerThePreview(session, button);
       // A headset with VR and no AR: the made-up room, all round.
       if (session.backend === 'vr') {
         label = 'Start in VR';

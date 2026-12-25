@@ -3,8 +3,7 @@
  * files, so that what a reader downloads is always what the tutorials run:
  * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages); faces
  * and hands (their two pages, the face and hands modules, MediaPipe and its
- * models, Three.js); the sky (its page, QUAR, the sky module, MediaPipe and
- * the sky model, Three.js); shoes (their page, QUAR, the shoes module,
+ * models, Three.js); shoes (their page, QUAR, the shoes module,
  * Google's Objectron, Three.js); the splat (its page, QUAR, World Labs' Spark,
  * the splat, Three.js); the React project and the game's (their sources,
  * and QUAR's npm package as a folder); and QUAR's skill for AI assistants (its folder, to
@@ -15,9 +14,8 @@
  *
  * On a page with a `#starter-btn` button (and `#starter-status` beside it),
  * the button downloads quar-starter.zip; `#faces-and-hands-btn` (and
- * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#sky-btn` (and
- * `#sky-status`), quar-sky.zip; `#shoes-btn` (and `#shoes-status`),
- * quar-shoes.zip; `#splat-btn` (and `#splat-status`),
+ * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#shoes-btn` (and
+ * `#shoes-status`), quar-shoes.zip; `#splat-btn` (and `#splat-status`),
  * quar-splat.zip; `#react-btn` (and `#react-status`), quar-sticky-notes.zip,
  * the React tutorial's Vite project with QUAR's npm package as a folder;
  * `#game-btn` (and `#game-status`), quar-table-game.zip, the game
@@ -48,14 +46,6 @@ export const DOWNLOADS = {
     source: 'quar/SOURCE-faces-and-hands.txt',
     readme: 'README-faces-and-hands.txt',
     what: "QUAR's faces and hands as the tutorials there\nuse them, with MediaPipe and its models",
-    again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
-  },
-  sky: {
-    folder: 'quar-sky',
-    files: 'SKY_FILES',
-    source: 'quar/SOURCE-sky.txt',
-    readme: 'README-sky.txt',
-    what: "QUAR's sky as the tutorial there uses it, with\nQUAR's AR session and engine, MediaPipe and the\nsky model",
     again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
   },
   shoes: {
@@ -206,14 +196,14 @@ function sourceText(download, date) {
 }
 
 /**
- * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'sky',
+ * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'shoes',
  * 'splat', 'react', 'game' or 'skill').
  * `onProgress(done, all)` is told as the files come. Throws if a file
  * cannot be fetched.
  */
 export async function makeStarter({ name = 'starter', onProgress = () => {}, date = new Date() } = {}) {
   const download = DOWNLOADS[name];
-  const lists = await import('./quar-starter-files.js?v=f2dc35b7a7');
+  const lists = await import('./quar-starter-files.js?v=a5684ac2fa');
   const encoder = new TextEncoder();
   const files = [...lists[download.files], { path: download.source, text: sourceText(download, date) }];
   let done = 0;

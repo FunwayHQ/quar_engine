@@ -1,7 +1,7 @@
 ---
 title: Moving from 8th Wall to QUAR Engine, part by part
 heading: From 8th Wall to QUAR, part by part
-summary: A page built on 8th Wall's engine is rewritten rather than converted, but most of its parts have a counterpart. Here is what each becomes, from starting the camera to image targets, faces and the sky, and what has none yet.
+summary: A page built on 8th Wall's engine is rewritten rather than converted, but most of its parts have a counterpart. Here is what each becomes, from starting the camera to image targets and faces, and what has none yet.
 description: Moving an AR page from 8th Wall to QUAR Engine: xrweb, hit tests, scale, image targets, xrface, xrlayers and capture, each with what it becomes in QUAR, and what has no counterpart yet.
 published: 2026-12-20
 checked: 2026-12-20
@@ -30,8 +30,8 @@ QUAR's makers wrote this page. Every name it gives from 8th Wall is taken from 8
 | Distances in metres | `scale: 'absolute'`, which returns positions "in meters"; the default is `responsive` | Always on the browser's AR. On QUAR's engine `units` reads `assumed` until the accelerometer has measured the world, then `metres`, and `onRescale(factor)` says when; `phoneHeight` sizes the world by how high the phone is held, once the floor is found |
 | Image targets | Made with `npx @8thwall/image-target-cli@latest` and given as `imageTargetData`, of type `PLANAR`, `CYLINDER` or `CONICAL`, up to 32 tracked at once; `xrimagefound`, `xrimageupdated` and `xrimagelost` give each one's name, position, rotation and scale | The picture itself, registered in the page with the engine's `ImageTargetDetectorHandle` (`add_template`, or `add_curved_template` for a label round a cylinder or a cone), followed frame by frame with `track`, and placed in the world with `TargetAnchor`; several at once. On the browser's AR it needs camera access, which only some phones grant |
 | Faces | `xrface` on the scene, with `meshGeometry`, `maxDetections` (up to 3) and `enableEars`; content attached at named points such as `noseTip` and `forehead`; `xrfacefound` and events for the mouth, eyes and brows | The optional module `quar-face.js`: a `FaceSession` of its own for the front camera; `attach(object, { point })` at one of MediaPipe's 478 points by number (4 is the tip of the nose, 168 between the eyes); `FaceMesh` to paint the face, `FaceOccluder` to hide what is behind the head; 52 expression weights read in each frame. `quar-face`, `quar-face-anchor`, `quar-face-paint` and `quar-face-occluder` in A-Frame |
-| The sky | `xrlayers` on the scene with `xrweb` and `xrconfig`; `xrlayerscene="name: sky"` on what goes in the sky, with `invertLayerMask` and `edgeSmoothness`; `XR8.LayersController` | The optional module `quar-sky.js`, which runs the same model, 8th Wall's own: `SkyMask` draws a material only where the sky is, `SkyLayer` paints a new sky, and `skyAt(direction)` says how much a direction is sky. `quar-sky`, `quar-sky-layer` and `quar-sky-mask` in A-Frame |
-| Hands | Listed as not included in 8th Wall's engine binary | The optional module `quar-hands.js`, with either camera: `attach(object, { at })` at the wrist, the palm, the forearm or a finger's point; `HandOccluder`; `quar-hands`, `quar-hand` and `quar-hand-occluder` in A-Frame |
+| The sky | `xrlayers` on the scene with `xrweb` and `xrconfig`; `xrlayerscene="name: sky"` on what goes in the sky, with `invertLayerMask` and `edgeSmoothness`; `XR8.LayersController` | Nothing to match it: QUAR does not find the sky |
+| Hands | Listed as not included in 8th Wall's engine binary | The optional module `quar-hands.js`, with either camera: `attach(object, { at })` at the wrist, the palm or a finger's point; `HandOccluder`; `quar-hands`, `quar-hand` and `quar-hand-occluder` in A-Frame |
 | Photos and video | XRExtras' `xrextras-capture-button` and `xrextras-capture-config`; `XR8.MediaRecorder` records MP4; `mediarecorder-photocomplete` and `mediarecorder-recordcomplete` give what was taken | `capture: true` when the session is made, then `session.photo()` and `session.record()`, the scene and the camera's picture together. On the browser's AR they need camera access |
 | A badge on the page | The guide to the loading screen says "All projects must display the Powered by 8th Wall badge" | Nothing to show. QUAR's MIT licence asks only that its notice stays with its code |
 
@@ -46,6 +46,7 @@ QUAR's makers wrote this page. Every name it gives from 8th Wall is taken from 8
 
 ## What has no counterpart yet
 
+- **The sky.** Nothing in QUAR finds the sky in the camera's picture, so what a page puts in 8th Wall's sky scene has nowhere to go.
 - **An editor or a desktop app.** A QUAR page is plain HTML and JavaScript, written in whatever editor you use, and served from any HTTPS host.
 - **A visual positioning system (VPS) and maps.** 8th Wall lists its VPS and Maps as not included in its engine binary, and QUAR has neither. QUAR's location module, new in December 2026 and not yet tried on a phone, puts things at a latitude and longitude from the GPS and the compass, which say where the phone is to a few metres, not to a centimetre as recognising the place would; [Things at places on a map](../tutorials/places.html) builds a page with it.
 - **Named face points and ear points.** QUAR gives MediaPipe's numbered points; there are no ears.
@@ -54,7 +55,7 @@ QUAR's makers wrote this page. Every name it gives from 8th Wall is taken from 8
 
 ## Where to begin
 
-The [tutorials](../tutorials/) begin with [Your first AR page](../tutorials/first-page.html), and [The same in A-Frame](../tutorials/aframe.html) builds it again as an A-Frame scene. Then [a picture, flat or round a bottle](../tutorials/picture.html), [glasses on a face](../tutorials/faces.html), [a night sky over the roofs](../tutorials/sky.html) and [photos and video](../tutorials/photos-and-video.html). Every [demo](../#demos) runs in the phone's browser, and [How QUAR is built](../architecture/) draws how its parts fit together.
+The [tutorials](../tutorials/) begin with [Your first AR page](../tutorials/first-page.html), and [The same in A-Frame](../tutorials/aframe.html) builds it again as an A-Frame scene. Then [a picture, flat or round a bottle](../tutorials/picture.html), [glasses on a face](../tutorials/faces.html) and [photos and video](../tutorials/photos-and-video.html). Every [demo](../#demos) runs in the phone's browser, and [How QUAR is built](../architecture/) draws how its parts fit together.
 
 ## Sources
 

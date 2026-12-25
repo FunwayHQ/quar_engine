@@ -154,8 +154,8 @@ write a page that pretends otherwise. The QUAR repository's
 - No body tracking. On a phone, no depth of the real scene, so real things do
   not hide virtual ones (a page can draw a stand-in for a known real object
   into the depth buffer only, as QUAR's bottle label demo does; the face
-  and hands modules hide what is behind a head or a hand, and the sky
-  module draws only where the sky is). On a Meta Quest `RoomOccluder` hides
+  and hands modules hide what is behind a head or a hand).
+  On a Meta Quest `RoomOccluder` hides
   them behind the room the headset knows, tried only in an emulator.
 - Gaussian splats are drawn on QUAR's site by World Labs' Spark 2.4.0
   (MIT), hosted with it, in a demo and a tutorial (2026-12-18): a splat in
@@ -178,37 +178,14 @@ write a page that pretends otherwise. The QUAR repository's
   iPhone and an Android phone, and it has been measured only in a desktop
   browser with a drawn head. `quar-hands.js` looks for hands in the camera
   of the AR session or of a face session (`Hands`, `registerHandsAFrame`).
-  On its first try on a phone a watch on the wrist sat off it and too
-  small; how a hand is placed was redone the same day, and on a second
-  try the strap sat on the wrist but narrower than it; on a third, the
-  watch sat on the wrist but at times too large, and shook. A hand's pose
-  is now filtered, the forearm measured once in the camera's picture with
-  what goes round it sized to it, and the arm's own line followed where
-  the wrist bends (`hand.forearm.position` and `rotation`, and
-  `at: 'forearm'`), which a phone has not yet shown; the rest has been
+  It has been tried on a phone five times (2026-12-15 and 16): how a hand is
+  placed was redone after the first and its pose steadied after the third,
+  and hands are now placed by the palm as the model marks it (2.8% too far on
+  drawn hands, against 7.1%); the fifth was better. A game in which a pinch
+  catches fireflies works on an iPhone (2026-12-22). The rest has been
   measured only in a desktop browser with drawn hands and on the emulated
-  WebXR phone. Both are new (2026-12-15). On a fourth try (2026-12-16) the
-  watch went when the phone was brought close to look at it, and often
-  sat on the edge of the wrist: a hand lost while its arm is still in the
-  picture can now be kept (`attach(…, { whenLost: 'stay' })`,
-  `keptHand(side)`), and hands are placed by the palm as the model marks
-  it (2.8% too far on drawn hands, against 7.1%). On a fifth try
-  (2026-12-16) that was better, but the demo's watch strap was at times
-  cut off just past its case: the hider (`HandOccluder`) had grown to the
-  arm measured while the strap stayed round an average arm. Size what
-  goes round the arm from the same `hand.forearm.radii` the hider takes,
-  as the hands tutorial's band does. Not yet on a phone since.
-- The sky is a third optional module (`quar-sky.js`, 2026-12-16), on the
-  same MediaPipe with 8th Wall's sky model (MIT): it finds the sky in the
-  AR session's back camera (`Sky`, `SkyMask`, `SkyLayer`,
-  `registerSkyAFrame`), so that a new sky and things far off are drawn
-  only where the real sky is. It has been seen on a phone once, at dusk
-  (2026-12-16): found through bare trees, but with the branches blotchy,
-  since the model looks at a small picture. On night panoramas a clear
-  night sky is found well, and a cloudy city sky lit orange by street
-  lamps hardly at all. Otherwise it has been measured only in a desktop
-  browser on panoramas and on the emulated WebXR phone.
-- Places on a map are a fourth optional module (`quar-geo.js`,
+  WebXR phone.
+- Places on a map are a third optional module (`quar-geo.js`,
   2026-12-20): `Geo` lays the AR session's world on the map from the
   phone's GPS and compass (the World Magnetic Model inside it puts magnetic
   north right), and keeps things at a latitude and longitude on the ground
@@ -224,14 +201,13 @@ write a page that pretends otherwise. The QUAR repository's
   person to the tutorials' starter download, which holds it, to the
   tutorial "Things at places on a map", and to the SDK's README ("Places
   on a map: an optional module").
-- get-quar.mjs fetches none of the three MediaPipe modules, nor MediaPipe
+- get-quar.mjs fetches neither of the two MediaPipe modules, nor MediaPipe
   or the models, and this skill has no starter page for them: point the person
-  to the site's demos (`face-demo.html`, `hands-demo.html`,
-  `sky-demo.html`), to the tutorials' downloads ("Download faces and
-  hands", "Download the sky"), which hold each module with MediaPipe and
-  its model, and to the SDK's README ("Faces: an optional module",
-  "Hands: an optional module", "The sky: an optional module"). Do not
-  write a face, hands or sky page from memory.
+  to the site's demos (`face-demo.html`, `hands-demo.html`), to the
+  tutorials' download ("Download faces and hands"), which holds both modules
+  with MediaPipe and its models, and to the SDK's README ("Faces: an optional
+  module", "Hands: an optional module"). Do not write a face or hands page
+  from memory. QUAR has nothing that finds the sky.
 - Shoes on a person's feet are an optional module as well (`quar-shoes.js`,
   with Google's Objectron), tried on an iPhone by eye only and nowhere else:
   get-quar.mjs does not fetch it. Point the person to the demo

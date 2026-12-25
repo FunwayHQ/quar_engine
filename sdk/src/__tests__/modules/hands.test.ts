@@ -11,7 +11,6 @@
 import * as THREE from 'three';
 import { aframeHands, HANDS_AFRAME_COMPONENTS, registerHandsAFrame } from '../../modules/hands/aframe';
 import { after, angleOf, bestTurn, placeOnSight, slideOntoSight, turnAbout, turned, turnFromAhead, undone, type Turn } from '../../modules/hands/fit';
-import { FOREARM_RADII, forearmLines, type ForearmLine } from '../../modules/hands/forearm';
 import {
   FINGERTIPS,
   HAND_JOINT_NAMES,
@@ -44,7 +43,6 @@ import type { ModelLoading } from '../../modules/mediapipe';
 import { keepSceneSession, type AFrameLike } from '../../session/aframeScene';
 import { ARSessionError } from '../../session/errors';
 import type { ARCameraFrame } from '../../session/types';
-import { armAlong, drawArm } from './drawnArm';
 
 // ---------------------------------------------------------------- a hand
 
@@ -852,271 +850,6 @@ describe('Hands', () => {
     expect(hands.hand()).toMatchObject({ id: first.id + 3, side: 'right', sideScore: 0.7 });
   });
 
-  it('measures each hand\'s forearm in the picture, and gives it the width of the arm seen', async () => {
-    const at: Vec3 = [0.02, -0.06, 0.42];
-    const there = result([{ shape: OPEN_RIGHT, at, side: 'Right' }]);
-    let now = there;
-    const mediapipe = standIn(() => now);
-    const { session, hands } = await handsWith(mediapipe);
-    // The camera's video not yet playing: nothing to read, an average arm.
-    session.draw(100);
-    const unseen = (hands.hand() as Hand).forearm;
-    expect(unseen).toMatchObject({ radii: [...FOREARM_RADII], measured: false, seen: false });
-    // Taken to run straight on from the hand: from the wrist, turned as the hand is.
-    expect(unseen.position).toEqual((hands.hand() as Hand).wrist.position);
-    expect(unseen.rotation).toEqual((hands.hand() as Hand).wrist.rotation);
-    // A picture of the hand with an arm 1.15 times as wide as an average arm would be seen where the hand is placed.
-    const seen = seenAt(OPEN_RIGHT, at);
-    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
-    if (!placed) throw new Error('not placed');
-    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
-    const wrist = seen.landmarks[0];
-    const knuckle = seen.landmarks[9];
-    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
-    const drawn = drawArm(640, 480, armAlong(lines, 1.15, { hand }));
-    session.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
-    // Two seconds: measured as often as measuring here allows (less often on a busy machine), and set.
-    for (let time = 200; time <= 2200; time += 100) session.draw(time);
-    const forearm = (hands.hand() as Hand).forearm;
-    expect(forearm.measured).toBe(true);
-    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeGreaterThan(1.1);
-    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeLessThan(1.2);
-    expect(forearm.radii[1] / forearm.radii[0]).toBeCloseTo(FOREARM_RADII[1] / FOREARM_RADII[0], 9);
-    // Seen running straight on from the hand, as drawn.
-    expect(forearm.seen).toBe(true);
-    expect(degreesBetween(axes(forearm.rotation).y, axes((hands.hand() as Hand).wrist.rotation).y)).toBeLessThan(2);
-    const width = { radii: forearm.radii, measured: true };
-    // Set once: an arm of another width in the picture changes nothing.
-    session.show(new ImageData(new Uint8ClampedArray(drawArm(640, 480, armAlong(lines, 0.95, { hand })).data), 640, 480));
-    for (let time = 2300; time <= 3500; time += 100) session.draw(time);
-    expect((hands.hand() as Hand).forearm).toMatchObject(width);
-    // The arm out of sight (a sleeve, say): the width set stays, and two seconds on it is taken to run straight on again.
-    session.show(null);
-    for (let time = 3600; time <= 5000; time += 100) session.draw(time);
-    expect((hands.hand() as Hand).forearm).toMatchObject(width);
-    for (let time = 5100; time <= 7000; time += 100) session.draw(time);
-    expect((hands.hand() as Hand).forearm).toMatchObject({ ...width, seen: false });
-    expect((hands.hand() as Hand).forearm.rotation).toEqual((hands.hand() as Hand).wrist.rotation);
-    // The hand lost for a second and found again where it was: the same hand, with its width.
-    now = result([]);
-    for (let time = 7100; time <= 8000; time += 100) session.draw(time);
-    expect(hands.hands).toEqual([]);
-    now = there;
-    session.draw(8100);
-    expect((hands.hand() as Hand).forearm).toMatchObject(width);
-    // Gone for longer than three seconds: a new hand, an average arm until its own is measured.
-    now = result([]);
-    for (let time = 8200; time <= 11800; time += 100) session.draw(time);
-    now = there;
-    session.draw(11900);
-    expect((hands.hand() as Hand).forearm).toMatchObject({ radii: [...FOREARM_RADII], measured: false, seen: false });
-    // With \`forearm: false\`, nothing is measured.
-    const { session: other, hands: unmeasured } = await handsWith(standIn(() => result([{ shape: OPEN_RIGHT, at, side: 'Right' }])), { forearm: false });
-    other.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
-    for (let time = 200; time <= 1200; time += 100) other.draw(time);
-    expect((unmeasured.hand() as Hand).forearm).toMatchObject({ radii: [...FOREARM_RADII], measured: false, seen: false });
-  });
-
-  it('follows the forearm where the wrist is bent, and puts what is attached to it there', async () => {
-    const at: Vec3 = [0.02, -0.06, 0.42];
-    const mediapipe = standIn(() => result([{ shape: OPEN_RIGHT, at, side: 'Right' }]));
-    const { session, hands } = await handsWith(mediapipe);
-    const band = new THREE.Group();
-    hands.attach(band, { hand: 'right', at: 'forearm' });
-    session.draw(100);
-    const seen = seenAt(OPEN_RIGHT, at);
-    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
-    if (!placed) throw new Error('not placed');
-    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
-    const wrist = seen.landmarks[0];
-    const knuckle = seen.landmarks[9];
-    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
-    // The arm drawn turned 30 degrees in the picture from the hand's length, its middle a third of its width to one side of the wrist.
-    const straightOn = lines[0].along;
-    const turnBy = (30 * Math.PI) / 180;
-    const along: [number, number] = [straightOn[0] * Math.cos(turnBy) - straightOn[1] * Math.sin(turnBy), straightOn[0] * Math.sin(turnBy) + straightOn[1] * Math.cos(turnBy)];
-    const across: [number, number] = [along[1], -along[0]];
-    const wristSeen: [number, number] = [wrist.x * 640, wrist.y * 480];
-    const half = lines[0].half;
-    const centre: [number, number] = [wristSeen[0] + across[0] * 0.35 * half, wristSeen[1] + across[1] * 0.35 * half];
-    const drawn = drawArm(640, 480, { centre, along, half: 1.1 * half, from: 0, hand });
-    session.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
-    for (let time = 200; time <= 2200; time += 100) session.draw(time);
-    const found = hands.hand() as Hand;
-    expect(found.forearm.seen).toBe(true);
-    // In the picture (the camera at the origin, looking down -z), the arm's line runs along the drawn arm's middle.
-    const project = (p: ArrayLike<number>): [number, number] => [LENS.cx + (LENS.fx * p[0]) / -p[2], LENS.cy - (LENS.fy * p[1]) / -p[2]];
-    const from = project(found.forearm.position);
-    const runs = axes(found.forearm.rotation).y.negate();
-    const to = project([found.forearm.position[0] + runs.x * 0.03, found.forearm.position[1] + runs.y * 0.03, found.forearm.position[2] + runs.z * 0.03]);
-    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-    expect((Math.acos(Math.min(1, ((to[0] - from[0]) * along[0] + (to[1] - from[1]) * along[1]) / length)) * 180) / Math.PI).toBeLessThan(3);
-    expect(Math.abs((from[0] - centre[0]) * along[1] - (from[1] - centre[1]) * along[0]) / half).toBeLessThan(0.12);
-    // Bent from the hand by about as much as it is turned in the picture (the hand faces the camera).
-    expect(Math.abs(degreesBetween(axes(found.forearm.rotation).y, axes(found.wrist.rotation).y) - 30)).toBeLessThan(5);
-    // What is attached to the forearm sits there, turned as it runs.
-    expect(band.visible).toBe(true);
-    close(band.position.toArray(), found.forearm.position, 1e-6);
-    close(band.quaternion.toArray(), found.forearm.rotation, 1e-6);
-    expect(() => hands.attach(new THREE.Group(), { at: 'elbow' as never })).toThrow(/forearm/);
-  });
-
-  it('keeps a thing asked to stay where its hand was lost while the arm is still seen there, and lets it go once it is not', async () => {
-    const at: Vec3 = [0.02, -0.06, 0.42];
-    const there = result([{ shape: OPEN_RIGHT, at, side: 'Right' }]);
-    let now = there;
-    const mediapipe = standIn(() => now);
-    const { session, hands } = await handsWith(mediapipe);
-    let clock = 0;
-    jest.spyOn(performance, 'now').mockImplementation(() => clock);
-    const draw = (time: number, place: { position?: Vec3; rotation?: Quat } = {}) => {
-      clock = time;
-      session.draw(time, place);
-    };
-    const watch = new THREE.Group();
-    const ring = new THREE.Group();
-    hands.attach(watch, { hand: 'right', at: 'forearm', whenLost: 'stay' });
-    hands.attach(ring, { hand: 'right', at: 'wrist' });
-    expect(() => hands.attach(new THREE.Group(), { whenLost: 'fade' as never })).toThrow(/'stay'/);
-    // The picture: the hand, and its arm running straight on from it.
-    const seen = seenAt(OPEN_RIGHT, at);
-    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
-    if (!placed) throw new Error('not placed');
-    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
-    const wrist = seen.landmarks[0];
-    const knuckle = seen.landmarks[9];
-    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
-    const withArm = new ImageData(new Uint8ClampedArray(drawArm(640, 480, armAlong(lines, 1, { hand })).data), 640, 480);
-    const bare = new ImageData(640, 480);
-    for (let i = 0; i < bare.data.length; i += 4) bare.data.set([92, 104, 120, 255], i);
-    session.show(withArm);
-    for (let time = 100; time <= 1000; time += 100) draw(time);
-    expect(watch.visible).toBe(true);
-    const wasAt = watch.position.toArray();
-    const wasTurned = watch.quaternion.toArray();
-
-    // The model loses the hand (its fingers out of view, say) while its arm is still there: the
-    // watch stays where it was, for as long as that lasts; the ring, not asked to stay, goes.
-    now = result([]);
-    for (let time = 1100; time <= 4000; time += 100) draw(time);
-    expect(hands.hands).toEqual([]);
-    expect(hands.hand('right')).toBeNull();
-    expect(hands.keptHand('right')).not.toBeNull();
-    expect(hands.keptHand('left')).toBeNull();
-    expect(hands.keptHand()).toBe(hands.keptHand('right'));
-    expect(watch.visible).toBe(true);
-    expect(ring.visible).toBe(false);
-    close(watch.position.toArray(), wasAt, 1e-12);
-    close(watch.quaternion.toArray(), wasTurned, 1e-12);
-
-    // The arm gone from there: let go at the second look that finds it gone (a look every quarter
-    // second at most while it is seen, a tenth of a second after one that does not see it).
-    session.show(bare);
-    draw(4100);
-    expect(watch.visible).toBe(true);
-    draw(4200);
-    expect(watch.visible).toBe(false);
-    expect(hands.keptHand('right')).toBeNull();
-
-    // Found again: on the hand once more (a new hand after so long, its arm taken straight on until it is seen); lost again, kept again.
-    session.show(withArm);
-    now = there;
-    draw(4500);
-    expect(watch.visible).toBe(true);
-    close(watch.position.toArray(), wasAt, 0.003);
-    for (let time = 4600; time <= 5200; time += 100) draw(time);
-    now = result([]);
-    for (let time = 5300; time <= 6000; time += 100) draw(time);
-    expect(watch.visible).toBe(true);
-    // The camera moved 6 cm to one side: the arm is not where the kept hand would be seen now.
-    for (let time = 6100; time <= 6700; time += 100) draw(time, { position: [0.06, 0, 0] });
-    expect(watch.visible).toBe(false);
-
-    // Kept again, then the world begun afresh: let go at once.
-    now = there;
-    for (let time = 6800; time <= 7400; time += 100) draw(time);
-    now = result([]);
-    draw(7500);
-    expect(hands.keptHand('right')).not.toBeNull();
-    session.reset();
-    draw(7600);
-    expect(watch.visible).toBe(false);
-    expect(hands.keptHand('right')).toBeNull();
-
-    // Kept again, then the world levelled (the engine, once it knows which way is up): let go.
-    session.levelled = false;
-    now = there;
-    for (let time = 7700; time <= 8300; time += 100) draw(time);
-    now = result([]);
-    draw(8400);
-    expect(hands.keptHand('right')).not.toBeNull();
-    session.levelled = true;
-    draw(8500);
-    expect(hands.keptHand('right')).toBeNull();
-
-    // Kept again, then no camera frame for over half a second (a page held up): still kept, and
-    // its arm compared again once frames come back; none for two seconds: nothing to look for the
-    // arm in, so let go.
-    now = there;
-    for (let time = 8600; time <= 9200; time += 100) draw(time);
-    now = result([]);
-    draw(9300);
-    expect(hands.keptHand('right')).not.toBeNull();
-    clock = 9900;
-    session.draw(null);
-    expect(hands.keptHand('right')).not.toBeNull();
-    expect(watch.visible).toBe(true);
-    close(watch.position.toArray(), wasAt, 0.003);
-    for (let time = 10_000; time <= 10_400; time += 100) draw(time);
-    expect(hands.keptHand('right')).not.toBeNull();
-    expect(watch.visible).toBe(true);
-    clock = 12_500;
-    session.draw(null);
-    expect(hands.keptHand('right')).toBeNull();
-    expect(watch.visible).toBe(false);
-
-    // Followed, then no camera frame for over half a second: the hand is let go (nothing to follow
-    // it in) but kept, as when the model loses it, and the watch stays; the frames back, the hand
-    // found again.
-    now = there;
-    for (let time = 12_600; time <= 13_200; time += 100) draw(time);
-    expect(hands.hand('right')).not.toBeNull();
-    const followedAt = watch.position.toArray();
-    clock = 13_800;
-    session.draw(null);
-    expect(hands.hand('right')).toBeNull();
-    expect(hands.keptHand('right')).not.toBeNull();
-    expect(watch.visible).toBe(true);
-    close(watch.position.toArray(), followedAt, 1e-12);
-    draw(13_900);
-    expect(hands.hand('right')).not.toBeNull();
-    expect(hands.keptHand('right')).toBeNull();
-    expect(watch.visible).toBe(true);
-  });
-
-  it('keeps no hand that nothing asks to keep', async () => {
-    let now = result([{ shape: OPEN_RIGHT, at: [0.02, -0.06, 0.42], side: 'Right' }]);
-    const mediapipe = standIn(() => now);
-    const { session, hands } = await handsWith(mediapipe);
-    let clock = 0;
-    jest.spyOn(performance, 'now').mockImplementation(() => clock);
-    const ring = new THREE.Group();
-    hands.attach(ring, { hand: 'right', at: 'wrist' });
-    const skin = new ImageData(640, 480);
-    for (let i = 0; i < skin.data.length; i += 4) skin.data.set([214, 160, 138, 255], i);
-    session.show(skin);
-    for (let time = 100; time <= 1000; time += 100) {
-      clock = time;
-      session.draw(time);
-    }
-    now = result([]);
-    clock = 1100;
-    session.draw(1100);
-    // Nothing attached asked to stay, and no one asked for kept hands while it was followed.
-    expect(hands.keptHand('right')).toBeNull();
-    expect(ring.visible).toBe(false);
-  });
-
   it('times its looks as MediaPipe needs them: later each time', async () => {
     const mediapipe = standIn(() => result([]));
     const { session } = await handsWith(mediapipe);
@@ -1131,34 +864,34 @@ describe('Hands', () => {
     let now = result([{ shape: OPEN_RIGHT, at: [0, 0, 0.4], side: 'Right' }]);
     const mediapipe = standIn(() => now);
     const { session, hands } = await handsWith(mediapipe);
-    const watch = new THREE.Group();
+    const ball = new THREE.Group();
     const flame = new THREE.Group();
     const tip = new THREE.Group();
-    const leftWatch = new THREE.Group();
-    hands.attach(watch, { hand: 'right', at: 'wrist' });
+    const leftBall = new THREE.Group();
+    hands.attach(ball, { hand: 'right', at: 'wrist' });
     hands.attach(flame);
     hands.attach(tip, { at: 'indexTip' });
-    hands.attach(leftWatch, { hand: 'left', at: 0 });
-    expect(watch.visible).toBe(false);
+    hands.attach(leftBall, { hand: 'left', at: 0 });
+    expect(ball.visible).toBe(false);
     session.draw(100);
     const hand = hands.hand() as Hand;
-    expect(watch.visible).toBe(true);
-    close(watch.position.toArray(), hand.wrist.position, 1e-7);
-    close(watch.quaternion.toArray(), hand.palm.rotation, 1e-7);
+    expect(ball.visible).toBe(true);
+    close(ball.position.toArray(), hand.wrist.position, 1e-7);
+    close(ball.quaternion.toArray(), hand.palm.rotation, 1e-7);
     close(flame.position.toArray(), hand.palm.position, 1e-7);
     close(tip.position.toArray(), Array.from(hand.joints.subarray(24, 27)), 1e-7);
-    expect(leftWatch.visible).toBe(false);
-    expect(hands.attaches(watch)).toBe(true);
+    expect(leftBall.visible).toBe(false);
+    expect(hands.attaches(ball)).toBe(true);
 
     now = result([]);
     session.draw(133);
-    expect([watch.visible, flame.visible, tip.visible]).toEqual([false, false, false]);
-    hands.detach(watch);
-    expect(hands.attaches(watch)).toBe(false);
+    expect([ball.visible, flame.visible, tip.visible]).toEqual([false, false, false]);
+    hands.detach(ball);
+    expect(hands.attaches(ball)).toBe(false);
 
-    expect(() => hands.attach(watch, { at: 21 })).toThrow(ARSessionError);
-    expect(() => hands.attach(watch, { at: 'pinkyTip' as never })).toThrow(/has no point 'pinkyTip'/);
-    expect(() => hands.attach(watch, { hand: 'middle' as never })).toThrow(ARSessionError);
+    expect(() => hands.attach(ball, { at: 21 })).toThrow(ARSessionError);
+    expect(() => hands.attach(ball, { at: 'pinkyTip' as never })).toThrow(/has no point 'pinkyTip'/);
+    expect(() => hands.attach(ball, { hand: 'middle' as never })).toThrow(ARSessionError);
   });
 
   it('lets the hands go when no camera frame has come for half a second', async () => {
@@ -1300,15 +1033,14 @@ describe('Hands', () => {
     });
     const { session, hands } = await handsWith(mediapipe);
     hands.onError(() => undefined);
-    const watch = new THREE.Group();
-    hands.attach(watch, { whenLost: 'stay' });
+    const ball = new THREE.Group();
+    hands.attach(ball);
     session.draw(100);
-    expect(watch.visible).toBe(true);
+    expect(ball.visible).toBe(true);
     broken = true;
     session.draw(133);
     expect(hands.hands).toEqual([]);
-    expect(hands.keptHand()).toBeNull();
-    expect(watch.visible).toBe(false);
+    expect(ball.visible).toBe(false);
   });
 
   it('stops listening to the session, and lets the model go, when closed', async () => {
@@ -1413,24 +1145,11 @@ describe('HandOccluder', () => {
     const bottom = new THREE.Vector3(slab[21], slab[22], slab[23]);
     close(top.clone().add(bottom).multiplyScalar(0.5).toArray(), hand.palm.position, 1e-6);
     expect(top.distanceTo(bottom)).toBeCloseTo(0.026, 6);
-    // The forearm goes back from the wrist, away from the fingers, as wide as the hand's forearm.
+    // The forearm goes straight back from the wrist, away from the fingers, as wide as an average arm.
     const towardsFingers = new THREE.Vector3().fromArray(hand.joints, 27).sub(new THREE.Vector3().fromArray(hand.wrist.position));
     expect(forearm.position.clone().sub(new THREE.Vector3().fromArray(hand.wrist.position)).dot(towardsFingers)).toBeLessThan(0);
-    expect([forearm.scale.x, forearm.scale.z]).toEqual(hand.forearm.radii);
-    occluder.update({ ...hand, forearm: { ...hand.forearm, radii: [0.04, 0.03], measured: true } });
-    expect([forearm.scale.x, forearm.scale.z]).toEqual([0.04, 0.03]);
-    // A bent wrist: the forearm goes back from where the arm passes the wrist, along the arm.
-    const bend = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.5);
-    const armTurn = new THREE.Quaternion().fromArray(hand.wrist.rotation).multiply(bend);
-    const armAt = new THREE.Vector3().fromArray(hand.wrist.position).add(new THREE.Vector3(0.01, 0, 0));
-    occluder.update({ ...hand, forearm: { ...hand.forearm, position: armAt.toArray() as Vec3, rotation: armTurn.toArray() as Quat, seen: true } });
-    close(forearm.quaternion.toArray(), armTurn.toArray(), 1e-9);
-    close(forearm.position.toArray(), armAt.clone().add(new THREE.Vector3(0, -0.125, 0).applyQuaternion(armTurn)).toArray(), 1e-9);
-    const grown = new HandOccluder(THREE, { grow: 0.005 });
-    grown.update({ ...hand, forearm: { ...hand.forearm, radii: [0.04, 0.03], measured: true } });
-    const grownArm = grown.object.children[3] as THREE.Mesh;
-    expect(grownArm.scale.x).toBeCloseTo(0.045, 9);
-    expect(grownArm.scale.z).toBeCloseTo(0.035, 9);
+    expect([forearm.scale.x, forearm.scale.z]).toEqual([0.029, 0.021]);
+    close(forearm.quaternion.toArray(), hand.wrist.rotation, 1e-7);
   });
 });
 
@@ -1528,64 +1247,6 @@ describe('the hands components for A-Frame', () => {
 
     handsComponent.remove();
     expect(session.listening).toBe(0);
-  });
-
-  it('keeps what is on a lost hand where it was, and its hider, with whenLost: stay', async () => {
-    const aframe = aframeStandIn();
-    const at: Vec3 = [0.02, -0.06, 0.42];
-    const there = result([{ shape: OPEN_RIGHT, at, side: 'Right' }]);
-    let now = there;
-    const mediapipe = standIn(() => now);
-    registerHandsAFrame(aframe, { mediapipe: FILES, model: 'm.task', landmarker: mediapipe.factory, delegate: 'cpu', smoothing: 0 });
-    const scene = new THREE.Scene();
-    const sceneEl = entity('a-scene', scene);
-    sceneEl.sceneEl = sceneEl;
-    sceneEl.setAttribute('quar-face', '');
-    const session = sessionStandIn();
-    keepSceneSession(sceneEl, session);
-    component(aframe, 'quar-hands', sceneEl, {});
-    const hands = await aframeHands(sceneEl);
-    await hands.prepare();
-    let clock = 0;
-    jest.spyOn(performance, 'now').mockImplementation(() => clock);
-    const draw = (time: number) => {
-      clock = time;
-      session.draw(time);
-    };
-    // The hand and its arm in the picture.
-    const seen = seenAt(OPEN_RIGHT, at);
-    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
-    if (!placed) throw new Error('not placed');
-    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
-    const wrist = seen.landmarks[0];
-    const knuckle = seen.landmarks[9];
-    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
-    session.show(new ImageData(new Uint8ClampedArray(drawArm(640, 480, armAlong(lines, 1, { hand })).data), 640, 480));
-
-    const watchEl = entity();
-    watchEl.sceneEl = sceneEl;
-    scene.add(watchEl.object3D);
-    const watch = component(aframe, 'quar-hand', watchEl, { hand: 'right', at: 'forearm', whenLost: 'stay' });
-    const hiderEl = entity();
-    hiderEl.sceneEl = sceneEl;
-    scene.add(hiderEl.object3D);
-    const hider = component(aframe, 'quar-hand-occluder', hiderEl, { hand: 'right', whenLost: 'stay' });
-    const tipEl = entity();
-    tipEl.sceneEl = sceneEl;
-    scene.add(tipEl.object3D);
-    const tip = component(aframe, 'quar-hand', tipEl, { hand: 'right', at: 'indexTip', whenLost: 'linger' });
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    watch.tick();
-    hider.tick();
-    tip.tick();
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/quar-hand: whenLost is 'hide' or 'stay'/));
-    for (let time = 100; time <= 1000; time += 100) draw(time);
-    expect([watchEl.object3D.visible, (hider.occluder as HandOccluder).object.visible, tipEl.object3D.visible]).toEqual([true, true, true]);
-
-    // Lost, its arm still in view: the watch and the hider stay, the tip (taken as 'hide') goes.
-    now = result([]);
-    for (let time = 1100; time <= 2000; time += 100) draw(time);
-    expect([watchEl.object3D.visible, (hider.occluder as HandOccluder).object.visible, tipEl.object3D.visible]).toEqual([true, true, false]);
   });
 
   it('takes the session at once where the scene has one already', async () => {

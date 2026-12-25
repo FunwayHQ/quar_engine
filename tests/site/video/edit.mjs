@@ -77,34 +77,6 @@ function puttIn() {
 }
 
 /**
- * Where the kite's shots begin in their clips (shots-camera.mjs notes in
- * shots/kite-flight-hd.json and kite-delta-hd.json when the kite was
- * launched and when it snagged, seconds into the clip): the diamond
- * launched on the third beat (1 s), snagged in the trees on the downbeat at
- * 10 s, and the delta launched on bar 8's third beat (15 s). Until filmed,
- * what the choreography aims at.
- */
-function kiteIns() {
-  const out = process.env.QUAR_VIDEO_OUT || path.join(os.tmpdir(), 'quar-video');
-  const read = (name) => {
-    try {
-      return JSON.parse(fs.readFileSync(path.join(out, 'shots', `${name}.json`), 'utf8'));
-    } catch {
-      return {};
-    }
-  };
-  const at = (seconds) => Math.max(0, Math.round(seconds * 30) / 30);
-  const flight = read('kite-flight-hd');
-  const delta = read('kite-delta-hd');
-  return {
-    launch: Number.isFinite(flight.launchedAt) ? at(flight.launchedAt - 1) : 0.2,
-    snag: Number.isFinite(flight.snaggedAt) ? at(flight.snaggedAt - 2) : 8.2,
-    delta: Number.isFinite(delta.launchedAt) ? at(delta.launchedAt - 1) : 0.05,
-  };
-}
-const KITE = kiteIns();
-
-/**
  * Where the bees' shots begin in their clips (shots-room.mjs notes in
  * shots/bees-life.json when the forager passed nearest the camera, and in
  * shots/bees-queen.json when the card said she was found): the forager
@@ -265,30 +237,11 @@ const DRAWN = 'Drawn, not filmed';
 const SCANNED = 'Scanned by the demo';
 const FASTER = 'Made-up room, sped up';
 const CAMERA = 'Simulated camera';
-const PARK = "A park's panorama";
 const LANDSCAPE = "A landscape's panorama";
 const HAND = 'Drawn hand';
 const HEAD = 'Drawn head';
 const SKETCH = 'A teaching sketch';
 const SIMULATED = 'Simulated room';
-
-/**
- * The night sky's dither: Gaussian noise of this strength on its clip (see
- * render.mjs). Its glow round the Moon is a dark gradient of a few levels,
- * which the web's 8 bits of 4:2:0 otherwise draw in rings.
- *
- * (The sky's shots were once cropped 4% about the middle, to hide a pale
- * stepped strip of the park's daylight down the right edge: the sky module
- * keeps the sky it has seen all round, and a view turned into sky it had never
- * seen showed daylight at that edge until its next look. shots-camera.mjs now
- * looks over the turn's path before filming it, and the strip is gone from
- * every frame used, so the shots are shown whole. It comes back late in each
- * clip, where the sky seen first has faded from the module's map: from frame
- * 152 of the wide cut's clip, which that shot no longer reaches (it ends at
- * frame 87), and from frame 145 of the vertical cut's, which uses frames 5 to
- * 79.)
- */
-const SKY_DITHER = 4;
 
 export const CUTS = {
   wide: {
@@ -307,9 +260,7 @@ export const CUTS = {
       { start: 22.5, end: 25, layout: 'phone', clips: [{ clip: 'qr', in: 0.5 }], tag: CAMERA, what: "The QR anchor's tower standing on a code" },
       { start: 25, end: 27.5, layout: 'phone', clips: [{ clip: 'target', in: 0.5 }], tag: CAMERA, what: "The image target's frame laid on a picture" },
       { start: 27.5, end: 30, layout: 'phone', clips: [{ clip: 'bottle', in: 0.5 }], tag: CAMERA, what: "A band round a bottle's label" },
-      // One bar since the armchair joined: from the day sky through the change to night, the Moon at the end.
-      { start: 30, end: 32.5, layout: 'phone', clips: [{ clip: 'sky', in: 0.4, dither: SKY_DITHER }], tag: PARK, what: "The park's sky turned to night, with the Moon" },
-      { start: 32.5, end: 35, layout: 'phone', clips: [{ clip: 'watch', in: 0.5 }], tag: HAND, what: 'A watch on a drawn hand' },
+      { start: 30, end: 35, layout: 'phone', clips: [{ clip: 'flame', in: 0.5 }], tag: HAND, what: 'A flame over the open palm of a drawn hand' },
       { start: 35, end: 37.5, layout: 'phone', clips: [{ clip: 'glasses', in: 0.5 }], tag: HEAD, what: 'Glasses on the drawn head' },
       { start: 37.5, end: 42.5, layout: 'phone', clips: [{ clip: 'heart', in: 0 }], tag: SKETCH, what: 'The heart beating, then cut open' },
       { start: 42.5, end: 45, layout: 'phone', clips: [{ clip: 'lungs', in: 0.1 }], tag: SKETCH, what: 'The lungs through years of smoking' },
@@ -322,7 +273,7 @@ export const CUTS = {
       { start: 10, end: 15, text: 'Floors, tables and walls, found as you move.' },
       { start: 15, end: 22.5, text: 'What you place stays put.' },
       { start: 22.5, end: 30, text: 'QR codes and pictures too.' },
-      { start: 30, end: 37.5, text: 'Faces, hands and the sky, as modules.' },
+      { start: 30, end: 37.5, text: 'Hands and faces, as modules.' },
       { start: 37.5, end: 45, text: 'For teaching, too: a heart that beats, and lungs through years of smoking.' },
       { start: 45, end: 47.5, text: 'Three.js or A-Frame.' },
       { start: 47.5, end: 52.5, text: 'The engine is about 300 KB and runs on the phone.' },
@@ -341,8 +292,8 @@ export const CUTS = {
       { start: 5, end: 7.5, layout: 'full', clips: [{ clip: 'railway', in: 0.25 }], tag: ROOM, what: 'The toy railway on the table, its trains running' },
       { start: 7.5, end: 10, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
       { start: 10, end: 12.5, layout: 'full', clips: [{ clip: 'qr-hd', in: 0.5 }], tag: CAMERA, what: "The QR anchor's tower standing on a code" },
-      { start: 12.5, end: 15, layout: 'full', clips: [{ clip: 'sky-hd', in: 0.15, dither: SKY_DITHER }], tag: PARK, what: "The park's sky turned to night, with the Moon" },
-      { start: 15, end: 17.5, layout: 'full', clips: [{ clip: 'watch-hd', in: 0.5 }], tag: HAND, what: 'A watch on a drawn hand' },
+      { start: 12.5, end: 15, layout: 'full', clips: [{ clip: 'flame-hd', in: 0.5 }], tag: HAND, what: 'A flame over the open palm of a drawn hand' },
+      { start: 15, end: 17.5, layout: 'full', clips: [{ clip: 'glasses-hd', in: 0.5 }], tag: HEAD, what: 'Glasses on the drawn head' },
       // The heart stands low in its picture: the crop's foot, so that it stands above the words.
       { start: 17.5, end: 20, layout: 'full', clips: [{ clip: 'heart', in: 0, y: 480 }], tag: SKETCH, what: 'The heart beating' },
       { start: 20, end: 25, layout: 'engine', clips: [{ clip: 'engine', in: 0 }], tag: SIMULATED, what: "The landing page's live engine" },
@@ -353,7 +304,7 @@ export const CUTS = {
       { start: 2.5, end: 5, text: 'No app. One page for iPhone and Android.' },
       { start: 5, end: 10, text: 'Floors, tables and walls, found as you move.' },
       { start: 10, end: 12.5, text: 'QR codes and pictures too.' },
-      { start: 12.5, end: 17.5, text: 'Faces, hands and the sky, as modules.' },
+      { start: 12.5, end: 17.5, text: 'Hands and faces, as modules.' },
       { start: 17.5, end: 20, text: 'For teaching, too.' },
       { start: 20, end: 21.25, text: 'Three.js or A-Frame.' },
       { start: 21.25, end: 23.75, text: 'About 300 KB, runs on the phone.' },
@@ -554,58 +505,7 @@ export const CUTS = {
   },
 
   /**
-   * The kite's own video (2026-12-21; made as Feltway's was: upright, 30 s,
-   * a theme of its own, the kite first and QUAR last, and the card ending on
-   * the demo's own address). Filmed in the park's panorama, the only sky the
-   * tests have (the made-up room has none), so every kite shot is tagged so.
-   * Its music is the kite's theme (music/kite.js, `music/render.mjs --theme
-   * kite`), 120 beats a minute: a bar is 2 s. Launch is pressed on the third
-   * beat (1 s) with the kite's rush; the phone twisted left at about 4.5 s
-   * and right at about 6.3 s, the flute gliding with each swoop; the kite
-   * turned down at 8.4 s and snagged in the trees on the downbeat of bar 6
-   * (10 s), where the twigs crack and the beat comes in (the second shot's
-   * `in` is put there from kite-flight-hd.json: `kiteIns`); its card at
-   * 12.2 s with the page's chime; the delta launched at 15 s and lifted by a
-   * gust at 17.5 s; the end card on the arrival, bar 13 (24 s), with the
-   * page's chime for a record.
-   */
-  kite: {
-    name: 'kite',
-    file: 'kite',
-    size: [1080, 1920],
-    seconds: 30,
-    bar: 2,
-    music: 'kite-theme-30s.wav',
-    shots: [
-      // Cropped low in the phone's picture (its buttons and the twist; the snag's from its foot, for the card), the words at the top.
-      { start: 0, end: 8, layout: 'full', clips: [{ clip: 'kite-flight-hd', in: KITE.launch, y: 360 }], wordsAt: 'top', tag: PARK, what: 'Launch pressed on the third beat; the diamond climbing into the sky over the park; the phone twisted left and the kite swooping left, then right' },
-      { start: 8, end: 14, layout: 'full', clips: [{ clip: 'kite-flight-hd', in: KITE.snag, y: 480 }], wordsAt: 'top', tag: PARK, what: 'The kite turned down into the trees, snagged on the downbeat at 10 s, and its card' },
-      { start: 14, end: 20, layout: 'full', clips: [{ clip: 'kite-delta-hd', in: KITE.delta, y: 360 }], wordsAt: 'top', tag: PARK, what: 'The delta chosen and launched on the third beat; a gust lifts it, and a twist sweeps it across' },
-      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
-      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
-      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: "End card: the logo, its brackets closing in on the arrival, and the demo's address" },
-    ],
-    words: [
-      { start: 0, end: 4, text: 'Fly a kite in the real sky.' },
-      { start: 4, end: 8, text: 'Twist the phone to steer it.' },
-      { start: 8, end: 12, text: 'Real trees catch it.' },
-      { start: 12, end: 16, text: 'How long can you keep it up?' },
-      { start: 16, end: 20, text: 'Three kites. Gusts. A shifting wind.' },
-      { start: 20, end: 22, text: 'AR in the browser. No app.' },
-      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
-    ],
-    card: {
-      start: 24,
-      lines: [
-        { kind: 'start', text: 'Fly a kite in your browser' },
-        { kind: 'address', text: 'engine.quar.pro/kite-demo.html' },
-        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
-      ],
-    },
-  },
-
-  /**
-   * The bees' own video (2026-12-21; made as the kite's was: upright, 30 s,
+   * The bees' own video (2026-12-21; made as Feltway's was: upright, 30 s,
    * a theme of its own, the bees first and QUAR last, and the card ending on
    * the demo's own address). Filmed in the made-up room. Its music is the
    * bees' theme (music/bees.js, `music/render.mjs --theme bees`), 120 beats
@@ -1225,7 +1125,6 @@ GEOMETRY.glasswell = GEOMETRY.vertical;
 GEOMETRY.skidway = GEOMETRY.vertical;
 GEOMETRY.icewell = GEOMETRY.vertical;
 GEOMETRY.feltway = GEOMETRY.vertical;
-GEOMETRY.kite = GEOMETRY.vertical;
 GEOMETRY.bees = GEOMETRY.vertical;
 GEOMETRY.brookboard = GEOMETRY.vertical;
 GEOMETRY.hoverlea = GEOMETRY.vertical;

@@ -472,10 +472,10 @@ Say so plainly when a request runs into these; do not promise them:
   engine may take a table top for it.
 - On a phone nothing is kept between visits, and real things do not hide
   virtual ones; a Meta Quest does both (`keep`, `RoomOccluder`), tried only
-  in an emulator. No shared AR between phones. Faces, hands, the sky and
+  in an emulator. No shared AR between phones. Faces, hands, shoes and
   places on a map come as optional modules, new (faces seen working on an
-  iPhone and an Android phone, hands tried on a phone, the sky seen once at
-  dusk, places on a map not yet on a phone), which this skill does not set
+  iPhone and an Android phone, hands and shoes tried on a phone, places on a
+  map not yet), which this skill does not set
   up yet (see [references/limits.md](references/limits.md)).
 
 The full list, with what has and has not been tried on phones, is in

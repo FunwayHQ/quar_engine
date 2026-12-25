@@ -15,7 +15,8 @@ that adds moving, turning and sizing with the fingers, check 21 from
 the one that adds the distance check, check 35 from the one that finds
 where the accelerometer sits (19 December), check 36 from the one that
 adds the car, and check 38 from the one that draws large splats lighter.
-Check 30 is for a computer first:
+Checks 1, 2 and 45
+were for pages that are no longer on the site. Check 30 is for a computer first:
 the skill in the Claude app and in Codex. Headsets have a list of their
 own, for when there is one to hand: `headset.md`.
 
@@ -24,44 +25,6 @@ screenshot with **More** open. More says what ran (the browser's own AR,
 or QUAR's engine), and how fast. That is the part I cannot see from here.
 
 ## Outdoors
-
-### 1. The sky (both phones)
-
-<https://engine.quar.pro/sky-demo.html>
-
-- Wait on the start screen until the model has loaded (it counts up), then
-  start, and point the phone at the sky.
-- **Night**: the sky should turn to a starry night only where the real sky
-  is. Roofs, trees and lamp posts stay as they are, a little darker.
-- Put the Moon just above a roof (**Bring here** puts it where the phone
-  points), then lower the phone until the roof's edge crosses the Moon. It
-  should go behind the roof.
-- Turn right round and back. The night should still be where the sky is,
-  and the Moon where you left it.
-- Hold the phone on its side for a while: the sky should still be found.
-- **Weather**: Snow (does the white settle on the ground, and not on the
-  walls?), Storm (does the lightning light up the street?), Rainbow.
-- **Flying**: Balloons, Lanterns (a dusk sky), Airship.
-- If you can, try a cloudy sky, a glass building, and bare branches against
-  the sky.
-- Screenshot of More: **Tracking by**, **The sky model runs on**, **Model
-  time a look**, **Looks a second**, **The picture looked at**. And: did it
-  feel smooth, or jerky?
-- Where the sky's edge is wrong (night drawn on a wall, or a roof turned
-  into sky), the photo button takes exactly what you see: send it.
-- On the A51 in Chrome, the sky needs camera access, which Chrome may ask
-  for. If More says QUAR's engine is tracking, access was refused or not
-  offered. If the page asks for a little turn of the phone, turn it a
-  little.
-
-### 2. The sky tutorial's page (one phone is enough)
-
-<https://engine.quar.pro/tutorials/try/sky.html>
-
-- Start, and point the phone at the sky: a night sky, with the Moon. Turn a
-  little, then press **Bring the Moon here**.
-- Point the phone at the ground: "Point the phone at the sky." should show.
-  Point it up again: the words go.
 
 ### 3. Distances in metres (the iPhone)
 
@@ -126,20 +89,18 @@ then settles, and the corners of the view coral too.
 - On the A51 the same page runs on Chrome's own AR: the hint should come
   there too.
 
-### 7. The watch on the wrist (the iPhone, then the A51)
+### 7. Hand effects (the iPhone, then the A51)
 
 <https://engine.quar.pro/hands-demo.html>
 
-- **Watch**, palm up, then back up. Bend the wrist up and down: the watch
-  should follow the arm, not the hand.
-- Hold the wrist still and bring the phone nearer. The watch should stay
-  put, and keep its size.
-- **Points**: the arm drawn along your arm, with a band where the strap
-  goes. The hint says how far the wrist is bent.
-- With a sleeve down to the wrist, the arm is taken to go straight on from
-  the hand, at an average width. That is expected.
+- **Flame**: open your hand, palm up. Does the flame stand on the palm,
+  steady, and go out when you close or turn the hand?
+- **Sparks**: move your fingers, then touch thumb and finger together. Is
+  there a burst at each touch?
+- **Points**: do the 21 points lie on your fingers? The hint says how far
+  away the hand is: about right?
 - Screenshot of More: **The hand model runs on**, **Model time a frame**,
-  **Frames looked at a second**, **Forearm, measured in the picture**.
+  **Frames looked at a second**.
 
 ### 8. The toy railway (on a floor or a table)
 
@@ -558,7 +519,7 @@ engine; on the A51 the browser's own AR (ARCore), and with
   lines and a screenshot with More open, and the width you gave if it was
   not 140 mm.
 
-### 22. Slowing down on a slow phone, and the sky turned to (the A51, then the iPhone)
+### 22. Slowing down on a slow phone (the A51, then the iPhone)
 
 The advice to slow down (check 6) now goes by how many frames a second
 QUAR's engine keeps up with: 3 degrees of turn between two frames, which
@@ -570,10 +531,8 @@ second on the page) it would have shown for a third of one 8 s recording
 and never in the other; at 5 frames a second, for a third to two thirds of
 them. Whether that is too often is what this check is for: a floor of about
 30 degrees a second would keep it from showing at an ordinary pace, and you
-chose none for now (2026-12-18). Tell me if it nags. The sky demo also
-draws its night over sky it has not looked at yet, guessed from the sky
-beside it, where it showed daylight in a strip at the edge of a turn.
-Neither has been tried on a phone.
+chose none for now (2026-12-18). Tell me if it nags.
+It has not been tried on a phone.
 
 <https://engine.quar.pro/ar-demo.html?tracking=engine>
 
@@ -584,13 +543,6 @@ Neither has been tried on a phone.
   better than when it comes?
 - On the iPhone, the same page without `?tracking=engine`: it should come
   no more often than in check 6.
-
-<https://engine.quar.pro/sky-demo.html>
-
-- On either phone, by day, with the night shown: turn the phone briskly
-  from the trees or buildings to open sky and stop. Is there a band of
-  daylight at the edge you turned towards, before the night covers it?
-  A photo with the page's shutter if there is.
 
 ### 23. Sizes typed to the millimetre (either phone)
 
@@ -1391,41 +1343,6 @@ Out of doors, on a pavement or a path with room ahead. Choose **About
 On a Quest, in its browser (indoors, so only the first few planets): put
 the Sun down with the trigger, and point at the Sun and pull the trigger
 for its card.
-
-### 45. A kite in the real sky (either phone, out of doors)
-
-New on 2026-12-21 and not yet tried on a phone: a kite flown in the real
-sky, steered by twisting the phone, snagged on real trees and roofs.
-Checked on the engine in a park's panorama shown as the camera's
-picture, in the made-up room (which has no sky), and on an emulated
-phone with the panorama as its camera's picture.
-
-<https://engine.quar.pro/kite-demo.html>
-
-Out of doors, with open sky and a tree or a roof at one side. The first
-visit downloads about 14 MB for the sky model.
-
-- Does the start screen count the model's loading, and does the hint
-  then say "Choose a kite, face open sky with the wind at your back, and
-  launch it."? How long did the model take to load?
-- Launch the diamond facing open sky. Is the kite easy to find, and does
-  it climb and settle well up the sky?
-- Twist the phone clockwise like a steering wheel while you follow the
-  kite: does it turn right, and back left the other way? Is the twist
-  comfortable, and is the meter at the foot of the view a help?
-- Steer it towards the tree or the roof: does it go behind it (hidden
-  where the tree is) and then snag? Did it ever snag in open sky, or fly
-  through something without snagging?
-- Hold **Let out** and **Reel in**: does it climb, and does reeling in
-  keep it up in a lull?
-- Try the delta and the box kite: do they feel different?
-- After a flight, does the card say how long and how high, and do
-  **Records** keep the longest and highest?
-- Is it smooth (under **More**, the frames a second, and the sky model's
-  time a look), and how warm does the phone get?
-
-On Android on the browser's AR, the sky needs camera access, and the
-page asks for a little turn of the phone first.
 
 ### 46. Bees in your wall (either phone)
 

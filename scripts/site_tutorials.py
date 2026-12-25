@@ -33,16 +33,15 @@ Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
 its zip as it is (markers taken out of both).
 
-There are eight zips (DOWNLOADS), all put together in the reader's browser
+There are seven zips (DOWNLOADS), all put together in the reader's browser
 by docs/assets/quar-starter.js: the starter; faces and hands, whose
-MediaPipe and models (23 MB) the other tutorials do not need; the sky,
-with MediaPipe again, the sky model, and QUAR's session and engine;
+MediaPipe and models (23 MB) the other tutorials do not need;
 shoes, with QUAR's session and engine and Google's Objectron (22 MB);
 splats, with QUAR's session and engine, World Labs' Spark and the
 tutorial's splat; the React tutorial's project and the game's; and QUAR's
 skill for AI assistants. A tutorial says which holds its page
 (`download:`, the starter unless given), and `<!-- starter -->` or
-`<!-- starter: <name> -->` offers one. The first five are laid out alike:
+`<!-- starter: <name> -->` offers one. The first four are laid out alike:
 a file two hold is at the same path, the same bytes, so any can be
 unpacked over another.
 
@@ -86,13 +85,6 @@ DOWNLOADS = {
         "readme": "README-faces-and-hands.txt",
         "export": "FACES_AND_HANDS_FILES",
         "button": "Download faces and hands",
-        "says": "A zip of about {size}, put together in your browser from this site's own files.",
-    },
-    "sky": {
-        "folder": "quar-sky",
-        "readme": "README-sky.txt",
-        "export": "SKY_FILES",
-        "button": "Download the sky",
         "says": "A zip of about {size}, put together in your browser from this site's own files.",
     },
     "shoes": {
@@ -142,7 +134,6 @@ DOWNLOADS = {
 }
 STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
-SKY = ("sky",)
 SHOES = ("shoes",)
 SPLAT = ("splat",)
 # The projects: Vite projects with QUAR's npm package as a folder.
@@ -151,10 +142,8 @@ REACT = ("react", "game")
 # page the skill begins from, served on the site as a finished page is.
 SKILL_FOLDER = ("plugins", "quar", "skills", "ar-pages")
 SKILL_PAGES = ("three-page.html",)
-# QUAR's session and engine: the starter's, the sky's, the shoes' and the splat's.
-SESSION = ("starter", "sky", "shoes", "splat")
-# MediaPipe: faces and hands, and the sky.
-MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
+# QUAR's session and engine: the starter's, the shoes' and the splat's.
+SESSION = ("starter", "shoes", "splat")
 # The zips of pages that load Three.js from beside them: the projects have
 # it from npm, and the skill fetches it.
 ALL = tuple(name for name in DOWNLOADS if name not in (*REACT, "skill"))
@@ -198,8 +187,6 @@ READER_FILES = [
     ("quar/quar-face.d.ts", "assets/quar-face.d.ts", False, FACES_AND_HANDS),
     ("quar/quar-hands.js", "assets/quar-hands.js", True, FACES_AND_HANDS),
     ("quar/quar-hands.d.ts", "assets/quar-hands.d.ts", False, FACES_AND_HANDS),
-    ("quar/quar-sky.js", "assets/quar-sky.js", True, SKY),
-    ("quar/quar-sky.d.ts", "assets/quar-sky.d.ts", False, SKY),
     ("quar/quar-shoes.js", "assets/quar-shoes.js", True, SHOES),
     ("quar/quar-shoes.d.ts", "assets/quar-shoes.d.ts", False, SHOES),
     ("quar/quar-shoes-worker.js", "assets/quar-shoes-worker.js", True, SHOES),
@@ -212,7 +199,7 @@ READER_FILES = [
         )
     ),
     *(
-        (MEDIAPIPE + name, "assets/" + MEDIAPIPE + name, False, MEDIAPIPE_ZIPS)
+        (MEDIAPIPE + name, "assets/" + MEDIAPIPE + name, False, FACES_AND_HANDS)
         for name in ("vision_bundle.js", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "LICENSE.txt")
     ),
     *(
@@ -222,10 +209,6 @@ READER_FILES = [
             "hand_landmarker-float16-1.task", "hand_landmarker-float16-1.txt",
             "LICENSE-Apache-2.0.txt",
         )
-    ),
-    *(
-        ("models/" + name, "assets/models/" + name, False, SKY)
-        for name in ("sky_segmenter-8thwall-float16-1.tflite", "sky_segmenter-8thwall-float16-1.txt", "LICENSE-8thwall.txt")
     ),
     # Spark imports Three.js's Pass, which the site builds as one file.
     ("vendor/Pass.min.js", "assets/vendor/Pass.min.js", True, SPLAT),

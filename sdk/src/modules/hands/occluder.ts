@@ -1,18 +1,16 @@
 /**
  * A hand drawn into the depth only, so that what lies behind the real hand
- * in the picture is hidden by it: the face of a watch on the back of the
- * wrist while the palm is turned to the camera, a flame in the palm while
- * its back is. Made with the page's own copy of Three.js; the module
- * imports none.
+ * in the picture is hidden by it: a flame in the palm while the back of the
+ * hand is turned to the camera, a ball held in the fingers. Made with the
+ * page's own copy of Three.js; the module imports none.
  *
  * Its shape is an average hand's: rounded bones between the 21 points, a
- * slab for the palm, and the forearm as an elliptic cylinder from the wrist,
- * as wide as the hand's forearm was measured (`Hand.forearm`).
+ * slab for the palm, and a forearm straight on from the wrist, an elliptic
+ * cylinder as wide as an average arm.
  */
 
 import type * as ThreeModule from 'three';
 import type { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
-import { FOREARM_RADII } from './forearm';
 import type { Hand } from './types';
 
 type Three = typeof ThreeModule;
@@ -55,6 +53,9 @@ const PALM: readonly number[] = [0, 1, 5, 9, 13, 17];
 
 /** How thick the palm is, in metres. */
 const PALM_THICKNESS = 0.026;
+
+/** An average forearm's half-width across the hand and half-thickness out of the palm, a little behind the wrist, in metres. */
+const FOREARM_RADII: readonly [number, number] = [0.029, 0.021];
 
 export interface HandOccluderOptions {
   /** Added to every radius, in metres (0 unless given): a little more hides more of what is behind an edge, and also what is just in front of it. */
@@ -180,13 +181,11 @@ export class HandOccluder {
     this.palmPositions.needsUpdate = true;
     (this.palm.geometry as BufferGeometry).computeBoundingSphere();
 
-    // The forearm: from the wrist back along the arm (as seen, else the hand's length), as wide as a wrist across and thinner out of the palm.
+    // The forearm: from the wrist straight back along the hand, as wide as a wrist across and thinner out of the palm.
     if (this.forearm) {
-      const arm = hand.forearm;
-      const [across, thick] = arm?.radii ?? FOREARM_RADII;
-      if (arm?.rotation) turn.fromArray(arm.rotation);
+      const [across, thick] = FOREARM_RADII;
       along.set(0, -this.reach / 2, 0).applyQuaternion(turn);
-      at.fromArray(arm?.position ?? hand.wrist.position).add(along);
+      at.fromArray(hand.wrist.position).add(along);
       this.forearm.position.copy(at);
       this.forearm.quaternion.copy(turn);
       this.forearm.scale.set(across + grow, this.reach, thick + grow);

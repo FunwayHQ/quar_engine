@@ -153,8 +153,7 @@ should say so on its page rather than fail silently. Say what each one does:
 - [QR anchor](https://engine.quar.pro/qr-tracking-demo.html),
   [image target](https://engine.quar.pro/image-target-demo.html),
   [distance check](https://engine.quar.pro/distance-check.html),
-  [a picture that comes alive](https://engine.quar.pro/painting-demo.html),
-  [sky](https://engine.quar.pro/sky-demo.html) and
+  [a picture that comes alive](https://engine.quar.pro/painting-demo.html) and
   [hands](https://engine.quar.pro/hands-demo.html).
   Refused the camera by the browser's AR, these fall back to QUAR's own
   engine. Does anything start? Does the browser ask about the headset's
@@ -175,8 +174,7 @@ should say so on its page rather than fail silently. Say what each one does:
   "headset cameras"? Is there a picture, and is it the room as you see it
   (the passthrough)? Does it lag behind your head? Do the gyroscope
   readings move? Some report a picture there on some headsets. If it is
-  real, it could feed the QR anchor, the image target, the sky and the
-  hands.
+  real, it could feed the QR anchor, the image target and the hands.
 - **The room as the headset knows it.** In hit testing (step 1), which of
   the real surfaces were outlined? Were the sofa or a cupboard outlined
   too, or only floor, table and walls?
@@ -306,8 +304,8 @@ real size. Things are aimed by looking and placed by a pinch.
   pinch reel?
 - **What should not work.** The QR anchor and the picture need the
   camera's picture, which VR does not give: do they run on QUAR's engine
-  with the headset's camera, or not start at all? Faces, hands and the
-  sky: what happens?
+  with the headset's camera, or not start at all? Faces and
+  hands: what happens?
 - **Leaving.** Leave the VR view (the Digital Crown): is the start screen
   back, and does **Start in VR** work again?
 

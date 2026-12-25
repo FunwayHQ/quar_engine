@@ -221,8 +221,8 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, Growth,
       handsOptions, DemoError, waitsFor, restSounds, readKept, keepOnDevice, measureFoot, say,
-    } from './assets/quar-demo.js?v=151edbbf50';
-    import { GroundAim } from './assets/quar-place.js?v=c691adc1ad';
+    } from './assets/quar-demo.js?v=240253f0c3';
+    import { GroundAim } from './assets/quar-place.js?v=05feed7b05';
     import { isThePages, takeEvent } from './assets/quar-sdk.js?v=a87f08df81';
     import { prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
     import { maker } from './assets/quar-mogsworth-coats.js?v=deb4793477';
@@ -818,7 +818,7 @@
     ]).then(async ([made, prepared]) => {
       ({ THREE, session, camera, renderer, scene } = prepared);
       try {
-        handsModule = await import('./assets/quar-hands.js?v=041c3749f9');
+        handsModule = await import('./assets/quar-hands.js?v=99b92122ab');
       } catch (err) {
         throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
       }

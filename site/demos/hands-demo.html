@@ -1,17 +1,17 @@
 title: Hand effects
-heading: A watch, a flame and sparks on your hands
-lede: A watch that tells the time on your wrist, a little flame over an open palm, or sparks from your fingertips, with the back camera or the front one. Touch thumb and finger for a burst of sparks.
-description: A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.
+heading: A flame and sparks on your hands
+lede: A little flame over an open palm, or sparks from your fingertips, with the back camera or the front one. Touch thumb and finger for a burst of sparks.
+description: A flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.
 note: Uses the camera. The picture is looked at on this device and sent nowhere. The hand model and what runs it, about 11 MB, come the first time.
 button: Start the camera
 three: yes
 
 <style>
-    /* Which look: four choices in a row, one chosen, as on the face
+    /* Which look: three choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
     .looks {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 4px;
       width: min(100%, 420px);
       min-width: 0;
@@ -73,7 +73,6 @@ three: yes
         <div><dt>Model time a frame</dt><dd id="model-time">0 ms</dd></div>
         <div><dt>Frames looked at a second</dt><dd id="looked">0</dd></div>
         <div><dt>Hands</dt><dd id="hands-found">None</dd></div>
-        <div><dt>Forearm, measured in the picture</dt><dd id="forearm">None</dd></div>
       </dl>
       <p>Google's MediaPipe finds the hands here, on this device: the camera's picture is sent nowhere. Sizes and distances are those of an average hand, so a hand larger than most is taken to be nearer than it is.</p>
     </section>
@@ -84,8 +83,7 @@ three: yes
       <button class="btn" type="button" id="camera-btn">Use the front camera</button>
       <fieldset class="looks choices" id="looks">
         <legend>Which look</legend>
-        <label><input type="radio" name="look" id="look-watch" value="watch" checked><span>Watch</span></label>
-        <label><input type="radio" name="look" id="look-flame" value="flame"><span>Flame</span></label>
+        <label><input type="radio" name="look" id="look-flame" value="flame" checked><span>Flame</span></label>
         <label><input type="radio" name="look" id="look-sparks" value="sparks"><span>Sparks</span></label>
         <label><input type="radio" name="look" id="look-points" value="points"><span>Points</span></label>
       </fieldset>
@@ -98,7 +96,7 @@ three: yes
     } from './assets/quar-demo.js?v=0';
     import { modelHint, modelWords, showModel } from './assets/quar-loading.js?v=0';
     import { makeReady } from './assets/quar-room.js?v=0';
-    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=0';
+    import { HandLooks, LoadingHand } from './assets/quar-hands-looks.js?v=0';
 
     let prepared = null;
 
@@ -117,10 +115,9 @@ three: yes
     let last = performance.now();
     // What the hint says for each look once a hand is found, for a few seconds after it is chosen.
     const TIPS = {
-      watch: 'The watch tells the time. Turn your wrist to see it.',
       flame: 'Open your hand, palm up, to light the flame. Close it to put it out.',
       sparks: 'Move your fingers. Touch thumb and finger for a burst.',
-      points: 'The 21 points the model finds. The arrow is the way it takes your palm to face; the pale arm, as wide as your arm was measured, and its band are where the watch goes.',
+      points: 'The 21 points the model finds. The arrow is the way it takes your palm to face.',
     };
     let tipUntil = 0;
     // A computer's camera faces the person at it: there the front camera comes first.
@@ -143,14 +140,6 @@ three: yes
       viewHand.show(loading);
     }
 
-    /** Whether the palm is turned to the camera, so that the back of the wrist is out of sight. */
-    function palmToTheCamera(hand) {
-      const { THREE, camera } = prepared;
-      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion().fromArray(hand.palm.rotation));
-      const toCamera = new THREE.Vector3().subVectors(camera.position, new THREE.Vector3().fromArray(hand.palm.position)).normalize();
-      return out.dot(toCamera) > 0.35;
-    }
-
     /** What the hint says now: what the page waits for, else what to do with the look. */
     function advice(found) {
       const { session, front, hands } = prepared;
@@ -163,13 +152,9 @@ three: yes
         if (!picture) return ['Waiting for the camera\'s picture from the browser\'s AR.'];
         if (!picture.orientationKnown) return ['Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.'];
       }
-      // The hand lost while its arm is still in view (the phone brought close to the watch): the watch stays where it was.
-      if (!found.length && looks.look === 'watch' && hands.keptHand()) return ['Your hand is out of view, so the watch stays where your wrist was.'];
       if (!found.length) return [front.running ? 'Show a hand to the camera, fingers spread.' : 'Hold a hand up in front of the camera, fingers spread.'];
       const hand = found[0];
-      if (looks.look === 'watch' && looks.watchWaits(hand.side)) return ['Measuring your wrist for the watch. Hold your hand still a moment.'];
       if (performance.now() < tipUntil) return [TIPS[looks.look]];
-      if (looks.look === 'watch' && palmToTheCamera(hand)) return ['Turn your hand over to see the watch.'];
       if (looks.look === 'flame' && looks.flameStrength(hand.side) < 0.2) {
         return [hand.openness < 0.5 ? 'Open your hand to light the flame.' : 'Turn your palm up to light the flame.'];
       }
@@ -179,10 +164,8 @@ three: yes
 
     /**
      * Where a hand is placed, in words: "Left hand, 34 cm away, its palm
-     * 40° from facing the camera, its arm 1.3 times as wide as an average
-     * one, bent 15° at the wrist." The angles are rounded to 5 degrees, so
-     * that the words do not flicker; the bend is said once the arm has been
-     * seen.
+     * 40° from facing the camera." The angle is rounded to 5 degrees, so
+     * that the words do not flicker.
      */
     function placedWords(hand) {
       const { THREE, camera } = prepared;
@@ -191,32 +174,16 @@ three: yes
       const angle = (Math.acos(Math.max(-1, Math.min(1, out.dot(toCamera)))) * 180) / Math.PI;
       const facing = angle <= 90 ? `its palm ${Math.round(angle / 5) * 5}°` : `its back ${Math.round((180 - angle) / 5) * 5}°`;
       const side = hand.side === 'left' ? 'Left' : 'Right';
-      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera, ${armWords(hand)}${bendWords(hand)}.`;
-    }
-
-    /** How far the forearm runs from straight on from the hand, as it was seen: ", bent 15° at the wrist"; nothing until it has been seen. */
-    function bendWords(hand) {
-      if (!hand.forearm.seen) return '';
-      const { THREE } = prepared;
-      const arm = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(hand.forearm.rotation));
-      const along = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(hand.wrist.rotation));
-      const bend = Math.round((arm.angleTo(along) * 180) / Math.PI / 5) * 5;
-      return bend ? `, bent ${bend}° at the wrist` : ', straight at the wrist';
-    }
-
-    /** How wide the forearm was measured, in words: "its arm 1.3 times as wide as an average one". */
-    function armWords(hand) {
-      if (!hand.forearm.measured) return 'its arm not yet measured';
-      return `its arm ${armScale(hand).toFixed(1)} times as wide as an average one`;
+      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera.`;
     }
 
     /** A side and how sure the model is of it, in words: "right, 96% sure". */
     const sideWords = (hand) => `${hand.side}, ${Math.round(hand.sideScore * 100)}% sure`;
 
-    function onHands({ hands: found, time, looked }) {
+    function onHands({ hands: found, time }) {
       const ms = time - last;
       last = time;
-      looks.update(found, ms, looked);
+      looks.update(found, ms);
       const { hands } = prepared;
       if (!hands.ready) setState('searching', 'Getting ready');
       else if (found.length) setState('tracking', found.length > 1 ? 'Two hands' : 'Hand found');
@@ -243,9 +210,6 @@ three: yes
       const named = found.map(sideWords).join('; ');
       setText('hands-found', named ? named[0].toUpperCase() + named.slice(1) : 'None');
       setText('distance', found.length ? `${Math.round(found[0].distance * 100)} cm` : 'None');
-      // With two hands, each named: "Right, 1.3 times as wide as an average one; left, not yet measured".
-      const arms = found.map((hand) => `${found.length > 1 ? `${hand.side}, ` : ''}${armWords(hand).replace(/^its arm /, '')}`).join('; ');
-      setText('forearm', arms ? arms[0].toUpperCase() + arms.slice(1) : 'None');
     }
 
     /** Name the camera in use, and offer the other. */
@@ -298,7 +262,6 @@ three: yes
       // Made ready to draw behind the start screen: what comes into view then
       // does not hold the page up.
       await makeReady(p, [p.scene], {
-        light: () => p.scene.environment ?? looks.environment(),
         waits: () => !p.session.running && !p.front.running,
       });
       return p;

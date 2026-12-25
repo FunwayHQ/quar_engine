@@ -87,14 +87,14 @@ interface QuarHands {
 
 interface QuarHand {
   el: AFrameEntity;
-  data: { hand: string; at: string; whenLost: string };
+  data: { hand: string; at: string };
   on: Hands | null;
   as: string;
 }
 
 interface QuarHandOccluder {
   el: AFrameEntity;
-  data: { hand: string; grow: number; forearm: number; whenLost: string };
+  data: { hand: string; grow: number; forearm: number };
   occluder: HandOccluder | null;
   on: Hands | null;
   stop: (() => void) | null;
@@ -103,13 +103,6 @@ interface QuarHandOccluder {
 const SIDES: readonly string[] = ['any', 'left', 'right'];
 const DELEGATES: readonly string[] = ['auto', 'gpu', 'cpu'];
 
-/** `whenLost` as an attribute gives it, checked. */
-function whenLostOf(value: string, component: string): 'hide' | 'stay' {
-  if (value === 'hide' || value === 'stay') return value;
-  console.warn(`${component}: whenLost is 'hide' or 'stay', not '${value}'; it is taken as 'hide'.`);
-  return 'hide';
-}
-
 /** `hand` as an attribute gives it, checked. */
 function sideOf(value: string, component: string): HandSide | 'any' {
   if (SIDES.includes(value)) return value as HandSide | 'any';
@@ -117,11 +110,11 @@ function sideOf(value: string, component: string): HandSide | 'any' {
   return 'any';
 }
 
-/** `at` as an attribute gives it: 'wrist', 'palm', 'forearm', a point's name or its number. */
+/** `at` as an attribute gives it: 'wrist', 'palm', a point's name or its number. */
 function placeOf(value: string): HandAttachment['at'] {
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  if (trimmed === 'wrist' || trimmed === 'palm' || trimmed === 'forearm') return trimmed;
+  if (trimmed === 'wrist' || trimmed === 'palm') return trimmed;
   return trimmed as HandJointName;
 }
 
@@ -208,10 +201,8 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
   const hand: Definition<QuarHand> = {
     schema: {
       hand: { type: 'string', default: 'any' },
-      // 'wrist', 'palm', 'forearm', one of the 21 points by name (as HAND_JOINT_NAMES has them) or by number.
+      // 'wrist', 'palm', one of the 21 points by name (as HAND_JOINT_NAMES has them) or by number.
       at: { type: 'string', default: 'palm' },
-      // When the hand is lost: 'hide', or 'stay' where it was while its arm is still seen there.
-      whenLost: { type: 'string', default: 'hide' },
     },
     init() {
       this.on = null;
@@ -221,17 +212,16 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
     tick() {
       const hands = handsOf(this.el);
       if (!hands) return;
-      const as = `${this.data.hand}:${this.data.at}:${this.data.whenLost}`;
+      const as = `${this.data.hand}:${this.data.at}`;
       if (this.on === hands && this.as === as && hands.attaches(this.el.object3D)) return;
       this.on?.detach(this.el.object3D);
       this.on = hands;
       this.as = as;
-      const whenLost = whenLostOf(this.data.whenLost, 'quar-hand');
       try {
-        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: placeOf(this.data.at), whenLost });
+        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: placeOf(this.data.at) });
       } catch (err) {
         console.warn(`quar-hand: ${err instanceof Error ? err.message : String(err)} It is put in the palm.`);
-        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: 'palm', whenLost });
+        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: 'palm' });
       }
     },
     remove() {
@@ -245,8 +235,6 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
       hand: { type: 'string', default: 'any' },
       grow: { type: 'number', default: 0 },
       forearm: { type: 'number', default: 0.25 },
-      // When the hand is lost: 'hide', or 'stay' with what is worn on it (a quar-hand with whenLost: stay).
-      whenLost: { type: 'string', default: 'hide' },
     },
     init() {
       this.occluder = null;
@@ -271,11 +259,9 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
       this.stop?.();
       this.on = hands;
       const side = sideOf(this.data.hand, 'quar-hand-occluder');
-      const stays = whenLostOf(this.data.whenLost, 'quar-hand-occluder') === 'stay';
-      const handNow = () => hands.hand(side) ?? (stays ? hands.keptHand(side) : null);
       // Moved in the session's frame, once the hands of that frame are known, before the scene is drawn.
-      this.stop = hands.onFrame(() => this.occluder?.update(handNow()));
-      this.occluder?.update(handNow());
+      this.stop = hands.onFrame(() => this.occluder?.update(hands.hand(side)));
+      this.occluder?.update(hands.hand(side));
     },
     remove() {
       this.stop?.();

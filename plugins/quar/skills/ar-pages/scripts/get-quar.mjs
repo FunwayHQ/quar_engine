@@ -22,7 +22,7 @@
 // picture.jpg, or the model a page loads, as model.glb, with a note of where
 // it came from, model.txt). A page, picture or model already in <folder> is
 // never written over.
-// The pages of the optional modules (faces, hands, the sky, places on a map)
+// The pages of the optional modules (faces, hands, shoes, places on a map)
 // and of splats need files this script does not fetch, and are refused, with
 // a word on which of the tutorials' downloads holds them.
 //
@@ -129,7 +129,6 @@ const ALONG_WITH = {
 // download on the tutorials' pages that holds the page with all of it.
 const DOWNLOADS = [
   [/^(quar\/quar-(face|hands)\.|models\/(face|hand)_)/, 'Download faces and hands'],
-  [/^(quar\/quar-sky\.|models\/sky_)/, 'Download the sky'],
   [/^(quar\/quar-shoes[.-]|vendor\/mediapipe\/objectron\/)/, 'Download the shoes'],
   [/^quar\/quar-geo\./, 'Download the starter'],
   [/^(vendor\/spark\/|splat\.)/, 'Download the splat'],

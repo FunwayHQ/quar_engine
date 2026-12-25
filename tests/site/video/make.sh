@@ -4,7 +4,7 @@
 #
 #   sh tests/site/video/make.sh quar       QUAR's own, wide (60 s) and upright (30 s)
 #   sh tests/site/video/make.sh <demo>     a demo's own, upright (30 s), one of:
-#     glasswell, skidway, icewell, feltway, kite, bees, brookboard,
+#     glasswell, skidway, icewell, feltway, bees, brookboard,
 #     hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace,
 #     bangerdome, lacelight, roundkeep
 #
@@ -29,7 +29,7 @@ case "$name" in
     # cut's drawn phone, and at 1080 by 2400 (slowed and put back together)
     # for the upright cut's full frame.
     node "$here/shots-camera.mjs"
-    node "$here/shots-camera.mjs" --hd qr sky watch
+    node "$here/shots-camera.mjs" --hd qr flame glasses
     # The landing page's live engine, frame by frame.
     node "$here/shot-engine.mjs"
     node "$here/render.mjs" wide vertical
@@ -53,14 +53,6 @@ case "$name" in
     # Feltway. The putt's shot notes when its ball went into the cup
     # (shots/golf-putt.json), which the cut puts on the downbeat at 10 s.
     room="golf-place golf-putt golf-next golf-round portal rocket"
-    ;;
-  kite)
-    # The kite. Its two shots are taken in the park's panorama (the made-up
-    # room has no sky), in real time and slowed; the flight's notes when the
-    # kite was launched and when it snagged (shots/kite-flight-hd.json), which
-    # the cut puts on 1 s and on the downbeat at 10 s.
-    camera="kite-flight kite-delta"
-    room="portal rocket"
     ;;
   bees)
     # The bees. The life shot notes when its forager passed nearest the
@@ -125,7 +117,7 @@ case "$name" in
     room=""
     ;;
   *)
-    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, kite, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome, lacelight, roundkeep" >&2
+    echo "Which video? quar, or one of: glasswell, skidway, icewell, feltway, bees, brookboard, hoverlea, mogsworth, quaylight, moara, gyrolane, highglass, testorace, bangerdome, lacelight, roundkeep" >&2
     exit 2
     ;;
 esac

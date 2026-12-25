@@ -1,7 +1,6 @@
 /**
  * The site tests' simulated cameras, for filming: `cameraShowing` (a QR code
- * or a picture on a desk, or a picture round a bottle), `cameraInAPark` (the
- * park's panorama as a phone's back camera sees it), `cameraShowingAHand`
+ * or a picture on a desk, or a picture round a bottle), `cameraShowingAHand`
  * (the generic WebXR hands, drawn) and `cameraShowingAFace` (MediaPipe's
  * mean face, drawn).
  *
@@ -29,7 +28,7 @@ function declaration(lines, name) {
   throw new Error(`${name} does not end in ${SPEC}`);
 }
 
-const NAMES = ['MEAN_FACE', 'GENERIC_HANDS', 'PARK', 'cameraShowingAFace', 'cameraShowingAHand', 'cameraShowing', 'cameraInAPark'];
+const NAMES = ['MEAN_FACE', 'GENERIC_HANDS', 'cameraShowingAFace', 'cameraShowingAHand', 'cameraShowing'];
 
 const lines = fs.readFileSync(SPEC, 'utf8').split('\n');
 const source = [
@@ -42,7 +41,7 @@ const source = [
 
 const fakes = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
-export const { cameraShowingAFace, cameraShowingAHand, cameraShowing, cameraInAPark, GENERIC_HANDS, MEAN_FACE } = fakes;
+export const { cameraShowingAFace, cameraShowingAHand, cameraShowing, GENERIC_HANDS, MEAN_FACE } = fakes;
 
 /**
  * A label round a bottle, as a phone held upright sees it: the tests'

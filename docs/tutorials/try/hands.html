@@ -51,8 +51,8 @@
 
     <div id="start">
       <h1>A light on a fingertip</h1>
-      <p>A light on your index finger and a band round your wrist,
-        through the front camera. Pinch to change the light's colour.
+      <p>A light on your index finger and a small moon that goes round
+        it, through the front camera. Pinch to change the light's colour.
         The camera's picture stays on this device.</p>
       <p id="loading-words">Loading the hand model.</p>
       <progress id="loading" max="1" aria-labelledby="loading-words">
@@ -65,7 +65,7 @@
   <script type="module">
     import * as THREE from 'three';
     import { FaceSession } from '../../assets/quar-face.js?v=4acd87fdc3';
-    import { Hands, HandOccluder } from '../../assets/quar-hands.js?v=041c3749f9';
+    import { Hands, HandOccluder } from '../../assets/quar-hands.js?v=99b92122ab';
 
     const $ = (id) => document.getElementById(id);
 
@@ -124,49 +124,32 @@
     scene.add(tip);
     hands.attach(tip, { at: 'indexTip' });
 
-    // A band round the arm, 3 cm behind the wrist, and a stone on it.
-    // The band is an open cylinder one metre across, made as wide and
-    // as deep as the arm in each frame; the stone keeps its own size.
-    const arm = new THREE.Group();
-    const band = new THREE.Mesh(
-      new THREE.CylinderGeometry(1, 1, 0.012, 48, 1, true),
-      new THREE.MeshStandardMaterial({
-        color: 0xc9a24c, metalness: 0.8, roughness: 0.3,
-        side: THREE.DoubleSide,
-      }),
-    );
-    band.position.y = -0.03;
-    const stone = new THREE.Mesh(
+    // A small moon that goes round the finger, 2.4 cm from it.
+    const moon = new THREE.Mesh(
       new THREE.SphereGeometry(0.0055, 20, 10),
-      new THREE.MeshStandardMaterial({ color: 0x3fb8c9, roughness: 0.1 }),
+      new THREE.MeshStandardMaterial({ color: 0xeef0ff, roughness: 0.6 }),
     );
-    arm.add(band, stone);
-    scene.add(arm);
-    // On the forearm as it runs: Y along the arm, towards the hand.
-    hands.attach(arm, { at: 'forearm' });
+    tip.add(moon);
 
-    // The hand and its forearm, drawn into the depth only, so that what
-    // is behind them in the picture is hidden: the far side of the band.
+    // The hand, drawn into the depth only, so that what is behind it in
+    // the picture is hidden: the moon, on the far side of the finger.
     const hider = new HandOccluder(THREE);
     scene.add(hider.object);
 
     window.ar = {
       THREE, renderer, scene, camera, session: front, hands,
-      tip, light, arm, band, stone, hider,
+      tip, light, moon, hider,
     };
 
-    hands.onFrame(() => {
+    hands.onFrame(({ time }) => {
       // The hand followed longest, as `attach` takes it; null if none.
-      const hand = hands.hand();
-      hider.update(hand);
-      if (!hand) return;
-      // Half the arm's width across the hand and half its depth, in
-      // metres: an average arm's until the arm has been measured in the
-      // picture, which takes a moment of holding still.
-      const [across, deep] = hand.forearm.radii;
-      band.scale.set(across + 0.002, 1, deep + 0.002);
-      // The stone on the back of the arm: the palm faces +z.
-      stone.position.set(0, -0.03, -(deep + 0.006));
+      hider.update(hands.hand());
+      // Once round in two and a half seconds, level with the finger's
+      // last joint: in front of the finger, then behind it.
+      const turn = (time / 2500) * 2 * Math.PI;
+      moon.position.set(
+        0.024 * Math.cos(turn), -0.012, 0.024 * Math.sin(turn),
+      );
     });
 
     // The tips of the thumb and the index finger together: the light

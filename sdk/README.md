@@ -1239,10 +1239,10 @@ the pose several times shakier.
 
 ## The optional modules
 
-Faces, hands, the sky and places on a map are four modules beside the
-session, each a file of its own with its declarations. **They are not in the
-npm package**: take `quar-face.js`, `quar-hands.js`, `quar-sky.js` or
-`quar-geo.js`, and the `.d.ts` beside it, from `docs/assets/` of this
+Faces, hands and places on a map are three modules beside the session,
+ each a file of its own with its declarations. **They are not in the
+npm package**: take `quar-face.js`, `quar-hands.js` or `quar-geo.js`, and
+the `.d.ts` beside it, from `docs/assets/` of this
 repository, or from the downloads of the site's
 [tutorials](https://engine.quar.pro/tutorials/), which hold MediaPipe and the
 models too, and put them beside your page.
@@ -1440,7 +1440,7 @@ const tip = new THREE.Mesh(
 scene.add(tip);
 hands.attach(tip, { hand: 'any', at: 'indexTip' });
 
-// The hand and the forearm hide what is behind them.
+// The hand hides what is behind it.
 const hider = new HandOccluder(THREE);
 scene.add(hider.object);
 
@@ -1478,33 +1478,7 @@ startButton.onclick = () => session.start(); // the hands follow it
   ([x, y, z, w], from the hand's own axes: y towards the middle finger, z
   out of the palm); `distance`, `openness` (0 a fist, 1 every finger
   stretched out), `pinch` (between the tips of the thumb and the index
-  finger, in metres), `forearm` (below), and the model's own `landmarks`
-  and `worldLandmarks`. `id` stays with a hand while it is followed.
-- **The forearm is measured in the picture, and followed where it runs**:
-  its two edges are looked for 1.5 to 4.5 cm behind the wrist, and where
-  they are clear (skin the colour of the palm between them, not a sleeve),
-  `forearm.radii` is an average arm's half-width and half-thickness
-  (`FOREARM_RADII`, 29 and 21 mm) made as many times larger as the arm is
-  seen wider than an average arm would be where the hand is placed;
-  `forearm.measured` says whether it was. It is set once, when four
-  measures over half a second agree, kept between 0.8 and 1.25 times an
-  average arm, and then stays while the hand is followed. Make what goes
-  round the wrist (a strap, a bracelet) round it: as many times wider as
-  `radii[0]` is than `FOREARM_RADII[0]`, which also makes up for a hand
-  placed too far or too near. A watch's case keeps its own size.
-  Where the arm runs is found in the picture as well, so a bent wrist is
-  followed: `forearm.position` is where the arm's middle passes the wrist,
-  and `forearm.rotation` turns the arm's axes into the world's (y along
-  the arm towards the hand, z out on the palm's side, x across).
-  `forearm.seen` says whether the arm was seen in the last two seconds.
-  Until it has been, the arm is taken to go straight on from the hand,
-  from the wrist, and it goes back to that over a second once it has not
-  been seen for two. A new line is taken once two looks, a fifth of a
-  second apart, agree on it, and the arm goes over to it in a quarter of a
-  second, so a bend is followed about half a second late. One picture does
-  not show a bend towards the camera or away from it: the arm is taken to
-  bend no more than the picture says. `forearm: false` in the options
-  measures nothing.
+  finger, in metres), and the model's own `landmarks` and `worldLandmarks`. `id` stays with a hand while it is followed.
 - **Sizes are an average hand's**: every hand is taken to have an average
   palm, 9.8 cm from the wrist to each knuckle (`HAND_SIZE`) and shaped as
   `PALM_SHAPE`, so a child's hand is taken to be further off than it is.
@@ -1516,16 +1490,14 @@ startButton.onclick = () => session.start(); // the hands follow it
   drawn on a hand lies over the picture of it all the same: each point is
   put on its own line of sight.
 - **`attach(object, { hand, at })`** keeps an object on a hand (`left`,
-  `right` or `any`), at its `wrist`, its `forearm` (on the arm as it runs,
-  for what goes round the arm), its `palm` (the default) or one of its 21
-  points, by name or number, turned as the hand is (on the forearm, as the
-  arm is) and shown only while that hand is found. Its children are in the
-  hand's axes (or the arm's), in metres. It must be a child of the scene
-  itself.
+  `right` or `any`), at its `wrist`, its `palm` (the default) or one of its 21
+  points, by name or number, turned as the hand is and shown only while that
+  hand is found. Its children are in the hand's axes, in metres. It must be a
+  child of the scene itself.
 - **`HandOccluder`** draws nothing and hides what lies behind the hand and
-  the forearm, as wide as it was measured and along the arm where the wrist
-  is bent (`update(hand)` each frame; `grow` adds to every radius,
-  `forearm` is how far the forearm reaches, 0.25 m unless given).
+  an average forearm straight on from it (`update(hand)` each frame; `grow`
+  adds to every radius, `forearm` is how far the forearm reaches, 0.25 m
+  unless given).
 - **A hand is kept steady**: a nearly flat palm's picture can be read two
   ways, tilted one way or the other about the line of sight. The reading
   kept is the one the hand's turn so far expects, until the picture
@@ -1574,8 +1546,8 @@ found.onFrame(({ hands }) => console.log(hands.length, 'hands'));
 | Component | On | What it does |
 |---|---|---|
 | `quar-hands` | `<a-scene>`, beside `quar-ar` or `quar-face` | Looks for hands in the camera of the scene's session. Attributes `hands`, `delegate` and `smoothing` come before the options given to `registerHandsAFrame`. |
-| `quar-hand` | an entity | Kept on a hand (`hand`: `left`, `right` or `any`), at `at`: `wrist`, `forearm` (the arm as it runs), `palm` or one of its 21 points by name or number; turned as the hand is (on the forearm, as the arm is), and shown only while that hand is found. Its children are in the hand's axes (or the arm's), in metres. |
-| `quar-hand-occluder` | an entity at the origin | Hides what is behind the hand (`hand`) and its forearm (`grow`, `forearm`). |
+| `quar-hand` | an entity | Kept on a hand (`hand`: `left`, `right` or `any`), at `at`: `wrist`, `palm` or one of its 21 points by name or number; turned as the hand is, and shown only while that hand is found. Its children are in the hand's axes, in metres. |
+| `quar-hand-occluder` | an entity at the origin | Hides what is behind the hand (`hand`) and an average forearm (`grow`, `forearm`). |
 
 `HANDS_AFRAME_COMPONENTS` names them. The site's hands demo
 (`docs/hands-demo.html`) and these components run in the site's tests in
@@ -1585,162 +1557,9 @@ README says how it went), and Duskjar, a game in which a pinch catches
 fireflies, works on an iPhone (2026-12-22); these components have not been
 tried on one.
 
-## The sky: an optional module
-
-`quar-sky.js` is a third file of its own, built from `src/modules/sky/` by
-`npm run build:site` into `docs/assets/`, with its declarations
-(`quar-sky.d.ts`). It finds the sky in the camera's picture of the AR
-session with 8th Wall's sky model (MIT: the model their sky effects ran),
-run by Google's MediaPipe in the page, and keeps it in the session's world,
-so that a new sky, or anything far off, is drawn only where the real sky
-is, behind roofs and trees. It shares MediaPipe's runtime with the face and
-hands modules; the model is
-`docs/assets/models/sky_segmenter-8thwall-float16-1.tflite` (2.5 MB). The
-two come to about 14 MB on a first visit, about 6 MB where the server
-compresses the WebAssembly.
-
-```typescript
-import * as THREE from 'three';
-import { ARSession } from './quar-sdk.js';
-import { Sky, SkyLayer, SkyMask } from './quar-sky.js';
-
-// The camera sees far: the sky is far off.
-const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 1000);
-
-// The AR session as usual, asking for the camera's picture: on the
-// browser's AR the sky is looked for in it. A small one does.
-const session = await ARSession.create({
-  renderer, scene, camera, stage, engine: loadEngine,
-  cameraPicture: 'needed',
-  pictureSize: 384,
-});
-
-// The sky, in that session's camera: the model begins to load at once.
-const sky = await Sky.create({
-  session,
-  mediapipe: {
-    bundle: 'mediapipe/vision_bundle.js',
-    loader: 'mediapipe/vision_wasm_internal.js',
-    wasm: 'mediapipe/vision_wasm_internal.wasm',
-  },
-  model: 'models/sky_segmenter-8thwall-float16-1.tflite',
-});
-const mask = new SkyMask(THREE, sky);
-
-// A night sky where the real one is, and the rest of the picture veiled.
-const night = new SkyLayer(THREE, mask, {
-  fragment: `
-    vec4 skyColour(vec3 d) {
-      return vec4(mix(vec3(0.1, 0.1, 0.3), vec3(0.0, 0.0, 0.1), d.y), 1.0);
-    }
-    vec4 groundColour(vec3 d, float ground) {
-      return vec4(0.0, 0.0, 0.02, 0.5);
-    }`,
-});
-scene.add(night.object);
-
-// The Moon, ahead of where the phone started, 20 degrees up: seen only
-// where the sky is.
-const moon = new THREE.Mesh(
-  new THREE.SphereGeometry(25),
-  new THREE.MeshBasicMaterial({ color: '#f2ecdc' }),
-);
-moon.position.set(0, 171, -470);
-mask.apply(moon.material);
-scene.add(moon);
-
-startButton.onclick = () => session.start(); // the sky follows it
-```
-
-- **Where it is looked for**: in the camera of the AR session, every camera
-  frame while the model takes little time, and never for more than a third
-  of the time (`every` sets the least time between two looks, in
-  milliseconds). On the engine, in the camera's video as the tracker's lens
-  sees it; on the browser's AR, in its camera's picture, which needs
-  `cameraPicture` and camera access (some phones refuse it), once the
-  session has learned which way up the picture comes. The desktop preview
-  has no camera, and finds no sky. `session` may name several sessions, one
-  running at a time (a face session made with `faces: 0` gives the front
-  camera).
-- **The picture as the model sees it**: upright, the sky at its top,
-  whichever way the phone is held. The camera's frame is turned by quarter
-  turns by which way is up in the world (`details.turn`), and made 144
-  pixels wide and 256 high, or 256 by 144 for a picture wider than it is
-  high (through a copy of the model laid out for that, made in memory from
-  the bytes fetched). A frame of another shape is squeezed up to 1.35 times,
-  and its middle cut out beyond that.
-- **Steadied, and kept all round**: each look is carried to where the same
-  lines of sight fall in the next (the sky is so far off that only the
-  camera's turn moves it) and mixed with it, as much as `smoothing` says
-  (0 to 1, 0.5 unless given). It is also written into a map of the world's
-  directions, a degree each, which says where the sky is beyond the edge of
-  the view, and behind the person; what is not seen again fades in some
-  seconds. `forget()` lets both go, as the session's `onReset` does, and
-  so does the session's world being levelled (on the engine it turns under
-  what was seen, by as much as the phone was tilted at the start).
-- **What the sky reports**: `ready`; `share`, how much of the view was sky
-  in the last look; `skyAt(direction)`, how likely a direction of the world
-  is sky (0 to 1, or null where none has been seen); `onFrame`, with every
-  frame drawn once its sky is known, before the scene is drawn; `details`
-  (where the model runs, its time a look, looks a second, the share and the
-  turn); `loading`, `onLoading` and `modelSize` as for faces (2,528,624 for
-  this model); `onError`; `close()`.
-- **`SkyMask`** hands the sky to Three.js. `apply(material)` draws one of
-  Three.js's own materials only where the sky is (its alpha multiplied by
-  how much the direction from the camera is sky; the material is made
-  transparent). A `ShaderMaterial` includes `mask.glsl` (`SKY_GLSL`) and
-  `mask.uniforms` instead, and multiplies by `quarSkyAt(direction)` itself.
-  `edges` (two likelihoods, [0.35, 0.65] unless given) sets how hard the
-  sky's edges are.
-- **`SkyLayer`** draws a new sky before anything else, all over the view,
-  and keeps itself round the camera. Its `fragment` defines
-  `vec4 skyColour(vec3 direction)`, the colour where the sky is, and may
-  define `vec4 groundColour(vec3 direction, float ground)`, what is laid
-  over the rest of the picture. Both are premultiplied and shown as they
-  are, without tone mapping, and each is worked out only where it shows.
-  `uniforms` holds the fragment's own. The camera's picture lies under the
-  page's canvas: the rest of it can be darkened evenly and given colour, no
-  more.
-
-In A-Frame, three components, on the scene's AR session (`quar-ar`):
-
-```html
-<a-scene embedded quar-ar quar-sky xr-mode-ui="enabled: false"
-         device-orientation-permission-ui="enabled: false">
-  <a-entity camera="far: 3000"></a-entity>
-  <a-entity quar-sky-layer="top: #0b1030; horizon: #3b3f7a; dim: 0.4"></a-entity>
-  <a-sphere quar-sky-mask position="0 300 -800" radius="60" color="#f4ecd8"></a-sphere>
-</a-scene>
-```
-
-```typescript
-import { registerAFrame } from './quar-sdk.js';
-import { registerSkyAFrame, aframeSky } from './quar-sky.js';
-
-// At the top of a module script, before anything is awaited.
-registerAFrame(AFRAME, { engine: loadEngine, cameraPicture: 'needed' });
-registerSkyAFrame(AFRAME, { mediapipe, model });
-
-const found = await aframeSky(document.querySelector('a-scene')!);
-found.onFrame(({ share }) => console.log(Math.round(share * 100), '% sky'));
-```
-
-| Component | On | What it does |
-|---|---|---|
-| `quar-sky` | `<a-scene>`, beside `quar-ar` | Looks for the sky in the camera of the scene's session. Attributes `delegate` and `smoothing` come before the options given to `registerSkyAFrame`. |
-| `quar-sky-layer` | an entity of its own | A new sky where the real one is: a picture (`src`, an equirectangular panorama as `a-sky` takes it, turned by `turn` degrees) or two colours (`top`, `horizon`), at `opacity`; the rest of the picture darkened by `dim` (0 to 1) in `dimColour`. |
-| `quar-sky-mask` | an entity | Its meshes, and its children's, drawn only where the sky is. |
-
-`SKY_AFRAME_COMPONENTS` names them, and `aframeSkyMask(sceneEl)` gives the
-scene's mask for materials of the page's own. The site's sky demo
-(`docs/sky-demo.html`) and these components run in the site's tests in
-headless Chromium, with a real park's panorama as the camera's picture and
-MediaPipe on the processor. The demo has been seen on a phone once, at dusk
-in a park (2026-12-16, by eye); these components have not been.
-
 ## Places on a map: an optional module
 
-`quar-geo.js` is a fourth file of its own, built from `src/modules/geo/` by
+`quar-geo.js` is a third file of its own, built from `src/modules/geo/` by
 `npm run build:site` into `docs/assets/`, with its declarations
 (`quar-geo.d.ts`). It lays the AR session's world on the map, so that a
 thing given a latitude and longitude stands at that place on the ground

@@ -201,7 +201,7 @@ def layers():
         "A page written with Three.js, A-Frame or React Three Fiber uses one object of the SDK, the AR "
         "session: directly, through the A-Frame components, or through the React layer. Beside it stand "
         "four optional modules, each a file of its own: quar-face.js for faces, quar-hands.js for hands, "
-        "quar-sky.js for the sky and quar-geo.js for places on a map, which also asks the browser itself for "
+        "quar-shoes.js for the shoes on a person's feet and quar-geo.js for places on a map, which also asks the browser itself for "
         "the phone's GPS and compass. The session runs on one of four back "
         "ends, chosen when it starts: the engine back end, which uses QUAR's engine in WebAssembly and the "
         "browser's camera and motion sensors; the WebXR back end, which uses the browser's own AR through "
@@ -222,7 +222,7 @@ def layers():
     components = f.box(slot[1], 168, w, "A-Frame components", ["`registerAFrame`:", "`quar-ar`, `quar-hold`, …"])
     layer = f.box(slot[2], 168, w, "React layer", ["`quar-engine/react`:", "`createAR`, `<Held>`, …"])
     modules = f.box(slot[3], 168, w, "Optional modules",
-                    ["`quar-face.js`: faces", "`quar-hands.js`: hands", "`quar-sky.js`: the sky",
+                    ["`quar-face.js`: faces", "`quar-hands.js`: hands", "`quar-shoes.js`: feet",
                      "`quar-geo.js`: the map"], "maybe")
     session = f.box(
         12, 290, 762, "`ARSession`: one AR session, written once",
@@ -282,12 +282,12 @@ def layers():
 def modules():
     f = Figure(
         "modules", 820, 610,
-        "The optional modules: faces, hands and the sky",
+        "The optional modules: faces, hands and feet",
         "Three files a page loads only if it needs them. Each looks at camera frames: the face module at "
         "the front camera through a session of its own, the hands module at the AR session's frames or a "
-        "face session's, and the sky module at the AR session's. Each hands them to a model in Google's "
-        "MediaPipe 0.10.35, hosted with the site and run on the page: Google's face and hand landmarkers "
-        "and 8th Wall's sky segmenter. The module then places what was found, steadies it, and gives the "
+        "face session's, and the shoes module at the AR session's. Each hands them to a model of Google's, "
+        "hosted with the site: the face and hand landmarkers in MediaPipe 0.10.35, on the page, and "
+        "Objectron, for shoes, in a worker. The module then places what was found, steadies it, and gives the "
         "page ways to put things on it.",
     )
     xs = [0, 279, 558]
@@ -301,24 +301,24 @@ def modules():
               "browser"),
     ]
 
-    f.band(0, 118, 820, 130, "Google's MediaPipe 0.10.35, on the page", at=110)
+    f.band(0, 118, 820, 130, "Google's models, in the browser", at=110)
     models = [
-        f.box(xs[0] + 12, 160, inner, "Face landmarker", ["Google's, 3.8 MB: 478 points", "and 52 expressions"], "theirs"),
-        f.box(xs[1] + 12, 160, inner, "Hand landmarker", ["Google's, 7.8 MB: 21 points", "for each hand"], "theirs"),
-        f.box(xs[2] + 12, 160, inner, "Sky segmenter", ["8th Wall's, 2.5 MB: 20 kinds", "of thing, the sky first"],
+        f.box(xs[0] + 12, 160, inner, "Face landmarker", ["MediaPipe's, 3.8 MB: 478", "points and 52 expressions"], "theirs"),
+        f.box(xs[1] + 12, 160, inner, "Hand landmarker", ["MediaPipe's, 7.8 MB: 21", "points for each hand"], "theirs"),
+        f.box(xs[2] + 12, 160, inner, "Objectron", ["in a worker, 5.2 MB: a box", "round each shoe"],
               "theirs"),
     ]
 
     files = [
-        ("`quar-face.js`, 36 KB",
+        ("`quar-face.js`, 23 KB",
          ("Placed", ["the pose from MediaPipe's", "matrix; the points in metres,", "as on an average face"]),
          ("For the page", ["`attach` to a point, `FaceMesh`,", "`FaceOccluder`; `quar-face-*`"])),
-        ("`quar-hands.js`, 50 KB",
-         ("Placed and steadied", ["fitted to the lines of sight,", "filtered; the forearm found", "and measured in the picture"]),
-         ("For the page", ["`attach` at the wrist, palm or", "forearm; `HandOccluder`"])),
-        ("`quar-sky.js`, 27 KB",
-         ("Steadied and kept", ["carried by the camera's turn;", "the sky mapped all round,", "the unseen guessed"]),
-         ("For the page", ["`skyAt`, `SkyMask`, `SkyLayer`;", "`quar-sky-*` in A-Frame"])),
+        ("`quar-hands.js`, 14 KB",
+         ("Placed and steadied", ["fitted to the lines of sight", "through the 21 points, and", "filtered in the world"]),
+         ("For the page", ["`attach` at the wrist, palm or", "a finger's; `HandOccluder`"])),
+        ("`quar-shoes.js`, 17 KB",
+         ("Placed and steadied", ["set on the session's floor, left", "told from right, held where it", "stands; the leg found"]),
+         ("For the page", ["`WornShoe`, in under the", "trousers; `onStep`"])),
     ]
     work, given = [], []
     for x, (label, (title, lines), (title2, lines2)) in zip(xs, files):
@@ -333,7 +333,7 @@ def modules():
         f.arrow([(at, done.bottom), (at, out.top)])
     f.note(12, 566, [
         "Neither the engine nor `quar-sdk.js` holds any of it: a page that shows no faces loads none of it.",
-        "Sizes as the site sends them; MediaPipe's own WebAssembly is 3.3 MB more, one for all three.",
+        "Sizes as the site sends them; MediaPipe's own WebAssembly is 3.3 MB more, one for the first two.",
     ])
     return f
 
@@ -498,7 +498,7 @@ def delivery():
         "The Rust crate in src/ is built by wasm-pack into docs/pkg: the engine's JavaScript, its "
         "WebAssembly and its types. The TypeScript in sdk/src/ is built by rollup into docs/assets: "
         "quar-sdk.js and its types, and the four optional modules: quar-face.js, quar-hands.js, "
-        "quar-sky.js and quar-geo.js; and by npm pack into the "
+        "quar-shoes.js and quar-geo.js; and by npm pack into the "
         "package quar-engine, with the engine copied in. The contract in sdk/src/contract/ checks the SDK "
         "against the engine's types. The site, engine.quar.pro, serves docs/; the tutorials' zips are put "
         "together from it in the browser; the plugin for Claude Code and Codex has get-quar.mjs copy the "
@@ -513,12 +513,12 @@ def delivery():
     f.box(12, 304, 180, "`sdk/src/contract/`", ["fails the type check", "where the SDK and", "the engine's types", "differ"])
 
     pkg = f.box(262, 40, 272, "`docs/pkg/`", ["`quar_engine.js`, its", "WebAssembly and its types"], "engine")
-    assets = f.box(262, 156, 272, "`docs/assets/`", ["`quar-sdk.js` and its types;", "`quar-face.js`, `quar-hands.js`,", "`quar-sky.js`, `quar-geo.js`"])
+    assets = f.box(262, 156, 272, "`docs/assets/`", ["`quar-sdk.js` and its types;", "`quar-face.js`, `quar-hands.js`,", "`quar-shoes.js`, `quar-geo.js`"])
     package = f.box(262, 300, 272, "The package `quar-engine`",
                     ["`dist/`, `react`, `load`, `worker`,", "and the engine, copied in", "from `docs/pkg/`"])
 
     site = f.box(576, 40, 232, "engine.quar.pro", ["GitHub Pages: the demos", "and the tutorials"])
-    zips = f.box(576, 128, 232, "The tutorials' zips", ["the starter and six more,", "put together in the browser"])
+    zips = f.box(576, 128, 232, "The tutorials' zips", ["the starter and five more,", "put together in the browser"])
     plugin = f.box(576, 216, 232, "The plugin", ["for Claude Code and Codex:", "`get-quar.mjs` copies the", "session and the engine"])
     npm = f.box(576, 323, 232, "npm", ["`npm install quar-engine`:", "not published yet"], "maybe")
 
@@ -535,7 +535,7 @@ def delivery():
     f.arrow([(package.right, npm.centre), (npm.left, npm.centre)], kind="maybe")
     f.note(12, 466, [
         "Hosted beside them, and never fetched from anywhere else: Three.js r187, A-Frame 1.8,",
-        "Google's MediaPipe 0.10.35 for faces, hands and the sky, and World Labs' Spark 2.4.0 for splats.",
+        "Google's MediaPipe 0.10.35 for faces and hands, and World Labs' Spark 2.4.0 for splats.",
     ])
     return f
 

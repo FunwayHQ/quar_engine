@@ -1,11 +1,11 @@
 /**
- * What a page shows while a model comes (faces, hands, the sky): words and a
+ * What a page shows while a model comes (faces, hands): words and a
  * line on the start screen, and the same in the hint over the camera.
  */
 
-import { $, setText } from './quar-demo.js?v=151edbbf50';
+import { $, setText } from './quar-demo.js?v=240253f0c3';
 
-/** How far a model is (the module's `loading`), in words; `what` is 'hand', 'face' or 'sky'. */
+/** How far a model is (the module's `loading`), in words; `what` is 'hand' or 'face'. */
 export function modelWords({ stage, share, received }, what) {
   if (stage === 'starting') return `Starting the ${what} model`;
   if (stage === 'ready') return `The ${what} model is ready`;

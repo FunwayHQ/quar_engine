@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'roundkeep.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'bangerdome.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'kite-demo.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'bangerdome.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -224,11 +224,7 @@ const GENERIC_HANDS = (() => {
     }
     // Its size as the hands module measures one: the four bones of its palm, from the wrist to each knuckle, on average.
     const size = [5, 9, 13, 17].reduce((sum, k) => sum + Math.hypot(...sub(joints[k], joints[0])), 0) / 4;
-    // The forearm's half-width across the hand and half-thickness where it begins (26 and 11 mm).
-    const arm = [half(1), half(2)];
-    // Its middle line: from beside the wrist joint (the middle of the wrist's opening), straight on from the hand, away from it.
-    const armLine = { from: [0, 1, 2].map((i) => joints[0][i] + across[i] * middle(1) + normal[i] * middle(2)), runs: along.map((v) => -v) };
-    return { positions: positions.flat(), normals: normals.flat(), indices: accessor(primitive.indices), joints, forearm, arm, armLine, axes: { along, across }, size };
+    return { positions: positions.flat(), normals: normals.flat(), indices: accessor(primitive.indices), joints, forearm, axes: { along, across }, size };
   };
   return { right: read('right'), left: read('left') };
 })();
@@ -523,16 +519,10 @@ async function cameraShowingAFace(page, { width = 480, height = 640 } = {}) {
  * `{ side, yaw, pitch, roll, at }`, at rest with its palm to the camera and
  * its fingers up, then turned about y, x and z (degrees, R = Ry Rx Rz), the
  * middle of its palm (of its wrist and its four knuckles) `at` [x, y, z] in
- * metres from the camera (looking along -z, y up); with `armOnly: true` the
- * hand is cut off at its wrist joint, leaving the wrist (the hand's surface
- * reaches 2.2 cm behind that joint) and the forearm, as when the phone is
- * brought so close to the wrist that the hand leaves the picture.
- * `window.handLens.fovY`
+ * metres from the camera (looking along -z, y up). `window.handLens.fovY`
  * may be changed as it runs (another camera, another lens).
  * `window.handsDrawn` is the last frame drawn: the poses, and each hand's
- * 21 points in pixels of the frame and in metres from the camera, and its
- * forearm's middle line (`arm`: a point on it beside the wrist joint, and
- * the way it runs away from the hand).
+ * 21 points in pixels of the frame and in metres from the camera.
  */
 async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, poses = [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }] } = {}) {
   await page.addInitScript(({ hands, width, height, fovY, poses }) => {
@@ -566,23 +556,19 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
       const middle = [0, 1, 2].map((k) => palm.reduce((sum, i) => sum + hand.joints[i][k], 0) / palm.length);
       rest[side] = { turn, middle };
     }
-    // How far along the hand from its wrist joint each point is (vAlong): where `armOnly` cuts.
     const VS = `
       attribute vec3 aPos; attribute vec3 aNormal;
       uniform mat4 uModel; uniform mat4 uProj;
-      uniform vec3 uWrist; uniform vec3 uAlong;
-      varying vec3 vNormal; varying float vAlong;
+      varying vec3 vNormal;
       void main() {
         vNormal = mat3(uModel) * aNormal;
-        vAlong = dot(aPos - uWrist, uAlong);
         gl_Position = uProj * uModel * vec4(aPos, 1.0);
       }`;
     const FS = `
       precision mediump float;
-      varying vec3 vNormal; varying float vAlong;
-      uniform vec3 uLight; uniform float uCut;
+      varying vec3 vNormal;
+      uniform vec3 uLight;
       void main() {
-        if (vAlong > uCut) discard;
         vec3 skin = vec3(${SKIN.map((c) => (c / 255).toFixed(3))});
         vec3 n = normalize(vNormal);
         if (!gl_FrontFacing) n = -n;
@@ -721,9 +707,6 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
           // p_camera = r (p - middle) + at
           const t = [0, 1, 2].map((i) => pose.at[i] - (r[i * 3] * middle[0] + r[i * 3 + 1] * middle[1] + r[i * 3 + 2] * middle[2]));
           gl.uniformMatrix4fv(uniform('uModel'), false, [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, t[0], t[1], t[2], 1]);
-          gl.uniform3fv(uniform('uWrist'), hands[pose.side].joints[0]);
-          gl.uniform3fv(uniform('uAlong'), hands[pose.side].axes.along);
-          gl.uniform1f(uniform('uCut'), pose.armOnly ? 0 : 1e3);
           for (const m of built.meshes[pose.side]) {
             for (const [name, b] of [['aPos', m.pos], ['aNormal', m.nor]]) {
               const where = gl.getAttribLocation(built.program, name);
@@ -736,12 +719,7 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
           }
           const metres = hands[pose.side].joints.map(([x, y, z]) => [0, 1, 2].map((i) => r[i * 3] * x + r[i * 3 + 1] * y + r[i * 3 + 2] * z + t[i]));
           const pixels = metres.map(([x, y, z]) => [(((f / aspect) * x) / -z + 1) / 2 * width, (1 - (f * y) / -z) / 2 * height]);
-          const { from, runs } = hands[pose.side].armLine;
-          const arm = {
-            from: [0, 1, 2].map((i) => r[i * 3] * from[0] + r[i * 3 + 1] * from[1] + r[i * 3 + 2] * from[2] + t[i]),
-            runs: [0, 1, 2].map((i) => r[i * 3] * runs[0] + r[i * 3 + 1] * runs[1] + r[i * 3 + 2] * runs[2]),
-          };
-          drawnHands.push({ side: pose.side, rotation: r, metres, pixels, arm });
+          drawnHands.push({ side: pose.side, rotation: r, metres, pixels });
         }
         shown.drawImage(canvas, 0, 0);
         frame += 1;
@@ -10757,7 +10735,7 @@ test.describe('Duskjar, catching fireflies', () => {
         joints.set([point[0] - pinch / 2, point[1], point[2]], 4 * 3);
         joints.set([point[0] + pinch / 2, point[1], point[2]], 8 * 3);
         const palm = { position: [point[0], point[1] - 0.06, point[2] + 0.05], rotation: [0, 0, 0, 1] };
-        return { id, side: 'right', sideScore: 0.9, joints, wrist: palm, palm, distance: 0.4, openness: 0.8, pinch, forearm: null, landmarks: [], worldLandmarks: [] };
+        return { id, side: 'right', sideScore: 0.9, joints, wrist: palm, palm, distance: 0.4, openness: 0.8, pinch, landmarks: [], worldLandmarks: [] };
       };
       Object.defineProperty(hands, 'hands', { configurable: true, get: () => window.handsMade.map(made) });
       Object.defineProperty(hands, 'ready', { configurable: true, get: () => true });
@@ -11800,515 +11778,6 @@ test.describe('the solar system on your street', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
     expect((await solarNow(page)).placed).toBe(false);
-    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-});
-
-/**
- * Things put down on a floor taken to be there (the dashed outline or ring,
- * before the engine has found anything under it), and set on the floor the
- * engine finds under them later (`GuessedFloor` in `quar-demo.js`). On an
- * iPhone a door put down that way "moves as I move": it stood further off
- * than the floor it seemed to stand on, and slid partly with the phone.
- */
-test.describe('the kite in the real sky', () => {
-  // One pixel per pixel: the sky's model and the kite drawn on the processor.
-  test.use({ deviceScaleFactor: 1 });
-
-  const kiteNow = (page) => page.evaluate(() => window.quarDemo.kiteNow());
-  /** Looking up from where the eye stands, `degrees` above the horizon, along -Z. */
-  const lookingUp = (degrees) => {
-    const r = (degrees * Math.PI) / 180;
-    return [[0, 0, 0], [0, Math.sin(r), -Math.cos(r)]];
-  };
-  /**
-   * The kite held still `elevation` degrees up and `aside` degrees to the
-   * right of where the camera faces along the ground: where a test wants it
-   * seen, whichever way the wind has drifted meanwhile.
-   */
-  const putAhead = (page, elevation, aside = 0) => page.evaluate(({ elevation, aside }) => {
-    const { THREE, camera, flight } = window.quarDemo;
-    camera.updateMatrixWorld();
-    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
-    const heading = Math.atan2(ahead.x, -ahead.z) + (aside * Math.PI) / 180;
-    const up = (elevation * Math.PI) / 180;
-    flight.direction = [Math.sin(heading) * Math.cos(up), Math.sin(up), -Math.cos(heading) * Math.cos(up)];
-    flight.nose = flight.upward();
-    flight.held = true;
-  }, { elevation, aside });
-  /** Held down for `ms` with the mouse, as a finger holds a button. */
-  async function holdDown(page, selector, ms) {
-    const box = await page.locator(selector).boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(ms);
-    await page.mouse.up();
-  }
-
-  test('the rules in the page: the wind and the kites, steering by a twist, the line, snagged where there is no sky, down, landed, the same wind from the same seed, the records kept, and the words', async ({ page }) => {
-    const { problems } = watch(page);
-    await page.goto('/kite-demo.html?tracking=preview');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    const found = await page.evaluate(async () => {
-      const m = await import(`./assets/quar-kite-flight.js?v=${Date.now()}`);
-      const fly = (kind, seed, seconds, input = () => ({})) => {
-        const f = new m.Flight({ kind, seed });
-        f.launch([0, 0, -1], { elevation: 16 });
-        let least = 90;
-        for (let t = 0; t < seconds && f.phase === 'flying'; t += 1 / 60) {
-          f.step(1 / 60, input(f, t));
-          if (f.phase === 'flying' && t > 5) least = Math.min(least, f.elevation);
-        }
-        return { phase: f.phase, cause: f.cause, aloft: f.aloft, least, direction: f.direction, line: f.line };
-      };
-      const r = (degrees) => (degrees * Math.PI) / 180;
-      const out = {};
-      out.kites = m.KITE_ORDER.map((id) => [id, m.KITES[id].name]);
-      out.wind = [m.windAtHeight(10), m.windAtHeight(40) > m.windAtHeight(20), m.windAtHeight(20) > m.windAtHeight(10), m.windAtHeight(0)];
-      // A camera twisted clockwise about its line of sight, as its holder
-      // sees the screen: the roll positive; looking straight up, none.
-      out.roll = [m.rollOf([0, 0, 0, 1]), m.rollOf([0, 0, -Math.sin(r(10)), Math.cos(r(10))]), m.rollOf([0, 0, Math.sin(r(15)), Math.cos(r(15))]), m.rollOf([Math.sin(r(45)), 0, 0, Math.cos(r(45))])];
-      out.steering = [m.steeringOf(3), m.steeringOf(35), m.steeringOf(-19.5), m.steeringOf(80), m.steeringOf(null)];
-      // Left alone, the diamond stays up a minute in each of five winds.
-      out.lazy = [1, 2, 3, 4, 5].map((seed) => fly('diamond', seed, 60));
-      // Steered hard over for three seconds, the box kite dives into the ground.
-      out.dive = fly('box', 3, 12, (f, t) => ({ steer: t > 4 && t < 7 ? 1 : 0 }));
-      // One seed, one wind: the same flight to the last digit.
-      out.same = JSON.stringify(fly('delta', 7, 30)) === JSON.stringify(fly('delta', 7, 30));
-      out.other = JSON.stringify(fly('delta', 7, 30)) !== JSON.stringify(fly('delta', 8, 30));
-      // Steered right, the nose turns right as the person sees it, and the kite goes that way.
-      const f = new m.Flight({ kind: 'diamond', seed: 3 });
-      f.launch([0, 0, -1], { elevation: 16 });
-      for (let i = 0; i < 180; i += 1) f.step(1 / 60, {});
-      const before = [...f.direction];
-      for (let i = 0; i < 60; i += 1) f.step(1 / 60, { steer: 1 });
-      out.right = { nose: f.noseAngle, across: f.direction[0] - before[0] };
-      // The line: let out and reeled in, within its least and most.
-      const g = new m.Flight({ kind: 'diamond', seed: 3 });
-      g.launch([0, 0, -1]);
-      const lines = [g.line];
-      for (let i = 0; i < 60; i += 1) g.step(1 / 60, { reel: -1 });
-      lines.push(g.line);
-      for (let i = 0; i < 60; i += 1) g.step(1 / 60, { reel: 1 });
-      lines.push(g.line);
-      for (let i = 0; i < 60 * 40; i += 1) g.step(1 / 60, { reel: -1 });
-      lines.push(g.line);
-      out.lines = lines;
-      // Snagged: no sky where it is for 0.6 s, once clear of the hand; less, and it is not.
-      const h = new m.Flight({ kind: 'diamond', seed: 3 });
-      h.launch([0, 0, -1]);
-      for (let i = 0; i < 60; i += 1) h.step(1 / 60, { sky: 0 });
-      out.early = h.phase;
-      for (let i = 0; i < 120; i += 1) h.step(1 / 60, { sky: 1 });
-      h.putAt(30, 0, { hold: true });
-      for (let i = 0; i < 30; i += 1) h.step(1 / 60, { sky: 0.1 });
-      out.brief = h.phase;
-      for (let i = 0; i < 60; i += 1) h.step(1 / 60, { sky: null });
-      out.unknown = [h.phase, h.snagging];
-      for (let i = 0; i < 40; i += 1) h.step(1 / 60, { sky: 0.1 });
-      out.snag = [h.phase, h.cause, h.take().map((event) => event.type)];
-      for (let i = 0; i < 140; i += 1) h.step(1 / 60, {});
-      out.after = [h.phase, h.take(), h.result];
-      // Brought in: landed, then told.
-      const l = new m.Flight({ kind: 'box', seed: 4 });
-      l.launch([1, 0, 0]);
-      for (let i = 0; i < 120; i += 1) l.step(1 / 60, {});
-      out.land = [l.land(), l.phase, l.land()];
-      for (let i = 0; i < 140; i += 1) l.step(1 / 60, {});
-      out.landed = [l.phase, l.take().map((event) => [event.type, event.cause])];
-      // Paused, nothing moves.
-      l.reset();
-      l.launch([0, 0, -1]);
-      l.paused = true;
-      l.step(1, {});
-      out.paused = l.aloft;
-      // The records: the longest flight and the highest climb, all told and by kite.
-      const kept = new Map();
-      const store = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
-      const records = new m.KiteRecords(store);
-      out.first = records.note({ seconds: 40, highest: 20, kite: 'delta' }, new Date(2026, 11, 21));
-      out.second = records.note({ seconds: 70, highest: 12, kite: 'box' }, new Date(2026, 11, 22));
-      out.third = records.note({ seconds: 0.4, highest: 0.5, kite: 'diamond' });
-      out.records = JSON.parse(kept.get('quar-kite-records'));
-      out.again = new m.KiteRecords(store).entries().map((entry) => [entry.kite.id, entry.flights, entry.longest, entry.highest]);
-      kept.set('quar-kite-records', '{"version":1,"flights":"many","longest":{"seconds":-3},"byKite":{"box":{"flights":-1}}}');
-      const spoilt = new m.KiteRecords(store);
-      out.spoilt = [spoilt.flights, spoilt.longest, spoilt.highest];
-      const broken = new m.KiteRecords({ getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } });
-      broken.note({ seconds: 5, highest: 4, kite: 'diamond' });
-      out.broken = [broken.flights, broken.longest.seconds];
-      out.words = [m.timeWords(47), m.timeWords(72), m.timeWords(120), m.clockWords(725), m.metresWords(4.53), m.metresWords(23.4), m.CAUSES.snag.title, m.CAUSES.landed.title, m.dayOf(new Date(2026, 0, 5))];
-      out.windWords = [m.windWords({ speed: 4.52, way: [0, 0, -1], now: 'gust' }, [0, 0, -1]), m.windWords({ speed: 3, way: [0, 0, -1], now: null }, [0, 0, 1]), m.windWords({ speed: 3, way: [1, 0, 0], now: 'lull' }, [0, 0, -1])];
-      return out;
-    });
-    expect(found.kites).toEqual([['diamond', 'Diamond'], ['delta', 'Delta'], ['box', 'Box kite']]);
-    expect(found.wind).toEqual([1, true, true, Math.pow(0.05, 0.2)]);
-    expect(found.roll[0]).toBeCloseTo(0, 9);
-    expect(found.roll[1]).toBeCloseTo(20, 6);
-    expect(found.roll[2]).toBeCloseTo(-30, 6);
-    expect(found.roll[3]).toBeNull();
-    expect(found.steering).toEqual([0, 1, -0.5, 1, 0]);
-    for (const flight of found.lazy) {
-      expect(flight.phase).toBe('flying');
-      expect(flight.least).toBeGreaterThan(30);
-    }
-    expect([found.dive.phase, found.dive.cause]).toEqual(['down', 'dive']);
-    expect(found.same).toBe(true);
-    expect(found.other).toBe(true);
-    expect(found.right.nose).toBeGreaterThan(30);
-    expect(found.right.across).toBeGreaterThan(0.05);
-    expect(found.lines[0]).toBe(18);
-    expect(found.lines[1]).toBeCloseTo(19.6, 6);
-    expect(found.lines[2]).toBeCloseTo(17.5, 6);
-    expect(found.lines[3]).toBe(70);
-    expect(found.early).toBe('flying');
-    expect(found.brief).toBe('flying');
-    expect(found.unknown).toEqual(['flying', 0]);
-    expect(found.snag).toEqual(['snagged', 'snag', ['launch', 'snagged']]);
-    expect(found.after[0]).toBe('over');
-    expect(found.after[1].map((event) => event.type)).toEqual(['over']);
-    expect(found.after[2]).toMatchObject({ phase: 'snagged', cause: 'snag', kite: 'diamond' });
-    expect(found.after[2].seconds).toBeGreaterThan(4);
-    expect(found.land).toEqual([true, 'landed', false]);
-    expect(found.landed).toEqual(['over', [['launch', undefined], ['landed', 'landed'], ['over', 'landed']]]);
-    expect(found.paused).toBe(0);
-    expect(found.first).toMatchObject({ longer: true, higher: true, before: { longest: null, highest: null } });
-    expect(found.second).toMatchObject({ longer: true, higher: false });
-    expect(found.third).toMatchObject({ longer: false, higher: false });
-    expect(found.records).toMatchObject({
-      version: 1,
-      flights: 3,
-      longest: { seconds: 70, kite: 'box', day: '2026-12-22' },
-      highest: { metres: 20, kite: 'delta', day: '2026-12-21' },
-    });
-    expect(found.again).toEqual([['diamond', 1, 0.4, 0.5], ['delta', 1, 40, 20], ['box', 1, 70, 12]]);
-    expect(found.spoilt).toEqual([0, null, null]);
-    expect(found.broken).toEqual([1, 5]);
-    expect(found.words).toEqual(['47 s', '1 min 12 s', '2 min', '12:05', '4.5 m', '23 m', 'Snagged!', 'Landed', '2026-01-05']);
-    expect(found.windWords).toEqual(['4.5 m/s from behind you, gusting', '3.0 m/s from ahead of you', '3.0 m/s from your left, a lull']);
-    expect(problems).toEqual([]);
-  });
-
-  test('in the made-up room, where there is no sky: a kite chosen and kept, launched the way the phone faces, steered by the keys and the buttons, the line let out and reeled in, an arrow to it out of view, brought in, its card, the records kept after a reload, and the sounds switched off', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(180_000);
-    const { problems, requests } = watch(page);
-    await page.goto('/kite-demo.html?tracking=preview&seed=3');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-    await expect(page.locator('#hint')).toHaveText('There is no sky in the made-up room: the kite flies through its ceiling, and nothing catches it. Choose a kite and launch it.', { timeout: 15_000 });
-    await expect(page.locator('#state')).toHaveText('Ready');
-    // The three kites, one chosen and kept on the device.
-    await expect(page.locator('#kite-diamond')).toHaveAttribute('aria-pressed', 'true');
-    await page.click('#kite-delta');
-    await expect(page.locator('#kite-delta')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#kite-diamond')).toHaveAttribute('aria-pressed', 'false');
-    expect(await page.evaluate(() => localStorage.getItem('quar-kite-kind'))).toBe('delta');
-    expect((await kiteNow(page)).drawn.kind).toBe('delta');
-    await page.click('#kite-box');
-    expect(await page.evaluate(() => localStorage.getItem('quar-kite-kind'))).toBe('box');
-
-    // Launched the way the phone faces (-Z here), at least 8 degrees up, from the hand.
-    await page.click('#launch-btn');
-    let now = await kiteNow(page);
-    expect(now.phase).toBe('flying');
-    expect(now.kite).toBe('box');
-    expect(now.line).toBe(18);
-    expect(now.wind.way[2]).toBeLessThan(-0.999);
-    expect(now.direction[2]).toBeLessThan(-0.9);
-    expect(Math.abs(now.direction[0])).toBeLessThan(0.05);
-    await expect(page.locator('#fly-row')).toBeVisible();
-    await expect(page.locator('#ready-row')).toBeHidden();
-    await expect(page.locator('#hint')).toHaveText('Steer with Left and Right, or the arrow keys; Let out climbs, Reel in pulls wind through it.');
-    // The kite drawn where the flight has it: from the hand, along its
-    // direction, the line's length off. Held still from here on (the nose
-    // still turns, and the line still runs), so that nothing below depends
-    // on how a kite steered about by a test flies.
-    await page.waitForTimeout(1500);
-    await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
-    await page.waitForTimeout(300);
-    const drawn = await page.evaluate(() => {
-      const { camera, view, flight } = window.quarDemo;
-      const hand = view.hand(camera);
-      const at = hand.map((v, i) => v + flight.direction[i] * flight.line);
-      return { hand, at, drawn: view.state().at, masked: view.state().masked, size: view.state().size };
-    });
-    for (let i = 0; i < 3; i += 1) expect(Math.abs(drawn.drawn[i] - drawn.at[i])).toBeLessThan(1e-6);
-    expect(drawn.masked).toBe(false);
-    expect(drawn.size).toBeGreaterThanOrEqual(1);
-    // Looked up at, the kite is in view, and its height is on the readout.
-    await setPreviewView(page, ...lookingUp((await kiteNow(page)).elevation));
-    await expect.poll(() => kiteNow(page).then((state) => state.inView), { timeout: 10_000 }).toBe(true);
-    now = await kiteNow(page);
-    expect(now.skyThere).toBeNull();
-    await expect(page.locator('#height')).toHaveText(/^\d+(\.\d)? m$/);
-    await page.screenshot({ path: testInfo.outputPath('kite-flying.png') });
-
-    // The arrow to the right steers right, the nose turning as seen, and the room's view does not walk.
-    const eye = await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray());
-    await page.evaluate(() => window.quarDemo.flight.putAt(40, 0, { hold: true }));
-    await page.keyboard.down('ArrowRight');
-    await expect.poll(() => kiteNow(page).then((state) => state.steering), { timeout: 5_000 }).toBe(1);
-    await page.waitForTimeout(400);
-    await page.keyboard.up('ArrowRight');
-    now = await kiteNow(page);
-    expect(now.noseAngle).toBeGreaterThan(10);
-    expect(await page.evaluate(() => window.quarDemo.camera.getWorldPosition(new window.quarDemo.THREE.Vector3()).toArray())).toEqual(eye);
-    await expect.poll(() => kiteNow(page).then((state) => state.steering)).toBe(0);
-    // Left by the button, held.
-    await page.evaluate(() => window.quarDemo.flight.putAt(40, 0, { hold: true }));
-    await holdDown(page, '#left-btn', 500);
-    expect((await kiteNow(page)).noseAngle).toBeLessThan(-10);
-    // The line: let out by its button and W, reeled in by its button.
-    let line = (await kiteNow(page)).line;
-    await holdDown(page, '#out-btn', 800);
-    let longer = (await kiteNow(page)).line;
-    expect(longer).toBeGreaterThan(line + 0.5);
-    await page.keyboard.down('w');
-    await page.waitForTimeout(600);
-    await page.keyboard.up('w');
-    expect((await kiteNow(page)).line).toBeGreaterThan(longer + 0.3);
-    line = (await kiteNow(page)).line;
-    await holdDown(page, '#in-btn', 800);
-    expect((await kiteNow(page)).line).toBeLessThan(line - 0.5);
-    await expect(page.locator('#line')).toHaveText(/^\d+(\.\d)? m$/);
-
-    // Out of view, an arrow points to it, and the hint says where.
-    await page.evaluate(() => window.quarDemo.flight.putAt(30, 70, { hold: true }));
-    await expect(page.locator('#kite-arrow')).toBeVisible({ timeout: 5_000 });
-    await expect(page.locator('#hint')).toHaveText('The kite is off to your right. Turn to find it.', { timeout: 10_000 });
-    await setPreviewView(page, ...lookingUp(30));
-    await putAhead(page, 30);
-    await expect(page.locator('#kite-arrow')).toBeHidden({ timeout: 5_000 });
-
-    // Brought in: landed, and its card.
-    await page.click('#land-btn');
-    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
-    now = await kiteNow(page);
-    expect(now.phase).toBe('over');
-    expect(now.card.cause).toBe('landed');
-    await expect(page.locator('#card-title')).toHaveText('Landed');
-    await expect(page.locator('#card-words')).toHaveText('You brought it in.');
-    await expect(page.locator('#card-how')).toHaveText(/^Up \d+ s, \d+(\.\d)? m at its highest\.$/);
-    // A first flight sets no record to speak of.
-    await expect(page.locator('#card-record')).toHaveText('');
-    await expect(page.locator('#again-btn')).toBeFocused();
-    const first = now.card;
-    let kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kite-records')));
-    expect(kept.flights).toBe(1);
-    expect(kept.longest.kite).toBe('box');
-    expect(kept.longest.seconds).toBeCloseTo(first.seconds, 3);
-
-    // Again, flown longer: the longest flight, said so.
-    await page.keyboard.press('Space');
-    await expect(page.locator('#ready-row')).toBeVisible();
-    await expect(page.locator('#card')).toBeHidden();
-    await page.click('#launch-btn');
-    await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
-    await page.waitForFunction((seconds) => window.quarDemo.flight.aloft > seconds + 1, first.seconds, { timeout: 60_000 });
-    await page.click('#land-btn');
-    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('#card-record')).toHaveText(/longest flight/);
-    // The records, open over everything: the game waits.
-    await page.click('#card-records-btn');
-    await expect(page.locator('#records')).toBeVisible();
-    await expect(page.locator('#records-close')).toBeFocused();
-    await expect(page.locator('#records-flights')).toHaveText('2');
-    await expect(page.locator('#by-kite li')).toHaveCount(3);
-    await expect(page.locator('#by-kite li').nth(2)).toContainText('Box kite');
-    await expect(page.locator('#by-kite li').nth(2)).toContainText('2 flights');
-    await expect(page.locator('#by-kite li').nth(0)).toContainText('Not flown yet.');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#records')).toBeHidden();
-    await expect(page.locator('#card-records-btn')).toBeFocused();
-    // Paused while the records are open.
-    await page.click('#again-btn');
-    await page.click('#launch-btn');
-    await page.evaluate(() => window.quarDemo.flight.putAt(35, 0, { hold: true }));
-    await page.evaluate(() => window.quarDemo.openRecords());
-    const aloft = (await kiteNow(page)).aloft;
-    await page.waitForTimeout(800);
-    now = await kiteNow(page);
-    expect(now.paused).toBe(true);
-    expect(now.aloft).toBe(aloft);
-    await page.click('#records-close');
-    await page.waitForTimeout(500);
-    expect((await kiteNow(page)).aloft).toBeGreaterThan(aloft);
-
-    // The sounds switched off under More.
-    await page.click('.readout-more');
-    await page.click('#sound-btn');
-    await expect(page.locator('#sound-btn')).toHaveAttribute('aria-checked', 'false');
-    expect(await page.evaluate(() => window.quarDemo.sounds.on)).toBe(false);
-    await page.click('.readout-more');
-
-    // After a reload: the kite chosen and the records kept.
-    await page.goto('/kite-demo.html?tracking=preview&seed=3');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    await expect(page.locator('#kite-box')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#flights')).toHaveText('2');
-    kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kite-records')));
-    expect(kept.byKite.box.flights).toBe(2);
-    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-
-  test('in the made-up room: the page\'s buttons on the screen, a fingertip each, reachable and clear of the photo and record buttons, the readout and the hint at seven phone sizes, ready, flying and after a flight; the records over them all', async ({ page }, testInfo) => {
-    test.setTimeout(180_000);
-    const { problems } = watch(page);
-    await page.goto('/kite-demo.html?tracking=preview&seed=3');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-    await expect.poll(() => kiteNow(page).then((state) => state.ready), { timeout: 15_000 }).toBe(true);
-    const boxes = () => page.evaluate(() => {
-      const box = (element) => {
-        if (!element || element.closest('[hidden]')) return null;
-        const r = element.getBoundingClientRect();
-        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
-      };
-      const $ = (id) => document.getElementById(id);
-      const reached = (element, at) => {
-        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
-        return Boolean(pressed && (pressed === element || pressed.closest('button') === element));
-      };
-      const controls = [...document.querySelectorAll('#actions button')].filter((element) => box(element));
-      return {
-        controls: controls.map((element) => {
-          if (element.closest('#card')) element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-          const at = box(element);
-          return [element.id, at, reached(element, at)];
-        }),
-        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
-      };
-    });
-    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
-    const checkAll = async (what, wanted) => {
-      for (const [width, height] of SIZES) {
-        await page.setViewportSize({ width, height });
-        await expect.poll(async () => {
-          const { controls, others } = await boxes();
-          const clashes = [];
-          if (!others.photo || !others.record) clashes.push('photo and record not shown');
-          const ids = controls.map(([id]) => id);
-          for (const id of wanted) if (!ids.includes(id)) clashes.push(`${id} not shown`);
-          for (const [id, at, reached] of controls) {
-            if (at.left < 0 || at.top < 0 || at.right > width || at.bottom > height) clashes.push(`${id} off the screen`);
-            if (!reached) clashes.push(`${id} not what a press on it reaches`);
-            if (at.right - at.left < 44 || at.bottom - at.top < 44) clashes.push(`${id} smaller than a fingertip`);
-            for (const [other, there] of Object.entries(others)) if (there && meet(at, there)) clashes.push(`${id} on the ${other}`);
-          }
-          return clashes;
-        }, { message: `${what}, at ${width} by ${height}` }).toEqual([]);
-        if (width === 390 && height === 844) {
-          await page.screenshot({ path: testInfo.outputPath(`kite-controls-${what}.png`) });
-          const found = await new AxeBuilder({ page }).include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
-          expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
-        }
-      }
-      await page.setViewportSize({ width: 390, height: 844 });
-    };
-    await checkAll('ready', ['kite-diamond', 'kite-delta', 'kite-box', 'launch-btn', 'records-btn']);
-    await page.click('#launch-btn');
-    // Held still in the sky, so that the hint stays as it is meanwhile.
-    await setPreviewView(page, ...lookingUp(30));
-    await putAhead(page, 30);
-    await checkAll('flying', ['left-btn', 'out-btn', 'in-btn', 'right-btn', 'land-btn']);
-    await page.click('#land-btn');
-    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
-    await checkAll('after', ['again-btn', 'card-records-btn']);
-    await page.click('#card-records-btn');
-    await expect(page.locator('#records')).toBeVisible();
-    const found = await new AxeBuilder({ page }).include('#records').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
-    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-
-  test.describe('on a desktop', () => {
-    test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
-
-    test('the start screen offers the made-up room, though the kite asks for the camera\'s picture', async ({ page }) => {
-      const { problems } = watch(page);
-      await page.goto('/kite-demo.html');
-      const link = page.locator('#preview-link');
-      await expect(link).toBeVisible({ timeout: 30_000 });
-      await expect(link).toHaveAttribute('href', '?tracking=preview');
-      expect(problems).toEqual([]);
-    });
-  });
-
-  test('on the engine in the park: launched once the sky is found and the world levelled, drawn only where the sky is, steered by twisting the phone, and snagged in the trees', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(300_000);
-    await cameraInAPark(page, { pitch: 25 });
-    const { problems, requests } = watch(page);
-    await page.goto('/kite-demo.html?delegate=cpu&seed=3');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
-    await expect(page.locator('#launch-btn')).toBeEnabled({ timeout: 180_000 });
-    expect(await page.evaluate(() => [window.quarDemo.session.backend, window.quarDemo.session.levelled, window.quarDemo.sky.ready])).toEqual(['engine', true, true]);
-    await expect(page.locator('#hint')).toHaveText('Choose a kite, face open sky with the wind at your back, and launch it.');
-    await page.click('#launch-btn');
-    // Held where the park's sky is, in view: drawn through the sky's mask.
-    await putAhead(page, 30);
-    await expect.poll(() => kiteNow(page).then((state) => [state.inView, state.drawn.masked]), { timeout: 20_000 }).toEqual([true, true]);
-    let now = await kiteNow(page);
-    expect(now.skyThere).toBeGreaterThan(0.7);
-    await page.screenshot({ path: testInfo.outputPath('kite-in-the-park.png') });
-    // Twisted 20 degrees clockwise, the kite steers right as seen.
-    await page.evaluate(() => {
-      window.quarDemo.flight.held = false;
-      window.skyCam.roll = 20;
-    });
-    await expect.poll(() => kiteNow(page).then((state) => state.roll), { timeout: 15_000 }).toBeGreaterThan(15);
-    now = await kiteNow(page);
-    expect(now.steering).toBeGreaterThan(0.3);
-    await expect.poll(() => kiteNow(page).then((state) => state.noseAngle), { timeout: 5_000 }).toBeGreaterThan(10);
-    await page.click('.readout-more');
-    await expect(page.locator('#twist-words')).toHaveText(/^\d+° right$/);
-    await page.click('.readout-more');
-    await page.evaluate(() => (window.skyCam.roll = 0));
-    await expect.poll(() => kiteNow(page).then((state) => Math.abs(state.roll)), { timeout: 15_000 }).toBeLessThan(3);
-    // Held low among the trees and the houses ahead, where the park's picture shows no sky: snagged.
-    await putAhead(page, 6, -4);
-    await expect.poll(() => kiteNow(page).then((state) => state.phase), { timeout: 20_000 }).toMatch(/^(snagged|over)$/);
-    now = await kiteNow(page);
-    expect(now.cause).toBe('snag');
-    await expect(page.locator('#card')).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('#card-title')).toHaveText('Snagged!');
-    await page.screenshot({ path: testInfo.outputPath('kite-snagged.png') });
-    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-
-  test('on the browser\'s own AR with the camera\'s picture: the sky found in it, the kite drawn where the sky is, and snagged where it is not', async ({ page, baseURL }) => {
-    test.setTimeout(240_000);
-    const png = await pictureOfThePark(page.context(), { yaw: -70, pitch: 0, fovY: 90 });
-    await page.route('**/assets/a-park.png', (route) => route.fulfill({ contentType: 'image/png', body: png }));
-    await phoneWithWebXR(page, { camera: { picture: '/assets/a-park.png', side: 2.4, at: [0, 0, -1.2], fovy: 60, longest: 1280, bottomUp: true } });
-    // The way up of the browser's picture remembered from an earlier visit, as in the sky's test.
-    await page.addInitScript(() => localStorage.setItem('quar-camera-picture', 'as-read'));
-    const { problems, requests } = watch(page);
-    await page.goto('/kite-demo.html?delegate=cpu&seed=3');
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
-    await expect(page.locator('#launch-btn')).toBeEnabled({ timeout: 180_000 });
-    await press(page, 'launch-btn');
-    // Held where the park's sky is.
-    await putAhead(page, 20);
-    await expect.poll(() => kiteNow(page).then((state) => [state.inView, state.drawn.masked]), { timeout: 20_000 }).toEqual([true, true]);
-    expect((await kiteNow(page)).skyThere).toBeGreaterThan(0.7);
-    // Held low among the trees: snagged.
-    await putAhead(page, 3, -4);
-    await expect.poll(() => kiteNow(page).then((state) => state.cause), { timeout: 20_000 }).toBe('snag');
-    await expect(page.locator('#card-title')).toHaveText('Snagged!', { timeout: 10_000 });
-    // The AR view ended: back to the start, the kite in the hand.
-    await page.evaluate(() => window.xrSession.end());
-    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
-    expect((await kiteNow(page)).phase).toBe('ready');
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
@@ -18017,7 +17486,7 @@ test.describe('Mogsworth, a cat in your room', () => {
         const joints = new Float32Array(63);
         for (let i = 0; i < 21; i += 1) joints.set([point[0], point[1] - 0.001 * i, point[2]], i * 3);
         const palm = { position: point, rotation: [0, 0, 0, 1] };
-        return { id: 1, side: 'right', sideScore: 0.9, joints, wrist: palm, palm, distance: 0.6, openness: 0.8, pinch: 0.06, forearm: { radii: [0.029, 0.021], measured: false, position: point, rotation: [0, 0, 0, 1], seen: false }, landmarks: [], worldLandmarks: [] };
+        return { id: 1, side: 'right', sideScore: 0.9, joints, wrist: palm, palm, distance: 0.6, openness: 0.8, pinch: 0.06, landmarks: [], worldLandmarks: [] };
       };
       Object.defineProperty(hands, 'hands', { configurable: true, get: () => (window.handOver ? [made(window.handOver)] : []) });
       Object.defineProperty(hands, 'ready', { configurable: true, get: () => true });
@@ -18230,6 +17699,13 @@ test.describe('Mogsworth, a cat in your room', () => {
   });
 });
 
+/**
+ * Things put down on a floor taken to be there (the dashed outline or ring,
+ * before the engine has found anything under it), and set on the floor the
+ * engine finds under them later (`GuessedFloor` in `quar-demo.js`). On an
+ * iPhone a door put down that way "moves as I move": it stood further off
+ * than the floor it seemed to stand on, and slid partly with the phone.
+ */
 test.describe('a thing put down on a floor taken to be there', () => {
   // One pixel per pixel: the room is paced by the pictures drawn, and the
   // processor draws the door and the railway slowly (below).
@@ -20312,21 +19788,18 @@ test.describe('faces', () => {
  * in space (in the camera's own frame, as a share of that distance), its
  * distance against that one, and the turn of its palm (degrees; out of the
  * palm as the module has it, the turn from the index finger's knuckle to
- * the little finger's about the wrist), and how wide its forearm was
- * measured, against an average one where the hand is placed. And where the
- * camera is (the engine follows the picture, which should keep it still),
- * and how far it has turned, in degrees. With `fresh`, the hands leave the
- * view first, for longer than the module remembers a hand: those drawn are
- * then new hands, their forearms measured afresh (a hand followed keeps the
- * width it was first measured at).
+ * the little finger's about the wrist). And where the camera is (the engine
+ * follows the picture, which should keep it still), and how far it has
+ * turned, in degrees. With `fresh`, the hands leave the view first, for
+ * longer than the module remembers a hand: those drawn are then new hands.
  */
 async function handsAt(page, poses, settle = 1500, { fresh = false } = {}) {
-  return page.evaluate(async ({ poses, settle, fresh, drawnSize, drawnArm }) => {
+  return page.evaluate(async ({ poses, settle, fresh, drawnSize }) => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const { hands, camera, THREE, module } = window.quarDemo;
     if (fresh) {
       // Out of view for longer than the module remembers a hand lost (3 s):
-      // what comes next is a new hand, its forearm and its watch sized afresh.
+      // what comes next is a new hand.
       window.handPoses = [];
       while (!window.handsDrawn || window.handsDrawn.poses.length) await wait(30);
       for (let i = 0; i < 100 && hands.hands.length; i += 1) await wait(50);
@@ -20366,18 +19839,6 @@ async function handsAt(page, poses, settle = 1500, { fresh = false } = {}) {
           const p = inCamera(i);
           inSpace += Math.hypot(...[0, 1, 2].map((k) => p[k] - drawnHand.metres[i][k] * grow));
         }
-        // How wide the drawn forearm is seen against an average one at the
-        // hand's true distance (as large as the module takes every hand to
-        // be): the line of sight to the wrist in the arm's cross-section.
-        const drawnAt = (i) => new THREE.Vector3(...drawnHand.metres[i]);
-        const along = drawnAt(9).sub(drawnAt(0)).normalize();
-        const across = drawnAt(5).sub(drawnAt(17));
-        across.sub(along.clone().multiplyScalar(across.dot(along))).normalize();
-        const sight = drawnAt(0).normalize();
-        const [dx, dz] = [sight.dot(across), sight.dot(along.clone().cross(across))];
-        const seenWide = (radii) => Math.hypot(radii[0] * dz, radii[1] * dx);
-        const armSeen = seenWide(drawnArm.map((r) => r * grow)) / seenWide(module.FOREARM_RADII);
-        const forearm = hand.forearm.measured ? hand.forearm.radii[0] / module.FOREARM_RADII[0] : null;
         return {
           side: hand.side,
           inPicture: inPicture / 21 / palm,
@@ -20385,33 +19846,15 @@ async function handsAt(page, poses, settle = 1500, { fresh = false } = {}) {
           distance: hand.distance / distance,
           turned: (out(inCamera, hand.side).angleTo(out((i) => drawnHand.metres[i], drawnHand.side)) * 180) / Math.PI,
           openness: hand.openness,
-          // How many times wider than an average arm where the hand is placed
-          // its forearm was measured (null until it was), and that against
-          // the drawn arm: an average arm where the hand is placed is seen
-          // narrower than at its true distance by as much as it is placed
-          // further, so 1 is the drawn arm's width seen.
-          forearm,
-          forearmAgainstDrawn: forearm === null ? null : forearm / (armSeen * (hand.distance / distance)),
         };
       }),
     };
-  }, { poses, settle, fresh, drawnSize: GENERIC_HANDS.right.size, drawnArm: GENERIC_HANDS.right.arm });
+  }, { poses, settle, fresh, drawnSize: GENERIC_HANDS.right.size });
 }
 
 /** The tag the site's build gave its scripts, for a page of a test's own that loads them as the demos do. */
 function siteTag() {
   return fs.readFileSync(path.join(repo, 'docs', 'hands-demo.html'), 'utf8').match(/quar-demo\.js\?v=([0-9a-f]+)/)[1];
-}
-
-/**
- * How wide the forearm of a drawn hand was measured in the camera's
- * picture, against how wide the drawn arm is seen (`handsAt`): within 18%.
- * Seen from 0.99 to 1.14 here, and 1.151 once on CI (2026-12-17, the left
- * hand lying back up, aside), past the 15% this held until then.
- */
-function expectForearm(seen, name) {
-  expect(seen.forearmAgainstDrawn, name).not.toBeNull();
-  expect(Math.abs(seen.forearmAgainstDrawn - 1), name).toBeLessThan(0.18);
 }
 
 /** What `handsAt` found for one drawn hand, held to how well the model does on the drawn hands. */
@@ -20464,7 +19907,7 @@ async function pictureOfAHand(context, pose, size = 512) {
 
 test.describe('hands', () => {
   // MediaPipe runs on the processor here (`?delegate=cpu`), as for faces.
-  test('hand effects: a hand lying tilted away, as on a table, is put at its tilt and distance, and the watch sits on its wrist at its size', async ({ page }, testInfo) => {
+  test('hand effects: a hand lying tilted away, as on a table, is put at its tilt and distance, and held there steadily', async ({ page }) => {
     test.setTimeout(300_000);
     await cameraShowingAHand(page, { fovY: 70 });
     const { problems } = watch(page);
@@ -20474,8 +19917,8 @@ test.describe('hands', () => {
     await page.waitForFunction(() => window.quarDemo.hands.hands.length > 0, null, { timeout: 90_000 });
 
     // Seen at a slant from above, as a hand lying on a bed or a table is:
-    // on a phone (2026-12-15) the watch on such a hand stood off the wrist
-    // and too small. Drawn hands so tilted came out up to 58% further off
+    // on a phone (2026-12-15) what was put on such a hand stood off it and
+    // too small. Drawn hands so tilted came out up to 58% further off
     // than they were, the palm turned 25 degrees towards the camera.
     const poses = [
       { name: 'left, its back up, aside', side: 'left', yaw: 180, pitch: 55, roll: -35, at: [0.04, 0, -0.3] },
@@ -20485,71 +19928,6 @@ test.describe('hands', () => {
     ];
     for (const { name, ...pose } of poses) {
       const seen = await handsAt(page, [pose], 2000, { fresh: true });
-      const watchSeen = await page.evaluate(async ({ side, drawnSize }) => {
-        const { looks, hands, camera, THREE, module } = window.quarDemo;
-        // The hand found (waiting up to 5 s for one let go a moment ago, as `handsAt` does), and its watch sized.
-        for (let i = 0; i < 50 && !(hands.hand(side) && looks.fitted[side]?.arm); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-        if (!hands.hand(side)) return { found: false };
-        const drawn = window.handsDrawn.hands[0];
-        // The drawn hand made average (as the module takes every hand), in the camera's frame.
-        const grow = module.HAND_SIZE / drawnSize;
-        const at = (i) => new THREE.Vector3(...drawn.metres[i]).multiplyScalar(grow);
-        const along = at(9).sub(at(0)).normalize();
-        const out = at(5).sub(at(0)).cross(at(17).sub(at(0)));
-        if (side === 'left') out.negate();
-        out.sub(along.clone().multiplyScalar(out.dot(along))).normalize();
-        const across = along.clone().cross(out);
-        // Where the watch's head belongs: where it stands on the arm, on the
-        // drawn forearm's middle line (which runs straight on from the drawn
-        // hand, beside its wrist joint), as far along it as the model sees
-        // the wrist, at the drawn wrist's distance. (MediaPipe puts the wrist
-        // about 2 cm further along the hand than the drawn hand's joint, a
-        // matter of where the two put a wrist; the watch goes on the model's.)
-        camera.updateMatrixWorld();
-        const hand = hands.hand(side);
-        const wristSeen = new THREE.Vector3(...hand.wrist.position).applyMatrix4(camera.matrixWorldInverse);
-        const wrist = wristSeen.clone().multiplyScalar(at(0).z / wristSeen.z);
-        const armFrom = new THREE.Vector3(...drawn.arm.from).multiplyScalar(grow);
-        const armRuns = new THREE.Vector3(...drawn.arm.runs);
-        const onArm = armFrom.clone().addScaledVector(armRuns, wrist.clone().sub(armFrom).dot(armRuns));
-        // The case's place on the arm, turned about it as the watch is to keep it on the arm as seen.
-        const { x, y, z } = looks.watches[side].head.position.clone().applyQuaternion(looks.watches[side].turned.quaternion);
-        const belongs = onArm.clone().add(across.clone().multiplyScalar(x)).add(along.clone().multiplyScalar(y)).add(out.clone().multiplyScalar(z));
-        const head = looks.watches[side].head.getWorldPosition(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
-        // Which way the arm runs as seen, against the drawn arm (degrees):
-        // the picture says nothing of a bend towards or away from the camera.
-        const seenAt = (p) => new THREE.Vector2(p.x / -p.z, p.y / -p.z);
-        const armAt = new THREE.Vector3(...hand.forearm.position).applyMatrix4(camera.matrixWorldInverse);
-        const toCamera = camera.getWorldQuaternion(new THREE.Quaternion()).invert();
-        const runs = new THREE.Vector3(0, -1, 0).applyQuaternion(new THREE.Quaternion(...hand.forearm.rotation)).applyQuaternion(toCamera);
-        const seenRuns = seenAt(armAt.clone().addScaledVector(runs, 0.03)).sub(seenAt(armAt)).normalize();
-        const drawnRuns = seenAt(onArm.clone().addScaledVector(armRuns, 0.03)).sub(seenAt(onArm)).normalize();
-        // How far apart the two are seen, against how long the palm is seen;
-        // and how large the case (a real watch's size) is seen, against how
-        // large it would be seen where it belongs. The arm's line is held to
-        // the drawn arm's middle line across it (`armOff`): along it, the
-        // module takes where the line passes the wrist as seen in the
-        // picture, and `onArm` the drawn axis's point nearest the wrist in
-        // space, which a slant puts elsewhere along the arm (`armAlong`).
-        const drawnFrom = seenAt(onArm);
-        const offset = seenAt(armAt).sub(drawnFrom);
-        const palmSeen = seenAt(at(0)).distanceTo(seenAt(at(9)));
-        return {
-          shown: looks.watches[side].object.children.every((child) => child.visible),
-          apart: head.angleTo(belongs) / at(0).angleTo(at(9)),
-          size: belongs.length() / head.length(),
-          armSeen: hand.forearm.seen,
-          armRuns: (Math.acos(Math.max(-1, Math.min(1, seenRuns.dot(drawnRuns)))) * 180) / Math.PI,
-          armOff: Math.abs(offset.x * drawnRuns.y - offset.y * drawnRuns.x) / palmSeen,
-          armAlong: Math.abs(offset.dot(drawnRuns)) / palmSeen,
-          scale: looks.watches[side].object.scale.x,
-          // How far the watch is turned about the arm to keep its case on the arm as seen (degrees).
-          round: (looks.round[side] * 180) / Math.PI,
-          // The strap fitted round the arm measured, not round an average arm after waiting for it.
-          arm: looks.watches[side].arm,
-          measured: looks.fitted[side].measured,
-        };
-      }, { side: pose.side, drawnSize: GENERIC_HANDS.right.size });
       // How far the palm's turn wanders while the hand holds still, over the
       // model's next looks (degrees): twelve readings 200 ms apart, leaving
       // out any in which the hand had been let go. With other tests beside
@@ -20567,7 +19945,7 @@ test.describe('hands', () => {
         for (const a of outs) for (const b of outs) most = Math.max(most, (a.angleTo(b) * 180) / Math.PI);
         return outs.length === 12 ? most : null;
       }, pose.side);
-      console.log(`${name}: ${rounded(seen.hands)} watch ${rounded(watchSeen)} wanders ${rounded(wanders)}`);
+      console.log(`${name}: ${rounded(seen.hands)} wanders ${rounded(wanders)}`);
       expect(seen.found, name).toEqual([pose.side]);
       const hand = seen.hands[0];
       // As `expectFound`, but for the points in the picture, which are the
@@ -20583,239 +19961,11 @@ test.describe('hands', () => {
       expect(hand.openness, name).toBeGreaterThan(0.8);
       expect(hand.turned, name).toBeLessThan(15);
       expect(Math.abs(hand.distance - 1), name).toBeLessThan(0.15);
-      // The forearm measured as wide as the drawn arm is seen (1.01 to 1.11
-      // when this was written, its back up), and found where it runs: along
-      // the drawn arm as seen, its middle line where the drawn arm's is.
-      // Across the drawn arm's middle line within a tenth of the palm's
-      // length (0.016 to 0.053 over two runs when this was written), and
-      // along the drawn arm within 10 degrees (0.6 to 5.0).
-      //
-      // Palm up, the drawn arm is still not found, and the watch goes round
-      // an average arm, straight on from the hand. It is not for a bend:
-      // straight on runs within 4.5 degrees of the drawn arm in the picture,
-      // 0.06 to 0.07 of the palm's length beside its middle, and the drawn
-      // arm is the colour of the palm's shaded parts. Why is not known yet.
-      // On the user's video the arm is found palm up.
-      await page.screenshot({ path: testInfo.outputPath(`watch-${name.replace(/[^a-z]+/g, '-')}.png`) });
-      if (pose.yaw === 180) {
-        expectForearm(hand, name);
-        expect(watchSeen.armSeen, name).toBe(true);
-        expect(watchSeen.armRuns, name).toBeLessThan(10);
-        expect(watchSeen.armOff, name).toBeLessThan(0.1);
-      } else if (hand.forearm !== null) {
-        expectForearm(hand, name);
-      }
-      // The watch on the wrist where the picture shows it (within a fifth of
-      // the palm's length seen), its case its own size and its strap round
-      // the arm as measured. The case is then seen as large as it would be
-      // where it belongs as the wrist's distance is right: within 20% (0.86
-      // to 0.95 when this was written; the palm's distance is held to 15%
-      // above, and the wrist lies a little further out).
-      expect(watchSeen.shown, name).toBe(true);
-      expect(watchSeen.measured, name).toBe(hand.forearm !== null);
-      expect(watchSeen.scale, name).toBe(1);
-      expect(watchSeen.arm, name).toBeCloseTo(hand.forearm ?? 1, 9);
-      expect(watchSeen.apart, name).toBeLessThan(0.2);
-      expect(Math.abs(watchSeen.size - 1), name).toBeLessThan(0.2);
       // Steady: not read as tilted one way in one look and the other in the next.
       expect(wanders, name).not.toBeNull();
       expect(wanders, name).toBeLessThan(6);
       expect(Math.hypot(...seen.camera.slice(0, 3)), name).toBeLessThan(0.02);
     }
-
-    // Once set, the watch's size stays: the hand brought 9 cm nearer and
-    // tilted back a little, in steps over two and a half seconds (asked for on
-    // 2026-12-15: "Once it is set, it's scale should not change", and the
-    // watch to stay on a wrist that does not move while the phone comes
-    // nearer, which shows the camera the same as this does). The forearm's
-    // width and the watch's size exactly as they were, the watch on the arm
-    // where it passes the wrist (the arm's line moves with the hand).
-    const start = { side: 'right', yaw: 180, pitch: 60, roll: 0, at: [0, -0.03, -0.32] };
-    await handsAt(page, [start], 2000, { fresh: true });
-    await page.waitForFunction(() => window.quarDemo.looks.fitted.right?.arm > 0, null, { timeout: 10_000 });
-    const sizes = [];
-    for (let step = 0; step <= 8; step += 1) {
-      const pose = { ...start, pitch: 60 - 2 * step, at: [0, -0.03 + 0.002 * step, -0.32 + 0.01 * step] };
-      await page.evaluate((poses) => (window.handPoses = poses), [pose]);
-      await page.waitForTimeout(300);
-      // Read in the very look the model has the hand: it can lose it for one (below).
-      const seen = await page.waitForFunction(() => {
-        const { looks, hands } = window.quarDemo;
-        const hand = hands.hand('right');
-        return hand && {
-          id: hand.id,
-          forearm: { radii: hand.forearm.radii, measured: hand.forearm.measured },
-          watch: looks.watches.right.arm,
-          shown: looks.watches.right.object.children.every((child) => child.visible),
-          onTheArm: looks.watches.right.object.position.toArray().every((v, k) => Math.abs(v - hand.forearm.position[k]) < 1e-6),
-        };
-      }, null, { timeout: 20_000 });
-      sizes.push(await seen.jsonValue());
-    }
-    console.log(`brought nearer: ${rounded(sizes)}`);
-    // The hand's number is not held: on a busy machine (the model taking a
-    // fifth of a second a look, and the drawn camera's frames coming five
-    // times a second, now and then half a second apart) it lost the hand
-    // for a look at most steps and found it again where it was, under a
-    // new number, with its arm as measured, so the watch kept its size and
-    // its place, which is what a person sees (2026-12-15: numbers 18 to 23
-    // over the nine steps).
-    for (const size of sizes) {
-      expect(size).not.toBeNull();
-      expect(size.forearm).toEqual(sizes[0].forearm);
-      expect(size.watch).toBe(sizes[0].watch);
-      expect(size.shown).toBe(true);
-      expect(size.onTheArm).toBe(true);
-    }
-
-    // An arm measured late (on a phone, 2026-12-16, the back of the hand up
-    // with a sleeve near the wrist): the watch is shown round an average arm
-    // after a second and a half, and fitted round the arm as measured once
-    // that comes, once. The hider goes round the arm the strap was made for
-    // in every frame: it had grown to the arm measured while the strap
-    // stayed round an average one, and hid the strap just past the case.
-    // The hand is handed to the looks under a number of its own, its arm
-    // not yet measured, then as measured.
-    await page.evaluate(() => {
-      const { hands, looks, module } = window.quarDemo;
-      const own = Object.getPrototypeOf(hands).hand.bind(hands);
-      window.armLate = { measured: false };
-      hands.hand = (side) => {
-        const hand = own(side);
-        if (!hand || side !== 'right') return hand;
-        const forearm = window.armLate.measured ? hand.forearm : { ...hand.forearm, radii: [...module.FOREARM_RADII], measured: false };
-        return { ...hand, id: -1, forearm };
-      };
-      looks.fitted.right = null;
-    });
-    const late = await page.evaluate(async () => {
-      const { hands, looks, module } = window.quarDemo;
-      // The hider's forearm: the one cylinder that is not one of the bones.
-      const hider = looks.occluders.right.object.children.find((part) => !part.isInstancedMesh && part.geometry.type === 'CylinderGeometry');
-      const frames = [];
-      const sample = () => frames.push({
-        measured: window.armLate.measured,
-        shown: looks.watches.right.object.children.every((child) => child.visible),
-        watch: looks.watches.right.arm,
-        hider: hider.scale.x,
-      });
-      // At least so long, and until it has been seen: on a busy machine the
-      // model has the hand in one look of five.
-      const run = (ms, seen) => new Promise((resolve) => {
-        const from = performance.now();
-        const tick = () => {
-          sample();
-          const gone = performance.now() - from;
-          if (gone < ms || (gone < 30_000 && !seen(frames.at(-1)))) requestAnimationFrame(tick);
-          else resolve();
-        };
-        requestAnimationFrame(tick);
-      });
-      const arm = () => {
-        const real = Object.getPrototypeOf(hands).hand.call(hands, 'right');
-        return real && real.forearm.radii[0] / module.FOREARM_RADII[0];
-      };
-      await run(4000, (frame) => frame.shown && frame.watch === 1);
-      window.armLate.measured = true;
-      await run(1500, (frame) => frame.shown && frame.watch !== 1 && arm() !== null);
-      return { frames, arm: arm(), average: module.FOREARM_RADII[0] };
-    });
-    await page.evaluate(() => {
-      delete window.quarDemo.hands.hand;
-      window.quarDemo.looks.fitted.right = null;
-    });
-    const shownLate = late.frames.filter((frame) => frame.shown);
-    const arms = [...new Set(shownLate.map((frame) => frame.watch))];
-    console.log(`an arm measured late: measured ${rounded(late.arm)}, the watch's arms ${rounded(arms)}, ${shownLate.length} of ${late.frames.length} frames shown`);
-    expect(late.arm).toBeGreaterThan(1.02);
-    // Round an average arm while the arm was not measured, then round the arm as measured, and nothing else.
-    expect(shownLate.some((frame) => !frame.measured && frame.watch === 1)).toBe(true);
-    expect(arms).toEqual([1, late.arm]);
-    expect(late.frames.at(-1)).toMatchObject({ shown: true, watch: late.arm });
-    // The hider round the strap's arm (a millimetre more) whenever the watch shows.
-    for (const frame of shownLate) expect(Math.abs(frame.hider - (late.average * frame.watch + 0.001))).toBeLessThan(1e-9);
-
-    // The phone brought so close to the watch that the hand leaves the
-    // picture (asked for on 2026-12-16: "When I want to have a look at the
-    // watch details, the watch disappears"): the model loses the hand, and
-    // the watch stays where it was, with its hider, while the arm is still
-    // seen there; the hint says why. Then the arm taken away too: the watch
-    // goes within about a second (two looks at the arm, a quarter of a
-    // second apart, and the frames between).
-    const last = { ...start, pitch: 44, at: [0, -0.014, -0.24] };
-    await page.evaluate((poses) => (window.handPoses = poses), [last]);
-    await page.waitForFunction(() => {
-      const { looks, hands } = window.quarDemo;
-      return hands.hand('right') && looks.watches.right.object.visible && looks.watches.right.object.children.every((child) => child.visible);
-    }, null, { timeout: 10_000 });
-    // A second more on the hand, for how its arm looks there to be noted.
-    await page.waitForTimeout(1000);
-    await page.evaluate((poses) => (window.handPoses = poses), [{ ...last, armOnly: true }]);
-    // Once the model has let the hand go and nothing else is taken for a
-    // hand: in one run of eight, the model's first look at the arm alone
-    // still found a hand there, the other way round, for a look or two; on
-    // GitHub's machine once again after it had let go. So: let go for a whole
-    // second.
-    const settled = await page.evaluate(async () => {
-      const { hands } = window.quarDemo;
-      const seen = [];
-      const began = performance.now();
-      let since = null;
-      while (performance.now() - began < 10_000) {
-        const state = {
-          at: Math.round(performance.now() - began),
-          found: hands.hands.map((hand) => `${hand.side} ${hand.id}`),
-          kept: Boolean(hands.keptHand('right')),
-        };
-        if (!seen.length || JSON.stringify({ ...seen.at(-1), at: 0 }) !== JSON.stringify({ ...state, at: 0 })) seen.push(state);
-        if (state.found.length || !state.kept) since = null;
-        else since ??= performance.now();
-        if (since !== null && performance.now() - since > 1000) return { ok: true, seen };
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      return { ok: false, seen };
-    });
-    console.log(`the arm alone, until the hand is let go: ${JSON.stringify(settled.seen)}`);
-    expect(settled.ok).toBe(true);
-    const kept = [];
-    for (let i = 0; i < 8; i += 1) {
-      kept.push(await page.evaluate(() => {
-        const { looks, hands } = window.quarDemo;
-        const hand = hands.keptHand('right');
-        const watch = looks.watches.right.object;
-        return {
-          found: hands.hands.length,
-          kept: Boolean(hand),
-          // How long since the last camera frame (the drawn camera's come
-          // five times a second here, now and then half a second apart).
-          sinceFrame: Math.round(performance.now() - hands.lastCameraFrame),
-          shown: watch.visible && watch.children.every((child) => child.visible),
-          hider: looks.occluders.right.object.visible,
-          onTheArm: Boolean(hand) && watch.position.toArray().every((v, k) => Math.abs(v - hand.forearm.position[k]) < 1e-9),
-          position: watch.position.toArray(),
-          hint: document.querySelector('#hint').hidden ? '' : document.querySelector('#hint').textContent.trim(),
-        };
-      }));
-      await page.waitForTimeout(250);
-    }
-    console.log(`the hand out of view: ${JSON.stringify(kept.map(({ position: _position, hint: _hint, ...rest }) => rest))}`);
-    for (const one of kept) {
-      expect(one.found).toBe(0);
-      expect(one.kept).toBe(true);
-      expect(one.shown).toBe(true);
-      expect(one.hider).toBe(true);
-      expect(one.onTheArm).toBe(true);
-      expect(one.position).toEqual(kept[0].position);
-    }
-    expect(kept.at(-1).hint).toBe('Your hand is out of view, so the watch stays where your wrist was.');
-    // Nothing in the picture where the arm was: let go.
-    const gone = Date.now();
-    await page.evaluate(() => (window.handPoses = []));
-    await page.waitForFunction(() => {
-      const { looks, hands } = window.quarDemo;
-      return !hands.keptHand('right') && !looks.watches.right.object.visible && !looks.occluders.right.object.visible;
-    }, null, { timeout: 5_000 });
-    console.log(`the arm taken away: the watch gone ${Date.now() - gone} ms later`);
     expect(problems).toEqual([]);
   });
 
@@ -20846,7 +19996,6 @@ test.describe('hands', () => {
       console.log(`${name}: ${rounded(seen)}`);
       expect(seen.found, name).toEqual([pose.side]);
       expectFound(seen.hands[0], name);
-      expectForearm(seen.hands[0], name);
       // The engine holds the camera still on the wall behind the hand
       // (exactly, when this was written): a hand that turns is not taken
       // for the camera going round it.
@@ -20864,38 +20013,14 @@ test.describe('hands', () => {
     both.hands.forEach((seen, i) => expectFound(seen, `both hands, the ${['right', 'left'][i]}`));
     await expect(page.locator('#state')).toHaveText('Two hands');
 
-    // The watch: shown once its size is set, on the wrist whose back the
-    // camera sees (on the forearm where it passes the wrist, turned as the
-    // arm is), its dial to the camera, and none on the wrist out of view;
-    // with the palm to the camera the hint says to turn the hand over.
-    await handsAt(page, [{ side: 'right', yaw: 180, pitch: 0, roll: 0, at: [0, 0, -0.4] }], 300, { fresh: true });
-    await page.waitForFunction(() => window.quarDemo.looks.fitted.right?.arm > 0, null, { timeout: 10_000 });
-    const watchOn = await page.evaluate(() => {
-      const { looks, hands, camera, THREE } = window.quarDemo;
-      const watch = looks.watches.right;
-      const dial = watch.head.getWorldPosition(new THREE.Vector3());
-      const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(watch.head.getWorldQuaternion(new THREE.Quaternion()));
-      return {
-        shown: watch.object.visible && watch.object.children.every((child) => child.visible),
-        other: looks.watches.left.object.visible,
-        apart: watch.object.position.distanceTo(new THREE.Vector3(...hands.hand('right').forearm.position)),
-        turned: watch.object.quaternion.angleTo(new THREE.Quaternion(...hands.hand('right').forearm.rotation)),
-        facing: facing.dot(camera.position.clone().sub(dial).normalize()),
-      };
-    });
-    console.log(`the watch: ${rounded(watchOn)}`);
-    expect(watchOn).toEqual({ shown: true, other: false, apart: expect.any(Number), turned: expect.any(Number), facing: expect.any(Number) });
-    expect(watchOn.apart).toBeLessThan(1e-6);
-    expect(watchOn.turned).toBeLessThan(1e-6);
-    expect(watchOn.facing).toBeGreaterThan(0.7);
-    await expect(page.locator('#hint')).toBeHidden();
-    await page.screenshot({ path: testInfo.outputPath('watch.png') });
-    await handsAt(page, [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }], 500);
-    await expect(page.locator('#hint')).toHaveText('Turn your hand over to see the watch.');
-
     // The flame: what to do first, then lit over the open palm; with the
     // palm turned down it goes out in a puff of smoke, and the hint says
-    // to turn the palm up.
+    // to turn the palm up. One hand again, a new one: which flame smokes as
+    // two hands become one goes by which of them the model takes it for.
+    // (Another look first: the page opens on this one, and says what to do
+    // as a look is chosen.)
+    await handsAt(page, [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }], 1000, { fresh: true });
+    await page.check('#look-sparks');
     await page.check('#look-flame');
     await expect(page.locator('#hint')).toHaveText('Open your hand, palm up, to light the flame. Close it to put it out.');
     await expect.poll(() => page.evaluate(() => window.quarDemo.looks.flameStrength('right')), { timeout: 10_000 }).toBeGreaterThan(0.8);
@@ -20904,12 +20029,11 @@ test.describe('hands', () => {
       const palm = new THREE.Vector3(...hands.hand('right').palm.position);
       return {
         shown: looks.flames.right.object.visible,
-        watch: looks.watches.right.object.children.some((child) => child.visible),
         fromThePalm: looks.flames.right.object.position.distanceTo(palm),
       };
     });
     console.log(`the flame: ${rounded(flame)}`);
-    expect(flame).toEqual({ shown: true, watch: false, fromThePalm: expect.any(Number) });
+    expect(flame).toEqual({ shown: true, fromThePalm: expect.any(Number) });
     // Its foot 2.5 cm out from the palm.
     expect(flame.fromThePalm).toBeCloseTo(0.025, 4);
     await page.screenshot({ path: testInfo.outputPath('flame.png') });
@@ -20938,17 +20062,15 @@ test.describe('hands', () => {
     expect(bursts).toBe(2);
     await page.screenshot({ path: testInfo.outputPath('sparks.png') });
 
-    // The points: the model's 21 points with the lines between them, an
-    // arrow out of the palm, the forearm as placed and the band where the
-    // watch goes; the hint says where the hand is, in the numbers "Distance"
-    // gives.
+    // The points: the model's 21 points with the lines between them, and an
+    // arrow out of the palm; the hint says where the hand is, in the numbers
+    // "Distance" gives.
     await page.check('#look-points');
     await expect(page.locator('#hint')).toHaveText(/^The 21 points the model finds\./);
-    await expect(page.locator('#hint')).toHaveText(/^Right hand, \d+ cm away, its palm \d+° from facing the camera, its arm \d\.\d times as wide as an average one(, (bent \d+°|straight) at the wrist)?\.$/, { timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveText(/^Right hand, \d+ cm away, its palm \d+° from facing the camera\.$/, { timeout: 10_000 });
     const points = await page.evaluate(() => {
-      const { looks, hands, camera, THREE, module } = window.quarDemo;
+      const { looks, hands, camera, THREE } = window.quarDemo;
       const hand = hands.hand('right');
-      const grown = hand.forearm.radii[0] / module.FOREARM_RADII[0];
       const shown = looks.points.right;
       const matrix = new THREE.Matrix4();
       const at = new THREE.Vector3();
@@ -20959,53 +20081,29 @@ test.describe('hands', () => {
       }
       const turn = new THREE.Quaternion().fromArray(hand.palm.rotation);
       const arrow = new THREE.Vector3(0, 1, 0).applyQuaternion(shown.arrow.quaternion);
-      // The arm and the band on the forearm as the module has it: along the arm, from where it passes the wrist.
-      const armTurn = new THREE.Quaternion().fromArray(hand.forearm.rotation);
-      const band = new THREE.Vector3(0, -0.02, 0).applyQuaternion(armTurn).add(new THREE.Vector3().fromArray(hand.forearm.position));
       // The dots stay about as large on the screen near or far: their radius in shares of the distance to them.
       shown.dots.getMatrixAt(8, matrix);
       const dot = new THREE.Vector3().setFromMatrixScale(matrix).x;
       return {
         shown: shown.object.visible,
         other: looks.points.left.object.visible,
-        watch: looks.watches.right.object.children.some((child) => child.visible),
-        hider: looks.occluders.right.object.visible,
+        flame: looks.flames.right.object.visible,
         dotsOff: off,
         arrowOut: arrow.dot(new THREE.Vector3(0, 0, 1).applyQuaternion(turn)),
         arrowFrom: shown.arrow.position.distanceTo(new THREE.Vector3().fromArray(hand.palm.position)),
-        bandOff: shown.band.position.distanceTo(band),
-        armFromWrist: shown.arm.position.distanceTo(new THREE.Vector3().fromArray(hand.forearm.position)),
-        armAlong: shown.arm.quaternion.angleTo(armTurn),
         dotShare: dot / camera.position.distanceTo(at.fromArray(hand.joints, 8 * 3)),
         distanceWords: Math.round(hand.distance * 100),
-        grown,
-        armWide: [shown.arm.scale.x, shown.arm.scale.z],
-        radii: hand.forearm.radii,
-        watchScale: looks.watches.right.object.scale.toArray(),
-        watchArm: looks.watches.right.arm,
-        watchSet: looks.fitted.right.measured,
       };
     });
     console.log(`the points: ${rounded(points)}`);
-    expect(points).toMatchObject({ shown: true, other: false, watch: false, hider: false });
+    expect(points).toMatchObject({ shown: true, other: false, flame: false });
     expect(points.dotsOff).toBeLessThan(1e-6);
     expect(points.arrowOut).toBeGreaterThan(0.999);
     expect(points.arrowFrom).toBeLessThan(1e-6);
-    expect(points.bandOff).toBeLessThan(1e-6);
-    expect(points.armFromWrist).toBeCloseTo(0.06, 6);
-    expect(points.armAlong).toBeLessThan(1e-6);
     expect(points.dotShare).toBeGreaterThan(0.006);
     expect(points.dotShare).toBeLessThan(0.012);
     const inWords = Number((await page.locator('#hint').textContent()).match(/(\d+) cm away/)[1]);
     expect(Math.abs(inWords - points.distanceWords)).toBeLessThanOrEqual(1);
-    // The arm drawn as wide as it was measured, and the watch's strap round
-    // it (on the hand the watch was fitted on, which keeps its width), its
-    // case its own size.
-    expect(points.armWide).toEqual(points.radii);
-    expect(points.watchArm).toBeCloseTo(points.watchSet ? points.grown : 1, 9);
-    expect(points.watchScale).toEqual([1, 1, 1]);
-    const armInWords = Number((await page.locator('#hint').textContent()).match(/its arm (\d\.\d) times/)[1]);
-    expect(Math.abs(armInWords - points.grown)).toBeLessThanOrEqual(0.051);
     await page.screenshot({ path: testInfo.outputPath('points.png') });
 
     // The front camera, which the drawn hand is now seen by (63 degrees
@@ -21023,7 +20121,6 @@ test.describe('hands', () => {
     await expect(page.locator('#camera-in-use')).toHaveText('The front camera');
     await expect(page.locator('#delegate')).toHaveText('The processor');
     await expect(page.locator('#hands-found')).toHaveText(/^Right, \d+% sure$/);
-    await expect(page.locator('#forearm')).toHaveText(/^(\d\.\d times as wide as an average one|Not yet measured)$/);
     await expect(page.locator('#model-time')).toHaveText(/^\d+\.\d ms$/);
     console.log(`the model: ${await page.locator('#model-time').textContent()} a frame, ${await page.locator('#looked').textContent()} looked at a second`);
     await page.click('.readout-more');
@@ -21284,8 +20381,7 @@ test.describe('hands', () => {
         distance: hand.distance,
         openness: hand.openness,
         eye,
-        // The forearm measured in the picture, against the drawn one (as wide as an average arm, made average): see `handsAt`.
-        forearmAgainstDrawn: hand.forearm.measured ? hand.forearm.radii[0] / module.FOREARM_RADII[0] / (hand.distance / averageAt) : null,
+        againstAverage: hand.distance / averageAt,
       };
     }, { shown, points: drawn.points, drawnSize: GENERIC_HANDS.right.size });
     console.log(`on the browser's AR: ${rounded(seen)}`);
@@ -21295,732 +20391,13 @@ test.describe('hands', () => {
     // In front of the phone, at an average hand's distance for its size in the view.
     expect(seen.distance).toBeGreaterThan(0.3);
     expect(seen.distance).toBeLessThan(2);
-    // The forearm measured in the browser's picture as in the video (1.0 when this was written).
-    expectForearm(seen, 'on the browser\'s AR');
+    expect(Math.abs(seen.againstAverage - 1)).toBeLessThan(0.15);
     await expect(page.locator('#camera-in-use')).toHaveText('The back camera');
     await page.screenshot({ path: testInfo.outputPath('webxr-hand.png') });
 
     // The AR view ended by the browser: the start screen again.
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
-    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-});
-
-// ------------------------------------------------------------------ the sky
-
-/** A park (tests/site/pictures/README.txt: CC0, Poly Haven), as an equirectangular panorama, its sky clear. */
-const PARK = fs.readFileSync(path.join(repo, 'tests', 'site', 'pictures', 'rooitou-park.jpg'));
-
-/**
- * A phone's back camera standing in the park: Chromium's camera replaced by
- * the panorama (`PARK`) as a camera sees it, `width` by `height` and
- * `fovY` degrees across its height. `window.skyCam` ({ yaw, pitch, roll }
- * in degrees: yaw from the panorama's middle towards +X, as the session's
- * world turns, pitch up, and roll a twist clockwise about the line of
- * sight, as a steering wheel's) is where the phone is to point; it turns
- * there at 30 degrees a second, as a hand would (`window.skyCamNow`): a
- * jump of the picture would lose the tracker's pose. The orientation sensor
- * says how far the phone is pitched and twisted. `window.skyTruth()` says how much of
- * the picture shows the park's sky, by its colour: blue, as nothing else in
- * the park is.
- */
-async function cameraInAPark(page, { yaw = -70, pitch = 20, roll = 0, width = 360, height = 640, fovY = 70 } = {}) {
-  await page.route('**/a-park.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: PARK }));
-  await page.addInitScript(({ yaw, pitch, roll, width, height, fovY }) => {
-    window.skyCam = { yaw, pitch, roll };
-    window.skyCamNow = { yaw, pitch, roll };
-    setInterval(() => {
-      const [want, now] = [window.skyCam, window.skyCamNow];
-      for (const k of ['yaw', 'pitch', 'roll']) now[k] += Math.max(-1, Math.min(1, (want[k] ?? 0) - (now[k] ?? 0)));
-      // The phone tipped up by the pitch and twisted clockwise by the roll
-      // (as a steering wheel, seen by the person holding it): as
-      // deviceorientation says it, whose third row is all that says which
-      // way is up, Rx(90 + pitch) Rz(-roll) = Rz(alpha) Rx(beta) Ry(gamma).
-      const tipped = ((90 + now.pitch) * Math.PI) / 180;
-      const twisted = ((now.roll ?? 0) * Math.PI) / 180;
-      const beta = now.roll ? 180 - (Math.asin(Math.sin(tipped) * Math.cos(twisted)) * 180) / Math.PI : 90 + now.pitch;
-      const gamma = now.roll ? (Math.atan2(-Math.sin(tipped) * Math.sin(twisted), -Math.cos(tipped)) * 180) / Math.PI : 0;
-      // `skyCamSilent`: the orientation sensor says nothing (yet).
-      if (!window.skyCamSilent) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta, gamma }));
-    }, 1000 / 30);
-    navigator.mediaDevices.getUserMedia = async () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
-      const image = new Image();
-      image.src = '/a-park.jpg';
-      await image.decode();
-      const shader = (type, source) => {
-        const made = gl.createShader(type);
-        gl.shaderSource(made, source);
-        gl.compileShader(made);
-        return made;
-      };
-      const program = gl.createProgram();
-      gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main() { v = p; gl_Position = vec4(p, 0.0, 1.0); }'));
-      // Each pixel's line of sight, turned by the phone, read from the panorama.
-      gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision highp float;
-        varying vec2 v; uniform sampler2D t; uniform mat3 R; uniform vec2 k;
-        void main() {
-          vec3 d = normalize(R * vec3(v.x * k.x, v.y * k.y, -1.0));
-          float lon = atan(d.x, -d.z);
-          float lat = asin(clamp(d.y, -1.0, 1.0));
-          gl_FragColor = texture2D(t, vec2(lon / 6.2831853 + 0.5, 0.5 - lat / 3.1415927));
-        }`));
-      gl.linkProgram(program);
-      gl.useProgram(program);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      const where = gl.getAttribLocation(program, 'p');
-      gl.enableVertexAttribArray(where);
-      gl.vertexAttribPointer(where, 2, gl.FLOAT, false, 0, 0);
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      const ky = Math.tan((fovY / 2) * (Math.PI / 180));
-      gl.uniform2f(gl.getUniformLocation(program, 'k'), (ky * width) / height, ky);
-      const turn = gl.getUniformLocation(program, 'R');
-      const draw = () => {
-        const yawNow = (-window.skyCamNow.yaw * Math.PI) / 180;
-        const pitchNow = (window.skyCamNow.pitch * Math.PI) / 180;
-        const [cy, sy, cp, sp] = [Math.cos(yawNow), Math.sin(yawNow), Math.cos(pitchNow), Math.sin(pitchNow)];
-        // Turned about Y by the yaw after X by the pitch, column by column,
-        // then twisted clockwise about the line of sight by the roll.
-        const [x, y, z] = [[cy, 0, -sy], [sy * sp, cp, cy * sp], [sy * cp, -sp, cy * cp]];
-        const twist = ((window.skyCamNow.roll ?? 0) * Math.PI) / 180;
-        const [cr, sr] = [Math.cos(twist), Math.sin(twist)];
-        const right = x.map((v, i) => cr * v - sr * y[i]);
-        const up = x.map((v, i) => sr * v + cr * y[i]);
-        gl.uniformMatrix3fv(turn, false, new Float32Array([...right, ...up, ...z]));
-        gl.viewport(0, 0, width, height);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      };
-      window.skyTruth = () => {
-        const pixels = new Uint8Array(width * height * 4);
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        let sky = 0;
-        for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 2] > pixels[i] + 25 && pixels[i + 2] > pixels[i + 1] + 5) sky += 1;
-        return sky / (width * height);
-      };
-      setInterval(draw, 1000 / 30);
-      draw();
-      return canvas.captureStream(30);
-    };
-  }, { yaw, pitch, roll, width, height, fovY });
-}
-
-/**
- * A picture of the park as a camera `fovY` degrees across took it, from
- * `yaw` and `pitch` (as `cameraInAPark` has them): a PNG, square (the
- * emulated camera of the browser's AR shows a picture as a square).
- */
-async function pictureOfThePark(context, { yaw, pitch, fovY, size = 512 }) {
-  const maker = await context.newPage();
-  await cameraInAPark(maker, { yaw, pitch, fovY, width: size, height: size });
-  await maker.route('**/a-park.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><html lang="en"><title>A park</title></html>' }));
-  await maker.goto('/a-park.html');
-  const png = await maker.evaluate(async () => {
-    const video = document.createElement('video');
-    video.muted = true;
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
-    await video.play();
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0);
-    for (const track of video.srcObject.getTracks()) track.stop();
-    return canvas.toDataURL('image/png');
-  });
-  await maker.close();
-  return Buffer.from(png.slice(png.indexOf(',') + 1), 'base64');
-}
-
-/**
- * The mean colour of a band of a copy (`smallCopy`), from `top` to `bottom`
- * of its height and over the middle half of its width, with its luminance
- * (0 to 255) and how far its colour is from grey (the largest of red,
- * green and blue less the smallest).
- */
-function band(copy, top, bottom) {
-  const sum = [0, 0, 0];
-  let count = 0;
-  for (let y = Math.floor(top * copy.height); y < Math.ceil(bottom * copy.height); y += 1) {
-    for (let x = Math.floor(copy.width / 4); x < Math.ceil((copy.width * 3) / 4); x += 1) {
-      for (let c = 0; c < 3; c += 1) sum[c] += copy.data[(y * copy.width + x) * 4 + c];
-      count += 1;
-    }
-  }
-  const [r, g, b] = sum.map((v) => v / count);
-  return { r, g, b, light: 0.2126 * r + 0.7152 * g + 0.0722 * b, colour: Math.max(r, g, b) - Math.min(r, g, b) };
-}
-
-/**
- * The sky's and the ground's bands of the stage as shown, the page's own
- * readout and buttons hidden for the moment: the top fifth, and the bottom
- * tenth.
- */
-async function skyAndGround(page) {
-  const style = await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
-  const png = (await page.locator('#stage').screenshot()).toString('base64');
-  await style.evaluate((tag) => tag.remove());
-  const copy = await smallCopy(page, { png }, 60);
-  return { sky: band(copy, 0.02, 0.2), ground: band(copy, 0.88, 0.98) };
-}
-
-/** How the sky stands in the sky demo: the model's, the session's and the looks'. */
-function skyNow(page) {
-  return page.evaluate(() => {
-    const { sky, session, looks, camera, THREE } = window.quarDemo;
-    const along = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
-    const DEG = Math.PI / 180;
-    camera.updateMatrixWorld();
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
-    // Through the view, near its top and near its bottom.
-    const through = (y) => new THREE.Vector3(0, y, 0.5).unproject(camera).sub(camera.position).normalize().toArray();
-    return {
-      ready: sky.ready,
-      share: sky.share,
-      truth: window.skyTruth(),
-      levelled: session.levelled,
-      backend: session.backend,
-      // Straight ahead of where the phone started, high and low.
-      high: sky.skyAt(along(0, 40 * DEG)),
-      low: sky.skyAt(along(0, -10 * DEG)),
-      top: sky.skyAt(through(0.8)),
-      bottom: sky.skyAt(through(-0.8)),
-      heading: (Math.atan2(forward.x, -forward.z) * 180) / Math.PI,
-      levels: looks.state().levels,
-      moon: looks.uniforms.uMoonDir.value.angleTo(forward) * (180 / Math.PI),
-    };
-  });
-}
-
-/** Wait until the looks named are shown in full (`levels` 1). */
-async function shownInFull(page, ...names) {
-  await page.waitForFunction((names) => names.every((name) => window.quarDemo.looks.levels[name] === 1), names, { timeout: 60_000 });
-}
-
-test.describe('the sky', () => {
-  // The sky's layer is worked out for every pixel of the view, which the
-  // processor (SwiftShader) does slowly: drawn at one pixel per pixel.
-  test.use({ deviceScaleFactor: 1 });
-
-  test('sky effects: the sky is found where the park\'s is, in a levelled world, and each look is drawn in it', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(300_000);
-    await cameraInAPark(page);
-    // The orientation sensor held back until the sky has been seen, so that
-    // the world is levelled after the first looks and turns under them, as
-    // it did on CI (2026-12-16), where the tracker's worker began late: the
-    // sky read straight after was nowhere ahead.
-    await page.addInitScript(() => (window.skyCamSilent = true));
-    const { problems, requests } = watch(page);
-    await page.goto('/sky-demo.html?delegate=cpu');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
-    await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05, null, { timeout: 120_000 });
-    expect(await page.evaluate(() => window.quarDemo.session.levelled)).toBe(false);
-    await page.evaluate(() => (window.skyCamSilent = false));
-    await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05 && window.quarDemo.session.levelled, null, { timeout: 120_000 });
-    await expect(page.locator('#state')).toHaveText('Sky found');
-
-    // As much of the picture as is sky, and the sky where it is: above the
-    // trees ahead and not on the grass, in the world as in the view.
-    const found = await skyNow(page);
-    console.log(`found: ${rounded(found)}`);
-    expect(found.backend).toBe('engine');
-    expect(Math.abs(found.share - found.truth)).toBeLessThan(0.1);
-    expect(found.high).toBeGreaterThan(0.8);
-    expect(found.low).toBeLessThan(0.2);
-    expect(found.top).toBeGreaterThan(0.8);
-    expect(found.bottom).toBeLessThan(0.2);
-
-    // The camera's own picture, with nothing drawn over it.
-    await page.evaluate(() => (window.quarDemo.scene.visible = false));
-    await page.waitForTimeout(1500);
-    const plain = await skyAndGround(page);
-    await page.evaluate(() => (window.quarDemo.scene.visible = true));
-    console.log(`the park: ${rounded(plain)}`);
-    expect(plain.sky.b).toBeGreaterThan(plain.sky.r + 30);
-
-    // The night: the sky dark, the Moon where the phone points, the grass still there.
-    await shownInFull(page, 'night', 'moon', 'meteors');
-    await page.waitForTimeout(1000);
-    const night = await skyAndGround(page);
-    console.log(`the night: ${rounded(night)}`);
-    expect(night.sky.light).toBeLessThan(plain.sky.light * 0.35);
-    // The grass under the night's veil: darker, and still there.
-    expect(night.ground.light).toBeLessThan(plain.ground.light * 0.9);
-    expect(night.ground.light).toBeGreaterThan(plain.ground.light * 0.2);
-    expect((await skyNow(page)).moon).toBeLessThan(3);
-    await page.screenshot({ path: testInfo.outputPath('night.png') });
-
-    // A photo is the view as shown: the night's sky over the park's grass.
-    await page.click('#photo-btn');
-    await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 20_000 });
-    const photo = await smallCopy(page, { selector: '.capture-view img' }, 60);
-    await page.click('#close-btn');
-    await expect(page.locator('#capture-sheet')).toBeHidden();
-    const [photoSky, photoGround] = [band(photo, 0.02, 0.2), band(photo, 0.88, 0.98)];
-    console.log(`the photo: ${rounded({ photoSky, photoGround })}`);
-    expect(photoSky.light).toBeLessThan(plain.sky.light * 0.35);
-    expect(Math.abs(photoGround.light - night.ground.light)).toBeLessThan(20);
-
-    // Turned 30 degrees to the right, things are brought where the phone points.
-    await page.evaluate(() => (window.skyCam.yaw = -40));
-    await page.waitForFunction(() => window.skyCamNow.yaw === -40, null, { timeout: 30_000 });
-    await page.waitForTimeout(2000);
-    await page.click('#here-btn');
-    const turned = await skyNow(page);
-    console.log(`turned: ${rounded(turned)}`);
-    expect(Math.abs(turned.heading - 30)).toBeLessThan(6);
-    expect(turned.moon).toBeLessThan(3);
-    // The northern lights and the planet beside the Moon.
-    await page.check('#part-aurora');
-    await page.check('#part-planet');
-    await shownInFull(page, 'aurora', 'planet');
-    await page.screenshot({ path: testInfo.outputPath('aurora-and-planet.png') });
-
-    // Snow: a grey sky, and the grass whitening as the snow settles.
-    await page.check('#group-weather');
-    await expect(page.locator('#part-snow')).toBeChecked();
-    await shownInFull(page, 'snow');
-    await page.evaluate(() => (window.quarDemo.looks.snowCover = 0.85));
-    await page.waitForTimeout(2500);
-    const snow = await skyAndGround(page);
-    console.log(`snow: ${rounded(snow)}`);
-    expect(snow.sky.colour).toBeLessThan(plain.sky.colour * 0.5);
-    expect(snow.ground.light).toBeGreaterThan(plain.ground.light + 40);
-    expect(snow.ground.colour).toBeLessThan(plain.ground.colour * 0.6);
-    await page.screenshot({ path: testInfo.outputPath('snow.png') });
-
-    // A storm: a dark grey sky, and lightning now and then.
-    await page.check('#part-storm');
-    await shownInFull(page, 'storm');
-    await expect(page.locator('#part-snow')).not.toBeChecked();
-    const storm = await skyAndGround(page);
-    console.log(`the storm: ${rounded(storm)}`);
-    expect(storm.sky.light).toBeLessThan(plain.sky.light * 0.6);
-    expect(storm.sky.colour).toBeLessThan(plain.sky.colour * 0.5);
-    // A flash is over within a frame or two: each frame's is noted as it is
-    // drawn, since looking now and then would miss it on a slow machine.
-    await page.evaluate(() => {
-      const { lightning } = window.quarDemo.looks;
-      const update = lightning.update;
-      window.brightest = 0;
-      lightning.update = (...now) => {
-        const flash = update.apply(lightning, now);
-        window.brightest = Math.max(window.brightest, flash);
-        return flash;
-      };
-    });
-    await page.waitForFunction(() => window.brightest > 0.5, null, { timeout: 60_000 });
-    await page.screenshot({ path: testInfo.outputPath('storm.png') });
-    // Light that flashes more than three times in a second can bring on a
-    // fit (WCAG 2.3.1): ten minutes of the storm's, and what it does where
-    // less motion is asked for.
-    const lightning = await page.evaluate(() => {
-      const { looks, THREE, mask } = window.quarDemo;
-      const Lightning = looks.lightning.constructor;
-      return [false, true].map((calm) => {
-        const storm = new Lightning(THREE, mask, new THREE.Group(), { calm });
-        const ups = [];
-        let bolts = 0;
-        let most = 0;
-        let steepest = 0;
-        let before = 0;
-        let low = 0;
-        let rising = false;
-        for (let t = 0; t < 600; t += 1 / 60) {
-          const light = storm.update(t, 1, { az: 0, el: 0.3 });
-          if (light > low + 0.1 && !rising) { rising = true; ups.push(t); }
-          if (rising && light < before - 0.02) { rising = false; low = light; }
-          if (!rising) low = Math.min(low, light);
-          steepest = Math.max(steepest, light - before);
-          most = Math.max(most, light);
-          before = light;
-        }
-        bolts = ups.length;
-        const inASecond = Math.max(...ups.map((at) => ups.filter((t) => t >= at && t < at + 1).length));
-        storm.mesh?.geometry.dispose();
-        return { calm, bolts, inASecond, most, steepest };
-      });
-    });
-    console.log(`lightning: ${rounded(lightning)}`);
-    expect(lightning[0].bolts).toBeGreaterThan(60);
-    expect(lightning[0].inASecond).toBeLessThanOrEqual(2);
-    expect(lightning[0].most).toBeLessThan(1.1);
-    // Calm: no more than a third as bright, and coming up slowly.
-    expect(lightning[1].inASecond).toBe(1);
-    expect(lightning[1].most).toBeLessThan(0.35);
-    expect(lightning[1].steepest).toBeLessThan(0.02);
-
-    // The rainbow: the clouds clear.
-    await page.check('#part-rainbow');
-    await shownInFull(page, 'rainbow');
-    await page.waitForTimeout(3000);
-    const rainbow = await skyAndGround(page);
-    console.log(`the rainbow: ${rounded(rainbow)}`);
-    expect(rainbow.sky.light).toBeGreaterThan(storm.sky.light + 20);
-    await page.screenshot({ path: testInfo.outputPath('rainbow.png') });
-
-    // Flying: balloons in view, then lanterns at dusk, and the airship.
-    await page.check('#group-flying');
-    await expect(page.locator('#part-balloons')).toBeChecked();
-    await shownInFull(page, 'balloons');
-    const inView = await page.evaluate(() => {
-      const { looks, camera, THREE } = window.quarDemo;
-      return looks.balloons.balloons.filter((balloon) => {
-        const at = balloon.group.getWorldPosition(new THREE.Vector3()).project(camera);
-        return balloon.group.visible && Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1;
-      }).length;
-    });
-    expect(inView).toBeGreaterThanOrEqual(2);
-    await page.screenshot({ path: testInfo.outputPath('balloons.png') });
-    await page.check('#part-lanterns');
-    await page.check('#part-airship');
-    await shownInFull(page, 'lanterns', 'airship', 'dusk');
-    await page.screenshot({ path: testInfo.outputPath('lanterns-and-airship.png') });
-
-    // "More" says where the model runs, how long it takes, and how much of the view is sky.
-    await page.click('.readout-more');
-    await expect(page.locator('#delegate')).toHaveText('The processor');
-    await expect(page.locator('#model-time')).toHaveText(/^\d+\.\d ms$/);
-    await expect(page.locator('#sky-in-view')).toHaveText(/^\d+% of the picture$/);
-    await expect(page.locator('#framing')).toHaveText('Upright, all of it');
-    console.log(`the model: ${await page.locator('#model-time').textContent()} a look, ${await page.locator('#looked').textContent()} looks a second`);
-    await page.click('.readout-more');
-
-    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
-    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-
-  // What comes into view as the phone turns has not been looked at by the
-  // model: it is drawn from the map of the sky all round until the next look.
-  test('sky effects: what comes into view as the phone turns is drawn as the night before the model has looked at it', async ({ page }, testInfo) => {
-    test.setTimeout(300_000);
-    await cameraInAPark(page);
-    const { problems } = watch(page);
-    await page.goto('/sky-demo.html?delegate=cpu');
-    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
-    await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05 && window.quarDemo.session.levelled, null, { timeout: 120_000 });
-    // The night alone: no Moon and no shooting stars to light it.
-    await shownInFull(page, 'night');
-    await page.evaluate(() => {
-      window.quarDemo.looks.set('moon', false);
-      window.quarDemo.looks.set('meteors', false);
-    });
-    await page.waitForFunction(() => window.quarDemo.looks.levels.moon === 0 && window.quarDemo.looks.levels.meteors === 0, null, { timeout: 30_000 });
-    await page.waitForTimeout(2000);
-
-    // The model's looks held off (the sky's own least time between looks),
-    // and the phone turned 10 degrees to the right at 30 degrees a second:
-    // a third of a second, as between two looks on a slow phone. What the
-    // last look saw is kept aside as it is now: the sky lets its view go
-    // once no camera frame has come for half a second, and on CI the page
-    // was held up that long while the test read it (the view's version moved
-    // on with no look taken, and the view had nothing left to say).
-    const lookedAt = await page.evaluate(() => {
-      const { sky } = window.quarDemo;
-      sky.every = 1e9;
-      window.lastView = Object.assign(Object.create(Object.getPrototypeOf(sky.view)), sky.view);
-      return sky.lastLookAt;
-    });
-    await page.evaluate(() => (window.skyCam.yaw += 10));
-    await page.waitForFunction(() => window.skyCamNow.yaw === window.skyCam.yaw, null, { timeout: 30_000 });
-    // The engine's pose caught up with the camera.
-    await page.waitForTimeout(1500);
-    await page.screenshot({ path: testInfo.outputPath('turned-before-the-next-look.png') });
-    const stageNow = async () => {
-      const style = await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
-      const png = (await page.locator('#stage').screenshot()).toString('base64');
-      await style.evaluate((tag) => tag.remove());
-      return smallCopy(page, { png }, 60);
-    };
-    const night = await stageNow();
-    await page.evaluate(() => (window.quarDemo.scene.visible = false));
-    await page.waitForTimeout(1000);
-    const plain = await stageNow();
-    await page.evaluate(() => (window.quarDemo.scene.visible = true));
-    // Which parts of the stage the last look saw.
-    const seen = await page.evaluate(({ width, height }) => {
-      const { camera, renderer, THREE } = window.quarDemo;
-      camera.updateMatrixWorld();
-      const stage = document.getElementById('stage').getBoundingClientRect();
-      const canvas = renderer.domElement.getBoundingClientRect();
-      const out = [];
-      for (let j = 0; j < height; j += 1) {
-        for (let i = 0; i < width; i += 1) {
-          const x = stage.left + ((i + 0.5) / width) * stage.width;
-          const y = stage.top + ((j + 0.5) / height) * stage.height;
-          const ndc = new THREE.Vector3(((x - canvas.left) / canvas.width) * 2 - 1, 1 - ((y - canvas.top) / canvas.height) * 2, 0.5);
-          const direction = ndc.unproject(camera).sub(camera.position).normalize().toArray();
-          out.push(window.lastView.skyAlong(direction) !== null);
-        }
-      }
-      return out;
-    }, { width: night.width, height: night.height });
-    // No look taken since.
-    expect(await page.evaluate(() => window.quarDemo.sky.lastLookAt)).toBe(lookedAt);
-
-    // The park's sky in the camera's picture (blue, as `skyTruth` has it),
-    // and how dark the night draws it: the night's sky is drawn over it,
-    // the rest of the picture only darkened (to about a quarter).
-    const tally = { before: { sky: 0, night: 0, ratio: 0 }, newly: { sky: 0, night: 0, ratio: 0 } };
-    for (let k = 0; k < seen.length; k += 1) {
-      const [r, g, b] = [plain.data[k * 4], plain.data[k * 4 + 1], plain.data[k * 4 + 2]];
-      if (!(b > r + 25 && b > g + 5)) continue;
-      const light = (data) => 0.2126 * data[k * 4] + 0.7152 * data[k * 4 + 1] + 0.0722 * data[k * 4 + 2];
-      const ratio = light(night.data) / Math.max(1, light(plain.data));
-      const part = seen[k] ? tally.before : tally.newly;
-      part.sky += 1;
-      part.ratio += ratio;
-      if (ratio < 0.15) part.night += 1;
-    }
-    for (const part of Object.values(tally)) {
-      part.ratio /= Math.max(1, part.sky);
-      part.share = part.night / Math.max(1, part.sky);
-    }
-    console.log(`turned 10 degrees before the next look: ${rounded(tally)}`);
-    // Until the map guessed what it had not seen (2026-12-18), 1.8% of the
-    // park's sky newly in view was drawn as the night: the rest showed the
-    // day, darkened to about a quarter (0.27 of its light), in a strip with
-    // a stepped edge. Since, 97% (and 95 to 96% of the sky the last look saw).
-    expect(tally.newly.sky).toBeGreaterThan(200);
-    expect(tally.newly.share).toBeGreaterThan(0.8);
-    expect(tally.before.share).toBeGreaterThan(0.8);
-    // The model looks again, and the map takes what it sees.
-    await page.evaluate(() => (window.quarDemo.sky.every = null));
-    await page.waitForFunction((last) => window.quarDemo.sky.lastLookAt > last, lookedAt, { timeout: 30_000 });
-    expect(problems).toEqual([]);
-  });
-
-  // MediaPipe's runtime and the sky model come to 13.7 MB (about 6 over the
-  // wire): while they come, the start screen says how far they have come,
-  // beside a skyline in dots that lights up from the top as they do, and so
-  // does the view where the camera is started first.
-  test('sky effects: how far the sky model has come, on the start screen and over the view started meanwhile', async ({ page, context }) => {
-    test.setTimeout(180_000);
-    await cameraInAPark(page);
-    const { problems } = watch(page);
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Network.enable');
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 1_500_000, uploadThroughput: 1_000_000 });
-    await page.goto('/sky-demo.html?delegate=cpu');
-    await expect(page.locator('#loading')).toBeVisible({ timeout: 30_000 });
-
-    const bar = page.locator('#loading-bar');
-    const counted = [];
-    await expect.poll(async () => {
-      const now = Number(await bar.getAttribute('aria-valuenow'));
-      counted.push(now);
-      return now;
-    }, { timeout: 60_000, intervals: [250] }).toBeGreaterThanOrEqual(20);
-    console.log(`counted on the start screen: ${counted.join(', ')}`);
-    expect(counted.some((share) => share > 0 && share < 20)).toBe(true);
-    expect(counted).toEqual([...counted].sort((a, b) => a - b));
-    await expect(page.locator('#loading-words')).toHaveText(/^Getting the sky model ready: \d+%$/);
-    const dotted = await page.locator('#loading-sky').evaluate((canvas) => {
-      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-      let lit = 0;
-      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit += 1;
-      return { lit, of: canvas.width * canvas.height };
-    });
-    expect(dotted.lit).toBeGreaterThan(dotted.of * 0.02);
-
-    // The camera started before the model has come: the view says how far it has come too.
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-    await expect(page.locator('#loading-view')).toBeVisible();
-    await expect(page.locator('#hint')).toHaveText(/^(Getting the sky model ready: \d+%|Starting the sky model)$/, { timeout: 10_000 });
-    await expect(page.locator('#hint')).toHaveAttribute('data-loading', '');
-
-    // Once it is ready, the dots go and the sky is found.
-    await page.waitForFunction(() => window.quarDemo.sky.loading.stage === 'ready', null, { timeout: 150_000 });
-    await expect(page.locator('#loading-view')).toBeHidden({ timeout: 5_000 });
-    await expect(page.locator('#state')).toHaveText('Sky found', { timeout: 60_000 });
-    await expect(page.locator('#hint')).not.toHaveAttribute('data-loading');
-    await page.evaluate(() => window.quarDemo.session.end());
-    await expect(page.locator('#start')).toBeVisible();
-    await expect(page.locator('#loading-words')).toHaveText('The sky model is ready');
-    await expect(bar).toHaveAttribute('aria-valuenow', '100');
-    expect(problems).toEqual([]);
-  });
-
-  test('sky effects on the browser\'s own AR: once the way up of the camera\'s picture is known, the sky is found in it, along its lines of sight', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(240_000);
-    // The park, level, as a camera 90 degrees across took it, shown 2.4 m
-    // wide 1.2 m ahead of the emulated phone: as wide as it was taken, so
-    // that each line of sight from the phone meets the park's picture where
-    // the panorama has it.
-    const png = await pictureOfThePark(page.context(), { yaw: -70, pitch: 0, fovY: 90 });
-    await page.route('**/assets/a-park.png', (route) => route.fulfill({ contentType: 'image/png', body: png }));
-    await phoneWithWebXR(page, { camera: { picture: '/assets/a-park.png', side: 2.4, at: [0, 0, -1.2], fovy: 60, longest: 1280, bottomUp: true } });
-    const { problems, requests } = watch(page);
-    await page.goto('/sky-demo.html?delegate=cpu');
-    await page.click('#start-btn');
-    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
-    await expect(page.locator('#xr-features')).toContainText('camera-access');
-    // Until the way up of the browser's picture is known, the sky is not looked for in it.
-    await page.waitForFunction(() => window.quarDemo.sky.ready, null, { timeout: 120_000 });
-    await expect(page.locator('#hint')).toHaveText('Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.', { timeout: 20_000 });
-    expect(await page.evaluate(() => window.quarDemo.sky.view.framing)).toBeNull();
-    // The way up is learned from the phone's turning in the hands' and the
-    // photos' tests. The emulated picture is drawn by its two corners, which
-    // is exact while the phone is held level, but not for a picture as wide
-    // as this one once the phone tilts: here the way up is remembered, as on
-    // a phone where an earlier visit learned it. The session takes it up
-    // within a second.
-    await page.evaluate(() => localStorage.setItem('quar-camera-picture', 'as-read'));
-    await expect.poll(() => page.evaluate(() => window.quarDemo.session.backendInUse.wayUp.known), { timeout: 10_000 }).toBe(true);
-    await expect(page.locator('#state')).toHaveText('Sky found', { timeout: 60_000 });
-    await page.waitForTimeout(1500);
-    const seen = await page.evaluate(() => {
-      const { sky } = window.quarDemo;
-      const along = (el) => [0, Math.sin((el * Math.PI) / 180), -Math.cos((el * Math.PI) / 180)];
-      return { share: sky.share, high: sky.skyAt(along(20)), low: sky.skyAt(along(-20)) };
-    });
-    // How much of what the view sees of the park's picture is sky, by its
-    // colour: the picture spans 90 degrees each way (512 pixels), the view
-    // 60 degrees high and as wide as the stage's shape allows.
-    seen.truth = await page.evaluate(async ({ png, aspect }) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${png}`;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 512;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(image, 0, 0);
-      const across = 256 * Math.tan(Math.PI / 6) * aspect;
-      const high = 256 * Math.tan(Math.PI / 6);
-      const { data } = ctx.getImageData(Math.round(256 - across), Math.round(256 - high), Math.round(2 * across), Math.round(2 * high));
-      let sky = 0;
-      for (let i = 0; i < data.length; i += 4) if (data[i + 2] > data[i] + 25 && data[i + 2] > data[i + 1] + 5) sky += 1;
-      return sky / (data.length / 4);
-    }, { png: png.toString('base64'), aspect: 390 / 844 });
-    console.log(`on the browser's AR: ${rounded(seen)}`);
-    // The park's picture is level, its horizon across the middle of the view.
-    expect(Math.abs(seen.share - seen.truth)).toBeLessThan(0.1);
-    expect(seen.high).toBeGreaterThan(0.8);
-    expect(seen.low).toBeLessThan(0.2);
-    await shownInFull(page, 'night', 'moon');
-    await page.screenshot({ path: testInfo.outputPath('webxr-sky.png') });
-
-    // The AR view ended by the browser: the start screen again.
-    await page.evaluate(() => window.xrSession.end());
-    await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
-    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
-    expect(problems).toEqual([]);
-  });
-
-  // The sky module's A-Frame components, on a page of the test's own,
-  // served beside the site's pages and loading what they load, with the
-  // site's own tag: the scene's AR session (the engine here), a sky of two
-  // colours over the park with the rest of the picture dimmed, a red ball
-  // high up ahead and a green one low down ahead, both drawn only where
-  // the sky is.
-  test('sky effects in A-Frame: a sky of the page\'s colours where the park\'s is, and things drawn only where the sky is', async ({ page, baseURL }, testInfo) => {
-    test.setTimeout(200_000);
-    await cameraInAPark(page, { pitch: 10 });
-    const { problems, requests } = watch(page);
-    const tag = siteTag();
-    await page.route('**/sky-components.html', (route) => route.fulfill({
-      status: 200,
-      contentType: 'text/html',
-      body: `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>The sky module's A-Frame components</title>
-  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <style>html, body { margin: 0; height: 100%; overflow: hidden; } #stage { position: fixed; inset: 0; }</style>
-  <script src="assets/vendor/aframe.min.js?v=${tag}"></script>
-</head>
-<body>
-  <div id="stage">
-    <a-scene embedded quar-ar quar-sky="delegate: cpu" vr-mode-ui="enabled: false" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
-      <a-entity camera="far: 3000"></a-entity>
-      <a-entity id="layer" quar-sky-layer="top: #0b1030; horizon: #3b3f7a; dim: 0.4"></a-entity>
-      <a-sphere id="high" quar-sky-mask position="0 400 -500" radius="40" material="shader: flat; color: #ff0000"></a-sphere>
-      <a-sphere id="low" quar-sky-mask position="0 -9 -50" radius="4" material="shader: flat; color: #00ff00"></a-sphere>
-    </a-scene>
-  </div>
-  <button id="start" type="button" style="position: fixed; left: 10px; bottom: 10px; z-index: 5">Start</button>
-  <script type="module">
-    import { aframeSession, registerAFrame } from './assets/quar-sdk.js?v=${tag}';
-    import { aframeSky, registerSkyAFrame } from './assets/quar-sky.js?v=${tag}';
-    import { skyOptions, sessionOptions } from './assets/quar-demo.js?v=${tag}';
-    registerAFrame(AFRAME, sessionOptions());
-    registerSkyAFrame(AFRAME, skyOptions());
-    const scene = document.querySelector('a-scene');
-    aframeSession(scene).then((session) => {
-      window.arSession = session;
-      document.getElementById('start').addEventListener('click', () => session.start().then(() => (window.started = true)));
-    });
-    aframeSky(scene).then((sky) => (window.sky = sky));
-  </script>
-</body>
-</html>`,
-    }));
-    await page.goto('/sky-components.html');
-    await page.waitForFunction(() => window.arSession && window.sky, null, { timeout: 60_000 });
-    await page.click('#start');
-    await page.waitForFunction(() => window.started && window.sky.ready && window.sky.share > 0.05 && window.arSession.levelled, null, { timeout: 120_000 });
-    await page.waitForTimeout(2000);
-
-    // Where each ball is drawn on the stage, and what is drawn there.
-    const where = await page.evaluate(() => {
-      const scene = document.querySelector('a-scene');
-      const THREE = AFRAME.THREE;
-      const stage = document.getElementById('stage').getBoundingClientRect();
-      const onStage = (id) => {
-        const at = document.getElementById(id).object3D.getWorldPosition(new THREE.Vector3());
-        const ndc = at.clone().project(scene.camera);
-        return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2, sky: window.sky.skyAt(at.sub(scene.camera.getWorldPosition(new THREE.Vector3())).toArray()) };
-      };
-      return { high: onStage('high'), low: onStage('low'), cameraAt: scene.camera.el.object3D.position.toArray().map((v) => Math.abs(v) < 0.5), lookControls: scene.camera.el.hasAttribute('look-controls'), stage: [stage.width, stage.height] };
-    });
-    console.log(`A-Frame: ${rounded(where)}`);
-    expect(where.high.sky).toBeGreaterThan(0.8);
-    expect(where.low.sky).toBeLessThan(0.2);
-    for (const ball of [where.high, where.low]) {
-      expect(ball.x).toBeGreaterThan(0.1);
-      expect(ball.x).toBeLessThan(0.9);
-      expect(ball.y).toBeGreaterThan(0.05);
-      expect(ball.y).toBeLessThan(0.95);
-    }
-    expect(where).toMatchObject({ cameraAt: [true, true, true], lookControls: false });
-    const copy = await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120);
-    const pixel = ({ x, y }) => {
-      const i = (Math.round(y * copy.height) * copy.width + Math.round(x * copy.width)) * 4;
-      return copy.data.slice(i, i + 3);
-    };
-    const [high, low] = [pixel(where.high), pixel(where.low)];
-    console.log(`drawn: the high ball ${high.join(', ')}, the low one ${low.join(', ')}`);
-    // The red ball where the sky is; not the green one, on the grass.
-    expect(high[0]).toBeGreaterThan(200);
-    expect(high[1]).toBeLessThan(60);
-    expect(low[1]).toBeLessThan(low[0] + 120);
-    // The sky in the page's colours, deep blue; the grass dimmed.
-    const sky = band(copy, 0.2, 0.35);
-    const ground = band(copy, 0.9, 0.98);
-    console.log(`A-Frame's sky ${rounded(sky)}, grass ${rounded(ground)}`);
-    expect(sky.b).toBeGreaterThan(sky.r + 20);
-    expect(sky.light).toBeLessThan(80);
-    expect(ground.g).toBeGreaterThan(ground.b);
-    await page.screenshot({ path: testInfo.outputPath('aframe-sky.png') });
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
@@ -23968,11 +22345,11 @@ test.describe('in VR, aimed by looking and pinching', () => {
     expect(problems).toEqual([]);
   });
 
-  test('the A-Frame scene, sticky notes in React and the kite start in VR too, and a page that needs the camera\'s picture runs on the engine', async ({ page }) => {
+  test('the A-Frame scene and sticky notes in React start in VR too, and a page that needs the camera\'s picture runs on the engine', async ({ page }) => {
     test.setTimeout(240_000);
     await visionWithWebXR(page);
     const { problems } = watch(page);
-    for (const address of ['/aframe-demo.html', '/sticky-notes.html', '/kite-demo.html']) {
+    for (const address of ['/aframe-demo.html', '/sticky-notes.html']) {
       await page.goto(address);
       await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
       await page.click('#start-btn');
@@ -24654,13 +23031,13 @@ function faceTutorialAt(page, pose) {
 
 /**
  * Where the hands tutorial's finished page (`hands.html`) draws its light
- * and its band once the drawn hand (`cameraShowingAHand`, seen as the front
+ * and its moon once the drawn hand (`cameraShowingAHand`, seen as the front
  * camera sees: 63 degrees across its height, shown mirrored) has stood at
  * `pose` for a while: the light's group on the tip of the index finger and
  * drawn where MediaPipe saw it, that point against the drawn tip (as a
- * share of the drawn palm's length), the band's group on the forearm as
- * the module has it, the band as wide as the arm and the stone its own
- * size, the hider shown.
+ * share of the drawn palm's length), how far the moon goes from the
+ * finger's axis over one time round, and how much of that way lies behind
+ * the finger, the hider shown.
  * Null if no hand is found.
  */
 function handTutorialAt(page, pose) {
@@ -24671,7 +23048,18 @@ function handTutorialAt(page, pose) {
     await wait(1500);
     // Waiting up to 5 s for a hand let go a moment ago, as `handsAt` does.
     for (let i = 0; i < 50 && !window.ar.hands.hand(); i += 1) await wait(100);
-    const { hands, camera, THREE, tip, light, arm, band, stone, hider } = window.ar;
+    const { hands, camera, THREE, tip, light, moon, hider } = window.ar;
+    if (!hands.hand()) return null;
+    // The moon over one time round: how far it is from the finger's axis,
+    // and how much further from the camera than the axis is there.
+    const moonAt = [];
+    for (let i = 0; i < 28; i += 1) {
+      const middle = tip.localToWorld(new THREE.Vector3(0, moon.position.y, 0));
+      const there = moon.getWorldPosition(new THREE.Vector3());
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      moonAt.push({ out: there.distanceTo(middle), behind: there.distanceTo(eye) - middle.distanceTo(eye) });
+      await wait(100);
+    }
     const hand = hands.hand();
     if (!hand) return null;
     const at = tip.getWorldPosition(new THREE.Vector3());
@@ -24688,14 +23076,10 @@ function handTutorialAt(page, pose) {
     return {
       side: hand.side,
       onItsJoint: at.distanceTo(new THREE.Vector3().fromArray(hand.joints, 8 * 3)),
-      armOnItsLine: arm.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...hand.forearm.position)),
-      armTurned: arm.getWorldQuaternion(new THREE.Quaternion()).angleTo(new THREE.Quaternion(...hand.forearm.rotation)),
       drawnOnItsPoint: Math.hypot(shownAt[0] - landmark[0], shownAt[1] - landmark[1]),
       pointFromTheTip: Math.hypot(landmark[0] - tipDrawn[0], landmark[1] - tipDrawn[1]) / Math.hypot(knuckle[0] - wristDrawn[0], knuckle[1] - wristDrawn[1]),
-      band: band.scale.toArray(),
-      radii: hand.forearm.radii,
-      stone: stone.scale.toArray(),
-      shown: [tip.visible, arm.visible],
+      moon: moonAt,
+      shown: tip.visible,
       hiding: hider.object.visible,
       cameraAt: camera.getWorldPosition(new THREE.Vector3()).toArray(),
       pinch: hand.pinch,
@@ -27342,7 +25726,7 @@ test.describe('the tutorials', () => {
   const order = fs.readFileSync(path.join(source, 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** Each tutorial's finished page, by the tutorial's name. */
   const finished = Object.fromEntries(order.map((name) => [name, fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()]));
-  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, faces and hands, the sky, or the splat. */
+  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, faces and hands, or the splat. */
   const zipOf = Object.fromEntries(order.map((name) => [name, (fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^download: (.+)$/m) || [null, 'starter'])[1].trim()]));
   /** The finished pages a zip holds. */
   const pagesIn = (zip) => order.filter((name) => zipOf[name] === zip).map((name) => finished[name]);
@@ -27405,7 +25789,6 @@ test.describe('the tutorials', () => {
     expect(listed).toEqual(order.map((name) => `${name}.html`));
     await expect(page.locator('#starter-btn')).toBeEnabled();
     await expect(page.locator('#faces-and-hands-btn')).toBeEnabled();
-    await expect(page.locator('#sky-btn')).toBeEnabled();
     await expect(page.locator('#shoes-btn')).toBeEnabled();
     await expect(page.locator('#splat-btn')).toBeEnabled();
     await expect(page.locator('#react-btn')).toBeEnabled();
@@ -27413,13 +25796,13 @@ test.describe('the tutorials', () => {
     // The skill's zip is offered on the tutorials on the skill, not here.
     await expect(page.locator('#skill-btn')).toHaveCount(0);
     // Each button says how large its zip comes out: faces and hands, the
-    // sky, the shoes and the splat, larger than the starter; the React project and the
+    // shoes and the splat, larger than the starter; the React project and the
     // game's, with QUAR's package but neither Three.js nor React (npm brings
     // those), smaller.
     const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
-    expect(sizes).toHaveLength(7);
-    for (const larger of [1, 2, 3, 4]) expect(sizes[larger]).toBeGreaterThan(sizes[0]);
-    for (const smaller of [5, 6]) expect(sizes[smaller]).toBeLessThan(sizes[0]);
+    expect(sizes).toHaveLength(6);
+    for (const larger of [1, 2, 3]) expect(sizes[larger]).toBeGreaterThan(sizes[0]);
+    for (const smaller of [4, 5]) expect(sizes[smaller]).toBeLessThan(sizes[0]);
   });
 
   for (const name of ['index', ...order]) {
@@ -27461,18 +25844,17 @@ test.describe('the tutorials', () => {
     for (const needed of ['index.html', 'README.txt', 'quar/SOURCE.txt', 'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/LICENSE-aframe.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts']) {
       expect(names).toContain(needed);
     }
-    // Faces and hands, the sky, shoes and the splat come in zips of their own: none
+    // Faces and hands, shoes and the splat come in zips of their own: none
     // of their pages, their modules, MediaPipe, its models, Spark or the
     // splat is in the starter.
-    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('shoes'), ...pagesIn('splat'), ...pagesIn('react'), ...pagesIn('game')]) expect(names).not.toContain(file);
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('shoes'), ...pagesIn('splat'), ...pagesIn('react'), ...pagesIn('game')]) expect(names).not.toContain(file);
     expect(pagesIn('react')).toEqual(['sticky-notes.html']);
     expect(pagesIn('game')).toEqual(['table-game.html']);
     expect(names.filter((name) => name.startsWith('quar-engine/') || name.startsWith('src/'))).toEqual([]);
     expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
-    expect(pagesIn('sky')).toEqual(['sky.html']);
     expect(pagesIn('shoes')).toEqual(['shoes.html']);
     expect(pagesIn('splat')).toEqual(['splat.html']);
-    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-sky|quar-shoes|spark|Pass\.min|\.spz$|^splat\./.test(name))).toEqual([]);
+    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-shoes|spark|Pass\.min|\.spz$|^splat\./.test(name))).toEqual([]);
     // The engine and the session are the site's own, byte for byte.
     expect(files['quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
     expect(files['quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
@@ -27697,7 +26079,7 @@ test.describe('the tutorials', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a light on a fingertip: the hand found in the front camera, the light drawn on the tip, the band round the arm as wide as it, the pinch', async ({ page, baseURL }, testInfo) => {
+  test('a light on a fingertip: the hand found in the front camera, the light drawn on the tip, the moon going round it and behind the finger, the pinch', async ({ page, baseURL }, testInfo) => {
     test.setTimeout(180_000);
     // The front camera sees as MediaPipe takes a camera to: 63 degrees across its height.
     const pose = { side: 'right', yaw: 15, pitch: -5, roll: 5, at: [0.02, 0.01, -0.38] };
@@ -27718,17 +26100,15 @@ test.describe('the tutorials', () => {
     // saw the tip of the index finger, which is where the drawing has it
     // give or take a little (as in the hands module's own tests).
     expect(seen.onItsJoint).toBeLessThan(1e-6);
-    expect(seen.armOnItsLine).toBeLessThan(1e-6);
-    expect(seen.armTurned).toBeLessThan(1e-6);
     expect(seen.drawnOnItsPoint).toBeLessThan(0.5);
     expect(seen.pointFromTheTip).toBeLessThan(0.12);
-    // The band goes round the arm, 2 mm out of it, as wide and as deep as
-    // the arm is taken to be; the stone on it keeps its own size.
-    expect(seen.band[0]).toBeCloseTo(seen.radii[0] + 0.002, 9);
-    expect(seen.band[1]).toBe(1);
-    expect(seen.band[2]).toBeCloseTo(seen.radii[1] + 0.002, 9);
-    expect(seen.stone).toEqual([1, 1, 1]);
-    expect(seen).toMatchObject({ shown: [true, true], hiding: true, cameraAt: [0, 0, 0], delegate: 'cpu' });
+    // The moon 2.4 cm from the finger all the way round, once in two and a
+    // half seconds: in front of it (nearer the camera than the tip), and
+    // behind it.
+    for (const at of seen.moon) expect(at.out).toBeCloseTo(0.024, 6);
+    expect(Math.min(...seen.moon.map((at) => at.behind))).toBeLessThan(-0.015);
+    expect(Math.max(...seen.moon.map((at) => at.behind))).toBeGreaterThan(0.015);
+    expect(seen).toMatchObject({ shown: true, hiding: true, cameraAt: [0, 0, 0], delegate: 'cpu' });
     // An open hand: the tips well apart, the light violet.
     expect(seen.pinch).toBeGreaterThan(0.035);
     expect(seen.colour).toBe(0x9a4fd8);
@@ -27762,17 +26142,17 @@ test.describe('the tutorials', () => {
     expect(await colourAt(0.04)).toBe(0x9a4fd8);
     await page.evaluate(() => delete window.ar.hands.hand);
 
-    // Out of view, the hand is not found: the light, the band and the hider go.
+    // Out of view, the hand is not found: the light, its moon and the hider go.
     await page.evaluate(() => (window.handPoses = []));
     await page.waitForFunction(() => window.ar.hands.hands.length === 0, null, { timeout: 20_000 });
-    await expect.poll(() => page.evaluate(() => [window.ar.tip.visible, window.ar.arm.visible, window.ar.hider.object.visible])).toEqual([false, false, false]);
+    await expect.poll(() => page.evaluate(() => [window.ar.tip.visible, window.ar.hider.object.visible])).toEqual([false, false]);
     await expect(page.locator('#note')).toHaveText('Hold a hand up to the camera.');
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
   });
 
-  test('the face, hands and sky pages give the sizes of MediaPipe\'s WebAssembly and of their models as they are', () => {
-    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky')]) {
+  test('the face and hands pages give the sizes of MediaPipe\'s WebAssembly and of their models as they are', () => {
+    for (const file of pagesIn('faces-and-hands')) {
       const text = asWritten(file);
       const wasm = text.match(/wasm: '\.\/([^']+)',\s*wasmSize: (\d+),/);
       const model = text.match(/model: '\.\/([^']+)',\s*modelSize: (\d+),/);
@@ -27782,189 +26162,6 @@ test.describe('the tutorials', () => {
         expect(Number(size), `${file}: ${reader}`).toBe(fs.statSync(path.join(repo, 'docs', 'assets', reader)).size);
       }
     }
-  });
-
-  test.describe('the sky tutorial', () => {
-    // Drawn at one pixel per pixel: the sky's layer is worked out for every
-    // pixel of the view, which this browser draws without a graphics chip.
-    test.use({ deviceScaleFactor: 1 });
-
-    // The sky needs QUAR's session and engine, MediaPipe and the sky model,
-    // which neither of the other zips holds all of, so it comes in a zip of
-    // its own. It is laid out as they are, a file two of them hold is the
-    // same file, and it runs by itself.
-    test('the sky: a zip of its own, laid out as the others, unpacked by itself and served, its page finds the park\'s sky', async ({ page }) => {
-      test.setTimeout(300_000);
-      await cameraInAPark(page);
-      await page.goto('/tutorials/');
-      const files = await downloaded(page, 'sky', 'quar-sky');
-      const starter = await downloaded(page, 'starter', 'quar-starter');
-      const facesAndHands = await downloaded(page, 'faces-and-hands', 'quar-faces-and-hands');
-      const names = Object.keys(files);
-      // Its finished page as a reader writes it, and every file it names.
-      expect(pagesIn('sky')).toEqual(['sky.html']);
-      for (const file of pagesIn('sky')) {
-        expect(files[file].toString('utf8')).toBe(asWritten(file));
-        for (const [, named] of asWritten(file).matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
-          expect(names, `${file} names ${named}`).toContain(named.slice(2));
-        }
-      }
-      for (const needed of [
-        'README-sky.txt', 'quar/SOURCE-sky.txt', 'quar/LICENSE.txt', 'quar/quar-sky.d.ts', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts',
-        'vendor/LICENSE-three.txt', 'vendor/mediapipe/0.10.35/LICENSE.txt', 'models/LICENSE-8thwall.txt', 'models/sky_segmenter-8thwall-float16-1.txt',
-      ]) {
-        expect(names).toContain(needed);
-      }
-      // MediaPipe, the model, the sky module, the session and the engine are the site's own, byte for byte.
-      for (const [inZip, onSite] of [
-        ['vendor/mediapipe/0.10.35/vision_wasm_internal.wasm', 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm'],
-        ['models/sky_segmenter-8thwall-float16-1.tflite', 'assets/models/sky_segmenter-8thwall-float16-1.tflite'],
-        ['quar/quar-sky.js', 'assets/quar-sky.js'],
-        ['quar/quar-sdk.js', 'assets/quar-sdk.js'],
-        ['quar/pkg/quar_engine_bg.wasm', 'pkg/quar_engine_bg.wasm'],
-      ]) {
-        expect(files[inZip].equals(fs.readFileSync(path.join(repo, 'docs', onSite))), inZip).toBe(true);
-      }
-      // What it shares with the starter is QUAR's session and engine, the
-      // worker, Three.js and the licences; with faces and hands, MediaPipe,
-      // Three.js and the licences: the same files at the same places, and
-      // nothing more, so no zip's index, README or SOURCE is written over.
-      const withStarter = names.filter((name) => name in starter).sort();
-      expect(withStarter).toEqual([
-        'quar/LICENSE.txt', 'quar/pkg/quar_engine.d.ts', 'quar/pkg/quar_engine.js', 'quar/pkg/quar_engine_bg.wasm', 'quar/quar-engine-worker.js',
-        'quar/quar-sdk.d.ts', 'quar/quar-sdk.js', 'vendor/LICENSE-three.txt', 'vendor/three.module.min.js',
-      ]);
-      for (const name of withStarter) expect(files[name].equals(starter[name]), name).toBe(true);
-      const withFaces = names.filter((name) => name in facesAndHands).sort();
-      expect(withFaces).toEqual([
-        'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/mediapipe/0.10.35/LICENSE.txt', 'vendor/mediapipe/0.10.35/vision_bundle.js',
-        'vendor/mediapipe/0.10.35/vision_wasm_internal.js', 'vendor/mediapipe/0.10.35/vision_wasm_internal.wasm', 'vendor/three.module.min.js',
-      ]);
-      for (const name of withFaces) expect(files[name].equals(facesAndHands[name]), name).toBe(true);
-      expect(files['quar/SOURCE-sky.txt'].toString('utf8')).toContain('sky model');
-      // The zip's own worker loads the engine from beside it.
-      expect(files['quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
-
-      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-sky-'));
-      try {
-        for (const [name, data] of Object.entries(files)) {
-          const to = path.join(folder, name);
-          fs.mkdirSync(path.dirname(to), { recursive: true });
-          fs.writeFileSync(to, data);
-        }
-        const server = await serveFolder(folder, 0);
-        const origin = `http://127.0.0.1:${server.address().port}`;
-        try {
-          const { problems, requests } = watch(page);
-          // The page as a reader has it (the model where the browser can
-          // run it: here on the processor's WebGL), in the park.
-          await page.goto(`${origin}/sky.html`);
-          await expect(page.locator('#loading-words')).toHaveText('The sky model is ready.', { timeout: 90_000 });
-          await start(page);
-          await page.waitForFunction(() => window.ar.sky.share > 0.05 && window.ar.session.levelled, null, { timeout: 120_000 });
-          await expect.poll(() => page.evaluate(() => window.ar.session.details && window.ar.session.details.thread), { timeout: 30_000 }).toBe('worker');
-          const seen = await page.evaluate(() => ({ backend: window.ar.session.backend, share: window.ar.sky.share, truth: window.skyTruth(), delegate: window.ar.sky.details.delegate }));
-          console.log(`the sky page from the zip: ${rounded(seen)}`);
-          expect(seen.backend).toBe('engine');
-          expect(Math.abs(seen.share - seen.truth)).toBeLessThan(0.1);
-          expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
-          expect(problems).toEqual([]);
-        } finally {
-          server.close();
-        }
-      } finally {
-        fs.rmSync(folder, { recursive: true, force: true });
-      }
-    });
-
-    /**
-     * Where the tutorial's Moon is, in degrees: from straight ahead of the
-     * camera, round from the way it faces, and up from the horizon; how far
-     * up the camera faces; and the sky there.
-     */
-    function moonSeen(page) {
-      return page.evaluate(() => {
-        const { camera, moon, sky, THREE } = window.ar;
-        camera.updateMatrixWorld();
-        const at = camera.getWorldPosition(new THREE.Vector3());
-        const towards = moon.position.clone().sub(at).normalize();
-        const forward = camera.getWorldDirection(new THREE.Vector3());
-        const ndc = moon.position.clone().project(camera);
-        const DEG = 180 / Math.PI;
-        const round = (Math.atan2(towards.x, -towards.z) - Math.atan2(forward.x, -forward.z)) * DEG;
-        return {
-          off: towards.angleTo(forward) * DEG,
-          round: Math.abs(((round + 540) % 360) - 180),
-          up: Math.asin(towards.y) * DEG,
-          facingUp: Math.asin(forward.y) * DEG,
-          sky: sky.skyAt(towards.toArray()),
-          // Where it is drawn, as shares of the stage across and down.
-          x: (ndc.x + 1) / 2,
-          y: (1 - ndc.y) / 2,
-        };
-      });
-    }
-
-    test('a night sky over the roofs: the park\'s sky turned to night, the rest veiled, the Moon where the phone points and brought round', async ({ page, baseURL }, testInfo) => {
-      test.setTimeout(300_000);
-      await cameraInAPark(page, { pitch: 25 });
-      await onTheProcessor(page, 'sky.html');
-      const { problems, requests } = watch(page);
-      await page.goto('/tutorials/try/sky.html');
-      // The start screen says how far the model has come, and when it is ready.
-      await expect(page.locator('#loading-words')).toHaveText('The sky model is ready.', { timeout: 90_000 });
-      expect(await page.locator('#loading').evaluate((bar) => bar.value)).toBe(1);
-      await start(page);
-      await expect(page.locator('#moon-btn')).toBeVisible();
-      await page.waitForFunction(() => window.ar.sky.share > 0.05 && window.ar.session.levelled, null, { timeout: 120_000 });
-      expect(await page.evaluate(() => [window.ar.session.backend, window.ar.sky.details.delegate])).toEqual(['engine', 'cpu']);
-      expect(Math.abs((await page.evaluate(() => window.ar.sky.share - window.skyTruth())))).toBeLessThan(0.1);
-      await expect(page.locator('#note')).toBeHidden({ timeout: 10_000 });
-
-      // The Moon where the phone pointed once the world was levelled.
-      const moon = await moonSeen(page);
-      console.log(`the Moon: ${rounded(moon)}`);
-      expect(moon.off).toBeLessThan(3);
-      expect(moon.sky).toBeGreaterThan(0.8);
-
-      // The camera's own picture, with nothing drawn over it; then the night.
-      await page.evaluate(() => (window.ar.scene.visible = false));
-      await page.waitForTimeout(1500);
-      const plain = await skyAndGround(page);
-      await page.evaluate(() => (window.ar.scene.visible = true));
-      await page.waitForTimeout(1500);
-      const night = await skyAndGround(page);
-      console.log(`the park ${rounded(plain)}, the night ${rounded(night)}`);
-      expect(night.sky.light).toBeLessThan(plain.sky.light * 0.35);
-      expect(night.ground.light).toBeLessThan(plain.ground.light * 0.7);
-      expect(night.ground.light).toBeGreaterThan(plain.ground.light * 0.2);
-      // The Moon drawn: pale where it is, over the night's dark blue.
-      const copy = await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120);
-      const k = (Math.round(moon.y * copy.height) * copy.width + Math.round(moon.x * copy.width)) * 4;
-      const drawn = copy.data.slice(k, k + 3);
-      console.log(`the Moon drawn ${drawn.join(', ')}`);
-      expect(Math.min(...drawn)).toBeGreaterThan(170);
-      await page.screenshot({ path: testInfo.outputPath('night-sky.png') });
-
-      // Turned a little way round, the Moon is brought to where the phone
-      // points: the way it faces, and at least 15 degrees up.
-      await page.evaluate(() => (window.skyCam = { yaw: -40, pitch: 25 }));
-      await page.waitForTimeout(2500);
-      expect((await moonSeen(page)).off).toBeGreaterThan(15);
-      await page.click('#moon-btn');
-      const brought = await moonSeen(page);
-      console.log(`the Moon brought round: ${rounded(brought)}`);
-      expect(brought.round).toBeLessThan(1.5);
-      expect(Math.abs(brought.up - Math.max(brought.facingUp, 15))).toBeLessThan(1);
-      expect(brought.off).toBeLessThan(3);
-      // Looking down at the grass, the page asks for the sky; looking up again, it says nothing.
-      await page.evaluate(() => (window.skyCam = { yaw: -40, pitch: -45 }));
-      await expect(page.locator('#note')).toHaveText('Point the phone at the sky.', { timeout: 30_000 });
-      await page.evaluate(() => (window.skyCam = { yaw: -40, pitch: 25 }));
-      await expect(page.locator('#note')).toBeHidden({ timeout: 30_000 });
-      onlyThisSite(requests, baseURL);
-      expect(problems).toEqual([]);
-    });
   });
 
   test('first page, in the made-up room: the cube a metre ahead, turning', async ({ page, baseURL }) => {
@@ -29940,7 +28137,7 @@ test.describe('the tutorials', () => {
       await page.goto('/tutorials/');
       const files = await downloaded(page, 'splat', 'quar-splat');
       const starter = await downloaded(page, 'starter', 'quar-starter');
-      const sky = await downloaded(page, 'sky', 'quar-sky');
+      const shoes = await downloaded(page, 'shoes', 'quar-shoes');
       const names = Object.keys(files);
       // Its finished page as a reader writes it, and every file it names.
       expect(pagesIn('splat')).toEqual(['splat.html']);
@@ -29969,7 +28166,7 @@ test.describe('the tutorials', () => {
       }
       expect(files['vendor/spark/2.4.0/LICENSE.txt'].toString('utf8')).toContain('MIT');
       expect(files['splat.txt'].toString('utf8')).toContain('CC0');
-      // What it shares with the starter, and with the sky, is QUAR's session
+      // What it shares with the starter, and with the shoes, is QUAR's session
       // and engine, the worker, Three.js and the licences: the same files at
       // the same places, and nothing more, so no zip's index, README or
       // SOURCE is written over.
@@ -29977,7 +28174,7 @@ test.describe('the tutorials', () => {
         'quar/LICENSE.txt', 'quar/pkg/quar_engine.d.ts', 'quar/pkg/quar_engine.js', 'quar/pkg/quar_engine_bg.wasm', 'quar/quar-engine-worker.js',
         'quar/quar-sdk.d.ts', 'quar/quar-sdk.js', 'vendor/LICENSE-three.txt', 'vendor/three.module.min.js',
       ];
-      for (const other of [starter, sky]) {
+      for (const other of [starter, shoes]) {
         const withOther = names.filter((name) => name in other).sort();
         expect(withOther).toEqual(shared);
         for (const name of withOther) expect(files[name].equals(other[name]), name).toBe(true);

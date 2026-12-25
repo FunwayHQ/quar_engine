@@ -12,7 +12,7 @@
  * distance by 1% to 2% and the palm's tilt by 1 to 2 degrees; and five
  * times the hand went over to the other reading of its picture, tilted the
  * other way and a quarter further off or nearer, for a twentieth to half a
- * second. A watch on the wrist jumped, and grew or shrank, each time.
+ * second. What was attached to the hand jumped, and grew or shrank, each time.
  *
  * The pose is filtered in the world's directions about the camera: the way
  * from the camera to the wrist, how far off the wrist is, and the hand's

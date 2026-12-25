@@ -14,14 +14,12 @@ import dts from 'rollup-plugin-dts';
 const BUNDLES = [
   // The AR session.
   { name: 'quar-sdk', from: 'session' },
-  // Faces. MediaPipe is not in it, nor in the next two: the page names where
+  // Faces. MediaPipe is not in it, nor in the next: the page names where
   // MediaPipe and the model are hosted.
   { name: 'quar-face', from: 'modules/face' },
   // Hands: rides on a session the page has made (the AR session's back camera
   // or the face session's front camera).
   { name: 'quar-hands', from: 'modules/hands' },
-  // The sky: rides on the AR session.
-  { name: 'quar-sky', from: 'modules/sky' },
   // Places on a map in the AR session's world, from the phone's GPS and
   // compass. No model.
   { name: 'quar-geo', from: 'modules/geo' },

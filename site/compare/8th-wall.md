@@ -17,8 +17,8 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | History | Young: version 0.7.0, December 2026 | Previously a paid service; Niantic bought it in 2022 |
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
 | Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone and an Android phone | Face effects |
-| The sky | New in December 2026, as an optional module that runs 8th Wall's own sky model on Google's MediaPipe; seen on a phone once, at dusk, where bare branches came out blotchy | Sky effects |
-| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, then on it, though often not squarely; on the latest try it sat better and stayed when the phone came close, but its strap was at times cut short, which has been put right since and not yet tried on a phone | Not included |
+| The sky | None | Sky effects |
+| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. Tried on a phone several times; Duskjar, in which a pinch catches fireflies, works on an iPhone | Not included |
 | Gaussian splats | New in December 2026, drawn by World Labs' Spark (MIT), which is hosted with the site: PLY or SPZ, from any trainer. A potted plant made here from a free (CC0) model stands on the floor at its real size, a shadow painted under it. Seen on an iPhone and an Android phone | In 8th Wall Studio: `.SPZ` splats exported from Niantic's Scaniverse app, up to 100 MB. They are not lit and cast no shadows |
 | AR tied to places on a map | New in December 2026, an optional module: things at a latitude and longitude from the GPS and the compass, lined up with the room the engine follows, to a few metres; no visual positioning (VPS). Not yet tried on a phone | Not included (VPS and Maps) |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer: 2 to 7% long on replays of two iPhone recordings with a printed code of known size (version 0.7.0, not yet tried live on a phone; three live checks of the version before came out 7% short to 13% long). Before it has measured, a page can size the world roughly, by how high the phone is held, once the floor is found (not yet tried on a phone) | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
@@ -36,7 +36,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## Where 8th Wall is ahead
 
-- **The sky and faces, with a record.** Sky effects and face effects are in its open-source engine. QUAR's face module, new in December 2026, has been seen working on two phones and measured on none; its sky module, newer still, has been seen on a phone once, at dusk.
+- **The sky and faces, with a record.** Sky effects and face effects are in its open-source engine. QUAR's face module, new in December 2026, has been seen working on two phones and measured on none, and QUAR has nothing for the sky.
 - **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.7.0 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
 - **An app to build in.** 8th Wall has a desktop app. QUAR has no editor: a page is HTML and JavaScript, written in whatever editor you use.
 
@@ -52,14 +52,15 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## What QUAR does not have
 
-- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone. On a phone a watch first sat off the wrist, then on it, though often not squarely, and better on the latest try; the fix that followed it has not been tried there, and the sky has been seen there once, at dusk; places on a map not yet.
+- Sky effects: nothing finds the sky in the camera's picture.
+- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone, and hands tried on a phone several times; places on a map not yet.
 - A visual positioning system (VPS). Things at places on a map are where the GPS says, to a few metres.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.
 
 ## Coming from 8th Wall
 
-QUAR's interface is its own, so a page is rewritten rather than converted: [From 8th Wall to QUAR, part by part](from-8th-wall.html) says what each part of a page becomes. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. QUAR finds the sky with the model 8th Wall's own sky effects ran; [A night sky over the roofs](../tutorials/sky.html) shows how a page uses it. Every [demo](../#demos) runs in the phone's browser.
+QUAR's interface is its own, so a page is rewritten rather than converted: [From 8th Wall to QUAR, part by part](from-8th-wall.html) says what each part of a page becomes. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. What a page draws in the sky has no counterpart in QUAR. Every [demo](../#demos) runs in the phone's browser.
 
 ## Sources
 

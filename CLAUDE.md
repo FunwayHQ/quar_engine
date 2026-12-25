@@ -24,7 +24,7 @@ with its demos and tutorials (`engine.quar.pro`, GitHub Pages from `main`).
 |---|---|
 | `src/` (the tracker, QR codes, pictures, light) | `documentation/ENGINE.md`: the tracker's contract, every module, the ground-truth tests, recordings, costs |
 | `sdk/src/session/`, `sdk/src/react/`, the package | `documentation/SESSION.md`: the session's contract, back end by back end |
-| `sdk/src/modules/`, faces, hands, the sky, the map, splats | `documentation/MODULES.md` (and `OPTIONAL-MODULES.md` for why they are as they are) |
+| `sdk/src/modules/`, faces, hands, the map, shoes, splats | `documentation/MODULES.md` (and `OPTIONAL-MODULES.md` for why they are as they are) |
 | A demo (`site/demos/`, `site/react/`, `docs/assets/quar-*.js`) | its entry in `documentation/DEMOS.md` |
 | The build (`scripts/`), the landing page, tutorials, comparisons, notes, the plugin and its skill | `documentation/SITE.md` |
 | Tests, or what one means when it fails | `documentation/TESTS.md` |
@@ -48,7 +48,7 @@ one of them untrue, change that line with it.
   lines), `docs/tutorials/`, `docs/compare/`, `docs/notes/`,
   `docs/architecture/`, `examples/`, `docs/llms.txt`, `docs/sitemap.xml`,
   `docs/pkg/`, `docs/assets/quar-engine/`, `docs/assets/quar-starter-files.js`,
-  and in `docs/assets/`: `quar-sdk`, `quar-face`, `quar-hands`, `quar-sky`,
+  and in `docs/assets/`: `quar-sdk`, `quar-face`, `quar-hands`,
   `quar-geo`, `quar-shoes` (`.js` minified, `.d.ts`),
   `quar-shoes-worker.js`, `quar-sticky-notes.js`,
   `quar-room-planner.js`, `quar-glasswell.js`, `quar-tutorial-*.js`. Edit the
@@ -165,7 +165,7 @@ its failures can be read as annotations without signing in
 - The three A-Frame registrations (`registerAFrame`, and the modules') run
   before anything is awaited in the page's script.
 - **Optional modules stay optional**: neither the engine nor `quar-sdk.js`
-  gains tracking for faces, hands, the sky, the map or shoes, and a page that does
+  gains tracking for faces, hands, the map or shoes, and a page that does
   not use one loads none of it. MediaPipe stays at 0.10.35 (from 1.0 it sends
   Google metrics). The location is asked for only by `quar-geo.js`.
 
@@ -219,6 +219,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-388 unit and 117 ground-truth tests (Rust), 755 of the SDK (Jest), 29 of the
+388 unit and 117 ground-truth tests (Rust), 697 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
-about 565). Say so here when they change.
+about 550). Say so here when they change.

@@ -1,7 +1,7 @@
 /**
  * QUAR's hands module (`quar-hands.js`): hands in the camera's picture,
  * found by Google's MediaPipe and placed in the session's world, for things
- * worn on a hand, held in it or thrown from it, drawn with Three.js or
+ * kept on a hand, held in it or thrown from it, drawn with Three.js or
  * A-Frame. It rides on a session: the AR session (the back camera) or the
  * face session (the front camera, with or without faces).
  *
@@ -14,8 +14,6 @@
 
 export { Hands, MOST_HANDS, opennessOf } from './Hands';
 export type { Hand, HandAttachment, HandsCamera, HandsDetails, HandsFrame, HandsLoading, HandsOptions } from './types';
-export { ArmFollower, FOREARM_RADII, findForearm, forearmLines, linesAlong, locateForearm, measureForearm, skinColour, straightArm } from './forearm';
-export type { ArmAxis, ArmLine, Forearm, ForearmFound, ForearmLine, ForearmReading, ForearmWidth, PictureLine, Pixels } from './forearm';
 export { HandOccluder } from './occluder';
 export type { HandOccluderOptions } from './occluder';
 export { FINGERTIPS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, handAxes, handInCamera, handInWorld, handSize, PALM_SHAPE, palmLength, palmMiddle, pointsApart, quaternionFromAxes, turn } from './geometry';

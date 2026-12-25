@@ -22,7 +22,7 @@ QUAR's makers wrote this page. What it says of AR.js is taken from AR.js's own p
 | The browser's own AR (WebXR) | On Android phones with Google's ARCore a page runs on it, in real metres; elsewhere on QUAR's engine | Not mentioned |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone three times, against a bank card and a sheet of paper on an iPhone, 6 to 13% out | Not mentioned |
 | 3D libraries | Three.js, A-Frame 1.8 and React Three Fiber | A-Frame and three.js; its 3.4.7 needs A-Frame 1.6.0 |
-| Faces, hands, the sky and Gaussian splats | New in December 2026, as optional modules (faces, hands and the sky on Google's MediaPipe; splats drawn by World Labs' Spark) | Not mentioned |
+| Faces, hands, feet and Gaussian splats | New in December 2026, as optional modules (faces and hands on Google's MediaPipe, feet on Google's Objectron; splats drawn by World Labs' Spark) | Not mentioned |
 | Photos and video of the AR view | Built into its AR session | Not mentioned |
 | On phones | Its demos tried by eye on one iPhone and one Android phone | In its words, "It works on every phone with webgl and webrtc" and "runs efficiently even on phones" |
 
@@ -45,7 +45,7 @@ QUAR follows the room. Its engine works out how the phone moves from the camera'
 - **Pictures from the picture itself.** A picture is registered in the page from the image, with no files to make beforehand, and can be a label round a bottle or a cup.
 - **Distances in metres**, from the accelerometer on QUAR's engine, and from the browser on its own AR.
 - **Places on a map, in the room.** QUAR's location module lines the GPS and the compass up with the tracking, so a thing at a latitude and longitude stands on the ground the engine has found, and stays put to a centimetre or two as the person walks round it, while the GPS says where it is to a few metres.
-- **More around it.** Photos and video of the AR view, a React layer, the page's controls in a headset's view, and optional modules for faces, hands, the sky, places on a map and Gaussian splats.
+- **More around it.** Photos and video of the AR view, a React layer, the page's controls in a headset's view, and optional modules for faces, hands, feet, places on a map and Gaussian splats.
 
 ## What QUAR does not have
 

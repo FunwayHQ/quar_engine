@@ -47,12 +47,10 @@ import { FaceSession, FaceMesh, FaceOccluder, HEAD_SHAPE, registerFaceAFrame, af
 import type { MediaPipeFiles } from '../modules/face';
 import { Hands, HandOccluder, HAND_JOINT_NAMES, HAND_SIZE, registerHandsAFrame, aframeHands, HANDS_AFRAME_COMPONENTS } from '../modules/hands';
 import type { Hand, HandJointName, HandsCamera } from '../modules/hands';
-import { Sky, SkyLayer, SkyMask, SKY_GLSL, registerSkyAFrame, aframeSky, aframeSkyMask, SKY_AFRAME_COMPONENTS } from '../modules/sky';
 import {
   Geo, ASSUMED_PHONE_HEIGHT, distanceBetween, bearingBetween, placeAlong, declination, magneticField, sunPosition,
 } from '../modules/geo';
 import type { GeoDetails, GeoHere, GeoPlacing, GeoState, GeoHeadingFrom } from '../modules/geo';
-import type { SkyDetails, SkyFrame } from '../modules/sky';
 import type { ARCameraFrame, BackdropMode, WasmTracker6DoF } from '../index';
 
 declare const wasm: typeof Engine;
@@ -868,90 +866,6 @@ export async function theHandsModuleInAFrame(): Promise<void> {
 
   const names: readonly string[] = HANDS_AFRAME_COMPONENTS;
   void names;
-}
-
-/** "The sky: an optional module". */
-export async function theSkyModule(): Promise<void> {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  const scene = new THREE.Scene();
-
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 1000);
-
-  const session = await ARSession.create({
-    renderer, scene, camera, stage, engine: loadEngine,
-    cameraPicture: 'needed',
-    pictureSize: 384,
-  });
-
-  const sky = await Sky.create({
-    session,
-    mediapipe: {
-      bundle: 'mediapipe/vision_bundle.js',
-      loader: 'mediapipe/vision_wasm_internal.js',
-      wasm: 'mediapipe/vision_wasm_internal.wasm',
-    },
-    model: 'models/sky_segmenter-8thwall-float16-1.tflite',
-  });
-  const mask = new SkyMask(THREE, sky);
-
-  const night = new SkyLayer(THREE, mask, {
-    fragment: `
-      vec4 skyColour(vec3 d) {
-        return vec4(mix(vec3(0.1, 0.1, 0.3), vec3(0.0, 0.0, 0.1), d.y), 1.0);
-      }
-      vec4 groundColour(vec3 d, float ground) {
-        return vec4(0.0, 0.0, 0.02, 0.5);
-      }`,
-  });
-  scene.add(night.object);
-
-  const moon = new THREE.Mesh(
-    new THREE.SphereGeometry(25),
-    new THREE.MeshBasicMaterial({ color: '#f2ecdc' }),
-  );
-  moon.position.set(0, 171, -470);
-  mask.apply(moon.material);
-  scene.add(moon);
-
-  startButton.onclick = () => session.start();
-
-  // What the paragraphs after it say.
-  const front = await FaceSession.create({ THREE, renderer, scene, camera, stage, faces: 0 });
-  const either = await Sky.create({ session: [session, front], mediapipe, model, modelSize: 2528624, delegate: 'auto', smoothing: 0.5, every: 100 });
-  const ready: boolean = either.ready;
-  const share: number = either.share;
-  const there: number | null = either.skyAt([0, 1, 0]);
-  either.onFrame((frame: SkyFrame) => void [frame.looked, frame.share, frame.time]);
-  const { delegate, modelMs, looksPerSecond, turn }: SkyDetails = either.details;
-  const { stage: loadingStage } = either.loading;
-  either.onLoading(({ received, total }) => void [received, total]);
-  either.onError((err) => console.warn(err));
-  either.forget();
-  const harder = new SkyMask(THREE, either, { edges: [0.45, 0.55] });
-  const glsl: string = harder.glsl === SKY_GLSL ? SKY_GLSL : '';
-  const timed = new SkyLayer(THREE, harder, {
-    fragment: 'uniform float uTime; vec4 skyColour(vec3 d) { return vec4(vec3(0.5 + 0.5 * sin(uTime)), 1.0); }',
-    uniforms: { uTime: { value: 0 } },
-  });
-  const objects: THREE.Object3D[] = [timed.object];
-  timed.material.uniforms.uTime.value = 1;
-  timed.dispose();
-  harder.dispose();
-  either.close();
-  void [ready, share, there, delegate, modelMs, looksPerSecond, turn, loadingStage, glsl, objects];
-}
-
-/** "The sky: an optional module", in A-Frame. */
-export async function theSkyModuleInAFrame(): Promise<void> {
-  registerAFrame(AFRAME, { engine: loadEngine, cameraPicture: 'needed' });
-  registerSkyAFrame(AFRAME, { mediapipe, model });
-
-  const found = await aframeSky(document.querySelector('a-scene')!);
-  found.onFrame(({ share }) => console.log(Math.round(share * 100), '% sky'));
-
-  const sceneMask: SkyMask = await aframeSkyMask(document.querySelector('a-scene')!);
-  const names: readonly string[] = SKY_AFRAME_COMPONENTS;
-  void [sceneMask, names];
 }
 
 /** "The camera's picture, drawn in step", in a page that drives the engine itself. */

@@ -8,7 +8,6 @@
 //   node tests/site/video/music/render.mjs --theme skidway     Skidway's theme instead (skidway.js, 30 s only)
 //   node tests/site/video/music/render.mjs --theme icewell     Icewell's theme instead (icewell.js, 30 s only)
 //   node tests/site/video/music/render.mjs --theme feltway     Feltway's theme instead (feltway.js, 30 s only)
-//   node tests/site/video/music/render.mjs --theme kite        the kite's theme instead (kite.js, 30 s only)
 //   node tests/site/video/music/render.mjs --theme bees        the bees' theme instead (bees.js, 30 s only)
 //
 // Its files go to $QUAR_VIDEO_OUT/music (see ../lib.mjs), where the video's render.mjs and mux.sh
@@ -27,7 +26,7 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the kite's (kite.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s), Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it), Quaylight's (quaylight.js, 30 s), the Red Mill's (moara.js, 30 s), Gyrolane's (gyrolane.js, 30 s), Highglass's (highglass.js, 30 s), TestoRace's (testorace.js, 30 s) Bangerdome's (bangerdome.js, 30 s), Lacelight's (lacelight.js, 30 s) or Roundkeep's (roundkeep.js, 30 s).
+// Which theme: QUAR's (synth.js, 60 and 30 s), Glasswell's (glasswell.js, 30 s), Skidway's (skidway.js, 30 s), Icewell's (icewell.js, 30 s), Feltway's (feltway.js, 30 s), the bees' (bees.js, 30 s), Brookboard's (brookboard.js, 30 s), Hoverlea's (hoverlea.js, 30 s), Mogsworth's (mogsworth.js, 30 s, with his voice as the demo makes it), Quaylight's (quaylight.js, 30 s), the Red Mill's (moara.js, 30 s), Gyrolane's (gyrolane.js, 30 s), Highglass's (highglass.js, 30 s), TestoRace's (testorace.js, 30 s) Bangerdome's (bangerdome.js, 30 s), Lacelight's (lacelight.js, 30 s) or Roundkeep's (roundkeep.js, 30 s).
 const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
 const THEMES = {
   quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
@@ -35,7 +34,6 @@ const THEMES = {
   skidway: { file: 'skidway.js', label: 'skidway-theme', title: 'Skidway theme', versions: [30], cues: 'skidway-cues.json', report: 'skidway-report' },
   icewell: { file: 'icewell.js', label: 'icewell-theme', title: 'Icewell theme', versions: [30], cues: 'icewell-cues.json', report: 'icewell-report' },
   feltway: { file: 'feltway.js', label: 'feltway-theme', title: 'Feltway theme', versions: [30], cues: 'feltway-cues.json', report: 'feltway-report' },
-  kite: { file: 'kite.js', label: 'kite-theme', title: 'Kite theme', versions: [30], cues: 'kite-cues.json', report: 'kite-report' },
   bees: { file: 'bees.js', label: 'bees-theme', title: 'Bees theme', versions: [30], cues: 'bees-cues.json', report: 'bees-report' },
   brookboard: { file: 'brookboard.js', label: 'brookboard-theme', title: 'Brookboard theme', versions: [30], cues: 'brookboard-cues.json', report: 'brookboard-report' },
   hoverlea: { file: 'hoverlea.js', label: 'hoverlea-theme', title: 'Hoverlea theme', versions: [30], cues: 'hoverlea-cues.json', report: 'hoverlea-report' },

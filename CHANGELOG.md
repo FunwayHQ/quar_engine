@@ -17,6 +17,25 @@ All notable changes to QUAR Engine are documented in this file.
   before is typically 20 px from its place, where it was 56. On walks round a
   room it is as it was. Not yet seen live on a phone.
 
+### Removed
+
+- **The sky module, for now** (2026-12-25): `quar-sky.js` with its model, the
+  sky demo, the kite in the real sky, the sky's tutorial and its download, and
+  the A-Frame components `quar-sky`, `quar-sky-layer` and `quar-sky-mask`.
+  Their pages are no longer on the site.
+- **The watch on the wrist, for now** (2026-12-25), and with it the measuring
+  of the forearm in the hands module: `Hand.forearm`, the place `'forearm'`
+  and `whenLost` of `attach`, `keptHand()`, the option `forearm` of
+  `Hands.create` and `FOREARM_RADII`. `HandOccluder` hides an average forearm,
+  straight on from the wrist.
+
+### Changed
+
+- **The hands demo opens on the flame**, with the sparks and the points beside
+  it.
+- **The hands tutorial** puts a small moon round the light on the fingertip,
+  which goes behind the finger, where it had a band round the wrist.
+
 ## [0.7.0] - 2026-12-25
 
 ### Tried on a phone

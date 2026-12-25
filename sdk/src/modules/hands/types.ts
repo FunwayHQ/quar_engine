@@ -4,7 +4,6 @@
 
 import type { ARCameraFrame } from '../../session/types';
 import type { MediaPipeFiles, ModelDelegate, ModelLoading } from '../mediapipe';
-import type { Forearm } from './forearm';
 import type { HandJointName, HandModelPoint, HandSide, Quat, Vec3 } from './geometry';
 import type { HandLandmarkerFactory } from './landmarker';
 
@@ -19,10 +18,6 @@ export interface HandsCamera {
   onFrame(callback: (frame: unknown) => void): () => void;
   /** The camera's new frame in the frame being drawn, with its lens and where the camera was; null in the others. */
   cameraFrame(): ARCameraFrame | null;
-  /** Called when the session's world begins afresh (the AR session has it): hands kept after they were lost are let go. */
-  onReset?(callback: () => void): () => void;
-  /** Whether the world has been levelled by the phone's sense of gravity (the AR session has it): hands kept from before are let go when it is. */
-  readonly levelled?: boolean;
 }
 
 /** A hand found in the camera's picture. */
@@ -62,20 +57,6 @@ export interface Hand {
   openness: number;
   /** How far apart the tips of the thumb and the index finger are, in metres, as on an average hand. */
   pinch: number;
-  /**
-   * The forearm, at the hand's distance as placed. How wide: as the arm seen
-   * in the picture behind the wrist, once it has been measured (`measured`),
-   * otherwise an average arm's (`FOREARM_RADII`). Its width is measured once
-   * and then stays as it is while the hand is followed (and when it is found
-   * again where it was lost, within three seconds), and it is kept between
-   * 0.8 and 1.25 times an average arm's width. Where it runs: as seen in the
-   * picture lately (`seen`), followed as the wrist bends, otherwise straight
-   * on from the hand. Make what goes round the wrist (a strap, a bracelet)
-   * round it, on `position` and `rotation` (or attach it `at: 'forearm'`): as
-   * many times wider as `radii[0]` is than `FOREARM_RADII[0]`. A watch's case
-   * stays its own size.
-   */
-  forearm: Forearm;
   /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
   landmarks: readonly HandModelPoint[];
   /** The points as the model gives them: metres, about the hand's middle, in the camera's axes (x right, y down, z away). */
@@ -141,13 +122,6 @@ export interface HandsOptions {
    * placed by (see `steady.ts`).
    */
   smoothing?: number;
-  /**
-   * Whether each hand's forearm is measured in the camera's picture (`Hand.forearm`;
-   * true unless given). It reads a small part of the picture about five
-   * times a second for each hand, less often where that is slow, until the
-   * width is set.
-   */
-  forearm?: boolean;
   /** Instead of MediaPipe's landmarker (tests). */
   landmarker?: HandLandmarkerFactory;
 }
@@ -157,19 +131,10 @@ export interface HandAttachment {
   /** Which hand: 'left', 'right', or 'any' (the first found; unless given). */
   hand?: HandSide | 'any';
   /**
-   * Where on it: 'wrist', 'palm' (unless given), 'forearm' (where the arm's
-   * middle line passes the wrist, turned as the arm runs: see
-   * `Hand.forearm`), or one of its 21 points (by name or number).
+   * Where on it: 'wrist', 'palm' (unless given), or one of its 21 points (by
+   * name or number).
    */
-  at?: 'wrist' | 'palm' | 'forearm' | HandJointName | number;
-  /**
-   * When the hand is lost: 'hide' it (unless given), or 'stay' where it was
-   * for as long as the hand is kept, while the camera's picture still shows
-   * its arm there (see `Hands.keptHand`). For what is worn on the wrist,
-   * which a person brings the phone close to look at: the fingers then
-   * leave the view, and the model loses the hand.
-   */
-  whenLost?: 'hide' | 'stay';
+  at?: 'wrist' | 'palm' | HandJointName | number;
 }
 
-export type { Forearm, HandJointName, HandModelPoint, HandSide, ModelLoading as HandsLoading };
+export type { HandJointName, HandModelPoint, HandSide, ModelLoading as HandsLoading };
