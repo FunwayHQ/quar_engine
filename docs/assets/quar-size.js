@@ -4,7 +4,7 @@
  * a screen reader, and the buttons for what two fingers do.
  */
 
-import { $, setText } from './quar-demo.js?v=bd065ffd35';
+import { $, setText } from './quar-demo.js?v=9b90ab55a3';
 
 /**
  * How high above the floor the phone is taken to be held, in metres: by

@@ -2013,6 +2013,7 @@ impl Tracker6DoF {
             self.detect_features(&curr_gray);
             self.walk_broken |= !self.frame_report.reckoned;
             self.metres.lost_sight();
+            self.look_at_once_where_it_is(&curr_gray);
             if self.frame_count > 1 {
                 self.frame_report.mode = "restarted";
                 self.frame_report.gyro_used = gyro_turn.is_some();
@@ -2055,6 +2056,24 @@ impl Tracker6DoF {
             self.look_for_surfaces();
         }
         Some(self.current_pose)
+    }
+
+    /// With nothing followed into this picture (the page stood still, or
+    /// the lens was covered), the map is looked for in it at once: what is
+    /// placed stands on it, and counts as lost until it is found. Left for
+    /// the next picture, that was a second and more on a page that draws
+    /// one or two a second.
+    fn look_at_once_where_it_is(&mut self, gray: &GrayImage) {
+        self.relocalized = false;
+        let mut tracks = std::mem::take(&mut self.tracks);
+        let found = self.find_its_place_again(gray, &mut None, &mut tracks);
+        self.tracks = tracks;
+        // (The part begun for this picture has been carried over into the
+        // one found: the next picture begins none.)
+        if found == Some(true) {
+            self.was_adrift = true;
+            self.turn_lost = false;
+        }
     }
 
     /// Where the gyroscope's turn since the frame before (`turn`: R_now =

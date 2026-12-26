@@ -9,4 +9,4 @@
 import init, * as engine from '../pkg/quar_engine.js?v=8ff41ef64e';
 import { serveTracker } from './quar-sdk.js?v=a87f08df81';
 
-serveTracker(init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=2312204410', import.meta.url) }).then(() => engine));
+serveTracker(init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=07f6efcdc4', import.meta.url) }).then(() => engine));

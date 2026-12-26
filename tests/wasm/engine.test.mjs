@@ -193,13 +193,13 @@ test('after the lens is covered, the tracker finds its place again', () => {
   tracker.free();
   const mean = (list) => list.reduce((sum, value) => sum + value, 0) / list.length;
   // Without the map the cube would stay where the tracker lost the picture.
-  assert.ok(cube[uncovered] > 100, `the cube was only ${cube[uncovered].toFixed(1)} px out when the picture came back`);
-  assert.ok(found >= uncovered && found < uncovered + 6, `found its place again at frame ${found} (the picture came back at ${uncovered})`);
+  assert.ok(cube[uncovered - 1] > 100, `the cube was only ${cube[uncovered - 1].toFixed(1)} px out before the picture came back`);
+  assert.equal(found, uncovered, `found its place again at frame ${found} (the picture came back at ${uncovered})`);
   const before = cube.slice(frames, covered);
   const since = cube.slice(found);
-  // Measured when written: found again in the first frame tracked after the
-  // picture came back (219 px out until then); the cube 3.3 px from its
-  // place typically in the round before the cover, 2.9 after (worst 4.8).
+  // Measured when written: found again in the very picture that came back
+  // (219 px out until then); the cube 3.3 px from its place typically in the
+  // round before the cover, 2.9 after (worst 4.8).
   assert.ok(mean(since) < 4, `the cube is drawn ${mean(since).toFixed(1)} px from its place typically after the picture came back (before the cover ${mean(before).toFixed(1)})`);
   assert.ok(Math.max(...since) < 10, `and up to ${Math.max(...since).toFixed(1)} px`);
 });

@@ -1235,8 +1235,8 @@ fn after_the_lens_is_covered_on_a_walk_the_tracker_finds_its_place_again() {
     // a metre back and most of one to the side, turning away and back:
     // nothing in the picture says where the camera went, and when the hand
     // comes away the tracker begins again from where it lost the picture.
-    // The map is recognised in the first picture that can be compared with
-    // it, and the pose put where the map says.
+    // The map is recognised in the first picture there is, and the pose put
+    // where the map says.
     let session = run(&walk_covered(12));
     assert_eq!(session.landed_on, "surface");
     let found = found_again(&session);
@@ -1276,13 +1276,18 @@ fn after_the_lens_is_covered_on_a_walk_the_tracker_finds_its_place_again() {
         anchored < 1.0,
         "the anchored thing is up to {anchored:.2} px from its place"
     );
-    // It comes there from 128 px away, where the tracker had it when the
-    // picture came back, and not in one frame.
-    let (at_once, shown) = session.steps_from(COVERED.1);
-    assert!(at_once > 80.0, "nothing to ease: {at_once:.1} px at most");
+    // It is there, and shown there, in the very first picture. (Looked for
+    // only in the second, it came in 128 px away, and glided home over half
+    // a second.)
+    let away = |place: Option<[f64; 2]>| place.map_or(0.0, |at| at[0].hypot(at[1]));
+    let (mut belongs, mut shown) = (0.0_f64, 0.0_f64);
+    for shot in session.shots.iter().filter(|s| s.seconds >= COVERED.1) {
+        belongs = belongs.max(away(shot.belongs));
+        shown = shown.max(away(shot.shown));
+    }
     assert!(
-        shown < 25.0,
-        "it steps {shown:.1} px in one frame as it is shown"
+        belongs < 1.0 && shown < 1.0,
+        "from the first picture on it is up to {belongs:.1} px from its place, and shown {shown:.1} px from it"
     );
 }
 

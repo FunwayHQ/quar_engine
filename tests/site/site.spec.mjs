@@ -26466,8 +26466,12 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#hint')).toHaveText('At its real size if the phone was held 1.4 m above the floor at the start.', { timeout: 10_000 });
     // Placed before the world was sized, it grows into its real size.
     await expect.poll(() => modelNow(page).then((state) => state.scale), { timeout: 5_000 }).toEqual([1, 1, 1]);
+    // Where the page stood still for a moment (GitHub's machines draw it at
+    // a frame or two a second), the engine finds its place again by the
+    // picture, and what is placed counts as lost until then.
+    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 30_000 }).toBe(true);
     const placed = await modelNow(page);
-    expect([placed.backend, placed.thread, placed.units, placed.located]).toEqual(['engine', 'worker', 'assumed', true]);
+    expect([placed.backend, placed.thread, placed.units]).toEqual(['engine', 'worker', 'assumed']);
     // Told the phone was held at 1.8 m, the session makes its world, and the
     // model with it, as many times larger; the page grows the model back
     // into its real size over 0.8 s, standing where it stood. Read in the

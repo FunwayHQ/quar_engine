@@ -302,6 +302,8 @@ struct Session {
     slipped: Vec<(f64, f64)>,
     /// The anchor: its number, and where it was placed (tracker's world).
     anchor: Option<(u32, Vec3)>,
+    /// The pictures after which the anchor counted as not located.
+    unlocated: Vec<usize>,
 }
 
 impl Session {
@@ -389,6 +391,7 @@ fn run(take: &Take) -> Session {
         again: Vec::new(),
         slipped: Vec::new(),
         anchor: None,
+        unlocated: Vec::new(),
     };
     for i in 0..frames {
         let shown_ms = i as f64 * FRAME_MS;
@@ -491,6 +494,12 @@ fn run(take: &Take) -> Session {
             let place = Vec3::new(t[0] as f64, t[1] as f64, t[2] as f64)
                 .add(&ahead.scale(tracker.get_scale() as f64));
             session.anchor = tracker.place_anchor(place).map(|id| (id, place));
+        }
+        if session
+            .anchor
+            .is_some_and(|(id, _)| !tracker.anchor_is_located(id))
+        {
+            session.unlocated.push(session.truth.len());
         }
         let t = estimate.translation;
         session
@@ -809,7 +818,9 @@ fn a_page_that_stood_still_finds_its_place_again() {
     // reading of its sensors comes. Followed from the last picture before
     // it into the first one after, points came to rest on their neighbours:
     // the camera was up to 5 degrees and 25 cm off from there on, and the
-    // tracker was sure of itself.
+    // tracker was sure of itself. Its place is found in the first picture
+    // there is: what is placed is not lost for one. (It was for a second
+    // and more where a page draws one or two pictures a second.)
     let mut sleeps = Vec::new();
     for at in [3.1, 3.6, 4.1] {
         for long in [0.35, 1.0] {
@@ -837,8 +848,9 @@ fn a_page_that_stood_still_finds_its_place_again() {
                 "asleep at {at} s for {long}: up to {turned:.2} degrees and {:.1} cm off, {units:.3} units to the metre",
                 100.0 * away
             );
+            let line = format!("{line}, the anchor not located for {} pictures", session.unlocated.len());
             println!("{line}");
-            (turned > 0.5 || away > 0.04).then_some(line)
+            (turned > 0.5 || away > 0.04 || !session.unlocated.is_empty()).then_some(line)
         })
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

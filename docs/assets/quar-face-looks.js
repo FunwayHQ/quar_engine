@@ -14,7 +14,7 @@
  */
 
 import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=4acd87fdc3';
-import { LoadingDots } from './quar-demo.js?v=bd065ffd35';
+import { LoadingDots } from './quar-demo.js?v=9b90ab55a3';
 import { pictureTexture, repainted } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The looks, in the order the page offers them. */

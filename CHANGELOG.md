@@ -4,6 +4,21 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **What is placed is not lost for a moment when the page stands still**
+  (2026-12-26). Since 0.7.1 the engine finds its place again after such a
+  pause, but began to look only in the second picture after it: until then
+  what was placed counted as not located, for a tenth of a second on a page
+  that keeps up, for a second and more on one that draws one or two pictures a
+  second. (Tests of the site on GitHub's machines, which draw that few, came
+  upon it.) It now looks in the first picture. In a simulated room at ten
+  pictures a second with pauses, what is placed counted as lost in 6 pictures
+  of 100, and does in none now; at four a second, in 10 and in 3. After a hand
+  has covered the lens on a walk, what is placed is in its place from the
+  first picture, where it came in 128 px away and glided home. Not yet tried
+  on a phone.
+
 ## [0.7.1] - 2026-12-26
 
 ### Fixed
