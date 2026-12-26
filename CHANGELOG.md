@@ -16,6 +16,15 @@ All notable changes to QUAR Engine are documented in this file.
   them by. On the recording of that walk a ring put down more than 8 seconds
   before is typically 20 px from its place, where it was 56. On walks round a
   room it is as it was. Not yet seen live on a phone.
+- **A phone's motion readings are put where they were taken**
+  (2026-12-26). An iPhone measures its motion sixty times a second without a
+  gap, but stamps each reading when the page is told of it: on the same
+  recording one in ten was 12 ms late or more, the latest 42, and a quick
+  swing was summed up wrongly by it. The engine now finds each reading's own
+  moment, to about a millisecond. On that recording a ring put down more than
+  8 seconds before is typically 11 px from its place, where it was 20 without
+  this. A page goes on handing over the event's own `timeStamp`. Not yet seen
+  live on a phone.
 
 ### Removed
 

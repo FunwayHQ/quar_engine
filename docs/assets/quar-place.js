@@ -5,7 +5,7 @@
  * 2026-12-23. The page hands its Three.js in.
  */
 
-import { landingOn, setText } from './quar-demo.js?v=240253f0c3';
+import { landingOn, setText } from './quar-demo.js?v=1a4168b82b';
 import { isTap, isThePages } from './quar-sdk.js?v=a87f08df81';
 
 /** On the engine, where no level ground has been found yet: a floor this far below where the phone started, in the session's units. */

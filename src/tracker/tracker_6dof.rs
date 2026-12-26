@@ -36,6 +36,7 @@ use super::metres::{Metres, Units, Waiting, USUAL_DELAY_MS};
 use super::pose_filter::PoseSmoother;
 use super::pose_graph::{Keyframe, Spread};
 use super::pyramid::build_pyramid;
+use super::reading_clock::ReadingClock;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
 use super::surfaces::{each_place_once, Landing, Surface, SurfacePoint, Surfaces};
 use super::track::{Sighting, Track};
@@ -493,6 +494,9 @@ pub struct Tracker6DoF {
     gyro: Gyro,
     /// The accelerometer, and what it says the world's units are in metres
     metres: Metres,
+    /// When the readings of the two were truly taken.
+    gyro_clock: ReadingClock,
+    felt_clock: ReadingClock,
     /// How many times a part of the map has been put in metres again
     measured_again: u32,
     /// The reckoning stands at the frame being processed, so that what the
@@ -659,6 +663,8 @@ impl Tracker6DoF {
             current_pose: Pose3D::identity(),
             gyro: Gyro::new(),
             metres: Metres::new(),
+            gyro_clock: ReadingClock::default(),
+            felt_clock: ReadingClock::default(),
             measured_again: 0,
             reckoning: false,
             pose_jumped: false,
@@ -989,8 +995,8 @@ impl Tracker6DoF {
         gamma: f64,
         screen_angle_deg: f64,
     ) {
-        self.gyro
-            .push(time_ms, alpha, beta, gamma, screen_angle_deg);
+        let taken = self.gyro_clock.taken(time_ms);
+        self.gyro.push(taken, alpha, beta, gamma, screen_angle_deg);
     }
 
     /// Give the tracker an accelerometer reading exactly as a browser
@@ -1011,8 +1017,9 @@ impl Tracker6DoF {
         with_gravity: [f64; 3],
         screen_angle_deg: f64,
     ) {
+        let taken = self.felt_clock.taken(time_ms);
         self.metres
-            .push(time_ms, linear, with_gravity, screen_angle_deg);
+            .push(taken, linear, with_gravity, screen_angle_deg);
     }
 
     /// What the world's units are: the tracker's own (the typical scene

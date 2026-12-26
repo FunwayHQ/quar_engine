@@ -13,7 +13,7 @@
  */
 
 import { FINGERTIPS, HandOccluder } from './quar-hands.js?v=99b92122ab';
-import { LoadingDots } from './quar-demo.js?v=240253f0c3';
+import { LoadingDots } from './quar-demo.js?v=1a4168b82b';
 import { pictureTexture, asLight } from './quar-shared.js?v=66e4bd7ac0';
 
 /** The looks, in the order the page offers them. */

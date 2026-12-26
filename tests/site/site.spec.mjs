@@ -28650,7 +28650,8 @@ test.describe('the tutorials', () => {
       expect((await tutorialState(page)).held.length).toBe(2);
       await expect(page.locator('#ends')).toHaveText(new RegExp(`^From ${end} to ${end}(?:\\.|: not one surface, so the length may be out\\.)$`));
       await expect(page.locator('#length')).toHaveText(/^\d+\.\d cm$|^\d+\.\d\d m$/);
-      await expect(page.locator('#measures')).toHaveText(/^Times measured again: \d+\.$/);
+      // (The engine may have measured again since the last mark: the page says so then.)
+      await expect(page.locator('#measures')).toHaveText(/^(?:Distances measured again\. )?Times measured again: \d+\.$/);
       onlyThisSite(requests, baseURL);
       expect(problems).toEqual([]);
     });

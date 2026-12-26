@@ -97,7 +97,21 @@ struct Outcome {
     metres: bool,
 }
 
-fn run(seed: u64) -> Outcome {
+/// When a busy page is told of a reading taken at `t_ms`: at once, or once it
+/// is through with the picture at hand, the longest wait 42 ms; in whole
+/// milliseconds, as Safari stamps it. So an iPhone's came (`reading_clock.rs`).
+fn told(t_ms: f64) -> f64 {
+    let picture = (t_ms / FRAME_MS).floor();
+    let busy = match picture.rem_euclid(9.0) as u32 {
+        2 => 42.0 - FRAME_MS,
+        1 => FRAME_MS,
+        5 => 21.0,
+        _ => 9.0,
+    };
+    t_ms.max(picture * FRAME_MS + busy).floor()
+}
+
+fn run(seed: u64, late: bool) -> Outcome {
     let (r0, c0) = walk(0.0);
     // The tracker's world is the first camera's frame.
     let to_world = |room: &Vec3| r0.transpose().mul_vec(&room.sub(&c0));
@@ -167,8 +181,13 @@ fn run(seed: u64) -> Outcome {
         while next_rate_ms <= stamped_ms {
             let (alpha, beta, gamma) =
                 gyro_reading(&orientation, next_rate_ms, &gyro, &mut sensor_noise);
-            tracker.push_rotation_rate(next_rate_ms, alpha, beta, gamma, 0.0);
-            next_rate_ms += 10.0;
+            let stamp = if late {
+                told(next_rate_ms)
+            } else {
+                next_rate_ms
+            };
+            tracker.push_rotation_rate(stamp, alpha, beta, gamma, 0.0);
+            next_rate_ms += if late { 1000.0 / 60.0 } else { 10.0 };
         }
         while next_tilt_ms <= stamped_ms {
             let (beta, gamma) =
@@ -179,7 +198,12 @@ fn run(seed: u64) -> Outcome {
         while next_accel_ms <= stamped_ms {
             let (linear, with_gravity) =
                 acceleration_reading(&pose, next_accel_ms, &up, &accel, &mut accel_noise);
-            tracker.push_acceleration(next_accel_ms, linear, with_gravity, 0.0);
+            let stamp = if late {
+                told(next_accel_ms)
+            } else {
+                next_accel_ms
+            };
+            tracker.push_acceleration(stamp, linear, with_gravity, 0.0);
             next_accel_ms += 1000.0 / 60.0;
         }
         let estimate = tracker
@@ -241,7 +265,7 @@ fn typical(outcome: &Outcome, from: f64, to: f64) -> f64 {
 /// The ring is where it was put for the rest of the walk, and the tracker
 /// goes on in metres.
 fn stays_where_it_was_put(seed: u64) {
-    let o = run(seed);
+    let o = run(seed, false);
     assert!(o.metres, "the world was not in metres when it was put down");
     let off = typical(&o, SECONDS - 3.0, SECONDS);
     assert!(
@@ -263,6 +287,16 @@ fn and_in_another_room() {
     stays_where_it_was_put(5);
 }
 
+/// The page is busy, and hears of the phone's motion late: until the swing
+/// the ring is 6 px off by the stamps as they come, and 1.4 with the readings
+/// put where they were taken. (After the swing the slip outweighs it.)
+#[test]
+fn readings_that_come_late_do_not_move_it() {
+    let o = run(4, true);
+    let off = typical(&o, PUT_AT, SWUNG_AT);
+    assert!(off < 3.0, "the ring is {off:.1} px off before the swing");
+}
+
 fn rooms() -> Vec<u64> {
     std::env::var("QUAR_SEEDS").map_or((1..7).collect(), |seeds| {
         seeds.split(',').filter_map(|s| s.parse().ok()).collect()
@@ -273,7 +307,7 @@ fn rooms() -> Vec<u64> {
 #[ignore = "prints several rooms"]
 fn report() {
     for seed in rooms() {
-        let o = run(seed);
+        let o = run(seed, std::env::var("QUAR_LATE").is_ok());
         println!(
             "room {seed}: in metres {}, the ring off by {:.1} px before the swing, {:.1} in the two seconds after it, {:.1} at the end; steps x{:.3}",
             o.metres,

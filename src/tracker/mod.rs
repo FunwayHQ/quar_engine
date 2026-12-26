@@ -24,6 +24,7 @@ pub mod pnp;
 pub mod pose_filter;
 mod pose_graph;
 mod pyramid;
+mod reading_clock;
 pub mod rotation_fit;
 mod surfaces;
 mod track;
