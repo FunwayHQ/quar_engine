@@ -508,7 +508,7 @@ def delivery():
     f.note(256, 22, ["Built"])
     f.note(578, 22, ["Where it goes"])
 
-    crate = f.box(12, 40, 180, "`src/`", ["the Rust crate", "`quar-engine` 0.7.0"], "engine")
+    crate = f.box(12, 40, 180, "`src/`", ["the Rust crate", "`quar-engine` 0.7.1"], "engine")
     sdk = f.box(12, 170, 180, "`sdk/src/`", ["TypeScript: the", "session, the React", "layer, the modules"])
     f.box(12, 304, 180, "`sdk/src/contract/`", ["fails the type check", "where the SDK and", "the engine's types", "differ"])
 

@@ -235,6 +235,10 @@ struct Take {
     anchor_at: Option<f64>,
     /// While the lens is covered, if it is (seconds from, to).
     covered: Option<(f64, f64)>,
+    /// While the page stands still, if it does (seconds from, to), as one
+    /// that loads a model on a tap: no frame comes and no sensor's reading,
+    /// and the phone moves on.
+    asleep: Option<(f64, f64)>,
 }
 
 impl Take {
@@ -259,6 +263,7 @@ impl Take {
             every_ms: 1000.0 / 60.0,
             anchor_at: Some(1.5),
             covered: None,
+            asleep: None,
         }
     }
 
@@ -281,6 +286,9 @@ struct Session {
     /// camera's frame), frame by frame.
     estimates: Vec<Vec3>,
     truth: Vec<Vec3>,
+    /// How far the camera's estimated orientation is from the true one
+    /// (degrees), frame by frame.
+    turned_off: Vec<f64>,
     /// When the world was put in metres (seconds), and by what factor.
     measured: Option<(f64, f64)>,
     /// Every time the world (or the part of it the tracker stood on) was
@@ -375,6 +383,7 @@ fn run(take: &Take) -> Session {
         tracker: Tracker6DoF::new(WIDTH, HEIGHT),
         estimates: Vec::new(),
         truth: Vec::new(),
+        turned_off: Vec::new(),
         measured: None,
         applied: Vec::new(),
         again: Vec::new(),
@@ -410,6 +419,27 @@ fn run(take: &Take) -> Session {
             frame
         };
         let stamped_ms = shown_ms + gyro.frame_delay_ms;
+        let sleeps = |ms: f64| {
+            take.asleep
+                .is_some_and(|(from, to)| ms / 1000.0 >= from && ms / 1000.0 < to)
+        };
+        if sleeps(shown_ms) {
+            // (Nothing is estimated: as it was, for the frames to be in step.)
+            let still = session.estimates.last().copied().unwrap_or(Vec3::zero());
+            session.estimates.push(still);
+            session.truth.push(centre);
+            session.turned_off.push(0.0);
+            while next_rate_ms <= stamped_ms {
+                next_rate_ms += 10.0;
+            }
+            while next_tilt_ms <= stamped_ms {
+                next_tilt_ms += 1000.0 / 60.0;
+            }
+            while next_accel_ms <= stamped_ms {
+                next_accel_ms += take.every_ms;
+            }
+            continue;
+        }
         while next_rate_ms <= stamped_ms {
             let (alpha, beta, gamma) =
                 gyro_reading(&orientation, next_rate_ms, &gyro, &mut sensor_noise);
@@ -467,6 +497,10 @@ fn run(take: &Take) -> Session {
             .estimates
             .push(Vec3::new(t[0] as f64, t[1] as f64, t[2] as f64));
         session.truth.push(centre);
+        session.turned_off.push(rotation_angle_deg(
+            &quaternion_to_matrix(&estimate.rotation),
+            &r_wc,
+        ));
     }
     session.tracker = tracker;
     session
@@ -766,6 +800,48 @@ fn what_was_anchored_before_keeps_its_place_and_its_size() {
         now.sub(&expected).norm() < 0.02 * expected.norm(),
         "{now:?} against {expected:?}"
     );
+}
+
+#[test]
+fn a_page_that_stood_still_finds_its_place_again() {
+    // A page that loads a model on a tap stands still for a third of a
+    // second, or for one; the phone goes on swaying meanwhile, and no
+    // reading of its sensors comes. Followed from the last picture before
+    // it into the first one after, points came to rest on their neighbours:
+    // the camera was up to 5 degrees and 25 cm off from there on, and the
+    // tracker was sure of itself.
+    let mut sleeps = Vec::new();
+    for at in [3.1, 3.6, 4.1] {
+        for long in [0.35, 1.0] {
+            sleeps.push((at, long));
+        }
+    }
+    let wrong: Vec<String> = sleeps
+        .into_iter()
+        .filter_map(|(at, long)| {
+            let session = run(&Take {
+                seconds: 6.5,
+                asleep: Some((at, at + long)),
+                ..Take::swaying()
+            });
+            // From a third of a second after it wakes.
+            let from = Session::frame_at(at + long + 0.33);
+            let units = session.units_per_metre(from, session.truth.len());
+            let worst = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max);
+            let turned = worst(&mut session.turned_off[from..].iter().copied());
+            let away = worst(
+                &mut (from..session.truth.len())
+                    .map(|i| session.estimates[i].sub(&session.truth[i]).norm()),
+            );
+            let line = format!(
+                "asleep at {at} s for {long}: up to {turned:.2} degrees and {:.1} cm off, {units:.3} units to the metre",
+                100.0 * away
+            );
+            println!("{line}");
+            (turned > 0.5 || away > 0.04).then_some(line)
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

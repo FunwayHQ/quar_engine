@@ -200,9 +200,7 @@ impl Tracker6DoF {
         by_part.sort_by_key(|&(island, count)| (std::cmp::Reverse(count), island));
         let squares = CornerSquares::new(corners, w, h);
         let threshold = RECOGNISED_FIT_PX / self.camera.fx;
-        let gyro_rotation = self
-            .gyro_since_keyframe
-            .map(|turn| quaternion_to_mat3(&self.keyframe_pose.rotation).mul(&turn));
+        let gyro_rotation = self.turned_since_that_part();
         for (part, count) in by_part {
             if count < MAP_POINTS_TO_START {
                 break;
@@ -367,9 +365,9 @@ impl Tracker6DoF {
             keyframe.1.z as f32,
         ];
         for track in tracks.iter_mut() {
-            if let Some(first) = track.first_seen.as_mut() {
-                first.rotation = turn.mul(&first.rotation);
-                first.centre = turn.mul_vec(&first.centre).add(&shift);
+            for seen in track.sightings_mut() {
+                seen.rotation = turn.mul(&seen.rotation);
+                seen.centre = turn.mul_vec(&seen.centre).add(&shift);
             }
         }
         self.current_pose.rotation = rotation_matrix_to_quaternion(rotation);

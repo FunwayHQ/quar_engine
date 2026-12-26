@@ -13,7 +13,7 @@ and compiled to WebAssembly, a TypeScript SDK (`quar-engine`) whose one AR
 session runs on that engine or on the browser's own AR (WebXR), and the site
 with its demos and tutorials (`engine.quar.pro`, GitHub Pages from `main`).
 
-- Version 0.7.0 (crate and SDK, tag `v0.7.0`). Nothing is on crates.io or npm
+- Version 0.7.1 (crate and SDK, tag `v0.7.1`). Nothing is on crates.io or npm
   yet. What changes goes under `[Unreleased]` in `CHANGELOG.md`.
 - The engine is about 295 KB gzipped; keep it under 300 (plain numbers are
   sorted by `sort_unstable_by(f64::total_cmp)`: each other way is a copy more).
@@ -219,6 +219,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-391 unit and 118 ground-truth tests (Rust), 697 of the SDK (Jest), 29 of the
+391 unit and 120 ground-truth tests (Rust), 697 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
 about 550). Say so here when they change.

@@ -4,8 +4,23 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
 ### Fixed
 
+- **A small swing shows the floor**, from wherever it begins (2026-12-26). A
+  point's place was measured from where the phone was when it was first seen.
+  Swung a hand's breadth to and fro from the middle of the swing, neither end
+  was far enough from there, and no surface was ever found. Points whose place
+  is not yet well known are now measured from the far end of the swing too. In
+  simulation, 10 cm either way: the floor within 1.4 s in 8 swings of 8, where
+  in 4 of them it was not found in ten seconds. Not yet tried on a phone.
+- **A page that stood still finds its place again** (2026-12-26). A page that
+  loads a model on a tap stands still for a moment, and the phone moves on. The
+  engine followed the picture across that gap, and the view could stay up to 5
+  degrees and 33 cm off for good. It now looks for its place in the map after
+  such a gap: at most 0.2 degrees and 2.4 cm off in 24 simulated cases of a
+  third of a second to a second. Not yet tried on a phone.
 - **What is placed no longer moves along with the phone after a quick swing**
   (2026-12-25, reported from Roundkeep on an iPhone: "the ring/sphere is moved
   as I move"). When a swing smears the picture close to a thing, the map drops
@@ -7232,6 +7247,7 @@ Nothing is published on crates.io or npm.
 
 | Version | WASM Size (gzip) | Tests | Features |
 |---------|------------------|-------|----------|
+| 0.7.1   | ~296KB           | 511 Rust, 697 SDK | What is placed stays after a quick swing, the floor from a small swing, the place found again after a page stood still |
 | 0.7.0   | ~293KB           | 501 Rust, 755 SDK | The world's size held by the accelerometer, walks closed all the way round a thing, headsets and VR, places on a map, shoes, and many demos |
 | 0.6.0   | ~302KB           | 641 Rust, 751 SDK | Finding its place again, metres from the accelerometer, pictures followed and labels, coaching, photos and video, A-Frame, faces, hands and the sky |
 | 0.5.0   | ~255KB           | 659 Rust, 468 SDK | Surfaces, anchors, one AR session on the engine or the browser's own AR |

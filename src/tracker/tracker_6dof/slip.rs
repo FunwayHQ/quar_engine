@@ -119,8 +119,8 @@ impl Tracker6DoF {
                 }
             }
         }
-        for first in self.tracks.iter_mut().filter_map(|t| t.first_seen.as_mut()) {
-            first.centre = spread.at(first.frame).apply(&first.centre);
+        for seen in self.tracks.iter_mut().flat_map(|t| t.sightings_mut()) {
+            seen.centre = spread.at(seen.frame).apply(&seen.centre);
         }
         let now = spread.at(self.frame_count);
         for pose in [

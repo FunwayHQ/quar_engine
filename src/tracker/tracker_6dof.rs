@@ -284,6 +284,17 @@ const GYRO_LEAD_LONGEST_GAP_MS: f64 = 1000.0 / 13.0;
 /// at fifteen frames a second.
 const FRAME_GAP_MEMORY_MS: f64 = 2000.0;
 
+/// A picture that comes this long after the one before it (ms), and this
+/// many times as long as they usually do, is not the next one: the page
+/// stood still meanwhile (it loaded a model, or was out of sight), and the
+/// phone moved on. Nothing is followed across that, and the tracker finds
+/// its place in the map again as after a loss. (Followed, points came to
+/// rest on their neighbours. In a simulated room, after a page had stood
+/// still for a second, the camera was up to 5 degrees and 33 cm off, and
+/// stayed so; after a third of a second, up to 2.3 degrees and 11 cm.)
+const WOKE_AFTER_MS: f64 = 200.0;
+const WOKE_AFTER_TIMES: f64 = 3.0;
+
 /// How much less exactly a point is placed in a picture that moved while it
 /// was taken: this share of how far the picture moved since the frame
 /// before. (At eight pixels a frame, a brisk step past a floor, matches may
@@ -437,6 +448,10 @@ pub struct Tracker6DoF {
     /// Tracking was lost and has begun again somewhere not yet tied to the
     /// map: the map is being searched for more widely
     finding_the_map: bool,
+    /// The page stood still and no reading of the gyroscope came meanwhile:
+    /// how the camera is turned against what was mapped before is not known,
+    /// until its place there is found again
+    turn_lost: bool,
     /// Whether the pose has rested on the map at some time, and for how
     /// many frames running it has not (see `adrift`)
     stood_on_the_map: bool,
@@ -633,6 +648,7 @@ impl Tracker6DoF {
             off_the_map_since: 0,
             placed_by_reckoning: Vec::new(),
             finding_the_map: false,
+            turn_lost: false,
             stood_on_the_map: false,
             frames_off_the_map: 0,
             island: 0,
@@ -918,8 +934,8 @@ impl Tracker6DoF {
             pose.translation = [centre.x as f32, centre.y as f32, centre.z as f32];
         }
         for track in &mut self.tracks {
-            if let Some(first) = &mut track.first_seen {
-                first.centre = rescaled(&first.centre);
+            for seen in track.sightings_mut() {
+                seen.centre = rescaled(&seen.centre);
             }
         }
         // The smoother would take the change for a leap and glide after it.
@@ -1477,6 +1493,14 @@ impl Tracker6DoF {
         }
         if let (Some(from), Some(to)) = (self.previous_frame_time_ms, frame_ms) {
             let gap = to - from;
+            // (NaN before the second frame: that is no waking.)
+            let usual = self.frame_gap_lately();
+            if gap > WOKE_AFTER_MS && gap > WOKE_AFTER_TIMES * usual {
+                for track in std::mem::take(&mut self.tracks) {
+                    Self::let_go(&mut self.map, &track, self.frame_count);
+                }
+                self.turn_lost |= gyro_turn.is_none();
+            }
             if gap > 0.0 {
                 let kept = (-gap / FRAME_GAP_MEMORY_MS).exp();
                 let (sum, count) = self.frame_gaps;
@@ -1858,7 +1882,7 @@ impl Tracker6DoF {
                             for track in tracks.iter_mut() {
                                 track.map_point = None;
                                 track.map_misses = 0;
-                                track.first_seen = None;
+                                track.forget_sightings();
                                 track.placed_at = 0.0;
                             }
                             self.frame_report.map_points = 0;
@@ -1885,6 +1909,7 @@ impl Tracker6DoF {
                     }
                 }
                 self.gyro_in_use = in_use;
+                self.turn_lost &= !self.rejoined && !self.relocalized;
 
                 let mut found_again = false;
                 let finding = self.finding_the_map;
@@ -1924,7 +1949,7 @@ impl Tracker6DoF {
                     // points in the wrong place, and the keyframe carries
                     // the same mistake: both start afresh from here.
                     for track in tracks.iter_mut().filter(|track| track.map_point.is_none()) {
-                        track.first_seen = None;
+                        track.forget_sightings();
                     }
                 }
                 let position_known = self.map_tracking
@@ -2256,6 +2281,7 @@ impl Tracker6DoF {
         self.up.reset();
         self.map_tracking = false;
         self.finding_the_map = false;
+        self.turn_lost = false;
         self.stood_on_the_map = false;
         self.frames_off_the_map = 0;
         self.island = 0;
@@ -2418,8 +2444,8 @@ impl Tracker6DoF {
             }
         }
         for track in &mut self.tracks {
-            if let Some(first) = &mut track.first_seen {
-                first.centre = first.centre.scale(factor);
+            for seen in track.sightings_mut() {
+                seen.centre = seen.centre.scale(factor);
             }
         }
         // The smoother would take the change for a leap and glide after it.
@@ -2483,7 +2509,7 @@ impl Tracker6DoF {
         for track in &mut self.tracks {
             track.map_point = None;
             track.map_misses = 0;
-            track.first_seen = None;
+            track.forget_sightings();
         }
     }
 }

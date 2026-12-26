@@ -25,7 +25,7 @@ installs it from a folder or from the packed file:
 
 ```bash
 npm install ./quar-engine            # a folder (the React tutorial's zip has one)
-npm install ./quar-engine-0.7.0.tgz  # the packed file
+npm install ./quar-engine-0.7.1.tgz  # the packed file
 ```
 
 On the [project site](https://engine.quar.pro/), the demos
@@ -47,7 +47,7 @@ cd sdk
 npm install
 npm run build
 
-# The package, quar-engine-0.7.0.tgz: the build, the engine (from ../docs/pkg,
+# The package, quar-engine-0.7.1.tgz: the build, the engine (from ../docs/pkg,
 # copied into engine/ first) and the licence
 npm pack
 

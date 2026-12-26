@@ -1,6 +1,6 @@
 {
   "name": "quar-engine",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Markerless AR in the browser: the QUAR engine (Rust in WebAssembly), its AR session for Three.js, and React Three Fiber components",
   "type": "module",
   "module": "dist/quar-sdk.esm.js",

@@ -37,6 +37,11 @@ pub(crate) struct Track {
     pub map_misses: u8,
     /// An earlier sighting to place it in the world from.
     pub first_seen: Option<Sighting>,
+    /// Where it was seen from when it was last placed in the map. A phone
+    /// swung to and fro is as far from there at the other end of its swing
+    /// as it ever gets, and twice as far as from the middle, where most
+    /// points are first seen.
+    pub placed_from: Option<Sighting>,
     /// How far apart in direction its two sight lines were when it was last
     /// placed in the map, in radians: the wider, the surer its distance.
     pub placed_at: f64,
@@ -59,9 +64,23 @@ impl Track {
             map_point: None,
             map_misses: 0,
             first_seen: None,
+            placed_from: None,
             placed_at: 0.0,
             looked: None,
             returned: None,
         }
+    }
+
+    /// The earlier sightings it is placed from, for when the world they were
+    /// noted in is moved or made larger.
+    pub fn sightings_mut(&mut self) -> impl Iterator<Item = &mut Sighting> {
+        self.first_seen.iter_mut().chain(&mut self.placed_from)
+    }
+
+    /// Those sightings were noted from a pose that was wrong, or of another
+    /// point.
+    pub fn forget_sightings(&mut self) {
+        self.first_seen = None;
+        self.placed_from = None;
     }
 }

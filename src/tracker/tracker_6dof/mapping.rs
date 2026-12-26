@@ -487,7 +487,7 @@ impl Tracker6DoF {
                         }
                     }
                     track.map_misses = 0;
-                    track.first_seen = None;
+                    track.forget_sightings();
                     track.placed_at = 0.0;
                     track.returned = None;
                 }
@@ -669,7 +669,7 @@ impl Tracker6DoF {
                         point.tracked = false;
                     }
                     track.map_misses = 0;
-                    track.first_seen = None;
+                    track.forget_sightings();
                     track.placed_at = 0.0;
                 }
             }
@@ -738,15 +738,15 @@ impl Tracker6DoF {
                     // in five such placings put it over a tenth of its
                     // distance off.)
                     for track in tracks.iter_mut() {
-                        track.first_seen = None;
+                        track.forget_sightings();
                     }
                 }
                 None => {
                     self.map.carry_over(self.island, other, &turn, size, &shift);
                     self.carry_anchors(Some(self.island), other, &turn, size, &shift);
-                    for first in tracks.iter_mut().filter_map(|t| t.first_seen.as_mut()) {
-                        first.rotation = turn.mul(&first.rotation);
-                        first.centre = turn.mul_vec(&first.centre).scale(size).add(&shift);
+                    for seen in tracks.iter_mut().flat_map(|t| t.sightings_mut()) {
+                        seen.rotation = turn.mul(&seen.rotation);
+                        seen.centre = turn.mul_vec(&seen.centre).scale(size).add(&shift);
                     }
                 }
             }
@@ -905,6 +905,15 @@ impl Tracker6DoF {
         }
     }
 
+    /// How the camera is turned, by the gyroscope, against the parts of the
+    /// map left behind; `None` without it, or where it slept through some of
+    /// the turn (`turn_lost`).
+    pub(super) fn turned_since_that_part(&self) -> Option<Mat3> {
+        self.gyro_since_keyframe
+            .filter(|_| !self.turn_lost)
+            .map(|turn| quaternion_to_mat3(&self.keyframe_pose.rotation).mul(&turn))
+    }
+
     /// The pose that makes the points of another part of the map fall where
     /// they are seen, if there are enough of them, spread widely enough,
     /// and most of them agree on one. It may be some way from the pose so
@@ -919,12 +928,10 @@ impl Tracker6DoF {
         }
         let start_rotation = quaternion_to_mat3(&self.current_pose.rotation);
         let start_centre = pose_position(&self.current_pose);
+        let by_gyro = self.turned_since_that_part();
         let prior = RotationPrior {
-            rotation: match self.gyro_since_keyframe {
-                Some(turn) => quaternion_to_mat3(&self.keyframe_pose.rotation).mul(&turn),
-                None => start_rotation,
-            },
-            sigma: if self.gyro_since_keyframe.is_some() {
+            rotation: by_gyro.unwrap_or(start_rotation),
+            sigma: if by_gyro.is_some() {
                 GYRO_ROTATION_SIGMA
             } else {
                 ROTATION_SIGMA_AFTER_LOSS
@@ -966,7 +973,7 @@ impl Tracker6DoF {
         // (`take_pose_from_map`): after a picture smeared by a jolt many
         // followed points have slipped, each by its own amount.
         let enough_agree = fit.fitting * 2 >= world.len()
-            || (self.gyro_since_keyframe.is_some() && fit.fitting >= MAP_POINTS_THAT_SUFFICE);
+            || (by_gyro.is_some() && fit.fitting >= MAP_POINTS_THAT_SUFFICE);
         (fit.fitting >= MAP_POINTS_TO_START
             && enough_agree
             && moved <= 0.5 * self.scale as f64
@@ -1145,7 +1152,7 @@ impl Tracker6DoF {
                 // next one, and what it noted of itself is forgotten.
                 track.point = Point2::new((px + best.1) as f32, (py + best.2) as f32);
                 track.keyframe_point = None;
-                track.first_seen = None;
+                track.forget_sightings();
                 track.misses = 0;
                 track.map_misses = 0;
                 track.looked = Some((id, best.0 as f32, frame));
@@ -1159,7 +1166,7 @@ impl Tracker6DoF {
                 }
                 track.map_point = None;
                 track.map_misses = 0;
-                track.first_seen = None;
+                track.forget_sightings();
                 track.placed_at = 0.0;
                 track.looked = None;
                 self.frame_report.map_parted += 1;
@@ -1517,12 +1524,10 @@ impl Tracker6DoF {
         if world.len() != seen.len() {
             return Some(false);
         }
+        let by_gyro = self.turned_since_that_part();
         let prior = RotationPrior {
-            rotation: match self.gyro_since_keyframe {
-                Some(turn) => quaternion_to_mat3(&self.keyframe_pose.rotation).mul(&turn),
-                None => rotation,
-            },
-            sigma: if self.gyro_since_keyframe.is_some() {
+            rotation: by_gyro.unwrap_or(rotation),
+            sigma: if by_gyro.is_some() {
                 GYRO_ROTATION_SIGMA
             } else {
                 ROTATION_SIGMA_AFTER_LOSS
@@ -1684,7 +1689,7 @@ impl Tracker6DoF {
             let track = &mut tracks[index];
             track.map_point = Some(id);
             track.map_misses = 0;
-            track.first_seen = None;
+            track.forget_sightings();
             track.placed_at = 0.0;
             track.returned = (self.frame_count.saturating_sub(unseen_since) >= LONG_UNSEEN)
                 .then_some((id, unseen_since, self.frame_count));
@@ -1817,7 +1822,7 @@ impl Tracker6DoF {
                     self.frame_report.map_refound += 1;
                     track.map_point = Some(id);
                     track.map_misses = 0;
-                    track.first_seen = None;
+                    track.forget_sightings();
                     track.placed_at = 0.0;
                     track.returned = (self.frame_count.saturating_sub(unseen_since) >= LONG_UNSEEN)
                         .then_some((id, unseen_since, self.frame_count));
@@ -1890,12 +1895,27 @@ impl Tracker6DoF {
             if !position_known {
                 continue;
             }
-            let then = first
-                .rotation
-                .mul_vec(&Vec3::new(first.at.x, first.at.y, 1.0))
-                .normalize();
             let now = rotation.mul_vec(&Vec3::new(at.x, at.y, 1.0)).normalize();
-            let opened = then.dot(&now).clamp(-1.0, 1.0).acos();
+            let line = |from: Sighting| {
+                let then = from
+                    .rotation
+                    .mul_vec(&Vec3::new(from.at.x, from.at.y, 1.0))
+                    .normalize();
+                (from, then, then.dot(&now).clamp(-1.0, 1.0).acos())
+            };
+            // From where it was first seen, or, while its place is not well
+            // known, from where it was last placed if that is further off by
+            // now: the other end of a swing. (Placed so for good, points well
+            // placed already strayed a little on the walks with known paths.)
+            let (mut first, mut then, mut opened) = line(first);
+            if let Some(other) = track
+                .placed_from
+                .filter(|_| track.placed_at < SETTLED_PARALLAX)
+                .map(line)
+                .filter(|other| other.2 > opened)
+            {
+                (first, then, opened) = other;
+            }
             // Not yet wide enough to place it, or, if it is placed already,
             // not enough wider than last time to place it better.
             let wanted = if track.map_point.is_some() {
@@ -1947,6 +1967,8 @@ impl Tracker6DoF {
                         point.opened = opened;
                         point.placed = self.frame_count;
                         track.placed_at = opened;
+                        track.first_seen = Some(first);
+                        track.placed_from = Some(here);
                     }
                 }
                 None if believable => {
@@ -1988,6 +2010,7 @@ impl Tracker6DoF {
                     }));
                     track.map_misses = 0;
                     track.placed_at = opened;
+                    track.placed_from = Some(here);
                     if let (Some(id), Some(off)) = (track.map_point, off) {
                         self.placed_by_reckoning.push((id, off / way));
                     }

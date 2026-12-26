@@ -443,7 +443,7 @@ impl Tracker6DoF {
             }
             track.map_point = None;
             track.map_misses = 0;
-            track.first_seen = None;
+            track.forget_sightings();
             track.placed_at = 0.0;
             track.returned = None;
         }

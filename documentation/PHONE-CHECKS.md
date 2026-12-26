@@ -2019,3 +2019,17 @@ Mended since on the recording of that walk, not yet seen live.
   may be off for a second or two; does it glide back?
 - If it moves again: the page's report (**More**, then the report) and a
   recording of the same walk on <https://engine.quar.pro/record.html> say why.
+
+### 71. A floor from a small swing, and a page that stands still (the iPhone, then an Android phone)
+
+Since 0.7.1 (2026-12-26) the engine finds a floor from a small swing of the
+phone begun anywhere, and finds its place again after the page has stood still
+for a moment. Seen in simulation only.
+
+- <https://engine.quar.pro/hit-testing.html>, sitting down: hold the phone out at
+  the floor and swing it about a hand's breadth to and fro, no more. Does the
+  mark lie down on the floor within two or three seconds? Do it three times,
+  once forward and back in place of side to side.
+- Any demo: put something down, then switch to another app or pull the
+  notifications down for a second or two, move the phone a little and come back.
+  Does the thing stand where it stood, at once or after a moment?

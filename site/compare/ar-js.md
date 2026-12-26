@@ -14,7 +14,7 @@ QUAR's makers wrote this page. What it says of AR.js is taken from AR.js's own p
 | | QUAR Engine | AR.js |
 |---|---|---|
 | Licence | MIT, all of it | MIT for its own code. Its README says the ARToolKit library it tracks with, artoolkit5-js, is under the LGPL version 3 with an additional permission |
-| History | Young: version 0.7.0, December 2026 | Created by Jerome Etienne, and now maintained by the AR.js organisation on GitHub and its community. Version 3.4.8, March 2026 |
+| History | Young: version 0.7.1, December 2026 | Created by Jerome Etienne, and now maintained by the AR.js organisation on GitHub and its community. Version 3.4.8, March 2026 |
 | Things on a floor, a table or a wall, with no marker | Yes: the engine follows the room, finds floors, table tops and walls, and keeps what is placed where it was put | Not mentioned |
 | Markers | QR codes, read and located, so that something stands on one at its real size | ARToolKit's markers: Hiro, barcodes and patterns of your own |
 | Pictures | Found and followed, flat or wrapped round a bottle or a cup, from the picture itself | Image tracking (natural feature tracking), from files describing the picture, made beforehand with a separate tool, the NFT Marker Creator |

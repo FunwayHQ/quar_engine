@@ -584,6 +584,87 @@ fn a_surface_keeps_its_number_from_first_sight() {
     assert!(first < FRAMES / 2, "the floor showed only at frame {first}");
 }
 
+/// A phone held out at a floor and only swung a little, to and fro about
+/// where it was, once in two seconds: `ahead` and back or side to side,
+/// setting out at `phase` of a turn. Nobody takes a step.
+fn swung(ahead: bool, phase: f64, s: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let t = 10.0 * s;
+    let main = SWING * (turn * (0.5 * t + phase)).sin();
+    let little = 0.01 * (turn * 0.35 * t + 2.0).sin();
+    let lift = 0.02 * (turn * 0.8 * t + 0.5).sin();
+    let yaw = (2.0 * (turn * 0.17 * t).sin()).to_radians();
+    let pitch = -(35.0 + 2.0 * (turn * 0.23 * t + 1.0).sin()).to_radians();
+    let centre = if ahead {
+        Vec3::new(little, lift, main)
+    } else {
+        Vec3::new(main, lift, little)
+    };
+    (rot_y(yaw).mul(&rot_x(pitch)), centre)
+}
+const SWING: f64 = 0.1;
+
+/// When a floor is first found by such a swing (seconds), and how far below
+/// the camera's start it is at the end of ten seconds, in the room's units.
+fn floor_by_a_swing(ahead: bool, phase: f64) -> (Option<f64>, Option<f64>) {
+    let path = |s: f64| swung(ahead, phase, s);
+    let (r0, c0) = path(0.0);
+    let mut rng = Rng::new(2033);
+    let places: Vec<Vec3> = (0..1000)
+        .map(|_| Vec3::new(rng.symmetric(2.0), FLOOR, 0.3 + 3.7 * rng.uniform()))
+        .collect();
+    let mut found = None;
+    // The tracker's units per unit of the room, by where it says the camera
+    // was from its start against where it was, over all frames.
+    let (mut both, mut truth) = (0.0, 0.0);
+    let walk = walk_along(&path, &|_, _| false, &places, 47, &mut |i, tracker| {
+        let t = tracker.get_pose().translation;
+        let is = r0
+            .transpose()
+            .mul_vec(&path(i as f64 / (FRAMES - 1) as f64).1.sub(&c0));
+        both += Vec3::new(t[0] as f64, t[1] as f64, t[2] as f64).dot(&is);
+        truth += is.dot(&is);
+        if found.is_none() && tracker.surfaces().iter().any(|surface| surface.floor) {
+            found = Some(i as f64 * FRAME_MS / 1000.0);
+        }
+    });
+    let below = walk
+        .floor()
+        .map(|floor| r0.mul_vec(&floor.centre).y * truth / both + c0.y);
+    (found, below)
+}
+
+fn report_swings() -> Vec<(Option<f64>, Option<f64>)> {
+    [false, true]
+        .into_iter()
+        .flat_map(|ahead| [0.0, 0.25, 0.5, 0.75].map(|phase| (ahead, phase)))
+        .map(|(ahead, phase)| {
+            let (found, below) = floor_by_a_swing(ahead, phase);
+            println!(
+                "{} from {phase}: found after {found:.2?} s, {below:.3?} below",
+                if ahead { "ahead" } else { "aside" }
+            );
+            (found, below)
+        })
+        .collect()
+}
+
+#[test]
+fn a_small_swing_shows_the_floor() {
+    // Ten centimetres either way: from the middle of the swing, where most
+    // points are first seen, either end is too near for a point's place to
+    // be known well, and the two ends are twice as far from each other.
+    let swings = report_swings();
+    for (found, below) in &swings {
+        let below = below.expect("a floor at the end");
+        assert!(found.is_some_and(|at| at < 3.0), "found after {found:?} s");
+        assert!(
+            (below - FLOOR).abs() < 0.06,
+            "{below:.3} below, not {FLOOR}"
+        );
+    }
+}
+
 #[test]
 fn points_scattered_about_a_room_show_no_surface() {
     // The same walk through a room with no floor, table or walls in it:
