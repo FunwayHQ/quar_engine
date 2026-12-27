@@ -9,6 +9,7 @@
 //! 3. Cluster nearby detections
 //! 4. Validate triplets form valid QR geometry
 
+use crate::order;
 use crate::tracker::linalg::Vec2;
 
 /// A detected QR finder pattern (one of the three corner squares).
@@ -154,7 +155,7 @@ impl QrFinderDetector {
         // Keep patterns confirmed by enough scan lines, strongest first, and
         // cap their number so that forming triplets stays cheap.
         patterns.retain(|p| p.hits as f32 >= (p.module_size * 1.2).max(2.0));
-        patterns.sort_by_key(|p| std::cmp::Reverse(p.hits));
+        order::sort_by(&mut patterns, |p| -f64::from(p.hits));
         patterns.truncate(MAX_FINDER_PATTERNS);
         patterns
     }
@@ -175,11 +176,7 @@ impl QrFinderDetector {
                 }
             }
         }
-        scored.sort_by(|a, b| {
-            b.1.quality
-                .partial_cmp(&a.1.quality)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        order::sort_by(&mut scored, |(_, candidate)| -f64::from(candidate.quality));
         scored
     }
 
@@ -326,10 +323,10 @@ impl QrFinderDetector {
         // The largest, where there are more than any codes would give, in
         // the order they were found in.
         if verified.len() > MAX_CROSSINGS {
-            let mut sizes: Vec<f32> = verified.iter().map(|crossing| crossing.2).collect();
-            sizes.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
-            let least = sizes[MAX_CROSSINGS];
-            verified.retain(|crossing| crossing.2 > least);
+            let mut sizes: Vec<f64> = verified.iter().map(|crossing| crossing.2.into()).collect();
+            order::sort(&mut sizes);
+            let least = sizes[sizes.len() - 1 - MAX_CROSSINGS];
+            verified.retain(|crossing| f64::from(crossing.2) > least);
         }
 
         // Cluster nearby patterns

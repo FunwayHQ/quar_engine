@@ -121,9 +121,9 @@
       </dl>
       <p>The code is read in the camera's picture, and each time the page keeps where the phone was and where it saw the code's corners and middle. The lines of sight from those places meet where the code is, in the phone's own world. Two things are measured there: the code's width, against its printed width, and the phone's distance to it, against the distance its size in the picture gives. Both say how far the phone's metres are from true ones.</p>
       <p>The width does not depend on the lens the phone is taken to have; the distance does. Where the two disagree, that lens may be wrong. Both are only as right as the printed width given above: measure the code itself, the black square, not the white round it.</p>
-      <p data-backend="engine">On the engine, distances are in metres once the accelerometer has measured them, a few seconds after the phone is slid side to side; until then they are in the engine's own units. From then on the accelerometer holds the size: its metres per unit stay close to 1, and where they come away the engine puts its world right. Where that changes all of the map the camera is on, the check starts afresh.</p>
+      <p data-backend="engine">On the engine, distances are in metres once the accelerometer has measured them, a few seconds after the phone is slid side to side, a hand's width each way; held almost still, it is never measured. Until then they are in the engine's own units. From then on the accelerometer holds the size: its metres per unit stay close to 1, and where they come away the engine puts its world right. Where that changes all of the map the camera is on, the check starts afresh.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, which measures distances itself, and hands the page its camera's picture, in which the code is read. Add <code>?tracking=engine</code> to the address to check the QUAR engine instead.</p>
-      <p>Not yet tried on a phone.</p>
+      <p>Tried on an iPhone on 27 December 2026, on QUAR's engine: a code of 14.5 cm came out 14.9 and 15.2, and once 22.8; what caused that one has been mended since. Three readings are not many. Not yet tried on Android.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at the code on the sheet.</p>
@@ -148,11 +148,11 @@
       <ol class="start-steps">
         <li>Print it at its full size, and measure the line on it with a ruler: it should be 10 cm. Printers often shrink a page. If the line is shorter or longer, measure the code itself (the black square, not the white round it) and type its width in millimetres under More once the camera has started: 145 for 14.5 cm.</li>
         <li>Lay the sheet flat on a table, or tape it to a wall, in good light.</li>
-        <li>Hold the phone 30 to 60 cm from it with the code in view, and slide the phone side to side without turning it.</li>
+        <li>Hold the phone 30 to 60 cm from it with the code in view, and slide the phone side to side, a hand’s width each way, without turning it.</li>
       </ol>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <p class="start-note">Tried on an iPhone; not yet on Android. Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
@@ -165,8 +165,8 @@
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
       readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=9b90ab55a3';
-    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=a87f08df81';
+    } from './assets/quar-demo.js?v=c1c8f9531d';
+    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=657a6433d5';
 
     // The browser's AR has a picture with every frame; reading it back costs
     // a few milliseconds, so it is looked at ten times a second, as the QR
@@ -457,7 +457,7 @@
       else if (!inView) aim = 'Point the camera at the code on the sheet.';
       // On the engine before its world is in metres, coaching asks for the
       // same slide, and says how far the measure has come.
-      else if (m.waitingFor && sized()) aim = 'Slide the phone side to side, without turning it, with the code in view.';
+      else if (m.waitingFor && sized()) aim = 'Slide the phone side to side, a hand’s width each way, with the code in view.';
       let otherwise = '';
       if (inView && m.waitingFor === null && sized() && m.opening < (SURER_OPENING_DEG * Math.PI) / 180) {
         otherwise = 'Slide a little further each way: the wider the slide, the surer the check.';
@@ -527,7 +527,7 @@
         metres: true,
         // The tape's words: turned as it slides, a phone moves its
         // accelerometer more or less than its camera.
-        words: { metres: 'Slide the phone side to side, without turning it, to measure distances.' },
+        words: { metres: 'Slide the phone side to side, a hand’s width each way, to measure distances.' },
       });
       session.onFrame(onFrame);
       // A new world (the engine, when the phone is turned between portrait

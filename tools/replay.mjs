@@ -8,6 +8,8 @@
  *   --smoothing <0..1>  smoothing to replay with (default: as recorded)
  *   --scale <number>    scene distance to replay with (default: as recorded)
  *   --fov <degrees>     field of view to replay with (default: as recorded)
+ *   --find-lens         let the engine find the lens itself, as a session does
+ *                       where the page gives none
  *   --fov-search        replay with a range of fields of view and report
  *                       which one fits the recording
  *   --gyro <on|off>     give the engine the recorded gyroscope readings, or
@@ -286,8 +288,11 @@ function orientationPlan(session) {
   return { before, exact };
 }
 
+/** A focal length in pixels, of a field of view along the longer side. */
+const focalOf = (fieldOfView, width, height) => Math.max(width, height) / 2 / Math.tan((fieldOfView * Math.PI) / 360);
+
 /** Run the frames of a recording through a fresh tracker. */
-function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, metres = false, begin = null, each = null }) {
+function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, metres = false, findsTheLens = false, begin = null, each = null }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
   const plan = gyro || metres ? motionPlan(session) : null;
@@ -314,6 +319,10 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
   if (fieldOfView && Math.abs(tracker.get_field_of_view() - fieldOfView) > 1e-6
     && !tracker.set_field_of_view(fieldOfView)) {
     throw new Error(`Field of view ${fieldOfView} is out of range.`);
+  }
+  if (findsTheLens) {
+    if (typeof tracker.lens_doubt !== 'function') throw new Error('This engine build does not find the lens. Leave out --find-lens, or use a newer build (--pkg).');
+    tracker.set_finding_the_lens(0.05);
   }
   tracker.set_scale(scale);
   tracker.set_smoothing(smoothing);
@@ -356,6 +365,8 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
       gyro: plan ? tracker.gyro_status() : 'none',
       report,
       worldScale,
+      // The lens this frame is drawn through, where the engine may change it.
+      focal: findsTheLens ? focalOf(tracker.get_field_of_view(), width, height) : null,
       up: typeof tracker.get_up === 'function' ? Array.from(tracker.get_up()) : null,
       surfaces: typeof tracker.surface_count === 'function' ? tracker.surface_count() : null,
       units: typeof tracker.units === 'function' ? tracker.units() : 'assumed',
@@ -381,8 +392,9 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     usedFrames: results.filter((r) => r.gyro === 'used').length,
     exact: plan.exact,
   } : null;
+  const lensFound = findsTheLens ? { fieldOfView: tracker.lens_doubt() > 0 ? tracker.get_field_of_view() : NaN, doubt: tracker.lens_doubt(), from: results.findIndex((r) => r.focal !== results[0].focal) } : null;
   tracker.free();
-  return { results, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse, metresUse, tiltExact: tilt ? tilt.exact : false };
+  return { results, lensFound, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse, metresUse, tiltExact: tilt ? tilt.exact : false };
 }
 
 /**
@@ -1012,7 +1024,9 @@ export function slideOf(tracks, results, lens) {
     if (!startPose) continue;
     const startRotation = quaternionToMatrix(startPose.rotation);
     const first = track.places[0];
-    const ray = apply(startRotation, [(first.x - lens.cx) / lens.focal, (first.y - lens.cy) / lens.focal, 1]);
+    // (Every frame through the lens it was drawn through.)
+    const focals = track.places.map((_, i) => results[track.start + i].focal ?? lens.focal);
+    const ray = apply(startRotation, [(first.x - lens.cx) / focals[0], (first.y - lens.cy) / focals[0], 1]);
     const poses = track.places.map((_, i) => results[track.start + i].pose);
     if (poses.some((p) => !p)) continue;
     const rotations = poses.map((p) => quaternionToMatrix(p.rotation));
@@ -1024,8 +1038,8 @@ export function slideOf(tracks, results, lens) {
         const shift = [0, 1, 2].map((k) => inverseDepth * (startPose.translation[k] - poses[i].translation[k]));
         const seen = applyTransposed(rotations[i], [ray[0] + shift[0], ray[1] + shift[1], ray[2] + shift[2]]);
         if (seen[2] < 1e-6) return { total: Infinity, misses: [] };
-        const dx = lens.cx + (lens.focal * seen[0]) / seen[2] - track.places[i].x;
-        const dy = lens.cy + (lens.focal * seen[1]) / seen[2] - track.places[i].y;
+        const dx = lens.cx + (focals[i] * seen[0]) / seen[2] - track.places[i].x;
+        const dy = lens.cy + (focals[i] * seen[1]) / seen[2] - track.places[i].y;
         misses.push([dx, dy]);
         total += dx * dx + dy * dy;
       }
@@ -1144,7 +1158,7 @@ function movementOf(objects, frames) {
 /** The lens the engine was told of, in pixels of the frames. */
 function lensOf(session, settings) {
   const { width, height } = session.processing;
-  return { focal: Math.max(width, height) / 2 / Math.tan((settings.fieldOfView * Math.PI) / 360), cx: width / 2, cy: height / 2 };
+  return { focal: focalOf(settings.fieldOfView, width, height), cx: width / 2, cy: height / 2 };
 }
 
 /** Every frame's points followed by their appearance (`followPoints`). */
@@ -1163,6 +1177,7 @@ function pointsFollowed(frameFiles, session) {
  * steps, and what it leaves things off their places meanwhile.
  */
 function reportHeld(engine, session, frameFiles, settings, tracks, log) {
+  const { width, height } = session.processing;
   const lens = lensOf(session, settings);
   /** How far off the mapped place nearest to a point of the picture is, along the camera's axis; null if none is near. */
   const depthAt = (tracker, rotation, centre, x, y) => {
@@ -1186,6 +1201,7 @@ function reportHeld(engine, session, frameFiles, settings, tracks, log) {
       },
       each: (tracker, index, pose) => {
         reports.push(tracker.frame_report());
+        if (settings.findsTheLens) lens.focal = focalOf(tracker.get_field_of_view(), width, height);
         if (!pose) return;
         const rotation = quaternionToMatrix(Array.from(pose.rotation));
         const centre = Array.from(pose.translation);
@@ -1582,13 +1598,14 @@ function reportCode(engine, session, frameFiles, frames, settings, results, code
 // ------------------------------------------------------------------- main
 
 function parseArguments(argv) {
-  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, metres: null, slide: false, surfaces: false, csv: null, file: null };
+  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, findsTheLens: false, gyro: null, metres: null, slide: false, surfaces: false, csv: null, file: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--pkg') options.pkg = argv[++i];
     else if (arg === '--smoothing') options.smoothing = Number(argv[++i]);
     else if (arg === '--scale') options.scale = Number(argv[++i]);
     else if (arg === '--fov') options.fov = Number(argv[++i]);
+    else if (arg === '--find-lens') options.findsTheLens = true;
     else if (arg === '--fov-search') options.fovSearch = true;
     else if (arg === '--gyro') {
       const value = argv[++i];
@@ -1618,7 +1635,7 @@ function parseArguments(argv) {
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--code-size cm] [--slide] [--held] [--surfaces] [--from frames] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--find-lens] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--code-size cm] [--slide] [--held] [--surfaces] [--from frames] [--csv file]');
   return options;
 }
 
@@ -1679,6 +1696,7 @@ export async function replay(options, log = console.log) {
     // page remembered that from an earlier session.
     gyroReading: options.gyroReading === undefined ? (recorded.gyroReading ?? null) : options.gyroReading,
     metres: options.metres ?? recordedMetres,
+    findsTheLens: options.findsTheLens === true,
   };
   if (!settings.gyro) settings.gyroReading = null;
   const sameReading = (a, b) => (a === null || b === null ? a === b : a.order === b.order && a.delay === b.delay);
@@ -1686,6 +1704,7 @@ export async function replay(options, log = console.log) {
     && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6
     && settings.gyro === recordedGyro
     && settings.metres === recordedMetres
+    && !settings.findsTheLens
     && sameReading(settings.gyroReading, recordedGyro ? (recorded.gyroReading ?? null) : null);
 
   const shown = run(engine, session, frameFiles, settings);
@@ -1693,6 +1712,11 @@ export async function replay(options, log = console.log) {
   // The camera's own idea of its turning, for comparing with the gyroscope.
   const cameraOnly = settings.gyro ? run(engine, session, frameFiles, { ...settings, smoothing: 0, gyro: false, metres: false }) : unsmoothed;
   log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}, gyroscope ${settings.gyro ? 'given to the engine' : 'not given to the engine'}${settings.gyroReading ? ` (read from the start as remembered: ${settings.gyroReading.order} order, ${settings.gyroReading.delay} ms)` : ''}, accelerometer ${settings.metres ? 'given' : 'not given'}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
+
+  if (shown.lensFound) {
+    const { fieldOfView, doubt, from } = shown.lensFound;
+    log(Number.isFinite(fieldOfView) ? `  The engine found the lens: ${fieldOfView.toFixed(1)} degrees, give or take ${(100 * doubt).toFixed(1)}%${from > 0 ? `, drawn through from frame ${from}` : ', near enough to what it was told'}.` : '  The engine did not find the lens.');
+  }
 
   const live = frames.map((f) => ({ pose: f.pose }));
   if (frames.some((f) => f.pose)) {

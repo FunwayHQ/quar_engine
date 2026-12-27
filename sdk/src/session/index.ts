@@ -133,6 +133,7 @@ export {
   DEFAULT_FIELD_OF_VIEW,
   FIELD_OF_VIEW_KEY,
   cameraFieldOfView,
+  lensMayBeOff,
   engineFocal,
   gyroReadingGiven,
   newTracker,

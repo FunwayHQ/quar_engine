@@ -14,13 +14,13 @@ QUAR's makers wrote this page. What it says of AR.js is taken from AR.js's own p
 | | QUAR Engine | AR.js |
 |---|---|---|
 | Licence | MIT, all of it | MIT for its own code. Its README says the ARToolKit library it tracks with, artoolkit5-js, is under the LGPL version 3 with an additional permission |
-| History | Young: version 0.7.1, December 2026 | Created by Jerome Etienne, and now maintained by the AR.js organisation on GitHub and its community. Version 3.4.8, March 2026 |
+| History | Young: version 0.7.2, December 2026 | Created by Jerome Etienne, and now maintained by the AR.js organisation on GitHub and its community. Version 3.4.8, March 2026 |
 | Things on a floor, a table or a wall, with no marker | Yes: the engine follows the room, finds floors, table tops and walls, and keeps what is placed where it was put | Not mentioned |
 | Markers | QR codes, read and located, so that something stands on one at its real size | ARToolKit's markers: Hiro, barcodes and patterns of your own |
 | Pictures | Found and followed, flat or wrapped round a bottle or a cup, from the picture itself | Image tracking (natural feature tracking), from files describing the picture, made beforehand with a separate tool, the NFT Marker Creator |
 | Places on a map | New in December 2026, an optional module: things at a latitude and longitude, from the GPS and the compass lined up with the room the engine follows; not yet tried on a phone | Location-based AR, from GPS, the accelerometer and the compass. Its pages recommend its newer project, LocAR.js, for it |
 | The browser's own AR (WebXR) | On Android phones with Google's ARCore a page runs on it, in real metres; elsewhere on QUAR's engine | Not mentioned |
-| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone three times, against a bank card and a sheet of paper on an iPhone, 6 to 13% out | Not mentioned |
+| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer once the phone has been slid side to side: a printed code of 14.5 cm read 14.9, 15.2 and once 22.8 on an iPhone (version 0.7.2, live; what caused the last has been mended since); on replays close to that code typically 5% off, once 42% | Not mentioned |
 | 3D libraries | Three.js, A-Frame 1.8 and React Three Fiber | A-Frame and three.js; its 3.4.7 needs A-Frame 1.6.0 |
 | Faces, hands, feet and Gaussian splats | New in December 2026, as optional modules (faces and hands on Google's MediaPipe, feet on Google's Objectron; splats drawn by World Labs' Spark) | Not mentioned |
 | Photos and video of the AR view | Built into its AR session | Not mentioned |

@@ -53,8 +53,9 @@ impl CameraIntrinsics {
     /// # Panics
     /// Panics if fx or fy are not positive.
     pub fn new(fx: f64, fy: f64, cx: f64, cy: f64, width: u32, height: u32) -> Self {
-        assert!(fx > 0.0, "Focal length fx must be positive, got {}", fx);
-        assert!(fy > 0.0, "Focal length fy must be positive, got {}", fy);
+        // (Without the number: to write one takes 7 KB of the WebAssembly.)
+        assert!(fx > 0.0, "Focal length fx must be positive");
+        assert!(fy > 0.0, "Focal length fy must be positive");
         Self {
             fx,
             fy,

@@ -9,8 +9,8 @@ use super::follow::{fit_placed, local_scale, measure_and_fit, predict, Frame, Se
 use super::template::{smooth_for_descriptors, ImageTemplate};
 use crate::camera::CameraIntrinsics;
 use crate::features::{
-    compute_descriptors_filtered, non_maximum_suppression_grid, rgba_to_grayscale, FastDetector,
-    KeyPoint, OrbDescriptor, DEFAULT_RATIO,
+    compute_descriptors_filtered, non_maximum_suppression_grid, rgba_to_grayscale, strongest_first,
+    FastDetector, KeyPoint, OrbDescriptor, DEFAULT_RATIO,
 };
 use crate::tracker::homography::{
     compute_homography, compute_homography_ransac, pose_from_planar_homography, project_corners,
@@ -329,7 +329,7 @@ impl ImageTargetDetector {
     ) -> Option<(Vec<OrbDescriptor>, Vec<Vec2>)> {
         let keypoints = self.fast_detector.detect(gray, width, height);
         let mut filtered = non_maximum_suppression_grid(&keypoints, width, height, FRAME_CELL_SIZE);
-        filtered.sort();
+        strongest_first(&mut filtered);
         let limited: Vec<KeyPoint> = filtered.into_iter().take(MAX_FRAME_FEATURES).collect();
         if limited.len() < self.config.min_matches {
             return None;

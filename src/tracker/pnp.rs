@@ -18,6 +18,7 @@
 use super::essential_pure::{required_iterations, MIN_RANSAC_ITERATIONS};
 use super::linalg::{jacobi_eigen_symmetric, solve_linear, svd_3x3, Mat3, Vec2, Vec3};
 use super::map_pose::pose_from_map;
+use crate::order;
 
 /// A point nearer than this to the camera (in the units of the world
 /// points) is taken to be behind it: no pose is believed that puts a point
@@ -139,12 +140,7 @@ pub fn pose_from_three(towards: &[Vec3; 3], world: &[Vec3; 3]) -> Vec<CameraPose
     // those two, mixed by `v`.
     let (values, vectors) = jacobi_eigen_symmetric(&a);
     let mut order = [0usize, 1, 2];
-    order.sort_by(|&i, &j| {
-        values[j]
-            .abs()
-            .partial_cmp(&values[i].abs())
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    order::sort_by(&mut order, |&i| -values[i].abs());
     let (l0, l1) = (values[order[0]], values[order[1]]);
     if l0 == 0.0 {
         return poses;

@@ -117,6 +117,8 @@ const createMockWasmTracker = () => {
     tracked_points: jest.fn().mockReturnValue(50),
     get_pose: jest.fn().mockReturnValue(POSE),
     get_field_of_view: jest.fn().mockReturnValue(70),
+    set_finding_the_lens: jest.fn(),
+    lens_doubt: jest.fn().mockReturnValue(NaN),
     set_field_of_view: jest.fn().mockImplementation((degrees: number) => degrees >= 20 && degrees <= 150),
     set_intrinsics: jest.fn().mockImplementation((fx: number, fy: number) => fx > 0 && fy > 0),
     get_smoothing: jest.fn().mockReturnValue(0),
@@ -447,6 +449,23 @@ describe('Tracker6DoF', () => {
       expect(tracker.smoothing).toBe(0);
       tracker.smoothing = 0.4;
       expect(handle.set_smoothing).toHaveBeenCalledWith(0.4);
+    });
+
+    it('finds the lens where it is asked to, and says how sure it is of it', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle, { fieldOfView: 65, findTheLens: true });
+      expect(handle.set_finding_the_lens).toHaveBeenCalledWith(0.05);
+      expect(tracker.lensDoubt).toBeNull();
+      handle.lens_doubt.mockReturnValue(0.021);
+      expect(tracker.lensDoubt).toBe(0.021);
+
+      const other = createMockWasmTracker();
+      new Tracker6DoF(other, { fieldOfView: 65 });
+      expect(other.set_finding_the_lens).not.toHaveBeenCalled();
+
+      const next = createMockWasmTracker();
+      new Tracker6DoF(next, { fieldOfView: 68.8, findTheLens: 0.021 });
+      expect(next.set_finding_the_lens).toHaveBeenCalledWith(0.021);
     });
 
     it('sets the field of view and says whether it was taken', () => {

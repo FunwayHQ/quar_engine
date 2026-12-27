@@ -203,9 +203,10 @@ page on the phones it is for before handing it over.
    `hold` again.
 5. **Units.** WebXR's are metres. The engine's are its own (`units` is
    `'assumed'`, about metres: the typical point in view is taken to be 1.5
-   units away) until the person has moved the phone side to side for a few
-   seconds; the engine then puts its world in metres, and
-   `session.onRescale(factor)` is called. It is called again where the
+   units away) until the person has slid the phone side to side, a hand's
+   width each way, for a few seconds; the engine then puts its world in
+   metres, and `session.onRescale(factor)` is called. Held almost still, it
+   never is. It is called again where the
    part of the map the camera is on is measured again. Held things grow
    with the world; any other length the page keeps (a path, a distance)
    must be multiplied by `factor`, each time. Hold anything that has a
@@ -457,14 +458,15 @@ The code, and the rest of the engine's interface, are in
 
 Say so plainly when a request runs into these; do not promise them:
 
-- On the engine, sizes are approximate until the phone has been moved side
-  to side for a few seconds, and right to a few percent after: 2 to 7% long
-  on replays of two iPhone recordings with something of known size in view.
-  Since version 0.7.0 (2026-12-25) the accelerometer holds the size all the
-  time; that has not been tried live on a phone (three live checks of how it
-  was worked out before came out 6 to 7% short and 11 to 13% long). Coach a
-  slide that keeps the phone facing the same way. Phones that hand the page
-  few sensor readings (seen on a slow Android phone) never measure.
+- On the engine, sizes are approximate until the phone has been slid side to
+  side for a few seconds, a hand's width each way, and right to a few percent
+  at best after: with version 0.7.2 an iPhone read a printed code of 14.5 cm
+  as 14.9, 15.2 and once 22.8 (live, 2026-12-27; what caused the last
+  has been mended since); on replays close to that code
+  lengths came out typically 5% off, once 42%. Held almost still, the phone
+  is never measured. Coach a slide that keeps the phone facing the same way.
+  Phones that hand the page few sensor readings (seen on a slow Android
+  phone) never measure.
 - Long, brisk walks through a building: the size and the place still wander.
 - A surface is found only where there is something on it to see, and only
   once the phone has moved a little while looking at it: a bare white wall

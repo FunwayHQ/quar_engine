@@ -239,6 +239,13 @@ export class Tracker6DoFHandle {
   free(): void;
   [Symbol.dispose](): void;
   /**
+   * How far `get_field_of_view` may be wrong, once the tracker has found
+   * it (a share of the focal length); NaN until then, which takes some
+   * seconds of moving about. Keep the two, and tell them to the next
+   * tracker on this device (`set_field_of_view`, `set_finding_the_lens`).
+   */
+  lens_doubt(): number;
+  /**
    * Where an anchor is now: `{ position: [x, y, z], rotation: [x, y, z,
    * w], scale, located }` in world coordinates, or null for a number
    * that is not in use. `rotation` is how the world has been turned under
@@ -560,6 +567,16 @@ export class Tracker6DoFHandle {
    */
   push_rotation_rate(time_ms: number, alpha: number, beta: number, gamma: number, screen_angle: number): void;
   /**
+   * Let the tracker find how wide the camera sees by itself, from the
+   * picture and the gyroscope, starting from what it was told, which may
+   * be wrong by `within` (a share of the focal length: 0.05 for a guess,
+   * or what `lens_doubt` said when it was found; 0 leaves it as told, and
+   * so does not calling this). It is found while tracking goes on: draw
+   * through `get_field_of_view` as it is after each frame. Tracking
+   * restarts.
+   */
+  set_finding_the_lens(within: number): void;
+  /**
    * How many times, since the world was put in metres, the part of the
    * map the camera was on had come away from metres and was measured
    * again (see `frame_report().metres_again`).
@@ -763,6 +780,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_gyro_waiting_for: (a: number) => [number, number];
   readonly tracker6dofhandle_hit_test: (a: number, b: number, c: number) => any;
   readonly tracker6dofhandle_hit_test_ray: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => any;
+  readonly tracker6dofhandle_lens_doubt: (a: number) => number;
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
   readonly tracker6dofhandle_metres_lever: (a: number) => [number, number];
   readonly tracker6dofhandle_metres_measured_again: (a: number) => number;
@@ -780,6 +798,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_reset: (a: number) => void;
   readonly tracker6dofhandle_set_anchor_easing: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
+  readonly tracker6dofhandle_set_finding_the_lens: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_gyro_reading: (a: number, b: number, c: number, d: number) => number;
   readonly tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly tracker6dofhandle_set_scale: (a: number, b: number) => void;

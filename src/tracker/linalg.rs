@@ -945,6 +945,96 @@ impl Mat3 {
     }
 }
 
+impl Mat3 {
+    /// The matrix that undoes this one, if one does.
+    pub fn inverse(&self) -> Option<Self> {
+        let [a, b, c] = self.data.map(Vec3::from_array);
+        let (bc, ca, ab) = (b.cross(&c), c.cross(&a), a.cross(&b));
+        let determinant = a.dot(&bc);
+        let size = (a.x + b.y + c.z).abs();
+        if determinant.abs() < 1e-14 * size.powi(3) || !determinant.is_finite() {
+            return None;
+        }
+        Some(Self::from_columns(bc, ca, ab).scale(1.0 / determinant))
+    }
+
+    /// The matrix with these columns.
+    pub fn from_columns(a: Vec3, b: Vec3, c: Vec3) -> Self {
+        Self::new(a.x, b.x, c.x, a.y, b.y, c.y, a.z, b.z, c.z)
+    }
+
+    /// The product of a column and a row.
+    pub fn outer(a: &Vec3, b: &Vec3) -> Self {
+        Self {
+            data: a.to_array().map(|x| b.scale(x).to_array()),
+        }
+    }
+}
+
+// Sums and products as they are written on paper, for the longer formulas
+// (`window.rs`). Products of matrices are called, not copied into each place.
+
+impl std::ops::Add for Vec3 {
+    type Output = Self;
+    #[inline]
+    fn add(self, other: Self) -> Self {
+        Self::add(&self, &other)
+    }
+}
+
+impl std::ops::Sub for Vec3 {
+    type Output = Self;
+    #[inline]
+    fn sub(self, other: Self) -> Self {
+        Self::sub(&self, &other)
+    }
+}
+
+impl std::ops::Mul<f64> for Vec3 {
+    type Output = Self;
+    #[inline]
+    fn mul(self, times: f64) -> Self {
+        self.scale(times)
+    }
+}
+
+impl std::ops::Mul<Vec3> for Mat3 {
+    type Output = Vec3;
+    #[inline(never)]
+    fn mul(self, v: Vec3) -> Vec3 {
+        self.mul_vec(&v)
+    }
+}
+
+impl std::ops::Mul for Mat3 {
+    type Output = Self;
+    #[inline(never)]
+    fn mul(self, other: Self) -> Self {
+        Self::mul(&self, &other)
+    }
+}
+
+impl std::ops::Mul<f64> for Mat3 {
+    type Output = Self;
+    #[inline(never)]
+    fn mul(self, times: f64) -> Self {
+        self.scale(times)
+    }
+}
+
+impl std::ops::Add for Mat3 {
+    type Output = Self;
+    #[inline(never)]
+    fn add(mut self, other: Self) -> Self {
+        for (row, more) in self.data.iter_mut().zip(&other.data) {
+            for (value, more) in row.iter_mut().zip(more) {
+                *value += more;
+            }
+        }
+        self
+    }
+}
+
 /// Result of Essential matrix decomposition (pure-Rust version)
 #[derive(Debug, Clone)]
 pub struct EssentialSolution {
@@ -1756,5 +1846,19 @@ mod tests {
         // Two equal rows have no single answer.
         assert!(solve_linear(&[[1.0, 2.0], [1.0, 2.0]], &[1.0, 1.0]).is_none());
         assert!(solve_linear(&[[0.0, 0.0], [0.0, 0.0]], &[0.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn the_inverse_undoes_a_matrix() {
+        let m = Mat3::new(2.0, 0.3, -0.1, 0.4, 1.5, 0.2, -0.3, 0.1, 3.0);
+        let both = m * m.inverse().expect("it has one");
+        for row in 0..3 {
+            for col in 0..3 {
+                let one = f64::from(u8::from(row == col));
+                assert!((both.data[row][col] - one).abs() < 1e-12);
+            }
+        }
+        let flat = Mat3::outer(&Vec3::new(1.0, 2.0, 3.0), &Vec3::new(0.5, 1.0, 2.0));
+        assert!(flat.inverse().is_none());
     }
 }

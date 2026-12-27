@@ -13,10 +13,10 @@ and compiled to WebAssembly, a TypeScript SDK (`quar-engine`) whose one AR
 session runs on that engine or on the browser's own AR (WebXR), and the site
 with its demos and tutorials (`engine.quar.pro`, GitHub Pages from `main`).
 
-- Version 0.7.1 (crate and SDK, tag `v0.7.1`). Nothing is on crates.io or npm
+- Version 0.7.2 (crate and SDK, tag `v0.7.2`). Nothing is on crates.io or npm
   yet. What changes goes under `[Unreleased]` in `CHANGELOG.md`.
-- The engine is about 297 KB gzipped; keep it under 300 (plain numbers are
-  sorted by `sort_unstable_by(f64::total_cmp)`: each other way is a copy more).
+- The engine is about 299 KB gzipped; keep it under 300 (things are put in
+  order by `src/order.rs` only: each other way is a copy of the sorting more).
 
 ## Read before you touch
 
@@ -113,7 +113,9 @@ its failures can be read as annotations without signing in
 - **The pose is camera-to-world**; the world is the first frame's camera.
 - **Feed frames in the camera's own shape** (640 along the longer side), with
   their capture time (`process_frame_at`), and tell the lens about right (70
-  degrees along the longer side unless known). Never stretch a picture.
+  degrees along the longer side unless known), or have it found
+  (`set_finding_the_lens`) and draw through `get_field_of_view()` each frame.
+  Never stretch a picture.
 - **Sensor readings go in raw**: `push_rotation_rate`, `push_acceleration`,
   `push_orientation`, exactly as the browser gives them. Never convert or
   reorder them in JavaScript: the engine finds the axes, signs and delays.
@@ -124,15 +126,19 @@ its failures can be read as annotations without signing in
   is rescaled at once, and `set_scale` would take it out of metres again. The
   accelerometer goes on holding the size (`metres.rs`, a filter told in the
   world's units): judge a change on walks with a known path as well.
+- **From metres on the solver leads** (`window.rs`, `together.rs`: the camera and
+  the sensors solved together over the last twelve places), where it knows its
+  size; it leans on the map, and sees through one lens with the tracker.
 - **What is placed goes on an anchor** (`place_anchor`), read again every
   frame: the tracker moves its map, and anchors with it. A correction in view
   is eased over half a second (`tracker_6dof/easing.rs`), the pose never.
 - **Do not go back to** what was tried and left (each with its reason in
   `ENGINE.md`): bundle adjustment at each keyframe, fitting all mapped points
   together across parts of the map, moving an unbroken walk in one piece,
-  metres from stretches compared, leading the flow by the gyroscope from fewer
-  than 25 px, beginning surfaces from the best-fitting plane, SIMD by
-  compiler flag.
+  metres from stretches compared, one estimator's size taken for two that agree
+  (`first_metre`: judged over many starts, never by one replay), leading the
+  flow by the gyroscope from fewer than 25 px, beginning surfaces from the
+  best-fitting plane, SIMD by compiler flag.
 - **A change to tracking needs a ground-truth test** (`tests/`), and judging
   on the recordings over several starts (`--slide`), never by unit tests
   alone: 543 of them once passed while the tracker returned the identity
@@ -219,6 +225,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-391 unit and 120 ground-truth tests (Rust), 697 of the SDK (Jest), 29 of the
+415 unit and 125 ground-truth tests (Rust), 706 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
 about 550). Say so here when they change.

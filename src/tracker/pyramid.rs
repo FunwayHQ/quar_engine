@@ -107,16 +107,13 @@ pub fn downsample_bilinear(image: &GrayImage) -> GrayImage {
 
     let mut data = Vec::with_capacity((new_width * new_height) as usize);
 
-    for y in 0..new_height {
-        for x in 0..new_width {
-            // Average 4 pixels for better anti-aliasing
-            let p00 = image.get_pixel(x * 2, y * 2) as u32;
-            let p10 = image.get_pixel(x * 2 + 1, y * 2) as u32;
-            let p01 = image.get_pixel(x * 2, y * 2 + 1) as u32;
-            let p11 = image.get_pixel(x * 2 + 1, y * 2 + 1) as u32;
-
-            let avg = ((p00 + p10 + p01 + p11 + 2) / 4) as u8;
-            data.push(avg);
+    // The mean of every four, along two rows at a time.
+    let wide = image.width.max(1) as usize;
+    for rows in image.data.chunks_exact(2 * wide).take(new_height as usize) {
+        let (upper, lower) = rows.split_at(wide);
+        for (a, b) in upper.chunks_exact(2).zip(lower.chunks_exact(2)) {
+            let sum = u16::from(a[0]) + u16::from(a[1]) + u16::from(b[0]) + u16::from(b[1]);
+            data.push(((sum + 2) / 4) as u8);
         }
     }
 

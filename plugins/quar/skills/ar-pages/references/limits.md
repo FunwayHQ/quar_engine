@@ -75,20 +75,23 @@ write a page that pretends otherwise. The QUAR repository's
 ## The engine (iPhone, and phones without the browser's AR)
 
 - **Sizes are approximate at first.** One camera cannot measure distance.
-  The world's units are taken to be about metres until the person has moved
-  the phone side to side for a few seconds with something near in view;
-  then the accelerometer puts the world in metres, and holds it there
-  (since version 0.7.0, 2026-12-25; not yet tried live on a phone). Where the
-  size slips on the way it is put right in view, and rarely the whole part of
-  the map the camera is on (`onRescale` is called again). Expect a few
-  percent: on replays of two iPhone recordings with something of known size
-  in view distances came out 2 to 7% long, on public recordings of walks
-  round a room typically 4% short. Three live checks on an iPhone, of how it
-  was worked out before, came out 7% short, 6.4% short and 11 to 13% long
-  (2026-12-16 and 17). On long, brisk walks through a building the size still
-  wanders, and the place with it. Coach a slide that keeps the phone facing
-  the same way (the tape tutorial's words do), and have lengths marked from
-  above each end. A phone held still, or only turned, is never measured, and
+  The world's units are taken to be about metres until the person has slid
+  the phone side to side, a hand's width each way, for a few seconds with
+  something near in view; then the engine puts the world in metres, and
+  holds it there. Where the size slips on the way it is put right in view,
+  and rarely the whole part of the map the camera is on (`onRescale` is
+  called again). Expect a few percent, and now and then far more: with
+  version 0.7.2 an iPhone read a printed code of 14.5 cm as 14.9, 15.2 and
+  once 22.8 (live, 2026-12-27, three readings; what caused the last has been
+  mended since). Replayed from 41 moments of recordings close to
+  that code, the world came into metres within 20 seconds in 17, since the
+  phone was mostly held almost still, and lengths then came out typically 5%
+  off, once 42%. On public recordings of walks round a room they come out
+  typically 1% short. On long, brisk walks through a building the size still
+  wanders, and the place with it. So let a page work without metres as well.
+  Coach a slide that keeps the phone facing the same way (the tape
+  tutorial's words do), and have lengths marked from above each end. A phone
+  held still or almost still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the
   page). A page can give the phone's height above the floor instead

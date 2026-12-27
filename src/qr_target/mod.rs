@@ -37,6 +37,7 @@ pub use finder::{FinderPattern, QrCandidate, QrFinderConfig, QrFinderDetector};
 use crate::camera::CameraIntrinsics;
 use crate::features::rgba_to_grayscale;
 use crate::image_target::TargetPose;
+use crate::order;
 use crate::tracker::homography::{compute_homography, pose_from_planar_homography};
 use crate::tracker::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2};
 
@@ -134,10 +135,7 @@ impl QrDetector {
         // closer together than those of three; and only those with the
         // timing patterns between them that every symbol has.
         let mut scored = self.finder_detector.all_qr_candidates(&patterns);
-        scored.sort_by(|a, b| {
-            let (a, b) = (a.1.size_pixels, b.1.size_pixels);
-            a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
-        });
+        order::sort_by(&mut scored, |(_, candidate)| candidate.size_pixels.into());
         let mut used = vec![false; patterns.len()];
         let mut found = Vec::new();
         let mut unread = Vec::new();
@@ -174,7 +172,7 @@ impl QrDetector {
         // be read), the best-looking first. Three patterns that only look
         // like a symbol at a steep angle are not believed, nor are any that
         // the noise on a bare wall makes.
-        unread.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        order::sort_by(&mut unread, |&(_, quality, _)| -f64::from(quality));
         for (indices, _, qr) in unread {
             if indices.iter().any(|&i| used[i]) {
                 continue;

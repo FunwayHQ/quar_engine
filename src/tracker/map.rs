@@ -18,6 +18,7 @@
 use super::describe::Described;
 use super::linalg::{Mat3, Vec3};
 use super::pose_graph::{Keyframe, Spread};
+use crate::order;
 
 /// Half the side of the square of picture a map point is recognised by.
 const PATCH_RADIUS: usize = 5;
@@ -500,6 +501,17 @@ impl Map {
         }
     }
 
+    /// The lens is `longer` times as long as it was taken to be: each point
+    /// goes to where `moved` has it.
+    pub fn seen_through(&mut self, longer: f64, moved: impl Fn(&MapPoint) -> Vec3) {
+        for point in self.slots.iter_mut().flatten() {
+            point.position = moved(point);
+            if let Some(looks) = point.looks.as_mut() {
+                looks.from *= longer;
+            }
+        }
+    }
+
     /// Make a part of its own (`into`) of the points of the part `from` that
     /// were put in the map after the frame `since`. Returns how many.
     pub fn part_off(&mut self, from: u32, since: u32, into: u32) -> usize {
@@ -593,6 +605,25 @@ impl Map {
         }
     }
 
+    /// What is followed, or was since the frame `since`, is where `grown`
+    /// says, `factor` times as large as it was.
+    pub fn grow_what_was_seen(
+        &mut self,
+        island: u32,
+        since: u32,
+        grown: &impl Fn(&Vec3) -> Vec3,
+        factor: f64,
+    ) {
+        for point in self.slots.iter_mut().flatten() {
+            if point.island == island && (point.tracked || point.last_seen >= since) {
+                point.position = grown(&point.position);
+                if let Some(looks) = point.looks.as_mut() {
+                    looks.from *= factor;
+                }
+            }
+        }
+    }
+
     /// Keep the map to `most` points, by forgetting the points that have
     /// gone longest without being followed. Points being followed stay.
     pub fn forget_oldest(&mut self, most: usize) {
@@ -604,7 +635,8 @@ impl Map {
             .filter(|(_, point)| !point.tracked)
             .map(|(id, point)| (point.last_seen, id))
             .collect();
-        idle.sort_unstable();
+        order::sort_by(&mut idle, |&(_, id)| f64::from(id));
+        order::sort_by(&mut idle, |&(seen, _)| f64::from(seen));
         for (_, id) in idle.into_iter().take(self.count - most) {
             self.remove(id);
         }

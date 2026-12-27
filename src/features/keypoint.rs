@@ -29,22 +29,9 @@ impl KeyPoint {
     }
 }
 
-impl Eq for KeyPoint {}
-
-impl PartialOrd for KeyPoint {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for KeyPoint {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        // Sort by score descending (higher score = better)
-        other
-            .score
-            .partial_cmp(&self.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    }
+/// Corners with the strongest first; equals stay in the order they came.
+pub(crate) fn strongest_first(corners: &mut [KeyPoint]) {
+    crate::order::sort_by(corners, |corner| -f64::from(corner.score));
 }
 
 #[cfg(test)]
@@ -73,7 +60,7 @@ mod tests {
             KeyPoint::new(1, 1, 0.9),
             KeyPoint::new(2, 2, 0.1),
         ];
-        keypoints.sort();
+        strongest_first(&mut keypoints);
         // Should be sorted by score descending
         assert!((keypoints[0].score - 0.9).abs() < 1e-6);
         assert!((keypoints[1].score - 0.5).abs() < 1e-6);

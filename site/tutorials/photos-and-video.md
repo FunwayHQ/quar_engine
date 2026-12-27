@@ -56,7 +56,7 @@ On Android's AR the browser does not say which way up it hands over the camera's
 
 In the made-up room (`?tracking=preview`), a photo has the room in it. On a phone, take a photo and a short video, and share them.
 
-What has been tried: on one Android phone, on its own AR, a photo taken after turning the phone a little came out the right way up with the room and the cube, and a video played. On the QUAR engine, and so on an iPhone, photos and video have been tried only in a desktop browser, not yet on a phone. Whether a video plays in each phone's gallery is not known yet.
+What has been tried: on one Android phone, on its own AR, a photo taken after turning the phone a little came out the right way up with the room and the cube, and a video played. On the QUAR engine on an iPhone, videos have been recorded in one demo, Lacelight, and play on a computer; a photo has been tried there only in a desktop browser. Whether a video plays in each phone's gallery is not known yet.
 
 <!-- page: photos-and-video.html -->
 

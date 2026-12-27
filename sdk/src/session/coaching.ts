@@ -153,7 +153,7 @@ export const COACHING_WORDS: Readonly<Record<CoachingTopic, string>> = {
   depth: 'Move the phone a little to one side, keeping the same things in view.',
   surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
   room: 'This headset has no room set up: set it up, and its floor, tables and walls are known.',
-  metres: 'Move the phone side to side for a few seconds to measure distances.',
+  metres: 'Move the phone side to side, a hand\'s width each way, to measure distances.',
 };
 
 /**

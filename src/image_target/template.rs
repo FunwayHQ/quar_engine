@@ -79,11 +79,15 @@ fn shrink(
     let step_x = width as f64 / new_width as f64;
     let step_y = height as f64 / new_height as f64;
     for y in 0..new_height {
-        let fy = ((y as f64 + 0.5) * step_y - 0.5).clamp(0.0, (height - 1) as f64);
+        let fy = ((y as f64 + 0.5) * step_y - 0.5)
+            .max(0.0)
+            .min((height - 1) as f64);
         let y0 = (fy as usize).min(height.saturating_sub(2));
         let ay = fy - y0 as f64;
         for x in 0..new_width {
-            let fx = ((x as f64 + 0.5) * step_x - 0.5).clamp(0.0, (width - 1) as f64);
+            let fx = ((x as f64 + 0.5) * step_x - 0.5)
+                .max(0.0)
+                .min((width - 1) as f64);
             let x0 = (fx as usize).min(width.saturating_sub(2));
             let ax = fx - x0 as f64;
             let p = |xx: usize, yy: usize| gray[yy * width + xx] as f64;

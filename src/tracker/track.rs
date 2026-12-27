@@ -25,6 +25,9 @@ pub(crate) struct Sighting {
 /// One followed point.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Track {
+    /// Its number, by which the solver knows it (`window.rs`); 0 until it
+    /// has been told of it.
+    pub number: u32,
     /// Where it is in the current frame, in pixels.
     pub point: Point2,
     /// Where it was in the keyframe; `None` if it was found later.
@@ -58,6 +61,7 @@ impl Track {
     /// A track starting at `point`, not yet in the keyframe or the map.
     pub fn new(point: Point2) -> Self {
         Self {
+            number: 0,
             point,
             keyframe_point: None,
             misses: 0,

@@ -98,6 +98,11 @@ pub(crate) struct Spread {
 }
 
 impl Spread {
+    /// These moves, by the frames they are for (oldest first, one at least).
+    pub fn of(moves: Vec<(u32, Move)>) -> Self {
+        Self { moves }
+    }
+
     /// The move for what was placed in `frame`: that of the last keyframe
     /// begun no later, part way to the next one's as the frames between
     /// them go by. Before the first, the first's (none); after the last,

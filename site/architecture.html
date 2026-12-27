@@ -49,7 +49,7 @@ checked: 2026-12-25
 <h2 id="frame">One frame through the engine</h2>
 
 <!-- figure: frame -->
-<figcaption>What the 6DoF tracker does with each frame. Step 7 runs only while the tracker has lost its place.</figcaption>
+<figcaption>What the 6DoF tracker does with each frame. Step 8 runs only while the tracker has lost its place.</figcaption>
 
 <p><strong>The sensors go in raw</strong>, as the browser gives them, never turned or reordered by the page. Browsers disagree on the gyroscope's axes, and its readings come some tens of milliseconds before the frame that shows the same motion, so the engine weighs every way of reading it against the picture's own matches, and uses it only once one way explains them. A gyroscope it has accepted settles how the camera turned, and leads the search for each point through a turn too brisk for the picture alone. <a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a> tells how, and what went wrong before.</p>
 
@@ -57,7 +57,7 @@ checked: 2026-12-25
 
 <p><strong>A map has parts.</strong> What is mapped after the picture was lost, or a swing of the arm smeared it, is a part of its own, and when two parts are seen together the younger is carried over into the older, its scale put right with it. When a walk round a room comes back to where it began, the correction is shared out along the walk, so that what was placed early on moves little. Where nothing near the expected place is found, the tracker looks for its map anywhere in the picture, and while it is adrift it finds its place again from the picture alone.</p>
 
-<p><strong>From the map come</strong> the floors, table tops and walls, looked for every six frames, and what a line of sight lands on. Which way is up comes from the orientation sensor, carried into the tracker's world. Metres come from the accelerometer: its readings and the tracker's positions are kept in one reckoning, a Kalman filter, from the first frame on. Once that knows well enough how large the world is, the world is put in metres, and the same reckoning goes on holding its size. Anchors belong to the part of the map they were placed on, and move whenever the tracker puts that part right.</p>
+<p><strong>From the map come</strong> the floors, table tops and walls, looked for every six frames, and what a line of sight lands on. Which way is up comes from the orientation sensor, carried into the tracker's world. Metres come from the accelerometer, whose readings two estimators weigh, each in its own way: a Kalman filter beside the tracker, and a solver that makes the last twelve places of the walk agree with what was seen from them and with what the gyroscope and the accelerometer said in between. Once they come to the same size, the world is put in metres. From then on the solver leads the camera, leaning on the map, and the size is held all the time. It also finds how wide the phone's camera sees, which no browser says. A phone held almost still gives neither anything to go by, and is not measured. Anchors belong to the part of the map they were placed on, and move whenever the tracker puts that part right.</p>
 
 <h2 id="threads">Two threads</h2>
 
@@ -95,6 +95,6 @@ checked: 2026-12-25
 <li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/session">sdk/src/session/</a>: the AR session and its four back ends.</li>
 <li><a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>, and the <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> for building it all from source.</li>
 <li><a href="../notes/gyroscope.html">The gyroscope, checked against the picture</a>: a note on how the engine comes to trust a phone's gyroscope.</li>
-<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/modules">sdk/src/modules/</a>: the five optional modules, faces, hands, the sky, the map and feet.</li>
+<li><a href="https://github.com/FunwayHQ/quar_engine/tree/main/sdk/src/modules">sdk/src/modules/</a>: the four optional modules, faces, hands, the map and feet.</li>
 <li><a href="../tutorials/">The tutorials</a>, from a first page to things on floors, tables, walls, codes and pictures, and <a href="../tutorials/places.html">at places on a map</a>.</li>
 </ul>

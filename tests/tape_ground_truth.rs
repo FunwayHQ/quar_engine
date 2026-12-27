@@ -991,9 +991,18 @@ fn marking_again_and_again_keeps_the_worlds_size(seed: u64, one_spot: bool) {
         "seed {seed}: the sheet read {:?} times its length",
         read
     );
+    // And its true length: a size that is wrong reads the same each time too.
+    assert!(
+        read.iter().all(|read| (read - 1.0).abs() < 0.08),
+        "seed {seed}: the sheet read {:?} times its length",
+        read
+    );
+    // (Marks move a little where points seen earlier come back and say that
+    // the pose has drifted since: 0.05 mm here, where a change of size would
+    // be centimetres.)
     for pair in &o.pairs {
         assert!(
-            (pair.later / pair.length - 1.0).abs() < 1e-6,
+            (pair.later / pair.length - 1.0).abs() < 1e-3,
             "seed {seed}: a pair read {} m, then {} m",
             pair.length,
             pair.later
@@ -1009,6 +1018,13 @@ fn marking_from_one_spot_keeps_the_worlds_size_1() {
 #[test]
 fn marking_from_one_spot_keeps_the_worlds_size_2() {
     marking_again_and_again_keeps_the_worlds_size(2, true);
+}
+
+/// (Here the solver of the camera and the sensors began a third too long and
+/// was sure of it: the sheet read 1.35 times its length, every time.)
+#[test]
+fn marking_from_one_spot_keeps_the_worlds_size_6() {
+    marking_again_and_again_keeps_the_worlds_size(6, true);
 }
 
 #[test]

@@ -20,7 +20,9 @@
 use crate::camera::CameraIntrinsics;
 use crate::features::{
     non_maximum_suppression, non_maximum_suppression_grid, rgba_to_grayscale, FastDetector,
+    KeyPoint,
 };
+use crate::order;
 
 use super::essential_pure::{
     choose_valid_pose_with_support, compute_parallax, decompose_essential, inverse_depths,
@@ -47,9 +49,12 @@ use super::{GrayImage, LucasKanadeTracker};
 mod circle;
 mod easing;
 mod keyframe;
+mod lens;
 mod mapping;
 mod relocalize;
 mod slip;
+mod so_far;
+mod together;
 
 use circle::{CIRCLE_INTERVAL, CIRCLE_LONGEST};
 use easing::{Followed, Glide, Seen, EASE_S};
@@ -58,6 +63,7 @@ use mapping::{
     REFIND_INTERVAL,
 };
 use relocalize::{RELOCALIZE_INTERVAL, RELOCALIZE_LONGEST};
+use together::Together;
 
 /// Configuration specific to 6DoF tracking.
 #[derive(Debug, Clone)]
@@ -208,6 +214,9 @@ const REJOINED: f64 = 0.1;
 /// The map is looked over for surfaces every so many frames (five times a
 /// second at thirty frames a second).
 const SURFACES_INTERVAL: u32 = 6;
+
+/// In no more than so many of its points, those nearest the camera.
+const SURFACES_FROM: usize = 1000;
 
 /// After a hole in the gyroscope's readings a keyframe is begun, so that its
 /// record of the turn since the keyframe has no gap in it, but never sooner
@@ -509,6 +518,9 @@ pub struct Tracker6DoF {
     gyro: Gyro,
     /// The accelerometer, and what it says the world's units are in metres
     metres: Metres,
+    /// The solver of the camera and the sensors together
+    together: Together,
+    lens_within: Option<f64>,
     /// When the readings of the two were truly taken.
     gyro_clock: ReadingClock,
     felt_clock: ReadingClock,
@@ -679,6 +691,8 @@ impl Tracker6DoF {
             current_pose: Pose3D::identity(),
             gyro: Gyro::new(),
             metres: Metres::new(),
+            together: Together::new(None),
+            lens_within: None,
             gyro_clock: ReadingClock::default(),
             felt_clock: ReadingClock::default(),
             measured_again: 0,
@@ -742,6 +756,26 @@ impl Tracker6DoF {
         self.camera.field_of_view()
     }
 
+    /// Let the tracker find the lens itself (`tracker_6dof/lens.rs`), by the
+    /// picture and the gyroscope, starting from the field of view it was
+    /// told, which may be wrong by `within` (a share of the focal length: 0.05
+    /// for a guess, or what [`Self::lens_doubt`] said when it was found; 0
+    /// leaves it as told, as it is unless this is called). It is found while
+    /// tracking goes on, so draw through [`Self::get_field_of_view`] as it is
+    /// after each frame. Tracking restarts.
+    pub fn set_finding_the_lens(&mut self, within: f64) {
+        self.lens_within = lens::looked_for(within);
+        self.reset();
+    }
+
+    /// How far the field of view, as the tracker has found it, may be wrong
+    /// (a share of the focal length), once it has and the world is in metres:
+    /// what a page may tell the next tracker on this device, with
+    /// [`Self::get_field_of_view`].
+    pub fn lens_doubt(&self) -> Option<f64> {
+        self.together.lens_found
+    }
+
     /// Tell the tracker the camera's field of view along the longer side of
     /// the frame, in degrees (square pixels, principal point at the centre).
     /// Returns false, changing nothing, for a value outside 10..170.
@@ -792,6 +826,7 @@ impl Tracker6DoF {
         // The accelerometer's account of the motion is held against the
         // picture's, and once the two agree well enough the world is put in
         // metres.
+        self.compare_with_the_solver();
         self.measure_metres();
         self.ease_the_anchors(self.since_the_last_s);
         let estimate = self.current_pose;
@@ -830,40 +865,6 @@ impl Tracker6DoF {
         true
     }
 
-    /// Put the world in metres once the accelerometer has said how large its
-    /// units are, and keep it there: where the size has slipped, at the next
-    /// keyframe, the part of the map the tracker stands on is made larger or
-    /// smaller, or the walk from where it slipped (`slip.rs`).
-    fn measure_metres(&mut self) {
-        let (unit, doubt) = self.metres.unit();
-        self.frame_report.metres_doubt = if doubt.is_finite() { doubt as f32 } else { 0.0 };
-        if !matches!(self.frame_report.mode, "travelled" | "turned") {
-            return;
-        }
-        if self.metres.wanted() {
-            if self.metres.sure() && self.map.len() > 0 {
-                self.rescale_world(self.scale * unit as f32);
-                self.metres.settled();
-                self.frame_report.metres_applied = unit as f32;
-            }
-        } else if let Some((unit, whole)) = self
-            .metres
-            .out_of_metres()
-            .filter(|_| self.frame_report.new_keyframe)
-        {
-            if whole {
-                self.rescale_own_part(unit);
-                self.metres.settled();
-                self.measured_again += 1;
-                self.frame_report.metres_applied = unit as f32;
-                self.frame_report.metres_again = true;
-            } else {
-                self.spread_the_slip(unit);
-                self.frame_report.metres_slipped = unit as f32;
-            }
-        }
-    }
-
     /// Make the part of the map the tracker stands on `factor` times larger
     /// about where it was begun, if the tracker walked to it from another
     /// part without a break (`where_the_part_joins`), and otherwise about
@@ -897,6 +898,7 @@ impl Tracker6DoF {
             followed.resized = true;
         }
         self.metres.rescaled(factor);
+        self.together.solver.rescaled(factor);
         let joins = self.where_the_part_joins();
         let about = joins.unwrap_or_else(Vec3::zero);
         let same = Mat3::identity();
@@ -1341,7 +1343,7 @@ impl Tracker6DoF {
 
     /// Look the map over for surfaces.
     fn look_for_surfaces(&mut self) {
-        let mapped: Vec<SurfacePoint> = self
+        let mut mapped: Vec<SurfacePoint> = self
             .map
             .iter()
             .map(|(_, point)| SurfacePoint {
@@ -1350,6 +1352,13 @@ impl Tracker6DoF {
                 part: point.island,
             })
             .collect();
+        // (A long walk has more of them than there is time for: those near by
+        // are what anything is put down on.)
+        if mapped.len() > SURFACES_FROM {
+            let here = pose_position(&self.current_pose);
+            order::sort_by(&mut mapped, |point| (point.position - here).norm_squared());
+            mapped.truncate(SURFACES_FROM);
+        }
         // A place that was mapped more than once counts once.
         self.surface_points = each_place_once(&mapped, self.scale as f64);
         self.surfaces.look(
@@ -1401,11 +1410,15 @@ impl Tracker6DoF {
     /// camera looked elsewhere, or a swing of the arm smeared the picture),
     /// or the gyroscope has led the tracker into a turn (`bridging`: what
     /// the turn sweeps past is mapped on the gyroscope's word, and where it
-    /// ends, the place may be recognised from the picture alone).
+    /// ends, the place may be recognised from the picture alone). While the
+    /// solver leads, only once it has done so for a while without the map.
     /// The map is then looked for further afield and on every frame, and a
     /// pose taken from it is allowed to be some way from the one it
     /// replaces: that is the drift being taken back out, not a leap.
     fn adrift(&self) -> bool {
+        if self.together.led.is_some() {
+            return self.stood_on_the_map && self.together.adrift();
+        }
         self.finding_the_map
             || self.bridging
             || (self.stood_on_the_map && self.frames_off_the_map >= mapping::ADRIFT_AFTER)
@@ -1525,12 +1538,15 @@ impl Tracker6DoF {
         let gray_data = rgba_to_grayscale(rgba);
         let curr_gray = GrayImage::new(gray_data, width, height);
         let curr_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
+        // (The picture's corners are found once, for all below that want
+        // them.)
+        let mut corners = None;
 
         // First frame - detect features; it becomes the first keyframe
         let Some(prev_pyramid) = self.prev_pyramid.take() else {
             self.gyro.mark_start(frame_ms);
             self.gyro_in_use = self.gyro.status() == GyroStatus::Used && frame_ms.is_some();
-            self.detect_features(&curr_gray);
+            self.detect_features(&curr_gray, &mut corners);
             self.start_keyframe();
             self.prev_pyramid = Some(curr_pyramid);
             self.up.take_in(
@@ -1599,6 +1615,8 @@ impl Tracker6DoF {
                 }
             }
 
+            self.ask_the_solver(&mut tracks);
+
             // Estimate pose if we have enough points
             if tracks.len() >= self.config.base.min_tracked_points {
                 let curr_points: Vec<Point2> = tracks.iter().map(|track| track.point).collect();
@@ -1636,6 +1654,7 @@ impl Tracker6DoF {
                 // where it was a frame ago. That is held back.
                 self.hold_back_a_leap(&last_pose, &prev_matched, &curr_points);
                 self.place_by_the_reckoning();
+                self.stand_where_it_says();
 
                 // Every way of reading the gyroscope has to explain this
                 // frame's matches: how it is read, and whether it is
@@ -1729,9 +1748,6 @@ impl Tracker6DoF {
                 }
                 // And now and then anywhere in the picture: the map may be
                 // far from where the pose has it.
-                // (The picture's corners are found once, for whichever of
-                // the searches below wants them.)
-                let mut corners = None;
                 if self.frame_count >= self.elsewhere_next {
                     let found =
                         self.look_for_the_map_elsewhere(&curr_gray, &mut corners, &mut tracks);
@@ -1781,7 +1797,19 @@ impl Tracker6DoF {
                 let was_on_the_map = self.map_tracking;
                 self.map_tracking =
                     came_round || self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
-                self.stand_on_what_was_reckoned(&tracks, &last_pose, was_on_the_map);
+                self.together
+                    .on_the_map(self.map_tracking, self.since_the_last_s);
+                if self.together.led.is_none() {
+                    self.stand_on_what_was_reckoned(&tracks, &last_pose, was_on_the_map);
+                } else if came_round || self.rejoined || self.relocalized {
+                    self.lay_the_worlds_together();
+                } else {
+                    if self.map_tracking {
+                        self.lean_on_the_map();
+                    }
+                    self.stand_where_it_says();
+                    self.map_tracking = true;
+                }
                 self.reckon_with_the_map(frame_ms);
                 if self.map_tracking {
                     self.stood_on_the_map = true;
@@ -1850,6 +1878,7 @@ impl Tracker6DoF {
                                 let world_turn = turn.mul(&guessed.transpose());
                                 let world_shift = position.sub(&world_turn.mul_vec(&was_at));
                                 self.carry_anchors(None, 0, &world_turn, 1.0, &world_shift);
+                                self.together.so_far.carried(&world_turn, &world_shift);
                                 // What the orientation sensor said so far was
                                 // carried into a world that stood askew.
                                 self.up.begin_again();
@@ -1980,7 +2009,7 @@ impl Tracker6DoF {
                     // within three frames: nothing could be measured, and
                     // the map was left.)
                     if self.gyro_leads {
-                        self.refresh_features(&curr_gray);
+                        self.refresh_features(&curr_gray, &mut corners);
                     }
                     self.frame_report.new_keyframe = true;
                     self.start_keyframe();
@@ -1991,11 +2020,11 @@ impl Tracker6DoF {
                     Self::let_go(&mut self.map, track, self.frame_count);
                 }
                 self.map_tracking = false;
-                self.finding_the_map = self.map.len() > 0;
-                self.begin_a_part();
+                self.lose_the_map();
                 self.turn_by_gyro(gyro_turn);
                 self.place_by_the_reckoning();
-                self.detect_features(&curr_gray);
+                self.stand_where_it_says();
+                self.detect_features(&curr_gray, &mut corners);
                 self.walk_broken |= !self.frame_report.reckoned;
                 self.metres.lost_sight();
                 self.frame_report.mode = "restarted";
@@ -2006,14 +2035,15 @@ impl Tracker6DoF {
         } else {
             // No points to track - detect new features and start a new keyframe
             self.map_tracking = false;
-            self.finding_the_map = self.map.len() > 0;
-            self.begin_a_part();
+            self.ask_the_solver(&mut []);
+            self.lose_the_map();
             self.turn_by_gyro(gyro_turn);
             self.place_by_the_reckoning();
-            self.detect_features(&curr_gray);
+            self.stand_where_it_says();
+            self.detect_features(&curr_gray, &mut corners);
             self.walk_broken |= !self.frame_report.reckoned;
             self.metres.lost_sight();
-            self.look_at_once_where_it_is(&curr_gray);
+            self.look_at_once_where_it_is(&curr_gray, &mut corners);
             if self.frame_count > 1 {
                 self.frame_report.mode = "restarted";
                 self.frame_report.gyro_used = gyro_turn.is_some();
@@ -2041,7 +2071,7 @@ impl Tracker6DoF {
                 || self.gyro_leads
                 || self.frame_count.is_multiple_of(FEATURE_TOP_UP_INTERVAL))
         {
-            self.refresh_features(&curr_gray);
+            self.refresh_features(&curr_gray, &mut corners);
         }
 
         self.prev_pyramid = Some(curr_pyramid);
@@ -2058,15 +2088,25 @@ impl Tracker6DoF {
         Some(self.current_pose)
     }
 
+    /// Too little is followed to stand on: what is mapped from here on is
+    /// a part of its own, until the map is found again. While the solver
+    /// leads it carries the camera over, and the part goes on.
+    fn lose_the_map(&mut self) {
+        if self.together.led.is_none() {
+            self.finding_the_map = self.map.len() > 0;
+            self.begin_a_part();
+        }
+    }
+
     /// With nothing followed into this picture (the page stood still, or
     /// the lens was covered), the map is looked for in it at once: what is
     /// placed stands on it, and counts as lost until it is found. Left for
     /// the next picture, that was a second and more on a page that draws
     /// one or two a second.
-    fn look_at_once_where_it_is(&mut self, gray: &GrayImage) {
+    fn look_at_once_where_it_is(&mut self, gray: &GrayImage, corners: &mut Option<Vec<KeyPoint>>) {
         self.relocalized = false;
         let mut tracks = std::mem::take(&mut self.tracks);
-        let found = self.find_its_place_again(gray, &mut None, &mut tracks);
+        let found = self.find_its_place_again(gray, corners, &mut tracks);
         self.tracks = tracks;
         // (The part begun for this picture has been carried over into the
         // one found: the next picture begins none.)
@@ -2115,8 +2155,7 @@ impl Tracker6DoF {
                 Point2::new(u as f32, v as f32)
             })
             .collect();
-        shifts.sort_unstable_by(f64::total_cmp);
-        let typical = shifts.get(shifts.len() / 2).copied().unwrap_or(0.0);
+        let typical = order::middle_of(&mut shifts).unwrap_or(0.0);
         Some((expected, typical))
     }
 
@@ -2149,7 +2188,7 @@ impl Tracker6DoF {
         if !self.reckoning || matches!(self.frame_report.mode, "turned" | "travelled") {
             return;
         }
-        if let Some(way) = self.metres.way() {
+        if let Some(way) = self.way_since_the_keyframe() {
             let at = pose_position(&self.keyframe_pose).add(&way);
             self.current_pose.translation = [at.x as f32, at.y as f32, at.z as f32];
             self.frame_report.reckoned = true;
@@ -2197,6 +2236,9 @@ impl Tracker6DoF {
         self.keyframe_point_count = self.tracks.len();
         self.keyframe_frame = self.frame_count;
         self.keyframe_pose = self.current_pose;
+        // (Points that were not in the keyframe before may be anywhere.)
+        let new = |track: &&Track| track.keyframe_point.is_none();
+        let fresh = self.tracks.iter().filter(new).count() as f64 / self.tracks.len().max(1) as f64;
         let before = self.metres.keyframe(
             &quaternion_to_mat3(&self.current_pose.rotation),
             if self.map_tracking {
@@ -2206,6 +2248,7 @@ impl Tracker6DoF {
             } else {
                 SLIP_OFF_IT
             },
+            fresh,
         );
         // And the walk remembers it, for spreading a correction along it.
         self.map.share_less(before, self.frame_count);
@@ -2244,11 +2287,8 @@ impl Tracker6DoF {
     }
 
     /// Detect new features in the image.
-    fn detect_features(&mut self, gray: &GrayImage) {
-        let keypoints = self
-            .fast_detector
-            .detect(&gray.data, gray.width, gray.height);
-        let filtered = non_maximum_suppression(&keypoints, 8);
+    fn detect_features(&mut self, gray: &GrayImage, corners: &mut Option<Vec<KeyPoint>>) {
+        let filtered = non_maximum_suppression(self.corners_of(gray, corners), 8);
 
         self.tracks = filtered
             .iter()
@@ -2258,12 +2298,9 @@ impl Tracker6DoF {
     }
 
     /// Refresh features - add new ones in areas without coverage.
-    fn refresh_features(&mut self, gray: &GrayImage) {
+    fn refresh_features(&mut self, gray: &GrayImage, corners: &mut Option<Vec<KeyPoint>>) {
         if self.tracks.len() < self.config.base.min_features {
-            let keypoints = self
-                .fast_detector
-                .detect(&gray.data, gray.width, gray.height);
-            let filtered = non_maximum_suppression(&keypoints, 8);
+            let filtered = non_maximum_suppression(self.corners_of(gray, corners), 8);
 
             // Strongest first, and all of them if need be: the strongest
             // corners tend to sit together on whatever is most sharply
@@ -2327,6 +2364,7 @@ impl Tracker6DoF {
         self.frame_report = FrameReport::default();
         // The new world is in units of its own until measured again.
         self.metres.reset();
+        self.together = Together::new(self.lens_within);
         self.measured_again = 0;
         self.pose_jumped = false;
         self.smoother.reset();
@@ -2434,6 +2472,8 @@ impl Tracker6DoF {
         let factor = (scale / self.scale) as f64;
         self.scale = scale;
         self.metres.rescaled(factor);
+        self.together.solver.rescaled(factor);
+        self.together.so_far.rescaled(factor);
         if (factor - 1.0).abs() < 1e-9 {
             return;
         }

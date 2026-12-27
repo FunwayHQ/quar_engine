@@ -369,6 +369,8 @@ export interface WasmTracker6DoF {
   get_pose(): Pose6DoF | null | undefined;
   get_field_of_view(): number;
   set_field_of_view(degrees: number): boolean;
+  set_finding_the_lens(within: number): void;
+  lens_doubt(): number;
   set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
   get_smoothing(): number;
   set_smoothing(strength: number): void;
@@ -424,6 +426,14 @@ export interface Tracker6DoFOptions {
    * times shakier.
    */
   fieldOfView?: number;
+  /**
+   * Let the tracker find the lens itself, by the picture and the gyroscope,
+   * starting from `fieldOfView`. It does so in the first seconds, while it
+   * tracks: draw through `Tracker6DoF.fieldOfView` as it is after each
+   * frame. A number says how far the lens may be from that, as a share of its
+   * focal length: what `lensDoubt` said when it was found. Off unless set.
+   */
+  findTheLens?: boolean | number;
   /** Assumed distance to the typical scene point (default 1.5). */
   sceneDistance?: number;
   /**
@@ -441,6 +451,9 @@ export interface Tracker6DoFOptions {
    */
   gyroReading?: GyroReading;
 }
+
+/** How far a lens that is only guessed may be from the guess, as a share of its focal length. */
+const LENS_GUESSED = 0.05;
 
 /** A frame as the tracker takes it: RGBA pixels, as `ImageData` has them. */
 export interface TrackerFrame {
@@ -481,6 +494,9 @@ export class Tracker6DoF {
     // The field of view first: setting it restarts tracking.
     if (options?.fieldOfView !== undefined) {
       this.setFieldOfView(options.fieldOfView);
+    }
+    if (options?.findTheLens) {
+      this.handle.set_finding_the_lens(options.findTheLens === true ? LENS_GUESSED : options.findTheLens);
     }
     if (options?.sceneDistance !== undefined) {
       this.handle.set_scale(options.sceneDistance);
@@ -791,6 +807,16 @@ export class Tracker6DoF {
    */
   get fieldOfView(): number {
     return this.ensureNotDisposed().get_field_of_view();
+  }
+
+  /**
+   * How far `fieldOfView` may be wrong once the tracker has found it
+   * (`findTheLens`), as a share of the focal length, or null: keep the two for
+   * the next tracker on this device.
+   */
+  get lensDoubt(): number | null {
+    const doubt = this.ensureNotDisposed().lens_doubt();
+    return Number.isFinite(doubt) ? doubt : null;
   }
 
   /**

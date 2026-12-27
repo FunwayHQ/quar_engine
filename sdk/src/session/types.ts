@@ -80,8 +80,10 @@ export interface ARSessionOptions {
   prefer?: ARPreference;
   /**
    * Engine: the camera's field of view along the longer side of the picture,
-   * in degrees. Unless given, the one remembered on this device
-   * (`setCameraFieldOfView`), or 70.
+   * in degrees. Unless given (or set for this device with
+   * `setCameraFieldOfView`), the engine finds it in the first seconds, from
+   * the picture and the gyroscope, starting from the one it found on this
+   * device before, or from 70. The session's camera follows.
    */
   fieldOfView?: number;
   /** Engine: the longer side of the frames given to the tracker, in pixels (640). */

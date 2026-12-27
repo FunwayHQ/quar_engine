@@ -23,6 +23,7 @@
 //! `scale`): the map has no other unit.
 
 use super::linalg::{jacobi_eigen_symmetric, Vec3};
+use crate::order;
 
 /// A point belongs to a surface if it lies within this of its plane, at
 /// most. A surface whose own points lie flatter than that is held to its
@@ -134,6 +135,12 @@ const TO_KEEP: f64 = 0.7;
 /// this many of the points about each.
 const MOST_SEEDS: usize = 60;
 const MOST_NEIGHBOURS: usize = 28;
+/// Nor does it begin any more once it has looked at so many points in
+/// growing what it began. In a hall, where hundreds of points lie about at
+/// all heights, each beginning grows through all of them and comes to
+/// nothing: sixty took 60 to 100 ms, five times a second. (A room's map of
+/// 300 points, all sixty tried: 200,000 points, 6 ms.)
+const MOST_LOOKED_AT: usize = 200_000;
 
 /// The floor lies below the camera by at least this (a level surface at the
 /// height of the phone, or above it, is a shelf or a table seen from
@@ -508,20 +515,19 @@ impl Grid {
                 }
             }
         }
-        found.sort_unstable();
+        order::sort_by(found, |&index| f64::from(index));
     }
 }
 
 /// The outline of points in a plane: their hull, counter-clockwise.
-/// Pairs in order, by their first number and then their second. Every sort
-/// of pairs here goes through this one function: each comparison of its own
-/// would put another copy of the sort into the WebAssembly.
-fn in_order(a: &(f64, f64), b: &(f64, f64)) -> std::cmp::Ordering {
-    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+/// Pairs in order, by their first number and then their second.
+fn in_order(pairs: &mut [(f64, f64)]) {
+    order::sort_by(pairs, |pair| pair.1);
+    order::sort_by(pairs, |pair| pair.0);
 }
 
 fn hull_of(mut places: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
-    places.sort_by(in_order);
+    in_order(&mut places);
     places.dedup();
     if places.len() < 3 {
         return places;
@@ -677,7 +683,12 @@ impl Surfaces {
     /// `changed`): in this frame, or in the next where it had changed in
     /// this one already, so that the number is one no page has seen yet.
     pub fn rescale(&mut self, factor: f64, frame: u32) {
-        self.rescale_where(factor, &Vec3::zero(), frame, |_| true);
+        self.carried(factor, &Vec3::zero(), frame);
+    }
+
+    /// The same, with the world shifted as well: x becomes x factor + shift.
+    pub fn carried(&mut self, factor: f64, shift: &Vec3, frame: u32) {
+        self.carry_where(factor, shift, frame, |_| true);
     }
 
     /// Make the surfaces that rest on the part of the map `part` (more of
@@ -694,7 +705,9 @@ impl Surfaces {
         part: u32,
         scale: f64,
     ) {
-        self.rescale_where(factor, about, frame, |surface| {
+        // Larger about `about`: x becomes about + (x - about) factor.
+        let shift = about.scale(1.0 - factor);
+        self.carry_where(factor, &shift, frame, |surface| {
             let (mut on_it, mut elsewhere) = (0, 0);
             for point in points
                 .iter()
@@ -710,17 +723,15 @@ impl Surfaces {
         });
     }
 
-    fn rescale_where(
+    fn carry_where(
         &mut self,
         factor: f64,
-        about: &Vec3,
+        shift: &Vec3,
         frame: u32,
         which: impl Fn(&Surface) -> bool,
     ) {
-        // Larger about `about`: x becomes about + (x - about) factor. What
-        // is measured from a surface's own middle is only made larger.
-        let shift = about.scale(1.0 - factor);
-        let rescaled = |position: &Vec3| position.scale(factor).add(&shift);
+        // What is measured from a surface's own middle is only made larger.
+        let rescaled = |position: &Vec3| position.scale(factor).add(shift);
         for surface in self.found.iter_mut().filter(|surface| which(surface)) {
             surface.changed = frame.max(surface.changed + 1);
             surface.centre = rescaled(&surface.centre);
@@ -764,7 +775,18 @@ impl Surfaces {
                 }
             }
             let shape = (start.len() >= 3)
-                .then(|| grow(points, &mut owner, tag, start, surface.plane, up, scale))
+                .then(|| {
+                    grow(
+                        points,
+                        &mut owner,
+                        tag,
+                        start,
+                        surface.plane,
+                        up,
+                        scale,
+                        &mut 0,
+                    )
+                })
                 .flatten()
                 .and_then(|(members, plane)| {
                     let shape = finish(
@@ -817,7 +839,7 @@ impl Surfaces {
         // top and of the floor beside it lie on a slope together.) Each
         // look begins its round somewhere else, so that the same hopeless
         // beginnings are not the only ones ever tried.
-        let mut tried = 0;
+        let (mut tried, mut looked_at) = (0, 0);
         let first = if points.is_empty() {
             0
         } else {
@@ -828,7 +850,7 @@ impl Surfaces {
             if owner[index] != NOBODY || !points[index].settled {
                 continue;
             }
-            if tried >= MOST_SEEDS {
+            if tried >= MOST_SEEDS || looked_at >= MOST_LOOKED_AT {
                 break;
             }
             grid.near(points, &points[index].position, &mut near);
@@ -850,8 +872,16 @@ impl Surfaces {
                     continue;
                 };
                 let tag = found.len() as u32;
-                let Some((members, plane)) = grow(points, &mut owner, tag, start, plane, up, scale)
-                else {
+                let Some((members, plane)) = grow(
+                    points,
+                    &mut owner,
+                    tag,
+                    start,
+                    plane,
+                    up,
+                    scale,
+                    &mut looked_at,
+                ) else {
                     continue;
                 };
                 match finish(points, &members, plane, up, eye, None, scale) {
@@ -937,9 +967,12 @@ impl Surfaces {
             }
             let younger = found.remove(b);
             let facing = found[a].normal;
-            let whole = grow(points, &mut owner, a as u32, members, plane, up, scale).and_then(
-                |(members, plane)| finish(points, &members, plane, up, eye, Some(&facing), scale),
-            );
+            let whole = grow(
+                points, &mut owner, a as u32, members, plane, up, scale, &mut 0,
+            )
+            .and_then(|(members, plane)| {
+                finish(points, &members, plane, up, eye, Some(&facing), scale)
+            });
             if let Some(shape) = whole {
                 let older = &mut found[a];
                 let mut took_over = std::mem::take(&mut older.took_over);
@@ -985,7 +1018,7 @@ impl Surfaces {
             }
         }
         // Oldest first, as the next look will take them.
-        found.sort_by_key(|surface| surface.id);
+        order::sort_by(&mut found, |surface| f64::from(surface.id));
 
         // The floor: the lowest level surface seen from above that lies
         // well below the camera.
@@ -1142,7 +1175,8 @@ fn level_beginning(
         .filter(|&&index| owner[index as usize] == NOBODY)
         .map(|&index| (points[index as usize].position.dot(up), index))
         .collect();
-    heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    order::sort_by(&mut heights, |&(_, index)| f64::from(index));
+    order::sort_by(&mut heights, |&(height, _)| height);
     // The fullest run of heights no further apart than a surface is thick.
     let within = THICKNESS * scale;
     let (mut best, mut end) = ((0, 0), 0);
@@ -1161,7 +1195,7 @@ fn level_beginning(
     if members.len() < SEED {
         return None;
     }
-    members.sort_unstable();
+    order::sort_by(&mut members, |&index| f64::from(index));
     let plane = fit_plane(points, &members)?;
     (plane.spread[1] >= WIDTH * scale / 3.0).then_some(members)
 }
@@ -1234,7 +1268,7 @@ fn upright_beginning(
         return None;
     }
     let mut members: Vec<u32> = best.iter().map(|&k| places[k].3).collect();
-    members.sort_unstable();
+    order::sort_by(&mut members, |&index| f64::from(index));
     let plane = fit_plane(points, &members)?;
     (plane.spread[1] >= WIDTH * scale / 3.0).then_some(members)
 }
@@ -1286,7 +1320,9 @@ fn thickness_of(points: &[SurfacePoint], members: &[u32], plane: &Plane, scale: 
     if count < 3 {
         return THICKNESS * scale;
     }
-    (3.0 * (sum / count as f64).sqrt()).clamp(LEAST_THICKNESS * scale, THICKNESS * scale)
+    (3.0 * (sum / count as f64).sqrt())
+        .max(LEAST_THICKNESS * scale)
+        .min(THICKNESS * scale)
 }
 
 /// Grow a surface from `start`: take in every free point that lies on the
@@ -1301,8 +1337,10 @@ fn thickness_of(points: &[SurfacePoint], members: &[u32], plane: &Plane, scale: 
 /// tip a level surface past `LEVEL_TILT`, or make of an upright one
 /// something else, is not taken.
 ///
-/// The members are marked `tag` in `owner`. `None`, with nothing marked, if
+/// The points looked at are counted in `looked_at`. The members are marked
+/// `tag` in `owner`. `None`, with nothing marked, if
 /// too little is left to fit a plane to.
+#[allow(clippy::too_many_arguments)]
 fn grow(
     points: &[SurfacePoint],
     owner: &mut [u32],
@@ -1311,6 +1349,7 @@ fn grow(
     plane: Plane,
     up: &Vec3,
     scale: f64,
+    looked_at: &mut usize,
 ) -> Option<(Vec<u32>, Plane)> {
     let reach = REACH * scale;
     let kind = tilt_of(&plane.normal, up);
@@ -1328,6 +1367,7 @@ fn grow(
     }
     let mut fitted_at = members.len();
     for _ in 0..ROUNDS {
+        *looked_at += points.len();
         let well_placed: Vec<(f64, f64)> = members
             .iter()
             .filter(|&&member| points[member as usize].settled)
@@ -1394,7 +1434,7 @@ fn grow(
         }
         return None;
     }
-    kept.sort_unstable();
+    order::sort_by(&mut kept, |&index| f64::from(index));
     Some((kept, plane))
 }
 
@@ -1576,11 +1616,7 @@ fn patch_under(
         return None;
     }
     // The highest is the first the line passes.
-    near.sort_by(|a, b| {
-        b.height
-            .partial_cmp(&a.height)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    order::sort_by(&mut near, |bearing| -bearing.height);
 
     // Every run of points within one height of each other that is a
     // surface: enough of them, spread both ways about the line.
@@ -1712,7 +1748,7 @@ fn sparse_patch_under(
         return None;
     }
     // The highest is the first the line passes.
-    near.sort_by(in_order);
+    in_order(&mut near);
 
     let thick = SPARSE_ONE_HEIGHT * scale;
     let mut end = 0;

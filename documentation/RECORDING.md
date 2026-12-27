@@ -193,6 +193,12 @@ To find the camera's field of view from a "turning in place" recording:
 node tools/replay.mjs recording.zip --fov-search
 ```
 
+To see what the engine itself makes of the lens, as a session does since 0.7.2:
+
+```bash
+node tools/replay.mjs recording.zip --find-lens
+```
+
 A recording is an ordinary zip: `session.json` plus the frames as `.pgm`
 images, which most image viewers open.
 

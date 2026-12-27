@@ -3,7 +3,7 @@
 //! Suppresses weaker corners within a radius of stronger corners,
 //! keeping only local maxima to reduce redundant detections.
 
-use super::keypoint::KeyPoint;
+use super::keypoint::{strongest_first, KeyPoint};
 
 /// Apply non-maximum suppression to a set of keypoints.
 ///
@@ -26,7 +26,7 @@ pub fn non_maximum_suppression(keypoints: &[KeyPoint], radius: u32) -> Vec<KeyPo
 
     // Sort by score descending
     let mut sorted: Vec<KeyPoint> = keypoints.to_vec();
-    sorted.sort();
+    strongest_first(&mut sorted);
 
     // A corner is kept unless a stronger one kept already lies within the
     // radius. Those kept are filed in cells at least as wide as the radius,
@@ -137,7 +137,7 @@ mod tests {
         // Every corner against every one kept, strongest first.
         let plainly = |keypoints: &[KeyPoint], radius: u32| {
             let mut sorted = keypoints.to_vec();
-            sorted.sort();
+            strongest_first(&mut sorted);
             let mut kept: Vec<KeyPoint> = Vec::new();
             for kp in sorted {
                 if kept

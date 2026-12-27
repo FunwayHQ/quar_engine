@@ -2260,7 +2260,7 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
  * stands in the room as well.
  */
 const ROOM = `
-  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false, sheet = null) {
+  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false, sheet = null, turn = 0) {
     const random = sim.mulberry32(41);
     const room = [];
     const add = (x, y, z) => {
@@ -2367,13 +2367,14 @@ const ROOM = `
       /**
        * Where the camera is after so many seconds: there and back in twelve,
        * and with \`sway\` swayed side to side that far either way, once in
-       * two seconds, and a little up and down; held where it starts for
-       * the first \`still\` seconds.
+       * two seconds, and a little up and down; with \`turn\` turned that
+       * many degrees either way as well; held where it starts for the
+       * first \`still\` seconds.
        */
       pose(seconds) {
         seconds = Math.max(0, seconds - still);
         const phase = (2 * Math.PI * seconds) / 12;
-        const turned = sim.rotationY((2 * Math.PI / 180) * Math.sin(2 * phase));
+        const turned = sim.rotationY((Math.PI / 180) * (2 * Math.sin(2 * phase) + turn * Math.sin(0.9 * Math.PI * seconds)));
         const C = [
           0.3 * (1 - Math.cos(phase)) + sway * Math.sin(Math.PI * seconds),
           0.2 * sway * Math.sin(1.6 * Math.PI * seconds + 0.5),
@@ -2461,7 +2462,7 @@ function pictureInRoom({ picture, width, aspect, middle = [0, 0, 2], greyWidth =
  * half a second, picture and readings alike, and one that then sets
  * `window.roomLetGo` has it move on from there.
  */
-async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false, paced = false, sheet = null } = {}) {
+async function cameraInRoom(page, down = 0, { sway = 0, turn = 0, still = 0, table = false, paced = false, sheet = null } = {}) {
   await page.addInitScript(`
     ${ROOM}
     setInterval(() => {
@@ -2484,7 +2485,7 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
     };
     if (${sway} > 0) {
       import('/assets/quar-sim.js').then((sim) => {
-        const path = roomCamera(sim, 2, 2, ${down}, ${sway}, ${still});
+        const path = roomCamera(sim, 2, 2, ${down}, ${sway}, ${still}, false, null, ${turn});
         // In the device's axes (X right, Y to the top edge, Z out of the
         // screen), for a camera turned by R (camera to world, Y down).
         const device = (R, v) => {
@@ -2536,7 +2537,7 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
         for (let i = 0; i < values.length; i += 1) values[i] = (77 * rgba[i * 4] + 150 * rgba[i * 4 + 1] + 29 * rgba[i * 4 + 2]) >> 8;
         sheet.grey = { width: w, height: h, values };
       }
-      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, sheet);
+      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, sheet, ${turn});
       began = performance.now();
       // Drawn at the stream's 30 frames a second, not at every frame the
       // screen draws: drawing the room takes the page's time, which a page
@@ -2742,6 +2743,34 @@ test.describe('the accelerometer', () => {
     expect(away).toBeLessThan(4.5);
     await page.click('.readout-more');
     await page.screenshot({ path: testInfo.outputPath('hit-testing-in-metres.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('hit testing: a camera whose lens is not the one supposed is found out, drawn through and remembered', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 0, { sway: 0.12, turn: 8 });
+    const { problems } = watch(page);
+    // Found wrongly on an earlier visit: the made-up room's camera sees 70 degrees.
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('quar.lensFound')) localStorage.setItem('quar.lensFound', '{"degrees":64,"doubt":0.05}');
+    });
+    await page.goto('/hit-testing.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // How wide the page's camera sees along the picture's longer side (upright), which covers the page.
+    const seen = () => page.evaluate(() => {
+      const { camera } = window.quarDemo;
+      const half = Math.tan((camera.fov * Math.PI) / 360) / Math.min(1, innerHeight / innerWidth / (640 / 360));
+      return (Math.atan(half) * 360) / Math.PI;
+    });
+    expect(Math.abs((await seen()) - 64)).toBeLessThan(0.1);
+    // (How near it comes is the engine's own tests' to say: this browser hands
+    // over some ten pictures a second, and readings with holes in them.)
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('quar.lensFound')).degrees);
+    await expect.poll(kept, { timeout: 120_000 }).toBeGreaterThan(65);
+    expect(await kept()).toBeLessThan(73);
+    // It is settled now: what is drawn through is what is kept.
+    expect(Math.abs((await seen()) - (await kept()))).toBeLessThan(0.1);
     expect(problems).toEqual([]);
   });
 });

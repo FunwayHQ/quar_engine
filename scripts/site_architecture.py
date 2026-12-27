@@ -346,7 +346,8 @@ def frame():
         "orientation sensor and the accelerometer. Each frame: the picture made grey with a pyramid; the "
         "points followed by optical flow, led by the gyroscope in a brisk turn; new corners; the motion "
         "since the keyframe, a turn alone or a turn and travel, with the gyroscope weighed against the "
-        "matches; the camera fitted to the map; the map kept up; the place found again when the tracker is "
+        "matches; the camera fitted to the map; from metres on, the last twelve places solved together with "
+        "the two motion sensors; the map kept up; the place found again when the tracker is "
         "adrift; surfaces, up and metres; the anchors moved with the map. The map is kept between frames. "
         "Out of it come the pose and what a page reads.",
     )
@@ -366,11 +367,13 @@ def frame():
         ("4. Motion since the keyframe", ["a turn alone, or a turn and travel", "(five-point, in MSAC), with the",
                                           "gyroscope weighed against the matches"], ""),
         ("5. The camera on the map", ["fitted to the mapped points, its", "turn held to the gyroscope's"], ""),
-        ("6. Keep the map", ["place new points; find lost ones", "anywhere in the picture; join its", "parts; spread a correction"], ""),
-        ("7. Find its place again", ["only when adrift: described", "corners, P3P, then a try-out"], "maybe"),
-        ("8. Surfaces, up and metres", ["floors, tables, walls every 6", "frames; up from the orientation;",
+        ("6. Camera and sensors together", ["the last 12 places, solved with what", "both motion sensors said between;",
+                                            "leads once the world is in metres"], ""),
+        ("7. Keep the map", ["place new points; find lost ones", "anywhere in the picture; join its", "parts; spread a correction"], ""),
+        ("8. Find its place again", ["only when adrift: described", "corners, P3P, then a try-out"], "maybe"),
+        ("9. Surfaces, up and metres", ["floors, tables, walls every 6", "frames; up from the orientation;",
                                         "metres from the accelerometer"], ""),
-        ("9. Anchors", ["moved with the part they stand on"], ""),
+        ("10. Anchors", ["moved with the part they stand on"], ""),
     ]:
         steps.append(f.box(steps_x, y, steps_w, title, lines, kind))
         y = steps[-1].bottom + 22
@@ -379,28 +382,30 @@ def frame():
 
     camera = f.box(inputs_x, steps[0].y, inputs_w, "Camera frame", ["RGBA, with its time"], "browser")
     gyro = f.box(inputs_x, steps[3].y + 9, inputs_w, "Gyroscope", ["its rates, as the browser", "gives them"], "browser")
-    orientation = f.box(inputs_x, steps[7].y - 40, inputs_w, "Orientation", ["alpha, beta, gamma"], "browser")
-    accel = f.box(inputs_x, steps[7].y + 36, inputs_w, "Accelerometer", ["with and without gravity"], "browser")
+    accel = f.box(inputs_x, steps[8].y - 40, inputs_w, "Accelerometer", ["with and without gravity"], "browser")
+    orientation = f.box(inputs_x, steps[8].y + 36, inputs_w, "Orientation", ["alpha, beta, gamma"], "browser")
 
     f.arrow([(camera.right, steps[0].centre), (steps[0].left, steps[0].centre)])
     trunk = 224
     f.arrow([(gyro.right, gyro.centre), (steps[3].left, gyro.centre)])
     f.arrow([(trunk, gyro.centre), (trunk, steps[1].centre), (steps[1].left, steps[1].centre)])
     f.arrow([(trunk, gyro.centre), (trunk, steps[4].centre), (steps[4].left, steps[4].centre)])
-    f.arrow([(orientation.right, orientation.centre), (trunk, orientation.centre), (trunk, steps[7].centre - 8),
-             (steps[7].left, steps[7].centre - 8)])
-    f.arrow([(accel.right, accel.centre), (trunk, accel.centre), (trunk, steps[7].centre + 8),
-             (steps[7].left, steps[7].centre + 8)])
+    f.arrow([(trunk, gyro.centre), (trunk, steps[5].centre - 8), (steps[5].left, steps[5].centre - 8)])
+    f.arrow([(accel.right, accel.centre), (trunk, accel.centre), (trunk, steps[8].centre - 8),
+             (steps[8].left, steps[8].centre - 8)])
+    f.arrow([(trunk, accel.centre), (trunk, steps[5].centre + 8), (steps[5].left, steps[5].centre + 8)])
+    f.arrow([(orientation.right, orientation.centre), (trunk, orientation.centre), (trunk, steps[8].centre + 8),
+             (steps[8].left, steps[8].centre + 8)])
 
     store = f.box(map_x, steps[4].y, map_w, "The map",
                   ["up to 3,000 points,", "in parts, each with a", "piece of picture and", "a description; the", "last 900 keyframes"],
-                  h=steps[8].bottom - steps[4].y)
+                  h=steps[9].bottom - steps[4].y)
     for step in steps[4:]:
         f.arrow([(step.right, step.centre), (store.left, step.centre)], both=True)
 
-    out = f.box(steps_x, steps[8].bottom + 40, map_x + map_w - steps_x, "Out, for the page",
+    out = f.box(steps_x, steps[9].bottom + 40, map_x + map_w - steps_x, "Out, for the page",
                 ["the pose, camera to world · `frame_report()` · `surfaces()`", "`hit_test(x, y)` · `anchor_pose(id)` · `get_up()` · `units()`"])
-    f.arrow([(steps[8].middle, steps[8].bottom), (steps[8].middle, out.top)])
+    f.arrow([(steps[9].middle, steps[9].bottom), (steps[9].middle, out.top)])
     f.height = out.bottom + 4
     return f
 
@@ -508,7 +513,7 @@ def delivery():
     f.note(256, 22, ["Built"])
     f.note(578, 22, ["Where it goes"])
 
-    crate = f.box(12, 40, 180, "`src/`", ["the Rust crate", "`quar-engine` 0.7.1"], "engine")
+    crate = f.box(12, 40, 180, "`src/`", ["the Rust crate", "`quar-engine` 0.7.2"], "engine")
     sdk = f.box(12, 170, 180, "`sdk/src/`", ["TypeScript: the", "session, the React", "layer, the modules"])
     f.box(12, 304, 180, "`sdk/src/contract/`", ["fails the type check", "where the SDK and", "the engine's types", "differ"])
 

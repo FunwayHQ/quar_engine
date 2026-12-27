@@ -4,8 +4,89 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-27
+
+### Changed
+
+- **The camera and the motion sensors are worked out together** (2026-12-27).
+  Until now the engine followed the picture, asked the gyroscope whether it
+  agreed, and measured the world's size with the accelerometer beside that. Now
+  the last twelve places of the walk are kept, with what was seen from each and
+  what the two sensors said in between, and at every picture all of it is made
+  to agree. This leads the camera once the world is in metres, and leans on the
+  map of what has been seen. On eight stretches of 50 seconds of two public walks
+  round a room with a known path (TUM-VI, on which this was developed) the camera
+  strays 9 cm typically over five seconds and 12 over twenty, where it was 18 and
+  34; in the worst tenth 22 and 29, where it was 70 and 82.
+  On public walks kept aside from this work: on eight round a room, each begun at
+  three moments, the camera is typically 29 cm from its true place,
+  counted from where it began, where it was 44, and in the worst tenth 39 cm, where
+  it was 70. On six longer ones the typical error is 9.0 m, hardly less than the
+  9.8 of 0.7.1; in the worst tenth it is 14.6 m, where it was 29. Apple's ARKit was
+  2.9 and 4.5 m off on those. Of the 42 beginnings all came into metres, where four
+  did not; none has a size over 1.5 times wrong, where six had; none leaps by over
+  two metres, where twelve did. Lengths are typically 3% off in rooms and 9% on the
+  longer walks, both as before.
+  Tried on one iPhone, by its user, for a few minutes: "Roundkeep behaves
+  better"; the distance check read a code of 14.5 cm as 14.9, 15.2 and once 22.8
+  (the wrong beginning under Fixed).
+  No Android phone has been tried.
+- **The engine finds the phone's lens** (2026-12-27). No browser says how wide a
+  phone's camera sees, so a page guessed 70 degrees; told a lens 3% wrong, things
+  just put down slipped twice as far. The picture and the gyroscope agree on a
+  turn with the right lens only. In a session the lens is found in the first
+  seconds, the page's camera follows, and it is remembered on the device. A page
+  that gives `fieldOfView`, or has set one with `setCameraFieldOfView`, keeps it.
+  In a simulated room, told 60 to 80 degrees where the camera's is 70, it comes to
+  within 0.7 degrees and a sixth of what the page was wrong by.
+
+### Added
+
+- `set_finding_the_lens(within)` and `lens_doubt()` on the engine's tracker,
+  `findTheLens` and `lensDoubt` on `Tracker6DoF`, `lensMayBeOff()` beside
+  `cameraFieldOfView()`. A page that asks for the lens has to draw through the
+  tracker's field of view as it is after each frame.
+- `tools/replay.mjs --find-lens`: what the engine makes of a recording's lens.
+
 ### Fixed
 
+- **A hand before part of the picture no longer changes the world's size**
+  (2026-12-27, seen on an iPhone: the distance check read a code of 14.5 cm as
+  81). With the phone held still and a hand moving before it the engine was unsure
+  of its size by half, and put it "right" by six times all the same. Known less well
+  than to a tenth the size is now left as it is, and where the solver has a word
+  on it too, both have to say the same. In the same recording the size now stays
+  as it is, 12 to 17% short. (With 0.7.1 the code goes from 13.5 to 34 cm in it.)
+  While a hand covers most of the picture the camera's place may still be far
+  off, there by up to 2.2 m for four seconds.
+- **No size is made up from a phone that hardly moves** (2026-12-27, seen on an
+  iPhone: with the phone held over it, a code of 14.5 cm read 20.8). The trembling
+  of the hand was taken for a measure, and where the solver had no word on it the
+  filter's own number was counted as its agreement. Now the first metre takes two
+  that agree, each by its own reckoning. Begun at 41 moments of six recordings of
+  that code, lengths come out typically 5% off, where it was 24%, and at worst 42%,
+  where it was 2.3 times; but the world comes into metres within 20 seconds in 15
+  of them only, where it was 35. The phone has to be slid side to side, by a hand's
+  width each way, and the pages say so.
+- **A wrong beginning does not last** (2026-12-27, seen on an iPhone: after a few
+  short walks the distance check read a code of 14.5 cm as 22.8, and distances to
+  it 12% short). What the solver makes of its first second it does not let go of;
+  now and then it takes the accelerometer to sit 6 cm from where it sits, and its
+  metre stays too short. Until the world is in metres, and while the phone stays
+  about one place, it now begins again where it takes the phone for one there
+  hardly is, or says quite another size than the accelerometer's own filter; the
+  way walked is kept.
+  Replayed from 16 moments of four walks on that phone, most of them some metres
+  off and back, all come into metres, and at the end the sheet with the code is
+  typically 6 mm from where it was. In 2 of the 16 it is 23 and 34 cm off: a place
+  is found again only near where it is expected. (With 0.7.1 it was over 10 cm off
+  in 7.) On a walk nothing changes by it.
+- **Roundkeep's ring is no longer thrown by the page itself** (2026-12-27, seen on
+  an iPhone: "It's better but in the end still a jump"). Roundkeep keeps an eye on
+  the thing, and moves the ring where the tracker has taken one place for another.
+  Lowered from above a figure to its face, it took the figure's head for its foot
+  and moved a ring that was right by 38 cm. It now asks the ground round the ring
+  first. On the recording of that walk nothing is moved.
 - **What is placed is not lost for a moment when the page stands still**
   (2026-12-26). Since 0.7.1 the engine finds its place again after such a
   pause, but began to look only in the second picture after it: until then

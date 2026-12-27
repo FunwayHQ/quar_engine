@@ -121,22 +121,18 @@ fn median_parallax_deg(motion: &RelativeMotion) -> f64 {
     if angles.is_empty() {
         return 0.0;
     }
-    angles.sort_unstable_by(f64::total_cmp);
+    order::sort(&mut angles);
     angles[angles.len() / 2]
 }
 
 /// Median distance (pixels) between matched positions.
 pub(super) fn median_displacement(from: &[Point2], to: &[Point2]) -> f32 {
-    let mut distances: Vec<f32> = from
+    let mut distances: Vec<f64> = from
         .iter()
         .zip(to.iter())
-        .map(|(a, b)| a.distance(b))
+        .map(|(a, b)| a.distance(b).into())
         .collect();
-    if distances.is_empty() {
-        return 0.0;
-    }
-    distances.sort_unstable_by(f32::total_cmp);
-    distances[distances.len() / 2]
+    order::middle_of(&mut distances).unwrap_or(0.0) as f32
 }
 
 impl Tracker6DoF {
@@ -240,7 +236,7 @@ impl Tracker6DoF {
         if rho.len() < MIN_POSE_INLIERS {
             return None;
         }
-        rho.sort_unstable_by(f64::total_cmp);
+        order::sort(&mut rho);
         let median_inverse_depth = rho[rho.len() / 2];
         if median_inverse_depth <= 0.0 {
             return None;
@@ -592,7 +588,7 @@ impl Tracker6DoF {
                 }
                 // Where the accelerometer has found its feet, the two are
                 // one reckoning, and steadier than the picture alone.
-                if let Some(way) = self.metres.way().filter(|_| self.reckoning) {
+                if let Some(way) = self.way_since_the_keyframe().filter(|_| self.reckoning) {
                     let at = centre_kf.add(&way);
                     self.current_pose.translation = [at.x as f32, at.y as f32, at.z as f32];
                 }

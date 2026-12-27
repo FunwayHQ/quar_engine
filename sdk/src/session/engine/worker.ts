@@ -57,7 +57,7 @@ export interface AccelerationMessage {
 /** What the page asks of the worker. */
 export type ToWorker =
   /** A new tracker for frames of this size: a new world. */
-  | { type: 'begin'; generation: number; width: number; height: number; fieldOfView: number; gyroReading: KeptGyroReading | null }
+  | { type: 'begin'; generation: number; width: number; height: number; fieldOfView: number; lensWithin: number; gyroReading: KeptGyroReading | null }
   | ({ type: 'motion' } & SensorMessage)
   | ({ type: 'acceleration' } & AccelerationMessage)
   | ({ type: 'orientation' } & SensorMessage)
@@ -150,6 +150,9 @@ export interface FrameResult {
   /** How the camera's frame was turned to be the right way up; null for pixels the page read. */
   turned: Turn | null;
   gyro: GyroState;
+  /** The field of view the frame was tracked with, in degrees, and how far it may be wrong once it was found (`lens_doubt`; NaN until then). */
+  fieldOfView: number;
+  lensDoubt: number;
   anchors: AnchorState[];
   hits: HitState[];
   /** The surfaces, when any has changed since the last result; else null. */
@@ -278,6 +281,8 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
         order: live.gyro_axis_order(),
         delay: live.gyro_delay_ms(),
       },
+      fieldOfView: live.get_field_of_view(),
+      lensDoubt: typeof live.lens_doubt === 'function' ? live.lens_doubt() : NaN,
       anchors: placed,
       hits,
       surfaces: changed ? surfaces : null,
@@ -331,6 +336,7 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
         drop();
         const made = new engineModule.Tracker6DoFHandle(message.width, message.height);
         made.set_field_of_view(message.fieldOfView);
+        if (message.lensWithin > 0 && typeof made.set_finding_the_lens === 'function') made.set_finding_the_lens(message.lensWithin);
         const reading = message.gyroReading;
         if (reading && typeof made.set_gyro_reading === 'function') made.set_gyro_reading(reading.order, reading.delay);
         tracker = made;

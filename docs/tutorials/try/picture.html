@@ -62,7 +62,7 @@
     import {
       ARSession, Coaching, PictureWay, TargetAnchor,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=a87f08df81';
+    } from '../../assets/quar-sdk.js?v=657a6433d5';
 
     const $ = (id) => document.getElementById(id);
 
@@ -76,9 +76,9 @@
     let loading = null;
     function loadEngine() {
       loading ??= (async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=8ff41ef64e');
+        const engine = await import('../../pkg/quar_engine.js?v=42ee4b0a08');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=07f6efcdc4',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=3575b6297f',
         });
         return engine;
       })();
@@ -189,7 +189,7 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: loadEngine,
-      engineWorker: '../../assets/quar-engine-worker.js?v=ce30bebbb3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=5ab454fd5e',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       cameraPicture: 'needed',

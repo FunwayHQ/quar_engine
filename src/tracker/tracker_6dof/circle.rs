@@ -179,8 +179,7 @@ impl Old {
 }
 
 fn middle(mut values: Vec<f64>) -> f64 {
-    values.sort_unstable_by(f64::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or(0.0)
+    order::middle_of(&mut values).unwrap_or(0.0)
 }
 
 /// What the points of long ago say together.
@@ -341,7 +340,7 @@ impl Tracker6DoF {
         }
         if asked.len() > MOST_ASKED {
             let mut sides: Vec<f64> = asked.iter().map(|point| point.0).collect();
-            sides.sort_unstable_by(f64::total_cmp);
+            order::sort(&mut sides);
             let bar = sides[sides.len() - MOST_ASKED];
             asked.retain(|point| point.0 >= bar);
         }

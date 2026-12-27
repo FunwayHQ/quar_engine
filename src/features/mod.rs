@@ -16,6 +16,7 @@ pub(crate) use descriptor::ORB_PATTERN;
 pub use descriptor::{compute_descriptors_filtered, OrbDescriptor};
 pub use fast::FastDetector;
 pub use grayscale::rgba_to_grayscale;
+pub(crate) use keypoint::strongest_first;
 pub use keypoint::KeyPoint;
 pub use matcher::{match_with_ratio_test, Match, DEFAULT_RATIO};
 pub use nms::{non_maximum_suppression, non_maximum_suppression_grid};

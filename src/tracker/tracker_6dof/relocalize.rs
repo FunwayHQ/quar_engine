@@ -19,12 +19,12 @@
 //! and stands on that part of the map with the pose found.
 
 use super::mapping::{
-    CornerSquares, ELSEWHERE_CORNERS, ELSEWHERE_CORNER_CELL, ELSEWHERE_SHARE, ELSEWHERE_WINDOW_PX,
-    LEAST_TRUST, MAP_POINTS_TO_START, MAP_POINT_MIN_DEPTH, MAP_SPREAD_FOR_POSE,
-    WELL_PLACED_PARALLAX,
+    most_first, CornerSquares, ELSEWHERE_CORNERS, ELSEWHERE_CORNER_CELL, ELSEWHERE_SHARE,
+    ELSEWHERE_WINDOW_PX, LEAST_TRUST, MAP_POINTS_TO_START, MAP_POINT_MIN_DEPTH,
+    MAP_SPREAD_FOR_POSE, WELL_PLACED_PARALLAX,
 };
 use super::*;
-use crate::features::KeyPoint;
+use crate::features::{strongest_first, KeyPoint};
 use crate::tracker::describe::{upright_turn, Described, Describer};
 use crate::tracker::pnp::pose_from_points;
 
@@ -107,7 +107,8 @@ impl Tracker6DoF {
         // Of a large map, the points seen last, and in turn some of the
         // others: each try costs in proportion to the points it compares.
         if others.len() > RELOCALIZE_MOST {
-            others.sort_unstable_by_key(|&(id, .., last_seen)| (std::cmp::Reverse(last_seen), id));
+            order::sort_by(&mut others, |&(id, ..)| f64::from(id));
+            order::sort_by(&mut others, |&(.., last_seen)| -f64::from(last_seen));
             let rest = others.split_off(RELOCALIZE_MOST / 2);
             let from = self.relocalize_turn % rest.len();
             others.extend(
@@ -133,7 +134,7 @@ impl Tracker6DoF {
         let corners = self.corners_of(gray, corners);
         let mut strongest =
             non_maximum_suppression_grid(corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
-        strongest.sort();
+        strongest_first(&mut strongest);
         strongest.truncate(ELSEWHERE_CORNERS);
         let mut describer = Describer::new(&gray.data, w, h);
         let up = self.up_in_the_camera();
@@ -197,7 +198,7 @@ impl Tracker6DoF {
                 None => by_part.push((island, 1)),
             }
         }
-        by_part.sort_by_key(|&(island, count)| (std::cmp::Reverse(count), island));
+        most_first(&mut by_part);
         let squares = CornerSquares::new(corners, w, h);
         let threshold = RECOGNISED_FIT_PX / self.camera.fx;
         let gyro_rotation = self.turned_since_that_part();

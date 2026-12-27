@@ -32,7 +32,10 @@ stretched, about 640 px on the longer side. Its field of view (degrees
 along the longer side, 70 by default) should be about right: guessing a
 lens narrower than the real one is the costly mistake (on an iPhone, whose
 lens is about 70, a guess of 60 put the turn three to five times further
-from the gyroscope's), and changing it restarts tracking. When the picture
+from the gyroscope's), and changing it restarts tracking. With
+`tracker.set_finding_the_lens(0.05)` the engine finds it in the first
+seconds, by the picture and the gyroscope: read `tracker.get_field_of_view()`
+after each frame, and set the page's camera by it. When the picture
 changes shape (the phone turned between portrait and landscape) tracking
 starts afresh with a new tracker:
 

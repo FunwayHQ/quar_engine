@@ -23,7 +23,7 @@
 //! camera of the moment instead, as it used to be, it was carried along
 //! with the camera at every correction.
 
-use super::super::pose_graph::grown;
+use super::super::pose_graph::{grown, Spread};
 use super::*;
 
 /// A point is placed by the way as it was reckoned once that is off by no
@@ -40,6 +40,16 @@ pub(super) const WAITS_AT_MOST: u32 = 10;
 
 /// A unit is doubted by no more than this share.
 const MOST_DOUBT: f64 = 0.3;
+
+/// What is in view is put in metres over about so long (s) while the solver
+/// leads, and hardly at all where it is out by no more than may be wrong
+/// (this much at the least, a share). It is what was followed in the last so
+/// many pictures, and the anchors that stand no further from the middle of
+/// the picture than this (a cosine).
+const GROWS_OVER: f64 = 1.0;
+const LEAST_OUT: f64 = 0.02;
+const LATELY: u32 = 60;
+const IN_VIEW: f64 = 0.6;
 
 impl Tracker6DoF {
     /// The map has just dropped out of view, or is back in it. Where it is
@@ -103,16 +113,25 @@ impl Tracker6DoF {
             .iter()
             .map(|k| (k.frame, k.centre, factor.powf(k.share)))
             .collect();
-        let mut parts: Vec<u32> = walk.iter().map(|k| k.island).collect();
-        parts.sort_unstable();
-        parts.dedup();
+        let parts: Vec<u32> = walk.iter().map(|k| k.island).collect();
         let Some(spread) = grown(&chain) else {
             return;
         };
         self.metres.rescaled(factor);
+        self.together.solver.rescaled(factor);
+        self.scene_depth_lately *= factor;
+        self.recent_step *= factor;
+        self.lay_along(&spread, parts);
+    }
+
+    /// These parts of the map, what is anchored on them and the camera go
+    /// along with the walk.
+    pub(super) fn lay_along(&mut self, spread: &Spread, mut parts: Vec<u32>) {
+        order::sort_by(&mut parts, |&island| f64::from(island));
+        parts.dedup();
         for &part in &parts {
             self.map
-                .carry_over_along(part, part, &spread, |point| point.last_seen);
+                .carry_over_along(part, part, spread, |point| point.last_seen);
             for anchor in self.anchors.iter_mut().flatten() {
                 if anchor.island == part {
                     anchor.position = spread.at(anchor.placed).apply(&anchor.position);
@@ -131,12 +150,52 @@ impl Tracker6DoF {
             let centre = now.apply(&pose_position(pose));
             pose.translation = [centre.x as f32, centre.y as f32, centre.z as f32];
         }
-        self.scene_depth_lately *= factor;
-        self.recent_step *= factor;
         // The smoother would take the change for a leap and glide after it.
         self.smoother.reset();
         if let Some(followed) = &mut self.followed {
             followed.resized = true;
         }
+    }
+
+    /// While the solver leads (`together.rs`), what is in view is kept in
+    /// metres: where it is `out` (a logarithm), of which `doubt` may be
+    /// wrong, it is made larger or smaller about the camera, a little at each
+    /// picture. In the picture nothing moves by that, the camera stays where
+    /// it is, and every step from there on is as long as it should be.
+    ///
+    /// The pose leans on the map, and new points are placed from the pose: so
+    /// a map that has once become short stays short, whatever the solver
+    /// knows. Along a hall of 450 m, seen mostly from far off, whole
+    /// stretches came out at two thirds of their length. Putting the walk
+    /// right from where it slipped moved the camera by up to 20 m at a time
+    /// there.
+    pub(super) fn grow_what_is_in_view(&mut self, out: f64, doubt: f64) {
+        let may_be = 2.0 * doubt.max(LEAST_OUT);
+        let share = (self.since_the_last_s / GROWS_OVER).min(0.2);
+        let factor = (share * out * out * out / (out * out + may_be * may_be)).exp();
+        let camera = pose_position(&self.current_pose);
+        let grown = |place: &Vec3| camera + (*place - camera) * factor;
+        let since = self.frame_count.saturating_sub(LATELY);
+        self.map
+            .grow_what_was_seen(self.island, since, &grown, factor);
+        // What stands there goes with it, if this is no trifle: a little of
+        // one after the other, a door walked up to was a pixel off.
+        let ahead = quaternion_to_mat3(&self.current_pose.rotation) * Vec3::new(0.0, 0.0, 1.0);
+        for anchor in self.anchors.iter_mut().flatten() {
+            let way = anchor.position - camera;
+            let in_view = way.dot(&ahead) > IN_VIEW * way.norm();
+            if out.abs() > may_be && anchor.island == self.island && in_view {
+                anchor.position = grown(&anchor.position);
+            }
+        }
+        for seen in self.tracks.iter_mut().flat_map(|t| t.sightings_mut()) {
+            seen.centre = grown(&seen.centre);
+        }
+        let centre = grown(&pose_position(&self.keyframe_pose));
+        self.keyframe_pose.translation = [centre.x as f32, centre.y as f32, centre.z as f32];
+        self.scene_depth_lately *= factor;
+        self.recent_step *= factor;
+        self.metres.rescaled(factor);
+        self.together.solver.rescaled(factor);
     }
 }

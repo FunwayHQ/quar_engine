@@ -25,7 +25,7 @@ installs it from a folder or from the packed file:
 
 ```bash
 npm install ./quar-engine            # a folder (the React tutorial's zip has one)
-npm install ./quar-engine-0.7.1.tgz  # the packed file
+npm install ./quar-engine-0.7.2.tgz  # the packed file
 ```
 
 On the [project site](https://engine.quar.pro/), the demos
@@ -47,7 +47,7 @@ cd sdk
 npm install
 npm run build
 
-# The package, quar-engine-0.7.1.tgz: the build, the engine (from ../docs/pkg,
+# The package, quar-engine-0.7.2.tgz: the build, the engine (from ../docs/pkg,
 # copied into engine/ first) and the licence
 npm pack
 
@@ -137,7 +137,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr`, `preview` (a made-up room at a desk, below) or `vr` (the same room all round, in a headset's VR view, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `cameraSize` (the longer side of the picture asked of the camera, 1280 at 16:9: smaller is cheaper to read on a slow phone, and softer to look at), `engineWorker` (a worker script that runs the tracker off the page's main thread, below), `engineThread` (`auto`, `page` or `worker`) and `phoneHeight` (how high the phone is held above the floor, in metres, which sizes the engine's world once it has found the floor: below). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr`, `preview` (a made-up room at a desk, below) or `vr` (the same room all round, in a headset's VR view, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side; unless it is given here, or was set on this device with `setCameraFieldOfView`, the engine finds it in the first seconds and the session's camera follows), `processingSize` (640), `cameraSize` (the longer side of the picture asked of the camera, 1280 at 16:9: smaller is cheaper to read on a slow phone, and softer to look at), `engineWorker` (a worker script that runs the tracker off the page's main thread, below), `engineThread` (`auto`, `page` or `worker`) and `phoneHeight` (how high the phone is held above the floor, in metres, which sizes the engine's world once it has found the floor: below). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
 | `ARSession.supportsWebXR()`, `ARSession.supportsVR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own, and whether it has a VR view (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine`, `?tracking=webxr`, `?tracking=preview` or `?tracking=vr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. `end()` while it is still starting stops it as soon as the browser has granted it, and `start()` rejects; so it does where the person closes the AR view before it has opened. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
 | `backend`, `units`, `can` | `engine`, `webxr`, `preview` (the made-up room, below) or `vr` (that room in VR, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, worldSpace, photo, video, meshes, roomSetup, keep }` (`worldSpace`: a headset, where nothing of the page is over the view; `meshes`, `roomSetup` and `keep`: a headset's own room, below). |
@@ -296,7 +296,7 @@ session.onFrame(() => {
 | `depth` | The engine has no map yet: one camera sees depth only once it has moved (off with `depth: false`) | "Move the phone a little to one side, keeping the same things in view." |
 | `surfaces` | The page wants surfaces (`surfaces`: `level`, `upright` or `any`), the back end reports them, and none of that kind is found | "Point at the floor or a table, and move the phone a little to one side." (and the like for walls) |
 | `room` | On a headset that reports its room, the session has run 4 s (`ROOM_EMPTY_AFTER_MS`) and the headset has reported nothing of it (`roomEmpty`): no room is set up. In place of `surfaces` there | "This headset has no room set up: set it up, and its floor, tables and walls are known." |
-| `metres` | The page wants metres (`metres: true`), and the engine waits for the motion that measures them, or is measuring (`progress`, 0 to 1) | "Move the phone side to side for a few seconds to measure distances." |
+| `metres` | The page wants metres (`metres: true`), and the engine waits for the motion that measures them, or is measuring (`progress`, 0 to 1) | "Move the phone side to side, a hand's width each way, to measure distances." |
 
 Advice is shown once it has been wanted for a moment (`COACHING_SETTLE_MS`:
 at once for `tooFast`, whose turn has already been kept to for a fifth of a
@@ -937,13 +937,16 @@ What still differs between the two, by design or by what the browser gives:
   `units` stays `assumed`, `onRescale` is called), and again for another
   floor (the real one, where a table top was taken for it first) or another
   height. Those sizes are as right as the height, and the measure from the
-  phone's motion replaces them. Since version 0.7.0 (2026-12-25) the
-  accelerometer holds the size all the time: 2 to 7% long on replays of two
-  iPhone recordings with a printed code of known size in view, not yet tried
-  live on a phone. Three live checks of how it was worked out before, with
-  the tutorials' measuring tape on an iPhone, read a bank card (85.6 mm)
-  about 7% short, an A4 sheet 6.4% short and then 11 to 13% long. The height
-  has not been measured on one either.
+  phone's motion replaces them. Since version 0.7.2 (2026-12-27) the motion
+  sensors are worked out together with the camera, and hold the size all the
+  time. The phone has to be slid side to side, a hand's width each way: held
+  almost still it is not measured. Live, an iPhone read a printed code of
+  14.5 cm as 14.9, 15.2 and once 22.8 (three readings; what caused the last
+  has been mended since); on replays of its recordings close to that
+  code, lengths came out typically 5% off and once 42%. Three live checks of
+  how it was worked out before 0.7.0 read a bank card (85.6 mm) about 7%
+  short, an A4 sheet 6.4% short and then 11 to 13% long. The height has not
+  been tried on a phone.
 - **Level.** WebXR's world is level from the start. The engine's is
   levelled once the orientation sensor has been heard from (`levelled`).
   Before that, up is the screen's up as it was at the start.
@@ -1075,7 +1078,9 @@ site's demos of the engine's insides do:
 - `newTracker`, which tells the tracker the lens and the gyroscope reading
   remembered on this device. `trackFrame` gives it a frame with its time and
   keeps that memory up to date. Also `cameraFieldOfView`,
-  `setCameraFieldOfView` and `engineFocal`.
+  `setCameraFieldOfView` and `engineFocal`. With `lensMayBeOff()` as its
+  fifth argument the tracker goes on to find the lens itself: draw through
+  `tracker.get_field_of_view()` as it is after each frame.
 - `Levelling`, `surfacesInWorld` and `landingInWorld`: from the engine's
   axes to the session's world. Also `wallAxes`, which says how a thing
   hangs on a wall.
@@ -1099,7 +1104,8 @@ Where a page drives the engine's tracker itself, without the session.
   which the typical scene point is `sceneDistance` away (1.5 unless set), not
   in metres, until the engine has measured distances with the accelerometer
   (`tracker.pushAcceleration`, raw like the gyroscope's): after a few
-  seconds of the phone being moved side to side it puts its world in metres
+  seconds of the phone being slid side to side, a hand's width each way (held
+  almost still it is never measured), it puts its world in metres
   (`tracker.units`), poses, map and anchors together, and `getAnchor` says
   how much larger the world was made under each anchor (`scale`).
 - **The gyroscope** is given to the engine exactly as the browser reports it,
@@ -1219,6 +1225,7 @@ and it resolves to true. The session does the asking and the feeding itself.
 | `gyroReading`, `setGyroReading(reading)` | How the gyroscope is read once it is in use (`{ axisOrder, delayMs }`), and handing a reading kept from an earlier session to a new tracker. |
 | `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use, whether it found its place in its map again (`relocalized`), and over how many keyframes it spread a correction of drift along the way the phone walked (`spread_over`), and how large a step of what is anchored is being eased (`eased_px`). |
 | `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |
+| `lensDoubt` | Once the tracker has found the lens (made with `findTheLens`): how far `fieldOfView` may be wrong, as a share of the focal length; null until then. Keep the two for the next tracker on this device. |
 | `getMapPoints()`, `getMapPointsForThreeJS()`, `getMapPointCount()`, `clearMapPoints()` | The map: points placed in the world, each once. |
 | `getSettledMapPoints()`, `getSettledMapPointsForThreeJS()` | The mapped points whose place is known well (seen from far enough apart): the ones to fit surfaces through. |
 | `pushOrientation(timeMs, alpha, beta, gamma, screenAngle)` | A `deviceorientation` reading, as reported (null where the browser gives none). |
@@ -1235,7 +1242,11 @@ and it resolves to true. The session does the asking and the feeding itself.
 
 The field of view has to be about right: 70 degrees along the longer side
 suits a phone's main camera. Assuming a lens ten degrees too narrow makes
-the pose several times shakier.
+the pose several times shakier. With `findTheLens: true` the tracker finds
+it itself in the first seconds, by the picture and the gyroscope: draw
+through `tracker.fieldOfView` as it is after each frame. Once `lensDoubt` is
+a number, keep it with `fieldOfView`, and give the two to the next tracker on
+this device (`{ fieldOfView, findTheLens: lensDoubt }`).
 
 ## The optional modules
 

@@ -3,7 +3,7 @@
 
 use super::keyframe::RelativeMotion;
 use super::*;
-use crate::features::KeyPoint;
+use crate::features::{strongest_first, KeyPoint};
 use crate::tracker::describe::{upright_turn, Describer};
 use crate::tracker::pose_graph::{spread, Move};
 
@@ -83,6 +83,13 @@ pub(super) const REFIND_REACH: f64 = 0.03;
 /// good as a guess, so the map is searched this much further afield, on
 /// every frame, until the pose rests on it again.
 pub(super) const REFIND_REACH_AFTER_LOSS: f64 = 0.12;
+
+/// Parts of the map with how many points each has, most first (and of as
+/// many, the older part).
+pub(super) fn most_first(parts: &mut [(u32, usize)]) {
+    order::sort_by(parts, |&(island, _)| f64::from(island));
+    order::sort_by(parts, |&(_, count)| -(count as f64));
+}
 
 /// After this many frames running in which the pose could not be taken from
 /// the map (a third of a second), it may have come away from it: see
@@ -622,7 +629,7 @@ impl Tracker6DoF {
         if parts.is_empty() {
             return false;
         }
-        parts.sort_by_key(|(island, count)| (std::cmp::Reverse(*count), *island));
+        most_first(&mut parts);
 
         // The first of them that says where the camera is.
         let mut joined = None;
@@ -889,7 +896,7 @@ impl Tracker6DoF {
         if ratios.len() < SIZE_PAIRS {
             return 1.0;
         }
-        ratios.sort_unstable_by(f64::total_cmp);
+        order::sort(&mut ratios);
         let size = ratios[ratios.len() / 2];
         // The pairs' ratios scatter (two points side by side are only about
         // as far off, and a point just placed is roughly placed): the middle
@@ -1007,7 +1014,7 @@ impl Tracker6DoF {
             return *centre;
         }
         let middle = |values: &mut Vec<f64>| {
-            values.sort_unstable_by(f64::total_cmp);
+            order::sort(values);
             values[values.len() / 2]
         };
         let (dx, dy, z) = (middle(&mut across), middle(&mut down), middle(&mut far));
@@ -1314,11 +1321,7 @@ impl Tracker6DoF {
         // is out, but not by so much that it has no idea which way the
         // camera is looking.
         let from_the_middle = |entry: &Lost| (entry.x - width / 2.0).hypot(entry.y - height / 2.0);
-        lost.sort_unstable_by(|a, b| {
-            from_the_middle(a)
-                .partial_cmp(&from_the_middle(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        order::sort_by(&mut lost, from_the_middle);
         lost.truncate(ELSEWHERE_MOST);
 
         // The corners of the picture as it is now.
@@ -1328,7 +1331,7 @@ impl Tracker6DoF {
         }
         let mut strongest =
             non_maximum_suppression_grid(corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
-        strongest.sort();
+        strongest_first(&mut strongest);
         strongest.truncate(ELSEWHERE_CORNERS);
 
         // For some of the lost points, every strong corner that looks like
@@ -1432,7 +1435,7 @@ impl Tracker6DoF {
         }
         let part = lost[middle.0].island;
         let middle_of = |mut values: Vec<f64>| {
-            values.sort_unstable_by(f64::total_cmp);
+            order::sort(&mut values);
             values[values.len() / 2]
         };
         let mut step = Vec3::new(
@@ -1503,7 +1506,7 @@ impl Tracker6DoF {
                 .iter()
                 .map(|find| (find.1 - lost[find.0].x).hypot(find.2 - lost[find.0].y))
                 .collect();
-            shifts.sort_unstable_by(f64::total_cmp);
+            order::sort(&mut shifts);
             if shifts[shifts.len() / 2] < width.max(height) * REFIND_REACH {
                 return Some(false);
             }
@@ -1755,7 +1758,7 @@ impl Tracker6DoF {
             return;
         }
         if lost.len() > REFIND_MOST {
-            lost.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.3));
+            order::sort_by(&mut lost, |entry| -f64::from(entry.3));
             lost.truncate(REFIND_MOST);
         }
 
@@ -2057,8 +2060,7 @@ impl Tracker6DoF {
         if baselines.len() < 5 {
             return None;
         }
-        baselines.sort_unstable_by(f64::total_cmp);
-        Some(baselines[baselines.len() / 2])
+        order::middle_of(&mut baselines)
     }
 }
 

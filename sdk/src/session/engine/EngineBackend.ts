@@ -61,6 +61,8 @@ import {
   cameraFieldOfView,
   engineFocal,
   newTracker,
+  lensMayBeOff,
+  noteLens,
   noteGyroReading,
   rememberedGyroReading,
   trackFrame,
@@ -149,6 +151,8 @@ interface Outcome {
    * else 0.
    */
   rescaled: number;
+  /** The field of view the frame was tracked with, in degrees. */
+  fieldOfView: number;
 }
 
 /** What the worker said after a frame, as the page's own tracker would have said it. */
@@ -159,6 +163,7 @@ function remoteOutcome(result: FrameResult): Outcome {
     points: result.points,
     units: result.metres.units,
     rescaled: result.metres.applied,
+    fieldOfView: result.fieldOfView,
   };
 }
 
@@ -548,9 +553,11 @@ export class EngineBackend implements Backend {
     this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
     this.pictureGrabber?.free();
     this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE) : null;
+    // Told the lens by the page or for this device, the engine keeps to it.
+    const lensWithin = this.options.fieldOfView === undefined ? lensMayBeOff() : 0;
     if (remote) {
       this.fieldOfView = this.options.fieldOfView ?? cameraFieldOfView();
-      remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, rememberedGyroReading());
+      remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, lensWithin, rememberedGyroReading());
       // Which way up the camera's frames come is told afresh for frames of a new shape.
       this.thumbnails = null;
       this.thumbnailAt = -Infinity;
@@ -568,7 +575,7 @@ export class EngineBackend implements Backend {
       this.orientation?.feed(remote);
       this.anchors.use(remote);
     } else if (engine) {
-      this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+      this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView, lensWithin);
       this.fieldOfView = this.tracker.get_field_of_view();
       this.anchors.use(this.tracker);
     }
@@ -616,7 +623,15 @@ export class EngineBackend implements Backend {
     this.stageSize = { width, height };
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
+    this.lookThrough();
+  }
+
+  /** The camera sees through the lens the frames are tracked with. */
+  private lookThrough(): void {
+    const { grabber, stageSize } = this;
+    const { camera } = this.options;
+    if (!grabber || !(stageSize.width > 0) || !(stageSize.height > 0)) return;
+    camera.fov = coverFieldOfViewY(grabber.width, grabber.height, stageSize.width, stageSize.height, this.fieldOfView);
     camera.updateProjectionMatrix();
   }
 
@@ -686,6 +701,7 @@ export class EngineBackend implements Backend {
         this.meter.tick(result.engineMs, grabMs, metadata);
         this.tracked.add(time);
         noteGyroReading(remote.gyro);
+        noteLens(remote.gyro);
         this.apply(remoteOutcome(result), () => picture);
         this.backdrop?.show(taken);
       });
@@ -708,6 +724,7 @@ export class EngineBackend implements Backend {
       points: tracker.tracked_points(),
       units: tracker.units(),
       rescaled: tracker.frame_report().metres_applied,
+      fieldOfView: tracker.get_field_of_view(),
     };
     // The picture is read only once there is a pose to give it.
     this.apply(outcome, () => this.readPicture());
@@ -792,6 +809,7 @@ export class EngineBackend implements Backend {
         this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
         this.tracked.add(time);
         noteGyroReading(remote.gyro);
+        noteLens(remote.gyro);
         this.apply(remoteOutcome(result), () => picture);
         this.backdrop?.show(taken);
       });
@@ -822,6 +840,12 @@ export class EngineBackend implements Backend {
     // Level the world by the engine's latest idea of up, once it has one
     // from the orientation sensor (or was told).
     if (outcome.up) this.levelling.levelBy(flipYZ(outcome.up));
+
+    // The engine has found the lens to be another than it was told.
+    if (outcome.fieldOfView > 0 && outcome.fieldOfView !== this.fieldOfView) {
+      this.fieldOfView = outcome.fieldOfView;
+      this.lookThrough();
+    }
 
     const pose = outcome.pose;
     if (pose) {

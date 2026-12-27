@@ -25,7 +25,7 @@ The engine is a WebAssembly module with no dependencies. It is loaded before the
 
 <!-- code: engine.html#settings -->
 
-The field of view matters: assuming a lens narrower than the real one is what makes tracking shaky. Phones' main cameras are near 70 degrees along the longer side of the picture.
+The field of view matters: assuming a lens narrower than the real one is what makes tracking shaky. Phones' main cameras are near 70 degrees along the longer side of the picture. (The SDK's session has the engine find the lens in the first seconds, with `set_finding_the_lens(0.05)`; a page that asks for that has to draw through `get_field_of_view()` as it is after each frame.)
 
 ## A tracker for the picture's shape
 

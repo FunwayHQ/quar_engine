@@ -132,9 +132,8 @@ impl Followed {
         if off.len() < LEAST_POINTS {
             return None;
         }
-        let half = off.len() / 2;
-        let (_, typical, _) = off.select_nth_unstable_by(half, f64::total_cmp);
-        if !self.resized && *typical <= within {
+        let typical = order::middle_of(&mut off)?;
+        if !self.resized && typical <= within {
             return Some(told);
         }
         let prior = self.turn.map(|rotation| RotationPrior {
@@ -222,6 +221,11 @@ impl Glide {
 }
 
 impl Seen {
+    /// The lens is `longer` times as long as it was taken to be.
+    pub(super) fn seen_through(&mut self, longer: f64) {
+        self.place.z *= longer;
+    }
+
     /// What stands at `position`, turned by `turned`, from a camera.
     pub(super) fn from(pose: &Pose3D, position: &Vec3, turned: &Mat3, scaled: f64) -> Self {
         let to_camera = quaternion_to_mat3(&pose.rotation).transpose();

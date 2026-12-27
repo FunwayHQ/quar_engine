@@ -25,19 +25,67 @@ export const DEFAULT_FIELD_OF_VIEW = 70;
 /** Where the field of view set for this device is kept in `localStorage`. */
 export const FIELD_OF_VIEW_KEY = 'quar.fieldOfView';
 
+/** Where the lens the engine found on this device is kept. */
+const LENS_KEY = 'quar.lensFound';
+
+/** How far a lens that is only guessed may be from the guess, as a share of its focal length. */
+const LENS_GUESSED = 0.05;
+
+/** How far one found before may be from it, whatever it was said to be: now and then it is 5% off where the engine says 1. */
+const LENS_KEPT = 0.02;
+
+/** A lens the engine has found: its field of view in degrees, and how far that may be wrong, as a share of the focal length. */
+interface KeptLens {
+  degrees: number;
+  doubt: number;
+}
+
+const isALens = (degrees: number): boolean => degrees >= 30 && degrees <= 120;
+
+/** What is kept on this device under a key; null without storage (private browsing, or a worker). */
+function kept(key: string): string | null {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The field of view set for this device, or null. */
+function fieldOfViewSet(): number | null {
+  const degrees = Number(kept(FIELD_OF_VIEW_KEY));
+  return isALens(degrees) ? degrees : null;
+}
+
+/** The lens the engine found on this device before, or null. */
+function lensFound(): KeptLens | null {
+  try {
+    const { degrees, doubt } = JSON.parse(kept(LENS_KEY) ?? '{}') as KeptLens;
+    return isALens(degrees) && doubt > 0 ? { degrees, doubt } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The field of view this device's camera is taken to have. One set with
- * `setCameraFieldOfView` is remembered on this device. Assuming a lens ten
- * degrees too narrow makes the pose several times shakier.
+ * The field of view this device's camera is taken to have: the one set with
+ * `setCameraFieldOfView`, or else the one the engine found here before, or
+ * else 70. Assuming a lens ten degrees too narrow makes the pose several
+ * times shakier.
  */
 export function cameraFieldOfView(): number {
-  try {
-    const stored = Number(globalThis.localStorage?.getItem(FIELD_OF_VIEW_KEY));
-    if (stored >= 30 && stored <= 120) return stored;
-  } catch {
-    // No storage (private browsing, or a worker): the default will do.
-  }
-  return DEFAULT_FIELD_OF_VIEW;
+  return fieldOfViewSet() ?? lensFound()?.degrees ?? DEFAULT_FIELD_OF_VIEW;
+}
+
+/**
+ * How far from that the engine is to look for the lens, as a share of its
+ * focal length: not at all where one was set, as far as it may be wrong where
+ * the engine found it before (2% at the least, so that a lens found wrongly is
+ * put right on the next visits), and further where it is only guessed.
+ */
+export function lensMayBeOff(): number {
+  if (fieldOfViewSet()) return 0;
+  return Math.max(lensFound()?.doubt ?? LENS_GUESSED, LENS_KEPT);
 }
 
 /** Remember another field of view for this device's camera. */
@@ -46,6 +94,38 @@ export function setCameraFieldOfView(degrees: number): void {
     globalThis.localStorage?.setItem(FIELD_OF_VIEW_KEY, String(degrees));
   } catch (err) {
     console.warn('The field of view could not be saved on this device.', err);
+  }
+}
+
+/** What `noteLens` reads of a tracker. */
+export interface LensSource {
+  get_field_of_view(): number;
+  /** (Engine builds before 0.7.2 have none.) */
+  lens_doubt?(): number;
+}
+
+/** The frames since a tracker's lens was looked at, and what was last kept of it. */
+const lensNotes = new WeakMap<object, { frames: number; kept: string }>();
+
+/**
+ * Keep the lens a tracker has found, once it has, for the next tracker on
+ * this device to begin with. Call it after a frame; `trackFrame` does.
+ */
+export function noteLens(tracker: LensSource): void {
+  const note = lensNotes.get(tracker) ?? { frames: 0, kept: '' };
+  lensNotes.set(tracker, note);
+  note.frames += 1;
+  if (note.frames % 30 !== 0) return;
+  const doubt = tracker.lens_doubt?.() ?? NaN;
+  const degrees = tracker.get_field_of_view();
+  if (!(doubt > 0) || !isALens(degrees)) return;
+  const found = JSON.stringify({ degrees: Number(degrees.toFixed(2)), doubt: Number(doubt.toFixed(4)) });
+  if (found === note.kept) return;
+  note.kept = found;
+  try {
+    globalThis.localStorage?.setItem(LENS_KEY, found);
+  } catch {
+    // No storage: every session then finds it for itself.
   }
 }
 
@@ -133,10 +213,16 @@ export function noteGyroReading(tracker: GyroReadingSource): void {
  * engine has worked it out on this device before, how to read its
  * gyroscope. Where the page watches the motion sensors (`watchMotion`,
  * `watchOrientation`), the new tracker is fed their readings.
+ *
+ * With `lensWithin` over 0 it goes on to find the lens itself, that share of
+ * the focal length from what it is told at the most (`lensMayBeOff()`): the
+ * page then has to draw through `get_field_of_view()` as it is after each
+ * frame.
  */
-export function newTracker(engine: EngineModule, width: number, height: number, fieldOfView?: number): WasmTracker6DoF {
+export function newTracker(engine: EngineModule, width: number, height: number, fieldOfView?: number, lensWithin = 0): WasmTracker6DoF {
   const tracker = new engine.Tracker6DoFHandle(width, height);
   tracker.set_field_of_view(fieldOfView ?? cameraFieldOfView());
+  if (lensWithin > 0 && typeof tracker.set_finding_the_lens === 'function') tracker.set_finding_the_lens(lensWithin);
   const reading = rememberedGyroReading();
   if (reading && typeof tracker.set_gyro_reading === 'function' && tracker.set_gyro_reading(reading.order, reading.delay)) {
     gyroReadingsGiven.set(tracker, reading);
@@ -169,6 +255,7 @@ export interface RgbaFrame {
 export function trackFrame(tracker: WasmTracker6DoF, frame: RgbaFrame, at: number, metadata?: VideoFrameInfo | null) {
   const pose = tracker.process_frame_at(frame.data, frame.width, frame.height, frameTime(at, metadata));
   noteGyroReading(tracker);
+  noteLens(tracker);
   return pose;
 }
 

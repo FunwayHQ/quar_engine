@@ -16,7 +16,7 @@
 import { compiled } from './quar-compile.js?v=4f7750d627';
 import { lookedFrom, nextTile, onDome, ROUNDS, roundsLeft, roundsOf, TALL, tileAt, TILES } from './quar-roundkeep-globe.js?v=98b3f30725';
 import { Guide, phoneShape, upright } from './quar-roundkeep-guide.js?v=be5c66acb8';
-import { Follow, Still } from './quar-roundkeep-still.js?v=c50f93a2ff';
+import { Follow, Still } from './quar-roundkeep-still.js?v=20374e38eb';
 import { greyPicture, Levels, LEVEL_LONG, SecondLook, stoodAt } from './quar-roundkeep-level.js?v=f6df9c7130';
 
 /** The longer side of a picture kept: as large as the camera gives them, since the sharpening cuts windows from them at that size. */
@@ -584,7 +584,17 @@ export class Walk {
     middle.y += 0.1 * half;
     const near = eye.clone().sub(middle).setY(0).setLength(0.25 * half).add(middle);
     const far = eye.distanceTo(middle);
-    const off = follow.look(copy, frame.time, { to: seenFrom(eye), turned: seenFrom(this.lastEye ?? eye), middle, near });
+    // How the ground the ring lies on is seen from here.
+    const seen = (v) => v.applyQuaternion(back).toArray();
+    const lie = {
+      middle: seen(ring.position.clone().sub(eye)),
+      x: seen(new THREE.Vector3(1, 0, 0)),
+      z: seen(new THREE.Vector3(0, 0, 1)),
+      focal: k * frame.fx,
+      cx: k * frame.cx,
+      cy: k * frame.cy,
+    };
+    const off = follow.look(copy, frame.time, { to: seenFrom(eye), turned: seenFrom(this.lastEye ?? eye), middle, near, lie, half });
     this.lastEye = eye;
     if (!off) {
       this.astray = 0;
@@ -594,19 +604,19 @@ export class Walk {
     this.astray = by > ASTRAY * half ? this.astray + 1 : 0;
     if (this.astray < ASTRAY_FRAMES) return;
     this.astray = 0;
-    // Has the thing gone, or only the piece of the picture that is followed?
-    // Where that cannot be told, only for a jump as long as the ring's half.
-    const which = follow.against(copy);
-    if (which === 'ring' || (!which && by < half)) {
-      if (which) follow.forget();
-      return;
-    }
     // Where the thing's foot is seen, at the height it stands at; or as far
     // off as it was, for an eye nearly as low as the thing.
     const [x, y] = follow.at;
     const way = new THREE.Vector3((x / k - frame.cx) / frame.fx, -(y / k - frame.cy) / frame.fy, -1).normalize().applyQuaternion(turn);
     const long = way.y < -0.2 ? (middle.y - eye.y) / way.y : far;
     const move = way.multiplyScalar(long).add(eye).sub(middle).setY(0);
+    // Has the thing gone, or only the piece of the picture that is followed?
+    // Where that cannot be told, only for a jump as long as the ring's half.
+    const which = follow.against(copy, [move.x, move.z]);
+    if (which === 'ring' || (!which && by < half)) {
+      if (which) follow.forget();
+      return;
+    }
     follow.forget();
     if (!(move.length() < 2 * far)) return;
     this.shift(move);

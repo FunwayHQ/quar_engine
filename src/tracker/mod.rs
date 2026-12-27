@@ -31,6 +31,7 @@ mod track;
 mod tracker_6dof;
 mod types;
 mod up;
+mod window;
 
 pub use five_point::{compute_essential_5pt, compute_essential_5pt_ransac, FivePointResult};
 pub use homography::{
@@ -370,6 +371,27 @@ impl Tracker6DoFHandle {
     #[wasm_bindgen]
     pub fn get_field_of_view(&self) -> f64 {
         self.tracker.get_field_of_view()
+    }
+
+    /// Let the tracker find how wide the camera sees by itself, from the
+    /// picture and the gyroscope, starting from what it was told, which may
+    /// be wrong by `within` (a share of the focal length: 0.05 for a guess,
+    /// or what `lens_doubt` said when it was found; 0 leaves it as told, and
+    /// so does not calling this). It is found while tracking goes on: draw
+    /// through `get_field_of_view` as it is after each frame. Tracking
+    /// restarts.
+    #[wasm_bindgen]
+    pub fn set_finding_the_lens(&mut self, within: f64) {
+        self.tracker.set_finding_the_lens(within);
+    }
+
+    /// How far `get_field_of_view` may be wrong, once the tracker has found
+    /// it (a share of the focal length); NaN until then, which takes some
+    /// seconds of moving about. Keep the two, and tell them to the next
+    /// tracker on this device (`set_field_of_view`, `set_finding_the_lens`).
+    #[wasm_bindgen]
+    pub fn lens_doubt(&self) -> f64 {
+        self.tracker.lens_doubt().unwrap_or(f64::NAN)
     }
 
     /// Tell the tracker the camera's field of view along the longer side of

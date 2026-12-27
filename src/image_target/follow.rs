@@ -316,7 +316,7 @@ fn points_to_follow(
             )
         })
         .collect();
-    order.sort_unstable();
+    crate::order::sort_by(&mut order, |&(weak, _)| f64::from(weak));
     let candidates: Vec<(usize, Vec2)> =
         order.iter().map(|&(_, k)| candidates[k as usize]).collect();
 

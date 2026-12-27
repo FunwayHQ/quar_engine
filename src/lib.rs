@@ -13,6 +13,7 @@ use wasm_bindgen::prelude::*;
 // Re-export core types for use by other modules
 pub mod camera;
 pub mod features;
+mod order;
 pub mod tracker;
 
 // Sprint 11: Lighting Estimation

@@ -486,6 +486,8 @@ interface WasmTracker6DoF {
     get_pose(): Pose6DoF | null | undefined;
     get_field_of_view(): number;
     set_field_of_view(degrees: number): boolean;
+    set_finding_the_lens(within: number): void;
+    lens_doubt(): number;
     set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
     get_smoothing(): number;
     set_smoothing(strength: number): void;
@@ -527,6 +529,14 @@ interface Tracker6DoFOptions {
      * times shakier.
      */
     fieldOfView?: number;
+    /**
+     * Let the tracker find the lens itself, by the picture and the gyroscope,
+     * starting from `fieldOfView`. It does so in the first seconds, while it
+     * tracks: draw through `Tracker6DoF.fieldOfView` as it is after each
+     * frame. A number says how far the lens may be from that, as a share of its
+     * focal length: what `lensDoubt` said when it was found. Off unless set.
+     */
+    findTheLens?: boolean | number;
     /** Assumed distance to the typical scene point (default 1.5). */
     sceneDistance?: number;
     /**
@@ -745,6 +755,12 @@ declare class Tracker6DoF {
      * in degrees.
      */
     get fieldOfView(): number;
+    /**
+     * How far `fieldOfView` may be wrong once the tracker has found it
+     * (`findTheLens`), as a share of the focal length, or null: keep the two for
+     * the next tracker on this device.
+     */
+    get lensDoubt(): number | null;
     /**
      * Set the field of view (20 to 150 degrees). Tracking starts afresh.
      * @returns false if the value is out of range (nothing changes)
@@ -1043,13 +1059,27 @@ declare const DEFAULT_FIELD_OF_VIEW = 70;
 /** Where the field of view set for this device is kept in `localStorage`. */
 declare const FIELD_OF_VIEW_KEY = "quar.fieldOfView";
 /**
- * The field of view this device's camera is taken to have. One set with
- * `setCameraFieldOfView` is remembered on this device. Assuming a lens ten
- * degrees too narrow makes the pose several times shakier.
+ * The field of view this device's camera is taken to have: the one set with
+ * `setCameraFieldOfView`, or else the one the engine found here before, or
+ * else 70. Assuming a lens ten degrees too narrow makes the pose several
+ * times shakier.
  */
 declare function cameraFieldOfView(): number;
+/**
+ * How far from that the engine is to look for the lens, as a share of its
+ * focal length: not at all where one was set, as far as it may be wrong where
+ * the engine found it before (2% at the least, so that a lens found wrongly is
+ * put right on the next visits), and further where it is only guessed.
+ */
+declare function lensMayBeOff(): number;
 /** Remember another field of view for this device's camera. */
 declare function setCameraFieldOfView(degrees: number): void;
+/** What `noteLens` reads of a tracker. */
+interface LensSource {
+    get_field_of_view(): number;
+    /** (Engine builds before 0.7.2 have none.) */
+    lens_doubt?(): number;
+}
 /** How a device's gyroscope is read: axis order and delay, as kept between visits. */
 interface KeptGyroReading {
     order: 'standard' | 'webkit';
@@ -1084,8 +1114,13 @@ declare function noteGyroReading(tracker: GyroReadingSource): void;
  * engine has worked it out on this device before, how to read its
  * gyroscope. Where the page watches the motion sensors (`watchMotion`,
  * `watchOrientation`), the new tracker is fed their readings.
+ *
+ * With `lensWithin` over 0 it goes on to find the lens itself, that share of
+ * the focal length from what it is told at the most (`lensMayBeOff()`): the
+ * page then has to draw through `get_field_of_view()` as it is after each
+ * frame.
  */
-declare function newTracker(engine: EngineModule, width: number, height: number, fieldOfView?: number): WasmTracker6DoF;
+declare function newTracker(engine: EngineModule, width: number, height: number, fieldOfView?: number, lensWithin?: number): WasmTracker6DoF;
 /** Stop feeding a tracker the sensors' readings (before it is freed). */
 declare function unfeedTracker(tracker: WasmTracker6DoF): void;
 /** A frame as the tracker takes it. */
@@ -1266,8 +1301,10 @@ interface ARSessionOptions {
     prefer?: ARPreference;
     /**
      * Engine: the camera's field of view along the longer side of the picture,
-     * in degrees. Unless given, the one remembered on this device
-     * (`setCameraFieldOfView`), or 70.
+     * in degrees. Unless given (or set for this device with
+     * `setCameraFieldOfView`), the engine finds it in the first seconds, from
+     * the picture and the gyroscope, starting from the one it found on this
+     * device before, or from 70. The session's camera follows.
      */
     fieldOfView?: number;
     /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
@@ -4629,6 +4666,7 @@ type ToWorker =
     width: number;
     height: number;
     fieldOfView: number;
+    lensWithin: number;
     gyroReading: KeptGyroReading | null;
 } | ({
     type: 'motion';
@@ -4760,6 +4798,9 @@ interface FrameResult {
     /** How the camera's frame was turned to be the right way up; null for pixels the page read. */
     turned: Turn | null;
     gyro: GyroState;
+    /** The field of view the frame was tracked with, in degrees, and how far it may be wrong once it was found (`lens_doubt`; NaN until then). */
+    fieldOfView: number;
+    lensDoubt: number;
     anchors: AnchorState[];
     hits: HitState[];
     /** The surfaces, when any has changed since the last result; else null. */
@@ -4821,13 +4862,19 @@ declare function serveTracker(engine: EngineModule | Promise<EngineModule>, scop
  * the engine would not take it, leaves it out).
  */
 
-/** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
-declare class GyroNews implements GyroReporter, GyroReadingSource {
+/** What the tracker said about the gyroscope and the lens, read as a tracker's own calls (for `noteGyroReading`, `noteLens` and a readout). */
+declare class GyroNews implements GyroReporter, GyroReadingSource, LensSource {
+    lens: {
+        fieldOfView: number;
+        doubt: number;
+    };
     state: GyroState;
     gyro_status(): string;
     gyro_waiting_for(): string;
     gyro_axis_order(): string;
     gyro_delay_ms(): number;
+    get_field_of_view(): number;
+    lens_doubt(): number;
 }
 declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink {
     private readonly worker;
@@ -4871,7 +4918,7 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     private post;
     private heard;
     /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
-    begin(width: number, height: number, fieldOfView: number, gyroReading: KeptGyroReading | null): void;
+    begin(width: number, height: number, fieldOfView: number, lensWithin: number, gyroReading: KeptGyroReading | null): void;
     /**
      * Hand a frame to the tracker, with its capture time. Its pixels are handed
      * over (the frame's buffer is left empty here). `done` is called with what
@@ -5685,5 +5732,5 @@ declare function forgetGyroReading(): void;
  */
 declare function checkCompatibility(): CompatibilityResult;
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index_d as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index_d as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lensMayBeOff, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
 export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARBox, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARKeptThing, ARLight, ARLoop, ARMesh, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, CompatibilityResult, DistanceMeasure, EngineAnchor, EngineDetails, EngineModule, EngineSource, EngineThread, FrameReport, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, GyroReading, GyroStatus, GyroWaitingFor, Holdable, KeptGyroReading, Landing, LayOutOptions, LightingCallbacks, LightingEstimate, LightingEstimatorConfig, LightingEventType, LightingManagerConfig, Measure, MetresWaitingFor, MotionWatcher, Object3D, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, Pose3D, Pose6DoF, QrReading, RgbaFrame, RoomOccluderOptions, RoomSource, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, Surface, SurfaceColours, TargetSighting, ThingBox, ToWorker, Tracker6DoFOptions, TrackerFrame, TrackerPose, TrackerStats, TrackingConfidence, Triple, Units, UpSource, Vec3$1 as Vec3, VideoFrameInfo, WasmLightingEstimatorClass, WasmLightingEstimatorHandle, WasmTracker6DoF, WorkerScope, XRPanelOptions };

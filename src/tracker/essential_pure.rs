@@ -620,7 +620,7 @@ pub fn compute_essential_ransac(
 // ==================== Nonlinear refinement ====================
 
 /// Cross-product matrix `[v]x`.
-fn skew_matrix(v: &Vec3) -> Mat3 {
+pub fn skew_matrix(v: &Vec3) -> Mat3 {
     Mat3::new(0.0, -v.z, v.y, v.z, 0.0, -v.x, -v.y, v.x, 0.0)
 }
 

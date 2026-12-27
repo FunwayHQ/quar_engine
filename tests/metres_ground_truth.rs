@@ -239,6 +239,13 @@ struct Take {
     /// that loads a model on a tap: no frame comes and no sensor's reading,
     /// and the phone moves on.
     asleep: Option<(f64, f64)>,
+    /// From when to when (seconds) no reading comes, while the pictures do.
+    silent: Option<(f64, f64)>,
+    /// The page starts over (`reset`) at this second.
+    begun_again: Option<f64>,
+    /// The field of view the page tells, where it is not the camera's (which
+    /// is 70 degrees), and how far it may be wrong.
+    lens_told: Option<(f64, f64)>,
 }
 
 impl Take {
@@ -264,6 +271,9 @@ impl Take {
             anchor_at: Some(1.5),
             covered: None,
             asleep: None,
+            silent: None,
+            begun_again: None,
+            lens_told: None,
         }
     }
 
@@ -372,6 +382,10 @@ fn run(take: &Take) -> Session {
     let mut sensor_noise = Rng::new(77);
     let mut accel_noise = Rng::new(91);
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    if let Some((degrees, within)) = take.lens_told {
+        assert!(tracker.set_field_of_view(degrees));
+        tracker.set_finding_the_lens(within);
+    }
     // The phone has been here before: how its gyroscope reads is known.
     let gyro = GyroModel::iphone();
     assert!(tracker.believe_gyro_reading(AxisOrder::WebKit, gyro.frame_delay_ms));
@@ -443,10 +457,23 @@ fn run(take: &Take) -> Session {
             }
             continue;
         }
+        if take
+            .begun_again
+            .is_some_and(|at| i == Session::frame_at(at))
+        {
+            tracker.reset();
+            session.measured = None;
+        }
+        let silent = |ms: f64| {
+            take.silent
+                .is_some_and(|(from, to)| ms / 1000.0 >= from && ms / 1000.0 < to)
+        };
         while next_rate_ms <= stamped_ms {
             let (alpha, beta, gamma) =
                 gyro_reading(&orientation, next_rate_ms, &gyro, &mut sensor_noise);
-            tracker.push_rotation_rate(next_rate_ms, alpha, beta, gamma, 0.0);
+            if !silent(next_rate_ms) {
+                tracker.push_rotation_rate(next_rate_ms, alpha, beta, gamma, 0.0);
+            }
             next_rate_ms += 10.0;
         }
         while next_tilt_ms <= stamped_ms {
@@ -456,13 +483,17 @@ fn run(take: &Take) -> Session {
                 0.4,
                 &mut sensor_noise,
             );
-            tracker.push_orientation(next_tilt_ms, 0.0, beta, gamma, 0.0);
+            if !silent(next_tilt_ms) {
+                tracker.push_orientation(next_tilt_ms, 0.0, beta, gamma, 0.0);
+            }
             next_tilt_ms += 1000.0 / 60.0;
         }
         while next_accel_ms <= stamped_ms {
             let (linear, with_gravity) =
                 acceleration_reading(&pose, next_accel_ms, &up, &take.accel, &mut accel_noise);
-            tracker.push_acceleration(next_accel_ms, linear, with_gravity, 0.0);
+            if !silent(next_accel_ms) {
+                tracker.push_acceleration(next_accel_ms, linear, with_gravity, 0.0);
+            }
             next_accel_ms += take.every_ms;
         }
         let estimate = tracker
@@ -857,6 +888,38 @@ fn a_page_that_stood_still_finds_its_place_again() {
 }
 
 #[test]
+fn where_the_readings_stop_and_the_pictures_do_not_the_camera_stays_with_them() {
+    // An iPhone handed over no reading for 1.8 s and its pictures all the
+    // while: led by the last reading there was, the camera flew off by a
+    // metre.
+    let wrong: Vec<String> = [(6.1, 0.4), (6.6, 1.8), (7.3, 1.8), (8.0, 1.0)]
+        .into_iter()
+        .filter_map(|(at, long)| {
+            let session = run(&Take {
+                seconds: at + long + 2.0,
+                silent: Some((at, at + long)),
+                ..Take::swaying()
+            });
+            assert_eq!(session.tracker.units(), Units::Metres);
+            let from = Session::frame_at(at);
+            let worst = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max);
+            let turned = worst(&mut session.turned_off[from..].iter().copied());
+            let away = worst(
+                &mut (from..session.truth.len())
+                    .map(|i| session.estimates[i].sub(&session.truth[i]).norm()),
+            );
+            let line = format!(
+                "no readings at {at} s for {long}: up to {turned:.2} degrees and {:.1} cm off",
+                100.0 * away
+            );
+            println!("{line}");
+            (turned > 0.5 || away > 0.02).then_some(line)
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn either_sign_and_either_reading_will_do() {
     let standard = AccelModel {
         reversed: false,
@@ -874,6 +937,75 @@ fn either_sign_and_either_reading_will_do() {
     let from = session.measured_from().unwrap();
     let after = session.units_per_metre(from, session.truth.len());
     assert!((after - 1.0).abs() < 0.07, "{after:.3} units per metre");
+}
+
+/// The solver that led until then has another world: until 27 December 2026
+/// the camera went on in that one, and the new one never came into metres.
+#[test]
+fn a_page_that_starts_over_begins_at_the_origin_and_comes_into_metres_again() {
+    let session = run(&Take {
+        seconds: 17.0,
+        begun_again: Some(8.5),
+        anchor_at: None,
+        ..Take::swaying()
+    });
+    let begun = Session::frame_at(8.5);
+    let first = session.estimates[begun].norm();
+    assert!(first < 0.02, "it began {first:.3} from the origin");
+    let (at, _) = session.measured.expect("it came into metres again");
+    assert!(at < 14.0, "in metres after {:.1} s", at - 8.5);
+    let from = session.measured_from().unwrap();
+    let after = session.local_units_per_metre(from, session.truth.len());
+    assert!((after - 1.0).abs() < 0.07, "{after:.3} units per metre");
+}
+
+/// A page guesses the lens. Told one that is up to a fifth wrong, the tracker
+/// finds the right one to within a sixth of that, and every step is as long
+/// as it was. Told what was found, the next one comes closer.
+#[test]
+fn a_lens_told_wrong_is_found_and_the_travel_is_right_all_the_same() {
+    for told in [60.0, 66.0, 74.0, 80.0] {
+        let look = |told: f64, within: f64| {
+            let session = run(&Take {
+                seconds: 14.0,
+                anchor_at: None,
+                lens_told: Some((told, within)),
+                ..Take::swaying()
+            });
+            let from = session.measured_from().expect("it came into metres");
+            let after = session.local_units_per_metre(from, session.truth.len());
+            assert!(
+                (after - 1.0).abs() < 0.05,
+                "{after:.3} units per metre, told {told} degrees"
+            );
+            let doubt = session.tracker.lens_doubt().expect("it found the lens");
+            assert!(doubt < 0.04, "{doubt:.3} in doubt, told {told}");
+            (session.tracker.get_field_of_view(), doubt)
+        };
+        let (found, doubt) = look(told, 0.05);
+        let off = (found - 70.0).abs();
+        assert!(
+            off < 0.7 + (told - 70.0_f64).abs() / 6.0,
+            "{found:.1} degrees, told {told}"
+        );
+        let (again, _) = look(found, doubt);
+        assert!(
+            (again - 70.0).abs() < off.max(0.7),
+            "{again:.1} degrees, told {found:.1}"
+        );
+    }
+}
+
+/// A page that draws through a lens of its own is left with it.
+#[test]
+fn the_lens_told_is_kept_unless_the_page_asks() {
+    let session = run(&Take {
+        seconds: 6.0,
+        anchor_at: None,
+        ..Take::swaying()
+    });
+    assert_eq!(session.tracker.get_field_of_view(), 70.0);
+    assert_eq!(session.tracker.lens_doubt(), None);
 }
 
 #[test]

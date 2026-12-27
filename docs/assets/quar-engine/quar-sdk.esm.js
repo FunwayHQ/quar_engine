@@ -2142,9 +2142,10 @@ const READY_WITHIN_MS = 15000;
 const HIT_WANTED_MS = 1000;
 /** At most this many pixels are hit-tested with each frame. */
 const MOST_HITS = 16;
-/** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
+/** What the tracker said about the gyroscope and the lens, read as a tracker's own calls (for `noteGyroReading`, `noteLens` and a readout). */
 class GyroNews {
     constructor() {
+        this.lens = { fieldOfView: NaN, doubt: NaN };
         this.state = { status: 'none', waiting: '', order: 'standard', delay: 0 };
     }
     gyro_status() {
@@ -2158,6 +2159,12 @@ class GyroNews {
     }
     gyro_delay_ms() {
         return this.state.delay;
+    }
+    get_field_of_view() {
+        return this.lens.fieldOfView;
+    }
+    lens_doubt() {
+        return this.lens.doubt;
     }
 }
 class TrackerWorker {
@@ -2277,6 +2284,7 @@ class TrackerWorker {
         if (message.surfaces)
             this.surfaces = message.surfaces;
         this.gyro.state = message.gyro;
+        this.gyro.lens = { fieldOfView: message.fieldOfView, doubt: message.lensDoubt };
         this.anchors.clear();
         for (const anchor of message.anchors) {
             this.anchors.set(anchor.id, {
@@ -2300,7 +2308,7 @@ class TrackerWorker {
             done(message);
     }
     /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
-    begin(width, height, fieldOfView, gyroReading) {
+    begin(width, height, fieldOfView, lensWithin, gyroReading) {
         this.generation += 1;
         this.busy = false;
         this.done = null;
@@ -2312,7 +2320,7 @@ class TrackerWorker {
         this.placed.clear();
         this.hits = new Map();
         this.wanted.clear();
-        this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, gyroReading });
+        this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, lensWithin, gyroReading });
     }
     /**
      * Hand a frame to the tracker, with its capture time. Its pixels are handed
@@ -3696,21 +3704,56 @@ async function watchMotion() {
 const DEFAULT_FIELD_OF_VIEW = 70;
 /** Where the field of view set for this device is kept in `localStorage`. */
 const FIELD_OF_VIEW_KEY = 'quar.fieldOfView';
-/**
- * The field of view this device's camera is taken to have. One set with
- * `setCameraFieldOfView` is remembered on this device. Assuming a lens ten
- * degrees too narrow makes the pose several times shakier.
- */
-function cameraFieldOfView() {
+/** Where the lens the engine found on this device is kept. */
+const LENS_KEY = 'quar.lensFound';
+/** How far a lens that is only guessed may be from the guess, as a share of its focal length. */
+const LENS_GUESSED$1 = 0.05;
+/** How far one found before may be from it, whatever it was said to be: now and then it is 5% off where the engine says 1. */
+const LENS_KEPT = 0.02;
+const isALens = (degrees) => degrees >= 30 && degrees <= 120;
+/** What is kept on this device under a key; null without storage (private browsing, or a worker). */
+function kept(key) {
     try {
-        const stored = Number(globalThis.localStorage?.getItem(FIELD_OF_VIEW_KEY));
-        if (stored >= 30 && stored <= 120)
-            return stored;
+        return globalThis.localStorage?.getItem(key) ?? null;
     }
     catch {
-        // No storage (private browsing, or a worker): the default will do.
+        return null;
     }
-    return DEFAULT_FIELD_OF_VIEW;
+}
+/** The field of view set for this device, or null. */
+function fieldOfViewSet() {
+    const degrees = Number(kept(FIELD_OF_VIEW_KEY));
+    return isALens(degrees) ? degrees : null;
+}
+/** The lens the engine found on this device before, or null. */
+function lensFound() {
+    try {
+        const { degrees, doubt } = JSON.parse(kept(LENS_KEY) ?? '{}');
+        return isALens(degrees) && doubt > 0 ? { degrees, doubt } : null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * The field of view this device's camera is taken to have: the one set with
+ * `setCameraFieldOfView`, or else the one the engine found here before, or
+ * else 70. Assuming a lens ten degrees too narrow makes the pose several
+ * times shakier.
+ */
+function cameraFieldOfView() {
+    return fieldOfViewSet() ?? lensFound()?.degrees ?? DEFAULT_FIELD_OF_VIEW;
+}
+/**
+ * How far from that the engine is to look for the lens, as a share of its
+ * focal length: not at all where one was set, as far as it may be wrong where
+ * the engine found it before (2% at the least, so that a lens found wrongly is
+ * put right on the next visits), and further where it is only guessed.
+ */
+function lensMayBeOff() {
+    if (fieldOfViewSet())
+        return 0;
+    return Math.max(lensFound()?.doubt ?? LENS_GUESSED$1, LENS_KEPT);
 }
 /** Remember another field of view for this device's camera. */
 function setCameraFieldOfView(degrees) {
@@ -3719,6 +3762,33 @@ function setCameraFieldOfView(degrees) {
     }
     catch (err) {
         console.warn('The field of view could not be saved on this device.', err);
+    }
+}
+/** The frames since a tracker's lens was looked at, and what was last kept of it. */
+const lensNotes = new WeakMap();
+/**
+ * Keep the lens a tracker has found, once it has, for the next tracker on
+ * this device to begin with. Call it after a frame; `trackFrame` does.
+ */
+function noteLens(tracker) {
+    const note = lensNotes.get(tracker) ?? { frames: 0, kept: '' };
+    lensNotes.set(tracker, note);
+    note.frames += 1;
+    if (note.frames % 30 !== 0)
+        return;
+    const doubt = tracker.lens_doubt?.() ?? NaN;
+    const degrees = tracker.get_field_of_view();
+    if (!(doubt > 0) || !isALens(degrees))
+        return;
+    const found = JSON.stringify({ degrees: Number(degrees.toFixed(2)), doubt: Number(doubt.toFixed(4)) });
+    if (found === note.kept)
+        return;
+    note.kept = found;
+    try {
+        globalThis.localStorage?.setItem(LENS_KEY, found);
+    }
+    catch {
+        // No storage: every session then finds it for itself.
     }
 }
 /** Where the gyroscope's reading is kept in `localStorage` (the same key as `GYRO_READING_KEY`). */
@@ -3791,10 +3861,17 @@ function noteGyroReading(tracker) {
  * engine has worked it out on this device before, how to read its
  * gyroscope. Where the page watches the motion sensors (`watchMotion`,
  * `watchOrientation`), the new tracker is fed their readings.
+ *
+ * With `lensWithin` over 0 it goes on to find the lens itself, that share of
+ * the focal length from what it is told at the most (`lensMayBeOff()`): the
+ * page then has to draw through `get_field_of_view()` as it is after each
+ * frame.
  */
-function newTracker(engine, width, height, fieldOfView) {
+function newTracker(engine, width, height, fieldOfView, lensWithin = 0) {
     const tracker = new engine.Tracker6DoFHandle(width, height);
     tracker.set_field_of_view(fieldOfView ?? cameraFieldOfView());
+    if (lensWithin > 0 && typeof tracker.set_finding_the_lens === 'function')
+        tracker.set_finding_the_lens(lensWithin);
     const reading = rememberedGyroReading();
     if (reading && typeof tracker.set_gyro_reading === 'function' && tracker.set_gyro_reading(reading.order, reading.delay)) {
         gyroReadingsGiven.set(tracker, reading);
@@ -3820,6 +3897,7 @@ function unfeedTracker(tracker) {
 function trackFrame(tracker, frame, at, metadata) {
     const pose = tracker.process_frame_at(frame.data, frame.width, frame.height, frameTime(at, metadata));
     noteGyroReading(tracker);
+    noteLens(tracker);
     return pose;
 }
 /**
@@ -3926,6 +4004,7 @@ function remoteOutcome(result) {
         points: result.points,
         units: result.metres.units,
         rescaled: result.metres.applied,
+        fieldOfView: result.fieldOfView,
     };
 }
 async function loadEngine(source) {
@@ -4303,9 +4382,11 @@ class EngineBackend {
         this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
         this.pictureGrabber?.free();
         this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE$1) : null;
+        // Told the lens by the page or for this device, the engine keeps to it.
+        const lensWithin = this.options.fieldOfView === undefined ? lensMayBeOff() : 0;
         if (remote) {
             this.fieldOfView = this.options.fieldOfView ?? cameraFieldOfView();
-            remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, rememberedGyroReading());
+            remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, lensWithin, rememberedGyroReading());
             // Which way up the camera's frames come is told afresh for frames of a new shape.
             this.thumbnails = null;
             this.thumbnailAt = -Infinity;
@@ -4325,7 +4406,7 @@ class EngineBackend {
             this.anchors.use(remote);
         }
         else if (engine) {
-            this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+            this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView, lensWithin);
             this.fieldOfView = this.tracker.get_field_of_view();
             this.anchors.use(this.tracker);
         }
@@ -4373,7 +4454,15 @@ class EngineBackend {
         this.stageSize = { width, height };
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
-        camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
+        this.lookThrough();
+    }
+    /** The camera sees through the lens the frames are tracked with. */
+    lookThrough() {
+        const { grabber, stageSize } = this;
+        const { camera } = this.options;
+        if (!grabber || !(stageSize.width > 0) || !(stageSize.height > 0))
+            return;
+        camera.fov = coverFieldOfViewY(grabber.width, grabber.height, stageSize.width, stageSize.height, this.fieldOfView);
         camera.updateProjectionMatrix();
     }
     compose(canvas, longest) {
@@ -4446,6 +4535,7 @@ class EngineBackend {
                 this.meter.tick(result.engineMs, grabMs, metadata);
                 this.tracked.add(time);
                 noteGyroReading(remote.gyro);
+                noteLens(remote.gyro);
                 this.apply(remoteOutcome(result), () => picture);
                 this.backdrop?.show(taken);
             });
@@ -4469,6 +4559,7 @@ class EngineBackend {
             points: tracker.tracked_points(),
             units: tracker.units(),
             rescaled: tracker.frame_report().metres_applied,
+            fieldOfView: tracker.get_field_of_view(),
         };
         // The picture is read only once there is a pose to give it.
         this.apply(outcome, () => this.readPicture());
@@ -4558,6 +4649,7 @@ class EngineBackend {
                 this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
                 this.tracked.add(time);
                 noteGyroReading(remote.gyro);
+                noteLens(remote.gyro);
                 this.apply(remoteOutcome(result), () => picture);
                 this.backdrop?.show(taken);
             });
@@ -4587,6 +4679,11 @@ class EngineBackend {
         // from the orientation sensor (or was told).
         if (outcome.up)
             this.levelling.levelBy(flipYZ(outcome.up));
+        // The engine has found the lens to be another than it was told.
+        if (outcome.fieldOfView > 0 && outcome.fieldOfView !== this.fieldOfView) {
+            this.fieldOfView = outcome.fieldOfView;
+            this.lookThrough();
+        }
         const pose = outcome.pose;
         if (pose) {
             // In the engine's own world, which levelling does not turn.
@@ -12233,7 +12330,7 @@ const COACHING_WORDS = {
     depth: 'Move the phone a little to one side, keeping the same things in view.',
     surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
     room: 'This headset has no room set up: set it up, and its floor, tables and walls are known.',
-    metres: 'Move the phone side to side for a few seconds to measure distances.',
+    metres: 'Move the phone side to side, a hand\'s width each way, to measure distances.',
 };
 /**
  * The usual words on a headset (`CoachingState.worldSpace`), where nothing
@@ -13161,6 +13258,8 @@ function serveTracker(engine, scope = self) {
                 order: live.gyro_axis_order(),
                 delay: live.gyro_delay_ms(),
             },
+            fieldOfView: live.get_field_of_view(),
+            lensDoubt: typeof live.lens_doubt === 'function' ? live.lens_doubt() : NaN,
             anchors: placed,
             hits,
             surfaces: changed ? surfaces : null,
@@ -13213,6 +13312,8 @@ function serveTracker(engine, scope = self) {
                 drop();
                 const made = new engineModule.Tracker6DoFHandle(message.width, message.height);
                 made.set_field_of_view(message.fieldOfView);
+                if (message.lensWithin > 0 && typeof made.set_finding_the_lens === 'function')
+                    made.set_finding_the_lens(message.lensWithin);
                 const reading = message.gyroReading;
                 if (reading && typeof made.set_gyro_reading === 'function')
                     made.set_gyro_reading(reading.order, reading.delay);
@@ -13381,6 +13482,8 @@ function trackerPoseToPose3D(pose) {
  *   hung on. Give the engine the place (`placeAnchor`) and read it again
  *   every frame (`getAnchor`): the engine carries anchors along.
  */
+/** How far a lens that is only guessed may be from the guess, as a share of its focal length. */
+const LENS_GUESSED = 0.05;
 /**
  * 6DoF Tracker wrapper for QUAR WASM engine.
  *
@@ -13410,6 +13513,9 @@ class Tracker6DoF {
         // The field of view first: setting it restarts tracking.
         if (options?.fieldOfView !== undefined) {
             this.setFieldOfView(options.fieldOfView);
+        }
+        if (options?.findTheLens) {
+            this.handle.set_finding_the_lens(options.findTheLens === true ? LENS_GUESSED : options.findTheLens);
         }
         if (options?.sceneDistance !== undefined) {
             this.handle.set_scale(options.sceneDistance);
@@ -13676,6 +13782,15 @@ class Tracker6DoF {
      */
     get fieldOfView() {
         return this.ensureNotDisposed().get_field_of_view();
+    }
+    /**
+     * How far `fieldOfView` may be wrong once the tracker has found it
+     * (`findTheLens`), as a share of the focal length, or null: keep the two for
+     * the next tracker on this device.
+     */
+    get lensDoubt() {
+        const doubt = this.ensureNotDisposed().lens_doubt();
+        return Number.isFinite(doubt) ? doubt : null;
     }
     /**
      * Set the field of view (20 to 150 degrees). Tracking starts afresh.
@@ -14704,4 +14819,4 @@ function checkCompatibility() {
     };
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lensMayBeOff, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };

@@ -58,7 +58,7 @@ Weighing takes a few seconds of turning. A page can hand the engine what it foun
 ## Where it falls short
 
 - **Readings that come too seldom.** A page busy on the main thread is handed fewer sensor readings: on a Samsung Galaxy A51, with the tracker on the page, five or six a second with gaps of up to 380 milliseconds, and the gyroscope never left "checking". QUAR's session therefore runs the tracker in a worker on Chromium's browsers; on the A51 the readings then came 60 a second, and the gyroscope was in use there for the first time.
-- **No bias is allowed for.** iOS and Android hand over rates with their bias taken out (0.05 degrees a second measured on the iPhone). A browser that handed out raw, biased rates would show as a slow drift while standing still.
+- **No bias is allowed for here.** iOS and Android hand over rates with their bias taken out (0.05 degrees a second measured on the iPhone). A browser that handed out raw, biased rates would show as a slow drift while standing still. (Since version 0.7.2, of 27 December 2026, once the world is in metres a solver works the camera and both motion sensors out together, and finds what the gyroscope reads too much. The check in this note comes before it, as described.)
 - **One phone's worth of evidence.** The delay and the axis order have been found on recordings from one iPhone, and the A51 once; most of the figures above are from simulated rooms.
 
 ## Sources

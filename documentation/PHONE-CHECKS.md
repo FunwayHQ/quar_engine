@@ -1558,8 +1558,7 @@ thumbsticks fly. Is it easier than on the phone?
 
 ### 54. Mogsworth, a cat in your room (either phone, then a Quest)
 
-Seen washing on a phone (2026-12-22, a short video; which phone was not
-said). His elbow came through his back as he washed, and a dotted line ran
+Tried on an iPhone (2026-12-22, a short video of him washing). His elbow came through his back as he washed, and a dotted line ran
 round his shoulders: put right the same day. Not tried on a headset.
 
 <https://engine.quar.pro/mogsworth.html>
@@ -2033,3 +2032,26 @@ for a moment. Seen in simulation only.
 - Any demo: put something down, then switch to another app or pull the
   notifications down for a second or two, move the phone a little and come back.
   Does the thing stand where it stood, at once or after a moment?
+
+### 72. The engine of 0.7.2: the lens, the size, a hand on the screen (the iPhone, then an Android phone)
+
+Since 0.7.2 (2026-12-27) the camera and the motion sensors are solved together,
+and the engine finds the phone's lens. Tried on one iPhone on that day: the
+distance check read a code of 14.5 cm as 14.9 and 15.2 cm, and, after a few short
+walks, 22.8 (begun wrongly; mended since, by the recording). Roundkeep's ring
+stayed round its figure for a walk and a half round it.
+
+- <https://engine.quar.pro/distance-check.html>, with the printed code (or one on
+  a screen) and its true width put in: hold the phone 30 cm from it and move it
+  a hand's breadth from side to side and up and down for ten seconds. What does
+  it say of the width? Write down three tries, begun anew each time.
+- With the code on a table: slide the phone until the width shows, walk two or
+  three metres off and back, twice, and read it again. Is it the same?
+- Then press **More** with the hand partly before the camera, wait a few seconds
+  and look at the code again. Is the width what it was?
+- <https://engine.quar.pro/roundkeep.html>: put the ring round a thing on a
+  patterned rug, walk round it, and lower the phone from above it to its face and
+  back. Does the ring stay?
+- Another phone than an iPhone, any demo: put something down and walk half round
+  it. Does it slide? Then open the page **6DoF tracking**: its slider shows the
+  lens that was found (70 where none was).

@@ -26,7 +26,7 @@
 import type { EngineAnchor, Landing, Surface } from '../../ar/Tracker6DoF';
 import type { AnchorTracker } from './anchors';
 import type { GyroReporter, MotionSink, OrientationSink } from './sensors';
-import type { GyroReadingSource, KeptGyroReading, RgbaFrame } from './tracker';
+import type { GyroReadingSource, KeptGyroReading, LensSource, RgbaFrame } from './tracker';
 import type { Grey } from './videoframe';
 import type { FrameResult, FrameUnread, FromWorker, GyroState, MetresState, ToWorker } from './worker';
 
@@ -37,8 +37,9 @@ const HIT_WANTED_MS = 1000;
 /** At most this many pixels are hit-tested with each frame. */
 const MOST_HITS = 16;
 
-/** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
-class GyroNews implements GyroReporter, GyroReadingSource {
+/** What the tracker said about the gyroscope and the lens, read as a tracker's own calls (for `noteGyroReading`, `noteLens` and a readout). */
+class GyroNews implements GyroReporter, GyroReadingSource, LensSource {
+  lens = { fieldOfView: NaN, doubt: NaN };
   state: GyroState = { status: 'none', waiting: '', order: 'standard', delay: 0 };
 
   gyro_status(): string {
@@ -55,6 +56,14 @@ class GyroNews implements GyroReporter, GyroReadingSource {
 
   gyro_delay_ms(): number {
     return this.state.delay;
+  }
+
+  get_field_of_view(): number {
+    return this.lens.fieldOfView;
+  }
+
+  lens_doubt(): number {
+    return this.lens.doubt;
   }
 }
 
@@ -171,6 +180,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     if (message.turned) this.turnKnown = true;
     if (message.surfaces) this.surfaces = message.surfaces;
     this.gyro.state = message.gyro;
+    this.gyro.lens = { fieldOfView: message.fieldOfView, doubt: message.lensDoubt };
     this.anchors.clear();
     for (const anchor of message.anchors) {
       this.anchors.set(anchor.id, {
@@ -193,7 +203,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
   }
 
   /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
-  begin(width: number, height: number, fieldOfView: number, gyroReading: KeptGyroReading | null): void {
+  begin(width: number, height: number, fieldOfView: number, lensWithin: number, gyroReading: KeptGyroReading | null): void {
     this.generation += 1;
     this.busy = false;
     this.done = null;
@@ -205,7 +215,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     this.placed.clear();
     this.hits = new Map();
     this.wanted.clear();
-    this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, gyroReading });
+    this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, lensWithin, gyroReading });
   }
 
   /**

@@ -15,7 +15,7 @@ QUAR's makers wrote this page. Every name it gives from 8th Wall is taken from 8
 
 **What changes.** How AR starts, how things are placed and kept in their place, and how pictures and faces are found. QUAR's interface is its own, and it is read frame by frame: where 8th Wall sends an event when an image target is found, a QUAR page asks in each frame what was found.
 
-**Two ways of tracking behind one session.** 8th Wall runs its own world tracking on every phone. QUAR runs the browser's own AR (WebXR) on an Android phone with Google's ARCore, and its own engine elsewhere, an iPhone among them; the page is written once, and `session.backend` says which runs. On the browser's AR, distances are in metres from the start. On QUAR's engine they are in its own units until the phone has been moved a little and the accelerometer has put them in metres.
+**Two ways of tracking behind one session.** 8th Wall runs its own world tracking on every phone. QUAR runs the browser's own AR (WebXR) on an Android phone with Google's ARCore, and its own engine elsewhere, an iPhone among them; the page is written once, and `session.backend` says which runs. On the browser's AR, distances are in metres from the start. On QUAR's engine they are in its own units until the phone has been slid side to side for a few seconds and the accelerometer has put them in metres.
 
 ## Part by part
 

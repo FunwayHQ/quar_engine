@@ -764,11 +764,11 @@
     import {
       $, setText, setState, say, prepareSession, wireSessionStart, wireReadout, showTracking, readKept, keepOnDevice,
       cameraFieldOfView, setCameraFieldOfView,
-    } from './assets/quar-demo.js?v=9b90ab55a3';
+    } from './assets/quar-demo.js?v=c1c8f9531d';
     import { SmallSounds } from './assets/quar-sound.js?v=ad696cbbb7';
     import { lengthWords, PLANT } from './assets/quar-splat.js?v=eb2ef74043';
-    import { PHONE_HEIGHT } from './assets/quar-size.js?v=120809ad77';
-    import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=f600b6b17e';
+    import { PHONE_HEIGHT } from './assets/quar-size.js?v=624c647ce0';
+    import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=bb16ec0041';
     import { Dial } from './assets/quar-roundkeep-dial.js?v=c6758002ac';
     import { Globe, litBy, roundsLeft, TILES } from './assets/quar-roundkeep-globe.js?v=98b3f30725';
     import { farFor, Orbit } from './assets/quar-roundkeep-orbit.js?v=0ba618830c';
@@ -1395,7 +1395,7 @@
     async function theTable() {
       if (table) return table;
       const [THREE, { SparkRenderer, SplatMesh }, { Turntable }] = await Promise.all([
-        import('three'), import('@sparkjsdev/spark'), import('./assets/quar-roundkeep-turntable.js?v=114391cb30'),
+        import('three'), import('@sparkjsdev/spark'), import('./assets/quar-roundkeep-turntable.js?v=4b8e06cfa0'),
       ]);
       table = new Turntable({ THREE, SparkRenderer, SplatMesh, canvas: $('turntable'), orbit: new Orbit($('turntable')) });
       tell({ table });

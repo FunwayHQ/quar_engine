@@ -12,6 +12,7 @@
 //! rotation alone, when the matches allow it, removes that wobble.
 
 use super::linalg::{svd_3x3, Mat3, Vec2, Vec3};
+use crate::order;
 
 /// Fewest matches a rotation is fitted to. Two fix a rotation; the rest
 /// guard against a chance agreement.
@@ -225,7 +226,7 @@ pub fn fit_rotation_ransac(
             .map(|(a, b)| rotation_residual(a, b, &rotation))
             .collect();
         let mut sorted = residuals.clone();
-        sorted.sort_unstable_by(f64::total_cmp);
+        order::sort(&mut sorted);
         // The typical miss; not allowed to be so small that honest matches
         // are thrown away over rounding.
         let typical = sorted[sorted.len() / 2].max(0.05 * tolerance);
@@ -250,6 +251,13 @@ pub fn fit_rotation_ransac(
         }
     }
     Some(RotationFit { rotation, inliers })
+}
+
+/// Pairs of different things out of `count`, spread over all of them.
+pub(crate) fn pairs(count: usize, tries: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..tries)
+        .map(move |k| ((k * 7 + 3) % count, (k * 13 + 5 + k / count) % count))
+        .filter(|(i, j)| i != j)
 }
 
 #[cfg(test)]

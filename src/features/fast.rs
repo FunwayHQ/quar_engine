@@ -70,29 +70,30 @@ impl FastDetector {
         if grayscale.len() < width as usize * height as usize {
             return keypoints;
         }
-        let w = width as i32;
-        let h = height as i32;
+        let (w, h) = (width as usize, height as usize);
+        if w < 7 || h < 7 {
+            return keypoints;
+        }
+        let ring = CIRCLE_OFFSETS.map(|(dx, dy)| dy as isize * w as isize + dx as isize);
+        let threshold = self.threshold;
 
-        // Precompute row offsets for the circle pattern
-        let row_offsets: Vec<i32> = CIRCLE_OFFSETS.iter().map(|&(dx, dy)| dy * w + dx).collect();
-
-        // Skip border pixels (3 pixel margin for the circle)
-        for y in 3..(h - 3) {
-            for x in 3..(w - 3) {
-                let center_idx = (y * w + x) as usize;
-                let center = grayscale[center_idx];
-
-                // Quick reject test: check pixels at 0, 4, 8, 12 (90° apart)
-                // At least 3 of these must be all brighter or all darker
-                if !self.quick_reject_test(grayscale, center_idx, center, &row_offsets) {
+        // (The border is left out: the ring would not fit there.)
+        for y in 3..h - 3 {
+            // Whatever way nine of the sixteen lie side by side on the ring,
+            // one of every two opposite each other is among them. Above and
+            // below are looked at first, along whole rows: most of a picture
+            // is even, and needs no more than that.
+            let at = y * w + 3;
+            let rows = &grayscale[at - 3 - 3 * w..];
+            let middle = &grayscale[at..at + w - 6];
+            let above = &grayscale[at - 3 * w..][..w - 6];
+            let below = &grayscale[at + 3 * w..][..w - 6];
+            for (x, ((&centre, &up), &down)) in middle.iter().zip(above).zip(below).enumerate() {
+                if centre.abs_diff(up) <= threshold && centre.abs_diff(down) <= threshold {
                     continue;
                 }
-
-                // Full FAST-9 test
-                if let Some(score) =
-                    self.full_fast9_test(grayscale, center_idx, center, &row_offsets)
-                {
-                    keypoints.push(KeyPoint::new(x as u32, y as u32, score));
+                if let Some(score) = self.fast9(rows, 3 * w + 3 + x, &ring) {
+                    keypoints.push(KeyPoint::new((x + 3) as u32, y as u32, score));
                 }
             }
         }
@@ -100,131 +101,46 @@ impl FastDetector {
         keypoints
     }
 
-    /// Quick reject test using 4 pixels at 90° intervals.
-    /// Returns false if the pixel definitely cannot be a corner.
+    /// Whether nine of the ring's sixteen pixels lie side by side that are
+    /// all brighter, or all darker, than the pixel at `centre` by more than
+    /// the threshold; and if so how far all sixteen are from it on average.
     #[inline]
-    fn quick_reject_test(
-        &self,
-        grayscale: &[u8],
-        center_idx: usize,
-        center: u8,
-        row_offsets: &[i32],
-    ) -> bool {
-        let threshold = self.threshold as i16;
-        let center_i16 = center as i16;
-
-        // Get pixels at positions 0, 4, 8, 12 (90° apart)
-        let p0 = grayscale[(center_idx as i32 + row_offsets[0]) as usize] as i16;
-        let p4 = grayscale[(center_idx as i32 + row_offsets[4]) as usize] as i16;
-        let p8 = grayscale[(center_idx as i32 + row_offsets[8]) as usize] as i16;
-        let p12 = grayscale[(center_idx as i32 + row_offsets[12]) as usize] as i16;
-
-        // Count brighter and darker pixels
-        let brighter_count = (p0 > center_i16 + threshold) as u8
-            + (p4 > center_i16 + threshold) as u8
-            + (p8 > center_i16 + threshold) as u8
-            + (p12 > center_i16 + threshold) as u8;
-
-        let darker_count = (p0 < center_i16 - threshold) as u8
-            + (p4 < center_i16 - threshold) as u8
-            + (p8 < center_i16 - threshold) as u8
-            + (p12 < center_i16 - threshold) as u8;
-
-        // Need at least 2 pixels all brighter or all darker at cardinal points for any
-        // chance of 9 contiguous (a valid 9-arc can pass through only 2 of 4 cardinal points)
-        brighter_count >= 2 || darker_count >= 2
-    }
-
-    /// Full FAST-9 test: check for 9 contiguous pixels all brighter or darker.
-    /// Returns Some(score) if corner detected, None otherwise.
-    #[inline]
-    fn full_fast9_test(
-        &self,
-        grayscale: &[u8],
-        center_idx: usize,
-        center: u8,
-        row_offsets: &[i32],
-    ) -> Option<f32> {
-        let threshold = self.threshold as i16;
-        let center_i16 = center as i16;
-
-        // Get all 16 circle pixels and classify them
-        let mut brighter = [false; 16];
-        let mut darker = [false; 16];
-        let mut diffs = [0i16; 16];
-
+    fn fast9(&self, from: &[u8], centre: usize, ring: &[isize; 16]) -> Option<f32> {
+        let here = i16::from(from[centre]);
+        let off = |i: usize| i16::from(from[(centre as isize + ring[i]) as usize]) - here;
+        let threshold = i16::from(self.threshold);
+        // The way (brighter, darker) that all pairs of opposites leave open.
+        let mut open = 3;
+        for i in [0, 4, 2, 6] {
+            for (way, far) in [(1, 1), (2, -1)] {
+                if off(i) * far <= threshold && off(i + 8) * far <= threshold {
+                    open &= !way;
+                }
+            }
+            if open == 0 {
+                return None;
+            }
+        }
+        let (mut brighter, mut darker, mut sum) = (0u32, 0u32, 0i32);
         for i in 0..16 {
-            let pixel = grayscale[(center_idx as i32 + row_offsets[i]) as usize] as i16;
-            let diff = pixel - center_i16;
-            diffs[i] = diff;
-            brighter[i] = diff > threshold;
-            darker[i] = diff < -threshold;
+            let diff = off(i);
+            brighter |= u32::from(diff > threshold) << i;
+            darker |= u32::from(diff < -threshold) << i;
+            sum += i32::from(diff.abs());
         }
-
-        // Check for 9 contiguous brighter pixels
-        let has_bright_arc = self.has_contiguous_arc(&brighter, 9);
-        let has_dark_arc = self.has_contiguous_arc(&darker, 9);
-
-        if has_bright_arc || has_dark_arc {
-            // Calculate corner score as sum of absolute differences
-            let score: f32 = diffs.iter().map(|&d| d.abs() as f32).sum::<f32>() / 16.0;
-            Some(score)
-        } else {
-            None
-        }
+        (nine_in_a_row(brighter) || nine_in_a_row(darker)).then(|| sum as f32 / 16.0)
     }
+}
 
-    /// Check if there are at least `n` contiguous true values in a circular array.
-    #[inline]
-    fn has_contiguous_arc(&self, flags: &[bool; 16], n: usize) -> bool {
-        // Check by sliding a window around the circle
-        let mut count = 0;
-        let mut max_count = 0;
-
-        // First pass: count from start
-        for flag in flags {
-            if *flag {
-                count += 1;
-                max_count = max_count.max(count);
-            } else {
-                count = 0;
-            }
-        }
-
-        if max_count >= n {
-            return true;
-        }
-
-        // Check wrap-around case
-        if flags[0] && flags[15] {
-            // Count contiguous from start
-            let mut start_count = 0;
-            for flag in flags {
-                if *flag {
-                    start_count += 1;
-                } else {
-                    break;
-                }
-            }
-
-            // Count contiguous from end
-            let mut end_count = 0;
-            for i in (0..16).rev() {
-                if flags[i] {
-                    end_count += 1;
-                } else {
-                    break;
-                }
-            }
-
-            // Combined wrap-around count
-            if start_count + end_count >= n && start_count < 16 && end_count < 16 {
-                return true;
-            }
-        }
-
-        false
-    }
+/// Whether nine of the lowest sixteen bits are set side by side, the last
+/// one counting as next to the first.
+#[inline]
+fn nine_in_a_row(bits: u32) -> bool {
+    let twice = bits | bits << 16;
+    let two = twice & twice >> 1;
+    let four = two & two >> 2;
+    let eight = four & four >> 4;
+    eight & twice >> 8 != 0
 }
 
 #[cfg(test)]
@@ -291,31 +207,64 @@ mod tests {
         );
     }
 
+    /// Nine side by side on the ring, looked for one beginning at a time.
+    fn nine_by_hand(bits: u32) -> bool {
+        (0..16).any(|from| (0..9).all(|k| bits >> ((from + k) % 16) & 1 == 1))
+    }
+
     #[test]
-    fn test_contiguous_arc_detection() {
-        let detector = FastDetector::new(20);
+    fn nine_in_a_row_is_told_of_every_ring() {
+        for bits in 0..1 << 16 {
+            assert_eq!(nine_in_a_row(bits), nine_by_hand(bits), "{bits:016b}");
+        }
+    }
 
-        // 9 contiguous from start
-        let flags1 = [
-            true, true, true, true, true, true, true, true, true, false, false, false, false,
-            false, false, false,
-        ];
-        assert!(detector.has_contiguous_arc(&flags1, 9));
-
-        // 9 contiguous with wrap-around
-        let flags2 = [
-            true, true, true, true, false, false, false, false, false, false, false, false, true,
-            true, true, true,
-        ];
-        // This has only 4 at end and 4 at start = 8, so should be false
-        assert!(!detector.has_contiguous_arc(&flags2, 9));
-
-        // Not enough contiguous
-        let flags3 = [
-            true, true, true, true, false, true, true, true, true, false, false, false, false,
-            false, false, false,
-        ];
-        assert!(!detector.has_contiguous_arc(&flags3, 9));
+    /// What is passed over early is no corner: in a picture of blotches the
+    /// corners are those of the plain definition, tried on every pixel.
+    #[test]
+    fn the_corners_are_those_of_the_plain_definition() {
+        let (w, h) = (90usize, 70usize);
+        let mut random = 7u32;
+        let blotches: Vec<u8> = (0..12 * 10)
+            .map(|_| {
+                random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (random >> 24) as u8
+            })
+            .collect();
+        let image: Vec<u8> = (0..w * h)
+            .map(|i| {
+                random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let blotch = blotches[(i % w) / 8 + (i / w) / 8 * 12];
+                blotch.saturating_add((random >> 27) as u8)
+            })
+            .collect();
+        for threshold in [0, 12, 20, 60] {
+            let mut plain = Vec::new();
+            for y in 3..h - 3 {
+                for x in 3..w - 3 {
+                    let here = i32::from(image[y * w + x]);
+                    let off = CIRCLE_OFFSETS.map(|(dx, dy)| {
+                        let at = (y as i32 + dy) as usize * w + (x as i32 + dx) as usize;
+                        i32::from(image[at]) - here
+                    });
+                    let ring = |is: &dyn Fn(i32) -> bool| {
+                        (0..16).fold(0, |bits, i| bits | u32::from(is(off[i])) << i)
+                    };
+                    let least = i32::from(threshold);
+                    if nine_by_hand(ring(&|d| d > least)) || nine_by_hand(ring(&|d| d < -least)) {
+                        let sum: i32 = off.iter().map(|d| d.abs()).sum();
+                        plain.push((x as u32, y as u32, sum as f32 / 16.0));
+                    }
+                }
+            }
+            let found: Vec<(u32, u32, f32)> = FastDetector::new(threshold)
+                .detect(&image, w as u32, h as u32)
+                .iter()
+                .map(|corner| (corner.x, corner.y, corner.score))
+                .collect();
+            assert!(plain.len() > 20, "{} corners to compare", plain.len());
+            assert_eq!(found, plain);
+        }
     }
 
     #[test]

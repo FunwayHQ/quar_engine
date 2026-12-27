@@ -40,7 +40,7 @@
 use std::collections::VecDeque;
 
 use super::essential_pure::rotation_from_vector;
-use super::gyro::rotation_vector;
+use super::gyro::{rotation_vector, KEEP_FOR_THE_SOLVER_MS};
 use super::linalg::{Mat3, Vec3};
 
 /// How much later than the motion it shows a frame is taken to be stamped,
@@ -58,12 +58,13 @@ const LESS_SURE: f64 = 0.005;
 const SURE_ENOUGH: f64 = 0.12;
 /// Once it is, what is found to have slipped from metres is put right where
 /// a unit is known this well, and is this far from a metre (a share) and
-/// this many times as far as it could be out.
+/// this many times as far as it could be out. (Known less well than that,
+/// nothing is: a hand before the lens left it unsure by half, and it made the
+/// world 6.6 times as large, a code of 14.5 cm reading 81. And unsure by a
+/// fifth, with the phone hardly moved, it was wrong by two or three times.)
 const AGAIN_SURE: f64 = 0.1;
 const AGAIN_LEAST: f64 = 0.04;
 const AGAIN_CLEAR: f64 = 1.0;
-/// Known less well than that, it has to be this many times as far.
-const AGAIN_PLAIN: f64 = 3.0;
 
 // Where each of the numbers held stands.
 const WAY: usize = 0;
@@ -124,8 +125,16 @@ const TURNED: f64 = 0.01;
 /// The map's own word on the typical point's distance (a share).
 const MAPPED_DEPTH: f64 = 0.2;
 /// The typical point in view is another one at each keyframe: by what share
-/// its distance may differ.
+/// its distance may differ...
 const NEW_DEPTH: f64 = 0.1;
+/// ...and by what more where every point followed is a new one, in
+/// proportion where some are. (A phone swung over the edge of a book looked
+/// at the floor from one keyframe to the next, two to five times as far
+/// away. Held to a tenth, the reckoning read the slower picture as a slower
+/// phone, and all that was mapped from there on came out at 0.38 of its
+/// size. Between 1 and 4 it makes no odds; at half as much the size slipped
+/// still.)
+const ANOTHER_VIEW: f64 = 1.0;
 
 /// What is mapped first after everything was lost from view has its size from
 /// the way travelled in a moment: it may be off by this share.
@@ -171,7 +180,8 @@ const HARDEST: f64 = 80.0;
 const HOLE_MS: f64 = 100.0;
 /// So many in a row with no hole between them, and they are coming.
 const NEAR_READINGS: usize = 4;
-/// How far back they are kept.
+/// How far back they are of use here. (They are kept for as long as the
+/// gyroscope's: the solver may be told of them later.)
 const KEEP_MS: f64 = 1000.0;
 /// Pushed less than this (metres per second squared, over the last second or
 /// so) the phone is not being moved: an iPhone held still reads 0.02 to 0.03
@@ -355,6 +365,16 @@ impl Metres {
         (self.whole, self.slipped) = (f64::INFINITY, 0.0);
     }
 
+    /// The world is in metres by somebody else's word, and to be kept there
+    /// from here on: a unit is one, give or take a tenth. (While the solver
+    /// led, nothing held this reckoning to the world, and it wandered off:
+    /// left with its own word, it once made a walk eight times longer the
+    /// moment the solver had lost its way.)
+    pub fn is_left_in_metres(&mut self) {
+        self.metre_was = Some((1.0, 0.1));
+        self.begin_again();
+    }
+
     /// A part of the map begins: its units are those of the reckoning, if
     /// that has once found its feet, and otherwise anybody's guess.
     pub fn a_part_begins(&mut self) {
@@ -427,9 +447,22 @@ impl Metres {
             }
         }
         self.readings.push_back((t_ms, felt));
-        while self.readings.front().is_some_and(|r| r.0 < t_ms - KEEP_MS) {
+        while self
+            .readings
+            .front()
+            .is_some_and(|r| r.0 < t_ms - KEEP_FOR_THE_SOLVER_MS)
+        {
             self.readings.pop_front();
         }
+    }
+
+    /// What was felt after the moment `after_ms` (by the sensor's clock), in
+    /// the camera's axes; nothing while it is not known which way its
+    /// numbers are counted.
+    pub fn felt_since(&self, after_ms: f64) -> Option<Vec<(f64, Vec3)>> {
+        let new = self.readings.iter().filter(|r| r.0 > after_ms);
+        let felt = new.map(|r| (r.0, r.1.scale(self.sign))).collect();
+        (self.sign != 0.0).then_some(felt)
     }
 
     /// What was felt at a moment, between the readings before and after it.
@@ -787,10 +820,11 @@ impl Metres {
 
     /// The frame it stands at is a keyframe from here on: the way begins
     /// again, the accelerometer being off the camera by the lever. The
-    /// typical point in view is another one, and the size of a unit may have
-    /// slipped by a share of `slip` with what is newly mapped (none where
-    /// nothing is).
-    pub fn keyframe(&mut self, rotation: &Mat3, slip: f64) -> f64 {
+    /// typical point in view is another one, the further from the one before
+    /// the larger a share of the points followed is `fresh` since then, and
+    /// the size of a unit may have slipped by a share of `slip` with what is
+    /// newly mapped (none where nothing is).
+    pub fn keyframe(&mut self, rotation: &Mat3, slip: f64, fresh: f64) -> f64 {
         if self.at.is_none() {
             return 1.0;
         }
@@ -808,7 +842,8 @@ impl Metres {
         } else {
             slip
         };
-        self.held.p[DEPTH][DEPTH] += (NEW_DEPTH * self.held.x[DEPTH]).powi(2);
+        let another = NEW_DEPTH.hypot(ANOTHER_VIEW * fresh);
+        self.held.p[DEPTH][DEPTH] += (another * self.held.x[DEPTH]).powi(2);
         self.slips(slip)
     }
 
@@ -973,14 +1008,15 @@ impl Metres {
     /// with what was mapped since, and is put right along the walk.)
     pub fn out_of_metres(&self) -> Option<(f64, bool)> {
         let (unit, sure) = self.unit();
-        let times = if sure < AGAIN_SURE {
-            AGAIN_CLEAR
-        } else {
-            AGAIN_PLAIN
-        };
-        let clear = unit.ln().abs() > (times * sure).max(AGAIN_LEAST);
+        let clear = sure < AGAIN_SURE && unit.ln().abs() > (AGAIN_CLEAR * sure).max(AGAIN_LEAST);
         (self.units == Units::Metres && self.at.is_some() && clear)
-            .then_some((unit, self.whole > self.slipped))
+            .then_some((unit, self.may_be_the_whole()))
+    }
+
+    /// Whether the whole part of the map may still be further from metres
+    /// than what is in view may have slipped from the rest of it.
+    pub fn may_be_the_whole(&self) -> bool {
+        self.whole > self.slipped
     }
 
     /// What the world's units are.
@@ -1164,10 +1200,61 @@ mod tests {
             metres.saw_the_way(&way, 60);
             if i % KEYFRAME == 0 {
                 keyframe = place;
-                metres.keyframe(&held, 0.003);
+                metres.keyframe(&held, 0.003, 0.0);
             }
         }
         (metres, worst)
+    }
+
+    #[test]
+    fn swung_over_an_edge_a_unit_stays_as_long_as_it_was() {
+        // Two seconds at a thing close by, moved a few centimetres to and
+        // fro: too little to be sure of a unit. Then the phone looks past
+        // its edge, at a floor four times as far away, and two views alone
+        // say how far it goes there: as a share of a distance that nobody
+        // has told.
+        const EDGE: usize = 60;
+        fn gently(t: f64) -> (Vec3, Mat3) {
+            let (centre, held) = swayed(t);
+            (centre.scale(0.4), held)
+        }
+        let unit_after = |fresh: f64| {
+            let phone = Phone {
+                moves: gently,
+                ..Phone::usual()
+            };
+            let (near, far) = (0.4 / UNIT, 1.6 / UNIT);
+            let mut metres = Metres::new();
+            let (mut keyframe, mut next_ms) = (Vec3::zero(), 0.0);
+            for i in 0..2 * EDGE {
+                let shown_ms = i as f64 * FRAME_MS;
+                while next_ms <= shown_ms + DELAY_MS {
+                    let felt = phone.feels(next_ms / 1000.0, 0.0);
+                    metres.push(next_ms, [f64::NAN; 3], felt, 0.0);
+                    next_ms += phone.every_ms;
+                }
+                let (centre, held) = (phone.moves)(shown_ms / 1000.0);
+                let place = centre.scale(1.0 / UNIT);
+                metres.carry_on(shown_ms, &held, near, None);
+                let way = place.sub(&keyframe);
+                if i < EDGE {
+                    metres.saw_the_way(&way, 60);
+                } else if way.norm() > 0.01 * far {
+                    metres.saw_the_course(&way.normalize(), way.norm() / far);
+                }
+                if i % 12 == 0 {
+                    keyframe = place;
+                    metres.keyframe(&held, 0.003, if i == EDGE { fresh } else { 0.0 });
+                }
+            }
+            metres.unit().0 / UNIT
+        };
+        let told = unit_after(1.0);
+        assert!((told - 1.0).abs() < 0.15, "{told:.3} of a unit");
+        // (Thought to be about as far away as what was in view before, the
+        // floor would have made a unit much longer than it is.)
+        let untold = unit_after(0.0);
+        assert!((untold - 1.0).abs() > 0.3, "{untold:.3} of a unit");
     }
 
     #[test]
@@ -1298,7 +1385,7 @@ mod tests {
         // ...and once it had time to slip as far with what was mapped since,
         // it may be that.
         for _ in 0..400 {
-            metres.keyframe(&Mat3::identity(), 0.0);
+            metres.keyframe(&Mat3::identity(), 0.0, 0.0);
             metres.slipped += 0.003 * 0.003;
         }
         assert!(!metres.out_of_metres().expect("still").1);
@@ -1313,20 +1400,21 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_hardly_known_is_put_right_where_it_is_plainly_off() {
+    fn a_unit_hardly_known_puts_nothing_right_however_far_off() {
         let (mut metres, _) = run(&Phone::usual(), 6.0);
         let (unit, _) = metres.unit();
         metres.rescaled(unit);
         metres.settled();
-        // Known to a fifth, half as much again may be chance...
-        metres.doubt_the_unit(0.2 / metres.surer());
-        assert!(metres.unit().1 > AGAIN_SURE);
-        metres.rescaled(1.0 / 1.5);
-        assert_eq!(metres.out_of_metres(), None);
-        // ...and three times as much is not.
-        metres.rescaled(1.0 / 2.0);
-        let (factor, _) = metres.out_of_metres().expect("plainly out");
+        metres.rescaled(1.0 / 3.0);
+        assert!(metres.unit().1 < AGAIN_SURE);
+        let (factor, _) = metres.out_of_metres().expect("clearly out");
         assert!((factor - 3.0).abs() < 1e-6, "{factor}");
+        // Known to a fifth, or to no better than a half, it is left as it is.
+        for sure in [0.2, 0.5] {
+            metres.doubt_the_unit(sure / metres.surer());
+            assert!(metres.unit().1 > AGAIN_SURE);
+            assert_eq!(metres.out_of_metres(), None);
+        }
     }
 
     #[test]

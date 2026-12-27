@@ -64,7 +64,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, threadFromAddress } from '../../assets/quar-sdk.js?v=a87f08df81';
+    import { ARSession, threadFromAddress } from '../../assets/quar-sdk.js?v=657a6433d5';
     import { Shoes, WornShoe } from '../../assets/quar-shoes.js?v=fcb9bab48a';
 
     const $ = (id) => document.getElementById(id);
@@ -86,13 +86,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=8ff41ef64e');
+        const engine = await import('../../pkg/quar_engine.js?v=42ee4b0a08');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=07f6efcdc4',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=3575b6297f',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=ce30bebbb3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=5ab454fd5e',
       prefer: 'engine',
       engineThread: threadFromAddress(),
     });

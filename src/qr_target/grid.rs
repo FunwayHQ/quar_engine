@@ -978,7 +978,7 @@ pub fn look_at<'a>(
             seen.push((v, along.max(down) + both));
         }
     }
-    seen.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    crate::order::sort_by(&mut seen, |&(_, plain)| -plain);
     Some(Symbol {
         picture,
         finders,

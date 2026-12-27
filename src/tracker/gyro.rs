@@ -36,7 +36,7 @@ use std::collections::VecDeque;
 
 use super::essential_pure::{rotation_from_vector, sampson_distance};
 use super::linalg::{jacobi_eigen_symmetric, Mat3, Vec2, Vec3};
-use super::rotation_fit::rotation_residual;
+use super::rotation_fit::{pairs, rotation_residual};
 
 /// How the browser names the gyroscope's axes. The two names are the engine's
 /// own: `Standard` is the order the W3C's text gave when this was written;
@@ -120,9 +120,13 @@ const USUAL_DELAY_MS: f64 = 40.0;
 const COST_OF_AN_UNUSUAL_DELAY: f64 = 0.004;
 const DELAY_SETTLES_OVER: f64 = 10.0;
 
-/// Readings older than this are dropped. (A keyframe lasts a second and a
-/// half at most, and the turn since it began must stay within reach.)
+/// Readings older than this are of no more use here. (A keyframe lasts a
+/// second and a half at most, and the turn since it began must stay within
+/// reach.)
 const KEEP_MS: f64 = 3000.0;
+/// They are kept for longer than that: once they are believed, the solver is
+/// told of all that was read while they were on trial (`so_far.rs`).
+pub(super) const KEEP_FOR_THE_SOLVER_MS: f64 = 12_000.0;
 
 /// How much of the evidence is kept from one weighed frame to the next: what
 /// happened three seconds ago counts for about a third of what happens now.
@@ -271,14 +275,23 @@ struct Hypothesis {
     /// The frames it was weighed in, each counted by how much it could tell
     /// (older ones fading).
     weight: f64,
-    /// Share of the matches it explained, summed over those frames.
+    /// How it did in them, with the way of travel fitted to all matches and,
+    /// while the gyroscope is on trial, found from pairs of them
+    /// (`explained_by`).
+    did: [Did; 2],
+}
+
+/// How a way of reading the gyroscope did, summed over the frames.
+#[derive(Debug, Clone, Copy, Default)]
+struct Did {
+    /// Share of the matches it explained.
     explained: f64,
     /// Share of the matches it left unexplained, counted softly (a match
     /// just inside the tolerance is nearly unexplained) and with the
-    /// handicap for needing travel, summed the same way.
+    /// handicap for needing travel.
     cost: f64,
-    /// The frames among them in which it explained fewer than
-    /// `EXPLAINED_IN_A_FRAME` of the matches, counted the same way.
+    /// The frames in which it explained fewer than `EXPLAINED_IN_A_FRAME`
+    /// of the matches.
     failed: f64,
 }
 
@@ -292,9 +305,7 @@ impl Hypothesis {
             since_start: None,
             start_until_ms: 0.0,
             weight: 0.0,
-            explained: 0.0,
-            cost: 0.0,
-            failed: 0.0,
+            did: [Did::default(); 2],
         }
     }
 }
@@ -307,6 +318,8 @@ pub struct Gyro {
     status: GyroStatus,
     /// The axis order and delay in use, while the status is `Used`.
     chosen: Option<(AxisOrder, f64)>,
+    /// By which of the two measures it was found.
+    found_by: usize,
     /// Share of the matches the best reading explains.
     agreement: f64,
     /// A reading found on this device before, to be believed as soon as
@@ -338,6 +351,7 @@ impl Gyro {
             hypotheses,
             status: GyroStatus::None,
             chosen: None,
+            found_by: 0,
             agreement: 0.0,
             remembered: None,
             start_ms: None,
@@ -449,7 +463,7 @@ impl Gyro {
         while self
             .readings
             .front()
-            .is_some_and(|first| first.t_ms < t_ms - KEEP_MS)
+            .is_some_and(|first| first.t_ms < t_ms - KEEP_FOR_THE_SOLVER_MS)
         {
             self.readings.pop_front();
         }
@@ -541,6 +555,16 @@ impl Gyro {
             }
         }
         Some(turn)
+    }
+
+    /// What was read after the moment `after_ms` (by the sensor's clock), in
+    /// the camera's axes, and how much later the frames' clock is; nothing
+    /// while the gyroscope is not believed.
+    pub fn read_since(&self, after_ms: f64) -> Option<(f64, Vec<(f64, Vec3)>)> {
+        let (order, delay_ms) = self.chosen?;
+        let new = self.readings.iter().filter(|r| r.t_ms > after_ms);
+        let read = new.map(|r| (r.t_ms, Self::camera_rate(r, order)));
+        Some((delay_ms, read.collect()))
     }
 
     /// How the camera turned between two frame times according to the
@@ -712,27 +736,33 @@ impl Gyro {
         let second: Vec<Vec2> = picked.iter().map(|&i| second[i]).collect();
 
         let mut weighed = false;
+        let on_trial = self.chosen.is_none();
         for hypothesis in &mut self.hypotheses {
             hypothesis.weight *= FORGET;
-            hypothesis.explained *= FORGET;
-            hypothesis.cost *= FORGET;
-            hypothesis.failed *= FORGET;
+            for did in &mut hypothesis.did {
+                did.explained *= FORGET;
+                did.cost *= FORGET;
+                did.failed *= FORGET;
+            }
             let up_to_date = (hypothesis.until_ms - (time_ms - hypothesis.delay_ms)).abs() < 1e-6;
             let Some(turn) = hypothesis.since_keyframe.filter(|_| up_to_date) else {
                 continue;
             };
-            let (explained, cost) = explained_by(
+            let both = explained_by(
                 &turn.transpose(),
                 &first,
                 &second,
                 turn_tolerance,
                 threshold,
+                on_trial,
             );
             hypothesis.weight += weight;
-            hypothesis.explained += weight * explained;
-            hypothesis.cost += weight * cost;
-            if explained < EXPLAINED_IN_A_FRAME {
-                hypothesis.failed += weight;
+            for (did, (explained, cost)) in hypothesis.did.iter_mut().zip(both) {
+                did.explained += weight * explained;
+                did.cost += weight * cost;
+                if explained < EXPLAINED_IN_A_FRAME {
+                    did.failed += weight;
+                }
             }
             weighed = true;
         }
@@ -744,8 +774,9 @@ impl Gyro {
 
     /// The readings of one axis order that have been weighed in enough of
     /// the frames for their scores to be set beside the others': delay,
-    /// cost per frame, share explained, share of the frames failed.
-    fn scored(&self, order: AxisOrder) -> Vec<Score> {
+    /// cost per frame, share explained, share of the frames failed, by one
+    /// of the two measures.
+    fn scored(&self, order: AxisOrder, by: usize) -> Vec<Score> {
         let most = self.hypotheses.iter().map(|h| h.weight).fold(0.0, f64::max);
         self.hypotheses
             .iter()
@@ -758,9 +789,9 @@ impl Gyro {
                     * (h.delay_ms - USUAL_DELAY_MS).abs();
                 Score {
                     delay_ms: h.delay_ms,
-                    cost: h.cost / h.weight + unusual,
-                    explained: h.explained / h.weight,
-                    failed: h.failed / h.weight,
+                    cost: h.did[by].cost / h.weight + unusual,
+                    explained: h.did[by].explained / h.weight,
+                    failed: h.did[by].failed / h.weight,
                 }
             })
             .collect()
@@ -769,8 +800,8 @@ impl Gyro {
     /// The best that one axis order does: its delay (the best of the values
     /// tried, moved towards whichever neighbour did nearly as well), and how
     /// the reading at the best of the values tried has done.
-    fn best_of(&self, order: AxisOrder) -> Option<Score> {
-        let scored = self.scored(order);
+    fn best_of(&self, order: AxisOrder, by: usize) -> Option<Score> {
+        let scored = self.scored(order, by);
         let best = (0..scored.len()).min_by(|&a, &b| {
             scored[a]
                 .cost
@@ -794,7 +825,7 @@ impl Gyro {
         }
         let lowest = 0.5 * (d0 + d1) - slope_before / (2.0 * curvature);
         Some(Score {
-            delay_ms: lowest.clamp(d0, d2),
+            delay_ms: lowest.max(d0).min(d2),
             ..at_best
         })
     }
@@ -804,12 +835,8 @@ impl Gyro {
     /// the picture.
     fn judge(&mut self) {
         let turning = self.hypotheses.iter().map(|h| h.weight).fold(0.0, f64::max);
-        let standard = self.best_of(AxisOrder::Standard);
-        let webkit = self.best_of(AxisOrder::WebKit);
-        let of = |order: AxisOrder| match order {
-            AxisOrder::Standard => standard,
-            AxisOrder::WebKit => webkit,
-        };
+        let enough_turning = turning >= TURNING_FOR_VERDICT;
+        let of = |gyro: &Self, order, by| gyro.best_of(order, by);
         let other = |order: AxisOrder| match order {
             AxisOrder::Standard => AxisOrder::WebKit,
             AxisOrder::WebKit => AxisOrder::Standard,
@@ -817,27 +844,25 @@ impl Gyro {
         // One order clearly does better than the other: it explains the
         // matches, frame after frame, and the other either explains fewer or
         // needs travel to explain what this one explains as a turn.
-        let clearly = |order: AxisOrder| -> bool {
-            let Some(score) = of(order) else {
-                return false;
-            };
-            let other_cost = of(other(order)).map_or(f64::INFINITY, |other| other.cost);
+        let clearly = |score: &Score, other: Option<Score>| {
             score.explained >= EXPLAINED_TO_USE
                 && score.failed <= FAILED_TO_USE
-                && other_cost - score.cost >= MARGIN_OVER_OTHER_ORDER
+                && other.map_or(f64::INFINITY, |other| other.cost) - score.cost
+                    >= MARGIN_OVER_OTHER_ORDER
         };
-        let enough_turning = turning >= TURNING_FOR_VERDICT;
 
         if let Some((order, delay_ms)) = self.chosen {
             // In use: keep to the axis order that was believed for as long
             // as it goes on explaining the picture, and let the delay settle
             // as the evidence grows.
-            let Some(score) = of(order) else {
+            let Some(score) = of(self, order, self.found_by) else {
                 return;
             };
+            let rival = of(self, other(order), self.found_by);
             self.agreement = score.explained;
             let failing = score.explained < EXPLAINED_TO_KEEP || score.failed > FAILED_TO_KEEP;
-            if enough_turning && (failing || clearly(other(order))) {
+            let beaten = rival.is_some_and(|rival| clearly(&rival, Some(score)));
+            if enough_turning && (failing || beaten) {
                 self.chosen = None;
                 self.status = GyroStatus::Checking;
             } else if enough_turning {
@@ -849,20 +874,34 @@ impl Gyro {
             return;
         }
 
-        let (order, best) = match (standard, webkit) {
-            (Some(s), Some(w)) if w.cost <= s.cost => (AxisOrder::WebKit, w),
-            (Some(s), _) => (AxisOrder::Standard, s),
-            (None, Some(w)) => (AxisOrder::WebKit, w),
-            (None, None) => return,
-        };
-        self.agreement = best.explained;
-        let believable = best.explained >= EXPLAINED_TO_USE && best.failed <= FAILED_TO_USE;
-        let hopeless =
-            best.explained < EXPLAINED_TO_STAY_ON_TRIAL || best.failed > FAILED_TO_STAY_ON_TRIAL;
-        if enough_turning && clearly(order) {
-            self.status = GyroStatus::Used;
-            self.chosen = Some((order, best.delay_ms));
-        } else if turning >= TURNING_TO_REJECT && hopeless {
+        // On trial: believed as soon as either measure tells the two orders
+        // apart. (The way found from pairs is right in quick motion, where a
+        // few wrong matches spoil a fit to all; but it suits a wrong turn
+        // better too, and by it alone a gyroscope was turned down in a swing
+        // that the fit to all had believed.)
+        self.agreement = 0.0;
+        let (mut believable, mut hopeless) = (false, true);
+        for by in [0, 1] {
+            let standard = of(self, AxisOrder::Standard, by);
+            let webkit = of(self, AxisOrder::WebKit, by);
+            let (order, best, rival) = match (standard, webkit) {
+                (Some(s), Some(w)) if w.cost <= s.cost => (AxisOrder::WebKit, w, standard),
+                (Some(s), _) => (AxisOrder::Standard, s, webkit),
+                (None, Some(w)) => (AxisOrder::WebKit, w, None),
+                (None, None) => return,
+            };
+            self.agreement = self.agreement.max(best.explained);
+            if enough_turning && clearly(&best, rival) {
+                self.status = GyroStatus::Used;
+                self.chosen = Some((order, best.delay_ms));
+                self.found_by = by;
+                return;
+            }
+            believable |= best.explained >= EXPLAINED_TO_USE && best.failed <= FAILED_TO_USE;
+            hopeless &= best.explained < EXPLAINED_TO_STAY_ON_TRIAL
+                || best.failed > FAILED_TO_STAY_ON_TRIAL;
+        }
+        if turning >= TURNING_TO_REJECT && hopeless {
             self.status = GyroStatus::Rejected;
         } else if self.status == GyroStatus::Rejected && believable {
             // It has started to agree again: back on trial.
@@ -898,6 +937,10 @@ struct Score {
 /// right should not be marked down for matches that are merely not placed
 /// finely. The cost, which is what readings are told apart by, holds travel
 /// to the narrower `threshold`: the finer measure tells more.
+///
+/// Both figures twice: with the way of travel fitted to all matches, and
+/// with the one found from pairs of them, if that is better (looked for only
+/// `on_trial`).
 #[allow(clippy::needless_range_loop)]
 fn explained_by(
     rotation: &Mat3,
@@ -905,7 +948,8 @@ fn explained_by(
     second: &[Vec2],
     turn_tolerance: f64,
     threshold: f64,
-) -> (f64, f64) {
+    on_trial: bool,
+) -> [(f64, f64); 2] {
     let n = first.len() as f64;
 
     // As a turn alone: each point where the turn puts it.
@@ -952,20 +996,47 @@ fn explained_by(
         }
         (fits, soft, which_fit)
     };
-    let (mut fits_travel, mut soft_travel, which_fit) = with_travel(&|_| true);
-    if fits_travel < n && fits_travel >= 8.0 {
-        // Once more on the matches that fit, so that a few which do not
-        // (they pull hardest) cannot hide a direction that suits the rest.
-        let (fits, soft, _) = with_travel(&|i| which_fit[i]);
-        if soft < soft_travel {
-            fits_travel = fits;
-            soft_travel = soft;
+    let told = |(mut fits, mut soft, which_fit): (f64, f64, Vec<bool>)| {
+        if fits < n && fits >= 8.0 {
+            // Once more on the matches that fit, so that a few which do not
+            // (they pull hardest) cannot hide a direction that suits the rest.
+            let again = with_travel(&|i| which_fit[i]);
+            if again.1 < soft {
+                (fits, soft) = (again.0, again.1);
+            }
         }
+        let explained = fits_turn.max(fits) / n;
+        (explained, soft_turn.min(soft + TRAVEL_HANDICAP * n) / n)
+    };
+    let to_all = with_travel(&|_| true);
+    let mut by_pairs = None;
+    if on_trial && to_all.0 < 0.95 * n && first.len() >= 8 {
+        // A few matches that are wrong pull the direction away from all the
+        // others, in quick motion above all: any two that are right give it
+        // by themselves.
+        let fits = |way: &Vec3, k: usize| {
+            let from = rotation.mul_vec(&Vec3::new(first[k].x, first[k].y, 1.0));
+            let off = Vec3::from_array(normals[k]).dot(way).abs() * from.norm();
+            off <= threshold * from.cross(way).norm().max(0.02)
+        };
+        let mut best: Option<(usize, Vec3)> = None;
+        for (i, j) in pairs(first.len(), 24) {
+            let way = Vec3::from_array(normals[i]).cross(&Vec3::from_array(normals[j]));
+            if way.norm() < 1e-6 {
+                continue;
+            }
+            let way = way.normalize();
+            let count = (0..first.len()).filter(|&k| fits(&way, k)).count();
+            if count > best.map_or(0, |best| best.0) {
+                best = Some((count, way));
+            }
+        }
+        by_pairs = best
+            .map(|(_, way)| with_travel(&|k| fits(&way, k)))
+            .filter(|found| found.1 < to_all.1);
     }
-
-    let explained = fits_turn.max(fits_travel) / n;
-    let cost = soft_turn.min(soft_travel + TRAVEL_HANDICAP * n) / n;
-    (explained, cost)
+    let to_all = told(to_all);
+    [to_all, by_pairs.map_or(to_all, told)]
 }
 
 /// Rotation vector (axis times angle, radians) of a rotation matrix.
