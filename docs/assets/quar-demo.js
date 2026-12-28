@@ -75,9 +75,9 @@ export {
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
 const ENGINE_URL = new URL('../pkg/quar_engine.js?v=42ee4b0a08', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3575b6297f', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a5266bcc74', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=5ab454fd5e', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=44e3b91582', import.meta.url);
 
 import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 

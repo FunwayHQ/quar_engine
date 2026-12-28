@@ -128,7 +128,7 @@ impl FastDetector {
             darker |= u32::from(diff < -threshold) << i;
             sum += i32::from(diff.abs());
         }
-        (nine_in_a_row(brighter) || nine_in_a_row(darker)).then(|| sum as f32 / 16.0)
+        (nine_in_a_row(brighter) || nine_in_a_row(darker)).then_some(sum as f32 / 16.0)
     }
 }
 

@@ -555,11 +555,10 @@ impl Solver {
 #[inline(never)]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     let both = a.len().min(b.len());
-    let (a, b) = (a[..both].chunks_exact(4), b[..both].chunks_exact(4));
-    let rest = a.remainder().iter().zip(b.remainder());
-    let rest: f64 = rest.map(|(a, b)| a * b).sum();
+    let ((a, last_a), (b, last_b)) = (a[..both].as_chunks::<4>(), b[..both].as_chunks::<4>());
+    let rest: f64 = last_a.iter().zip(last_b).map(|(a, b)| a * b).sum();
     let mut sums = [0.0; 4];
-    for (a, b) in a.zip(b) {
+    for (a, b) in a.iter().zip(b) {
         for k in 0..4 {
             sums[k] += a[k] * b[k];
         }

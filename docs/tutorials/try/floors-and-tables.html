@@ -96,11 +96,11 @@
       engine: async () => {
         const engine = await import('../../pkg/quar_engine.js?v=42ee4b0a08');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=3575b6297f',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=a5266bcc74',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=5ab454fd5e',
+      engineWorker: '../../assets/quar-engine-worker.js?v=44e3b91582',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });

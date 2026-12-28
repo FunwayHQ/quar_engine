@@ -111,7 +111,8 @@ pub fn downsample_bilinear(image: &GrayImage) -> GrayImage {
     let wide = image.width.max(1) as usize;
     for rows in image.data.chunks_exact(2 * wide).take(new_height as usize) {
         let (upper, lower) = rows.split_at(wide);
-        for (a, b) in upper.chunks_exact(2).zip(lower.chunks_exact(2)) {
+        let (upper, lower) = (upper.as_chunks::<2>().0, lower.as_chunks::<2>().0);
+        for (a, b) in upper.iter().zip(lower) {
             let sum = u16::from(a[0]) + u16::from(a[1]) + u16::from(b[0]) + u16::from(b[1]);
             data.push(((sum + 2) / 4) as u8);
         }

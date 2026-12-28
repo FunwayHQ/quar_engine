@@ -39,7 +39,7 @@ impl Tracker6DoF {
     fn lens_is_longer(&self) -> Option<(f64, f64)> {
         let (lens, doubt) = self.together.solver.lens();
         let known = doubt < self.lens_within? && doubt <= LENS_KNOWN;
-        known.then(|| (lens / self.together.lens, doubt))
+        known.then_some((lens / self.together.lens, doubt))
     }
 
     /// While the world is not in metres yet: the lens is taken over where it

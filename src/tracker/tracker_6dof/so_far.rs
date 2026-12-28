@@ -223,7 +223,7 @@ impl SoFar {
         let lately = self.trail.len().saturating_sub(LATELY).max(since);
         let lately = &self.trail[lately..];
         let (own, told) = self.lengths(lately);
-        (told > 0.1 && own > 1e-3 * told).then(|| told / own)
+        (told > 0.1 && own > 1e-3 * told).then_some(told / own)
     }
 
     /// How long this stretch is as the tracker has it, and as the solver
