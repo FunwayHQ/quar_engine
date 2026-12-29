@@ -151,6 +151,10 @@ const REFUSED: u32 = 40;
 /// How many sights their fit is judged over.
 const FITS_OVER: f64 = 60.0;
 
+/// The readings point up or down plainly where so much of them (a share) goes
+/// the way the orientation sensor has gravity.
+const PLAINLY: f64 = 0.8;
+
 /// It has found its feet after so many seconds, once a unit is known this
 /// well (a share).
 const FEET_S: f64 = 2.0;
@@ -290,6 +294,9 @@ pub struct Metres {
     /// The readings' sign: 1 as the standard has it, -1 as WebKit, 0 while
     /// it is not known.
     sign: f64,
+    /// Whether that is certain: gravity points the way the orientation
+    /// sensor has it, or the world has been put in metres with it.
+    sign_proven: bool,
     /// The moment the reckoning stands at (by the readings' clock), and the
     /// camera's orientation then.
     at: Option<(f64, Mat3)>,
@@ -331,6 +338,7 @@ impl Metres {
             without_gravity: false,
             screen_angle: 0.0,
             sign: 0.0,
+            sign_proven: false,
             at: None,
             held: Held {
                 x: [0.0; N],
@@ -533,8 +541,11 @@ impl Metres {
             // The standard has what holds the phone up in the readings: they
             // point up. Without the orientation sensor's word, a phone is
             // held with its top or its screen up.
-            let up = up.unwrap_or(Vec3::new(0.0, -1.0, -1.0));
-            self.sign = if mean.dot(&up) >= 0.0 { 1.0 } else { -1.0 };
+            let guess = up.unwrap_or(Vec3::new(0.0, -1.0, -1.0));
+            let along = mean.dot(&guess);
+            self.sign = if along >= 0.0 { 1.0 } else { -1.0 };
+            self.sign_proven = !self.without_gravity
+                && up.is_some_and(|up| along.abs() > PLAINLY * mean.norm() * up.norm());
         }
         let (metre, doubt) = self.metre_was.map_or(
             (depth / FIRST_DEPTH_M, FIRST_METRE * depth / FIRST_DEPTH_M),
@@ -799,8 +810,14 @@ impl Metres {
         self.fits += (worst * worst - self.fits) / FITS_OVER;
         if self.held.x[METRE] < -3.0 * self.sigma(METRE) {
             // It went the other way from where it felt itself pushed: the
-            // readings' sign was taken wrongly.
-            self.sign = -self.sign;
+            // readings' sign was taken wrongly. If that is certain, it is
+            // the reckoning that is off. (Begun again after a fast turn and
+            // hardly knowing how large a unit is, it once took the sign for
+            // wrong, and the solver, told of everything upside down, had the
+            // camera fall at twice its weight for half a second.)
+            if !self.sign_proven {
+                self.sign = -self.sign;
+            }
             self.begin_here();
             return;
         }
@@ -999,6 +1016,7 @@ impl Metres {
     /// stands on has been put in them again.
     pub fn settled(&mut self) {
         self.units = Units::Metres;
+        self.sign_proven = true;
         (self.whole, self.slipped) = (self.unit().1.powi(2), 0.0);
     }
 
@@ -1290,6 +1308,42 @@ mod tests {
                 );
                 assert_eq!(metres.reversed(), Some(sign < 0.0));
             }
+        }
+    }
+
+    #[test]
+    fn a_sign_that_is_certain_is_not_taken_back() {
+        // Begun again it hardly knows how long a unit is, and that may come
+        // out below nought: a wrong sign, unless the sign is certain.
+        for certain in [true, false] {
+            let (mut metres, _) = run(&Phone::usual(), 8.0);
+            assert_eq!(metres.reversed(), Some(true));
+            if certain {
+                metres.settled();
+            }
+            metres.held.x[METRE] *= -1.0;
+            metres.saw([(0.0, 0.0); 3], 1e3, 1000);
+            assert_eq!(metres.sign, if certain { -1.0 } else { 1.0 });
+        }
+    }
+
+    #[test]
+    fn gravity_where_the_orientation_sensor_has_it_makes_the_sign_certain() {
+        let phone = Phone::usual();
+        let up = Vec3::new(0.0, -1.0, 0.0);
+        for (said, certain) in [
+            (Some(up), true),
+            (Some(up.scale(-1.0)), true),
+            (Some(Vec3::new(1.0, -0.1, 0.0)), false),
+            (None, false),
+        ] {
+            let mut metres = Metres::new();
+            for i in 0..20 {
+                let at = i as f64 * READING_MS;
+                metres.push(at, [f64::NAN; 3], phone.feels(at / 1000.0, 0.0), 0.0);
+            }
+            metres.carry_on(300.0, &Mat3::identity(), 1.5, said);
+            assert_eq!(metres.sign_proven, certain, "{said:?}");
         }
     }
 

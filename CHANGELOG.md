@@ -4,6 +4,28 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-29
+
+### Fixed
+
+- **What is put down in the first second stays where it was put** (2026-12-29). When the
+  world comes into metres, the walk so far is laid out anew (since 0.7.3), and a thing
+  put down before the tracker had a map that lasts went with it by the wrong measure: it
+  glided away, down through the floor, in the worst case 36 times as far off as it was.
+  Now it is as far off as the map has it. Found by pages in a simulated phone, in one of
+  which it happened in most of the tries: there the thing is now 6 to 15 mm from its
+  place, where it was over 30 cm. On two public walks round a room, tapped at 742 times
+  in the first four seconds of a beginning, it had happened to 23 things, 17 of which
+  stood more than twice as far off as they should; now two do (TUM-VI, on which this was
+  developed). Not checked on a phone yet.
+- **The camera no longer falls after a fast turn** (2026-12-29). An iPhone gives its
+  accelerometer's readings the other way round than the standard has them, and the
+  engine finds out which it is. Where tracking began again it could take back what it
+  had found, and the camera then went up or down by half a metre and more within half a
+  second. What gravity has settled now stays settled. Begun at 644 moments of two public
+  walks round a room, two run off, where five did (TUM-VI, on which this was developed).
+  Not checked on a phone yet.
+
 ## [0.7.3] - 2026-12-29
 
 By recordings, public walks and simulation: not tried on a phone yet.

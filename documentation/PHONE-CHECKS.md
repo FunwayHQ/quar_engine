@@ -2072,3 +2072,16 @@ phone may still hold the version before.
   the code? Three times.
 - Any demo, opened while walking along: put something down as soon as it lets you,
   and walk on past it and back. Is it where it was put?
+
+### 74. Something put down at once (the iPhone, then an Android phone)
+
+Since 0.7.4 (2026-12-29) what is put down before the tracker has a map that lasts no
+longer glides away when the sizes come in, and the camera no longer falls after a
+fast turn. By recordings and simulation only: not checked on a phone yet.
+
+- Any demo that lets you put a thing on the floor or a table: tap as soon as the
+  page lets you, within a second or two, and go on moving the phone gently. Does
+  the thing stay, or does it sink or glide away some seconds later? Five times,
+  begun anew each time.
+- The same, and then turn round on the spot as fast as you would to look behind you,
+  and back. Is the thing where it was? Does the picture ever seem to drop?

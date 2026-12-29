@@ -380,7 +380,13 @@ impl Tracker6DoF {
             .collect();
         mapped.push(now);
         if let Some(spread) = so_far.laid(&mapped, &turn, unit) {
+            let early = self.put_down_before(mapped[0].0, &so_far, &spread);
             self.lay_along(&spread, parts);
+            for (anchor, place) in early {
+                if let Some(anchor) = &mut self.anchors[anchor] {
+                    anchor.position = place;
+                }
+            }
             let now = spread.at(now.0);
             self.surfaces
                 .carried(now.size, &now.shift, self.frame_count);
@@ -389,11 +395,58 @@ impl Tracker6DoF {
             }
         }
     }
+
+    /// What was put down before the picture `since`, in which the map
+    /// begins, and where that is when the walk is laid along `spread`: as
+    /// the camera saw it then, from where the solver has the camera, and as
+    /// far off as the map has it, which was begun in view of it. (The
+    /// tracker's own way until then is in units of any length. Laid with that,
+    /// a thing put down in the first second was up to 36 times too far
+    /// away: it sank through the floor.)
+    fn put_down_before(&self, since: u32, so_far: &SoFar, spread: &Spread) -> Vec<(usize, Vec3)> {
+        let size = spread.at(since).size;
+        let anchors = self.anchors.iter().enumerate();
+        let early = anchors.filter_map(|(k, anchor)| {
+            let anchor = anchor.as_ref().filter(|anchor| anchor.placed < since)?;
+            let (_, camera) = so_far.had(anchor.placed)?;
+            let there = spread.at(anchor.placed).apply(&camera);
+            Some((k, there + (anchor.position - camera) * size))
+        });
+        early.collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Put down before there was a map, a thing is as far off as the map has
+    /// it, whatever the tracker made of its own way by then.
+    #[test]
+    fn what_was_put_down_before_the_map_is_as_far_off_as_the_map_has_it() {
+        let mut tracker = Tracker6DoF::new(640, 480);
+        let mut so_far = SoFar::default();
+        for k in 0..=30u32 {
+            // It has gone 1 cm by the 10th picture, and it was 10.
+            let place = Vec3::new(0.001 * f64::from(k.min(10)), 0.0, 0.0);
+            so_far.stood(k, 0.0, Mat3::identity(), place);
+        }
+        tracker.frame_count = 10;
+        let early = Vec3::new(0.01, 0.5, 1.0);
+        tracker.place_anchor(early).unwrap();
+        tracker.frame_count = 25;
+        tracker.place_anchor(early).unwrap();
+        let turn = Mat3::identity();
+        let shift = Vec3::zero();
+        let moved = |size: f64| Move { turn, size, shift };
+        let spread = Spread::of(vec![(0, moved(10.0)), (10, moved(10.0)), (20, moved(2.0))]);
+        let laid = tracker.put_down_before(20, &so_far, &spread);
+        assert_eq!(laid.len(), 1, "what stands on the map goes with it");
+        let (which, place) = laid[0];
+        assert_eq!(which, 0);
+        let expected = Vec3::new(0.1, 1.0, 2.0);
+        assert!((place - expected).norm() < 1e-9, "{place:?}");
+    }
 
     /// A tracker that stood still while it was astray says nothing of how
     /// long its units are; walked on from there it does.
