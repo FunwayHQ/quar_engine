@@ -11,6 +11,8 @@ QUAR's makers wrote this page. Every name it gives from 8th Wall is taken from 8
 
 ## Before you start
 
+**Have your files.** Projects that 8th Wall still hosts stop after 28 February 2027, and can no longer be exported. [What happens when, and how to ask for the files](8th-wall-hosting-ends.html).
+
 **What stays.** The scene: its Three.js or A-Frame objects, models, materials and animations. QUAR draws with the page's own Three.js, or with A-Frame's.
 
 **What changes.** How AR starts, how things are placed and kept in their place, and how pictures and faces are found. QUAR's interface is its own, and it is read frame by frame: where 8th Wall sends an event when an image target is found, a QUAR page asks in each frame what was found.

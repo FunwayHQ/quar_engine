@@ -4,6 +4,13 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- A page on [what happens to 8th Wall projects on 28 February
+  2027](https://engine.quar.pro/compare/8th-wall-hosting-ends.html): what works until
+  when, how an owner asks 8th Wall for the files, and what becomes of printed codes.
+  From 8th Wall's own pages, dated and sourced (2026-12-29).
+
 ## [0.7.4] - 2026-12-29
 
 ### Fixed

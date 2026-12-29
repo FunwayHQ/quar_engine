@@ -60,7 +60,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## Coming from 8th Wall
 
-QUAR's interface is its own, so a page is rewritten rather than converted: [From 8th Wall to QUAR, part by part](from-8th-wall.html) says what each part of a page becomes. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. What a page draws in the sky has no counterpart in QUAR. Every [demo](../#demos) runs in the phone's browser.
+QUAR's interface is its own, so a page is rewritten rather than converted: [From 8th Wall to QUAR, part by part](from-8th-wall.html) says what each part of a page becomes. Projects that 8th Wall still hosts stop after 28 February 2027: [the dates, and how to get the files](8th-wall-hosting-ends.html). If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. What a page draws in the sky has no counterpart in QUAR. Every [demo](../#demos) runs in the phone's browser.
 
 ## Sources
 

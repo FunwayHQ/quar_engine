@@ -92,6 +92,7 @@ What it does not do yet: places on a map closer than the GPS can say (no visual 
 
 ## Comparisons
 
+- [8th Wall hosting ends on 28 February 2027: dates and files](https://engine.quar.pro/compare/8th-wall-hosting-ends.html): 8th Wall's hosted projects work through 28 February 2027, then the hosting is switched off. How owners can ask for their files until 31 August 2027, and what can be kept.
 - [An 8th Wall alternative? QUAR Engine and 8th Wall compared](https://engine.quar.pro/compare/8th-wall.html): 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
 - [An AR.js alternative? QUAR Engine and AR.js compared](https://engine.quar.pro/compare/ar-js.html): AR.js finds printed markers, pictures and places on a map; QUAR Engine follows the room itself, with no marker. How the two compare, from each one's own pages.
 - [Moving from 8th Wall to QUAR Engine, part by part](https://engine.quar.pro/compare/from-8th-wall.html): Moving an AR page from 8th Wall to QUAR Engine: xrweb, hit tests, scale, image targets, xrface, xrlayers and capture, each with what it becomes in QUAR, and what has no counterpart yet.
