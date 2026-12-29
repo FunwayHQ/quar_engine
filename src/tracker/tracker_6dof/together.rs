@@ -15,15 +15,31 @@ use crate::tracker::window::{Seen, Solver, LENS_HELD};
 /// tracker's units are metres within this much (a logarithm).
 const LEADS_KNOWING: f64 = 0.12;
 const LEADS_WITHIN: f64 = 0.08;
-/// Its word alone puts the world in metres where this little of it may be
-/// wrong; where the accelerometer's own filter comes to the same (within
-/// this much, a logarithm), this little.
-const SURE: f64 = 0.07;
-const SURE_TOGETHER: f64 = 0.15;
+/// It puts the world in metres where the accelerometer's own filter comes to
+/// the same (within this much, a logarithm) and this little of it may be
+/// wrong.
 const THE_SAME: f64 = 0.1;
-/// Not sure of it yet, that filter still says no where the two are further
-/// apart than that by so many times as much as it may be wrong.
-const AT_ODDS: f64 = 3.0;
+const SURE: f64 = 0.15;
+/// Or where it has said the same (within this much) for so long (s), and takes
+/// the phone for no odd one (`Solver::oddness`). Over 71 starts on a phone
+/// metres came 3 s sooner by that, off by 5% and not 7 (one in ten by 15, not
+/// 21): the filter was 10 to 40% long, and sure of it. (On a walk it is the
+/// solver that swings from step to step, and the two agree sooner.)
+const STEADY: f64 = 0.05;
+const STEADY_FOR: f64 = 0.7;
+const ODD: f64 = 10.0;
+/// Or at once, where only this little of it may be wrong, and the filter has
+/// nothing against it: rooms came into metres 2 s sooner by that.
+const VERY_SURE: f64 = 0.07;
+/// The filter still says no where the two are this far apart (a logarithm),
+/// and by so many times as much as it may be wrong.
+const AT_ODDS: (f64, f64) = (0.5, 3.0);
+/// It has a word only where it may be wrong by less than this (a logarithm).
+/// Until then nobody is believed: a tracker that has just begun anew has a
+/// solver that has too. (Begun 164 times in two rooms, the world came into
+/// metres before the filter knew anything in 15, twice too large in three of
+/// those and by a fifth in a fourth; at worst by 11% in the others.)
+const HAS_A_WORD: f64 = 0.5;
 /// The filter alone is heard where the solver has not run for this long (ms):
 /// for want of a gyroscope, and not because it has just begun anew. (A phone
 /// held still over a printed code: the solver said for ten seconds that it
@@ -69,6 +85,13 @@ const LEANS_WHOLLY: f64 = 0.06;
 /// it comes back into view.
 const ADRIFT_AFTER: f64 = 1.0;
 
+/// So fast the camera may go off its place (m/s), and so fast with fewer
+/// points than this to follow; noted every so many pictures.
+const GOES_OFF: f64 = 0.03;
+const GOES_OFF_BLIND: f64 = 0.5;
+const SEES: usize = 20;
+const OUT_NOTED: u32 = 30;
+
 /// A turn and a shift: how the solver's world lies in the tracker's, or how
 /// the camera is held in it and where it is.
 type Lie = (Mat3, Vec3);
@@ -85,12 +108,18 @@ pub(super) struct Together {
     pub so_far: SoFar,
     /// How long it has led with nothing of the map followed (s).
     alone_s: f64,
+    /// How far off the place may be by now (m, `GOES_OFF`), and by which
+    /// pictures it was how much.
+    off: f64,
+    off_by: Vec<(u32, f64)>,
     /// When it last ran (ms).
     ran_ms: f64,
     /// How long it has looked as if it had begun wrong (s).
     odd_s: f64,
     /// How fast the phone has gone of late (m/s, `OF_LATE`).
     pace: f64,
+    /// What it has said a unit is (a logarithm), and since when (ms).
+    said: (f64, f64),
     /// It has been told of this picture.
     asked: bool,
     /// How many times as long as was told the tracker takes the lens to be.
@@ -112,9 +141,12 @@ impl Together {
             arrears: Arrears::default(),
             so_far: SoFar::default(),
             alone_s: 0.0,
+            off: 0.0,
+            off_by: Vec::new(),
             ran_ms: f64::NEG_INFINITY,
             odd_s: 0.0,
             pace: 0.0,
+            said: (f64::INFINITY, 0.0),
             asked: false,
             lens: 1.0,
             lens_settled: false,
@@ -128,6 +160,26 @@ impl Together {
         self.alone_s >= ADRIFT_AFTER
     }
 
+    /// How far off its place the camera may have gone since `frame` (m).
+    pub fn off_since(&self, frame: u32) -> f64 {
+        let until = self.off_by.partition_point(|by| by.0 <= frame);
+        self.off - until.checked_sub(1).map_or(0.0, |k| self.off_by[k].1)
+    }
+
+    /// The picture `frame`, `seconds` after the last, with so many points
+    /// followed into it.
+    pub fn follows(&mut self, frame: u32, points: usize, seconds: f64) {
+        let fast = if points < SEES {
+            GOES_OFF_BLIND
+        } else {
+            GOES_OFF
+        };
+        self.off += seconds * fast;
+        if frame.is_multiple_of(OUT_NOTED) {
+            self.off_by.push((frame, self.off));
+        }
+    }
+
     /// A picture `seconds` after the last, on the map or without it.
     pub fn on_the_map(&mut self, on_it: bool, seconds: f64) {
         self.alone_s = if on_it || self.led.is_none() {
@@ -135,6 +187,17 @@ impl Together {
         } else {
             self.alone_s + seconds
         };
+    }
+
+    /// Whether it has said for a while that a unit is this many metres, now
+    /// (ms); and that of a phone that is not odd.
+    fn holds_to(&mut self, unit: Option<f64>, now: f64) -> bool {
+        let log = unit.map_or(f64::INFINITY, f64::ln);
+        let as_before = (log - self.said.0).abs() < STEADY;
+        if !as_before {
+            self.said = (log, now);
+        }
+        as_before && now - self.said.1 >= 1000.0 * STEADY_FOR && self.solver.oddness() < ODD
     }
 
     /// Whether the solver has looked for a while as if it had begun wrong; if
@@ -170,26 +233,26 @@ fn apart(one: (f64, f64), other: (f64, f64)) -> f64 {
 
 /// How many metres a unit is, once that is known well enough to put the world
 /// in metres. The solver says how many and how far that may be wrong (`told`),
-/// if it can say; the filter as well, and whether it is `sure`. Alone it is
+/// if it can say, and whether it `holds` to that; the filter as well, and
+/// whether it is `sure`, and both have to have a word. Alone the filter is
 /// heard where there is no solver and the phone is moved.
 fn first_metre(
     told: Option<(f64, f64)>,
     (by_filter, filter_doubt): (f64, f64),
+    holds: bool,
     sure: bool,
     alone: bool,
 ) -> Option<f64> {
     let Some((unit, doubt)) = told else {
         return (sure && alone).then_some(by_filter);
     };
-    // Two that count otherwise and come to the same are sure sooner than
-    // either; and where they do not come to the same, one of them is wrong,
-    // and it is too soon.
-    let (enough, near) = if sure {
-        (SURE_TOGETHER, THE_SAME)
-    } else {
-        (SURE, THE_SAME + AT_ODDS * filter_doubt)
-    };
-    (doubt < enough && (unit / by_filter).ln().abs() < near).then_some(unit)
+    let apart = (unit / by_filter).ln().abs();
+    let near = AT_ODDS.1 * filter_doubt;
+    let heard = filter_doubt < HAS_A_WORD;
+    let agreed = sure && apart < THE_SAME;
+    let known = !sure && doubt < VERY_SURE && apart < THE_SAME + near;
+    let held = holds && apart < AT_ODDS.0 + near;
+    (doubt < SURE && heard && (agreed || known || held)).then_some(unit)
 }
 
 impl Tracker6DoF {
@@ -237,8 +300,7 @@ impl Tracker6DoF {
             at_ms,
             seen,
         };
-        let on_trial = self.gyro.status() == GyroStatus::Checking;
-        let hoped_for = self.metres.feels() && (on_trial || read.is_some());
+        let hoped_for = self.metres.feels() && self.gyro.status() != GyroStatus::None;
         let felt = self.metres.felt_since(ours.solver.felt_to_ms);
         let (Some((delay_ms, gyro)), Some(felt)) = (read, felt) else {
             if hoped_for {
@@ -326,7 +388,10 @@ impl Tracker6DoF {
         if self.metres.wanted() {
             let place = pose_position(&self.current_pose);
             let held = quaternion_to_mat3(&self.current_pose.rotation);
-            self.together.so_far.stood(self.frame_count, held, place);
+            let at_ms = self.previous_frame_time_ms.unwrap_or(0.0);
+            self.together
+                .so_far
+                .stood(self.frame_count, at_ms, held, place);
         }
         if self.together.arrears.any() {
             return;
@@ -372,7 +437,7 @@ impl Tracker6DoF {
         let unit = if self.metres.units() == Units::Metres {
             Some(1.0)
         } else {
-            let known = solver.unit().filter(|unit| unit.1 < SURE_TOGETHER);
+            let known = solver.unit().filter(|unit| unit.1 < SURE);
             known.map(|unit| unit.0)
         };
         let way = || Some(solver.way(self.previous_frame_time_ms?)? * (1.0 / unit?));
@@ -415,7 +480,8 @@ impl Tracker6DoF {
             }
             let alone = now - self.together.ran_ms > SILENT && self.metres.moves();
             let sure = self.metres.sure();
-            if let Some(unit) = first_metre(told, (by_filter, doubt), sure, alone) {
+            let holds = self.together.holds_to(told.map(|told| told.0), now);
+            if let Some(unit) = first_metre(told, (by_filter, doubt), holds, sure, alone) {
                 // (What is mapped goes further off with a longer lens.)
                 let unit = unit / self.settle_the_lens();
                 self.rescale_world(self.scale * unit as f32);
@@ -436,7 +502,7 @@ impl Tracker6DoF {
         // It is 14.5 cm wide.)
         let out = match told {
             Some((unit, doubt)) => (self.metres.units() == Units::Metres
-                && doubt < SURE_TOGETHER
+                && doubt < SURE
                 && (unit / by_filter).ln().abs() < THE_SAME
                 && unit.ln().abs() > (2.0 * doubt).max(OUT))
             .then(|| (unit, self.metres.may_be_the_whole())),
@@ -462,21 +528,45 @@ impl Tracker6DoF {
 
 #[cfg(test)]
 mod tests {
-    use super::{apart, began_wrong, first_metre};
+    use super::{apart, began_wrong, first_metre, Together};
 
-    /// What the two said in recorded sessions as metres came.
+    /// What the two said in recorded sessions as metres came, or could have.
     #[test]
-    fn metres_come_by_two_that_agree_or_by_one_that_knows() {
-        // Swayed over a printed code (true to 1%); and in a room.
-        let agreed = first_metre(Some((0.859, 0.059)), (0.914, 0.046), true, false);
-        assert_eq!(agreed, Some(0.859));
-        let unsure = first_metre(Some((0.215, 0.069)), (0.207, 0.119), false, false);
-        assert_eq!(unsure, Some(0.215));
-        // The filter knows nothing yet.
-        let first = first_metre(Some((0.3, 0.05)), (1.0, f64::INFINITY), false, false);
-        assert_eq!(first, Some(0.3));
+    fn metres_come_by_the_solver_where_it_holds_to_what_it_says() {
+        let (told, filter) = (Some((0.859, 0.059)), (0.914, 0.046));
+        assert_eq!(first_metre(told, filter, false, true, false), Some(0.859));
+        assert_eq!(first_metre(told, filter, true, false, false), Some(0.859));
+        // (As sure as that it is heard at once.)
+        assert_eq!(first_metre(told, filter, false, false, false), Some(0.859));
+        let less = Some((0.859, 0.09));
+        assert_eq!(first_metre(less, filter, false, false, false), None);
+        // The filter a quarter long and sure of it, the solver right.
+        let (told, filter) = (Some((0.448, 0.102)), (0.553, 0.05));
+        assert_eq!(first_metre(told, filter, false, true, false), None);
+        assert_eq!(first_metre(told, filter, true, true, false), Some(0.448));
+        // The filter knows nothing yet, or next to nothing: both began anew a
+        // moment ago. And then a little.
+        for (filter, first) in [(f64::INFINITY, None), (0.6, None), (0.4, Some(0.3))] {
+            let told = Some((0.3, 0.05));
+            assert_eq!(first_metre(told, (0.5, filter), true, false, false), first);
+        }
         // No gyroscope, so no solver.
-        assert_eq!(first_metre(None, (0.3, 0.04), true, true), Some(0.3));
+        let alone = first_metre(None, (0.3, 0.04), false, true, true);
+        assert_eq!(alone, Some(0.3));
+    }
+
+    #[test]
+    fn the_solver_holds_to_what_it_has_said_for_a_while() {
+        let mut ours = Together::new(None);
+        // (Half a second of one size, then of another, and on.)
+        let at = |k: u32| f64::from(k) * 33.0;
+        let said = |k: u32| Some(if k < 15 { 0.3 } else { 0.4 });
+        for k in 0..60 {
+            let holds = ours.holds_to(said(k), at(k));
+            assert_eq!(holds, k >= 15 && at(k) - at(15) >= 700.0, "at {k}");
+        }
+        assert!(!ours.holds_to(None, at(60)));
+        assert!(!ours.holds_to(said(61), at(61)));
     }
 
     /// What the two said in recorded sessions and along a hall.
@@ -498,22 +588,30 @@ mod tests {
         assert!(apart((0.239, 0.004), (0.245, 0.005)).abs() < 1.0);
     }
 
+    /// Three minutes on, a place may be 5 m further off than that and more;
+    /// with points to follow all the while, or for all but ten seconds.
     #[test]
-    fn metres_wait_where_one_is_unsure_or_the_two_are_at_odds() {
+    fn a_place_can_be_so_far_off_and_no_further() {
+        let mut ours = Together::new(None);
+        let (each, all) = (1.0 / 30.0, 180 * 30);
+        for frame in 1..=all {
+            let blind = (3000..3300).contains(&frame);
+            ours.follows(frame, if blind { 3 } else { 150 }, each);
+        }
+        assert!(ours.off_since(all) < 0.05);
+        assert!((ours.off_since(all - 30 * 60) - 1.8).abs() < 0.05);
+        assert!((ours.off_since(0) - (170.0 * 0.03 + 5.0)).abs() < 0.05);
+    }
+
+    #[test]
+    fn metres_wait_where_the_solver_is_unsure_or_the_two_are_at_odds() {
         // Held still over the code: the solver cannot say.
-        assert_eq!(first_metre(None, (0.344, 0.066), true, false), None);
+        let still = first_metre(None, (0.344, 0.066), false, true, false);
+        assert_eq!(still, None);
         // Begun in quick motion, the tracker lost: 87 metres to a unit.
-        let lost = first_metre(Some((86.8, 0.066)), (1.25, 0.656), false, false);
+        let lost = first_metre(Some((86.8, 0.066)), (1.25, 0.656), true, false, false);
         assert_eq!(lost, None);
-        // Both sure, and of different things.
-        assert_eq!(
-            first_metre(Some((0.4, 0.05)), (0.3, 0.04), true, false),
-            None
-        );
-        // Neither sure enough.
-        assert_eq!(
-            first_metre(Some((0.3, 0.1)), (0.3, 0.2), false, false),
-            None
-        );
+        let unsure = first_metre(Some((0.3, 0.2)), (0.3, 0.04), true, true, false);
+        assert_eq!(unsure, None);
     }
 }

@@ -690,7 +690,7 @@ impl Vec2 {
 }
 
 /// 3D vector type (WASM-compatible replacement for nalgebra::Vector3)
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec3 {
     pub x: f64,
     pub y: f64,

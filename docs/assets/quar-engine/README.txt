@@ -25,7 +25,7 @@ installs it from a folder or from the packed file:
 
 ```bash
 npm install ./quar-engine            # a folder (the React tutorial's zip has one)
-npm install ./quar-engine-0.7.2.tgz  # the packed file
+npm install ./quar-engine-0.7.3.tgz  # the packed file
 ```
 
 On the [project site](https://engine.quar.pro/), the demos
@@ -47,7 +47,7 @@ cd sdk
 npm install
 npm run build
 
-# The package, quar-engine-0.7.2.tgz: the build, the engine (from ../docs/pkg,
+# The package, quar-engine-0.7.3.tgz: the build, the engine (from ../docs/pkg,
 # copied into engine/ first) and the licence
 npm pack
 
@@ -943,7 +943,7 @@ What still differs between the two, by design or by what the browser gives:
   almost still it is not measured. Live, an iPhone read a printed code of
   14.5 cm as 14.9, 15.2 and once 22.8 (three readings; what caused the last
   has been mended since); on replays of its recordings close to that
-  code, lengths came out typically 5% off and once 42%. Three live checks of
+  code, lengths came out typically 4% off and twice by about 40%. Three live checks of
   how it was worked out before 0.7.0 read a bank card (85.6 mm) about 7%
   short, an A4 sheet 6.4% short and then 11 to 13% long. The height has not
   been tried on a phone.

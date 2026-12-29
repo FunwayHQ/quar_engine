@@ -36,6 +36,12 @@ const WIDE_SIDE: usize = 2 * WIDE_RADIUS + 1;
 /// three a second. A walk longer than that is corrected in one piece. (The
 /// oldest are let go a hundred at a time.)
 const MOST_KEYFRAMES: usize = 900;
+
+/// So many points of each second (frames) of the walk are its landmarks, and
+/// of the whole walk so many: on a longer one, fewer of each second.
+const SECOND: u32 = 30;
+const LANDMARKS_A_SECOND: usize = 12;
+const LANDMARKS: usize = 4000;
 const KEYFRAMES_LET_GO: usize = 100;
 
 /// Seen from this much nearer or further (as a share of the distance), and
@@ -624,20 +630,45 @@ impl Map {
         }
     }
 
-    /// Keep the map to `most` points, by forgetting the points that have
-    /// gone longest without being followed. Points being followed stay.
+    /// Keep the map to `most` points and its landmarks, by forgetting the
+    /// points that have gone longest without being followed. Points being
+    /// followed stay, and so do the landmarks: of every second of the walk,
+    /// the few points that were followed longest and can be recognised.
+    /// (Left with what was seen last alone, a walk of some minutes had
+    /// nothing to know the place by where it had begun.)
     pub fn forget_oldest(&mut self, most: usize) {
         if self.count <= most {
             return;
         }
-        let mut idle: Vec<(u32, u32)> = self
+        // Second by second, and in each those last that can be recognised and
+        // were followed longest.
+        let mut idle: Vec<(u32, f64, u32)> = self
             .iter()
             .filter(|(_, point)| !point.tracked)
-            .map(|(id, point)| (point.last_seen, id))
+            .map(|(id, point)| {
+                let known = point.described.is_some();
+                let lived = point.last_seen.saturating_sub(point.born) + 1;
+                let worth = if known { f64::from(lived) } else { 0.0 };
+                (point.last_seen / SECOND, worth, id)
+            })
             .collect();
-        order::sort_by(&mut idle, |&(_, id)| f64::from(id));
-        order::sort_by(&mut idle, |&(seen, _)| f64::from(seen));
-        for (_, id) in idle.into_iter().take(self.count - most) {
+        order::sort_by(&mut idle, |&(.., id)| f64::from(id));
+        order::sort_by(&mut idle, |&(_, worth, _)| worth);
+        order::sort_by(&mut idle, |&(second, ..)| f64::from(second));
+        let changes = idle.windows(2).filter(|two| two[0].0 != two[1].0).count();
+        let kept = (LANDMARKS / (changes + 1)).min(LANDMARKS_A_SECOND);
+        let stays = |k: usize| {
+            let (second, worth, _) = idle[k];
+            let among_the_last = idle.get(k + kept).is_none_or(|next| next.0 != second);
+            among_the_last && worth > 0.0
+        };
+        let others: Vec<u32> = (0..idle.len())
+            .filter(|&k| !stays(k))
+            .map(|k| idle[k].2)
+            .collect();
+        let landmarks = idle.len() - others.len();
+        let over = self.count.saturating_sub(landmarks + most);
+        for id in others.into_iter().take(over) {
             self.remove(id);
         }
     }
@@ -851,6 +882,35 @@ mod tests {
         assert!(map.get(followed).is_some());
         assert!(map.get(recent).is_some());
         assert!(map.get(old).is_none() && map.get(older).is_none());
+    }
+
+    #[test]
+    fn of_every_second_a_few_points_stay_to_know_the_place_by() {
+        use crate::tracker::describe::Describer;
+        let image = picture(80, 80, 0);
+        let mut describer = Describer::new(&image, 80, 80);
+        let described = describer.describe(40.0, 40.0, 0.0).map(Box::new);
+        assert!(described.is_some());
+        // Ten seconds of a walk: each leaves a hundred points behind, every
+        // other one described, some followed longer than others.
+        let mut map = Map::new();
+        let mut ids = Vec::new();
+        for k in 0..1000u32 {
+            let last_seen = 1000 + 30 * (k / 100);
+            let mut left = point(f64::from(k), last_seen, false);
+            left.born = last_seen - k % 100;
+            left.described = described.clone().filter(|_| k % 2 == 0);
+            ids.push(map.add(left));
+        }
+        map.forget_oldest(200);
+        assert_eq!(map.len(), 200 + 10 * LANDMARKS_A_SECOND);
+        // (The last two hundred of the others are of the last three.)
+        for second in 0..7 {
+            let of_it = |k: &usize| map.get(ids[second * 100 + k]).is_some();
+            let stay: Vec<usize> = (0..100).filter(of_it).collect();
+            let longest: Vec<usize> = (0..LANDMARKS_A_SECOND).rev().map(|k| 98 - 2 * k).collect();
+            assert_eq!(stay, longest, "of second {second}");
+        }
     }
 
     #[test]

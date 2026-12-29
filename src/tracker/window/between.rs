@@ -198,6 +198,19 @@ impl Between {
             speed: first.speed + GRAVITY * dt + first.turn * speed,
         }
     }
+
+    /// Where it began, if it came to `last`.
+    pub fn back_from(&self, last: &Stand) -> Stand {
+        let dt = self.seconds;
+        let turn = last.turn * self.turn.transpose();
+        let speed = last.speed - GRAVITY * dt - turn * self.speed;
+        let way = speed * dt + GRAVITY * (0.5 * dt * dt) + turn * self.way;
+        Stand {
+            turn,
+            place: last.place - way,
+            speed,
+        }
+    }
 }
 
 /// `1 + a [w]x + b [w]x²`: how a small turn on top of the turn `w` shows.

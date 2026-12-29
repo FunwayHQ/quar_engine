@@ -18,6 +18,7 @@
 //! would look from there. If enough are found, the tracker takes them up
 //! and stands on that part of the map with the pose found.
 
+use super::circle::{middle, LONG_AGO};
 use super::mapping::{
     most_first, CornerSquares, ELSEWHERE_CORNERS, ELSEWHERE_CORNER_CELL, ELSEWHERE_SHARE,
     ELSEWHERE_WINDOW_PX, LEAST_TRUST, MAP_POINTS_TO_START, MAP_POINT_MIN_DEPTH,
@@ -26,7 +27,7 @@ use super::mapping::{
 use super::*;
 use crate::features::{strongest_first, KeyPoint};
 use crate::tracker::describe::{upright_turn, Described, Describer};
-use crate::tracker::pnp::pose_from_points;
+use crate::tracker::pnp::{pose_from_points, pose_held_level};
 
 /// While the pose may be far from the map, the picture is compared with the
 /// map every this many frames at first, and after each try that finds
@@ -65,7 +66,186 @@ const AGREEING: usize = 10;
 /// pose turned further than this from it (radians, 3 degrees) is wrong.
 const GYRO_AGREES_WITHIN: f64 = 0.052;
 
+/// A point of the map recognised in the picture: which, on which part of the
+/// map, where that has it, and where it is seen (pixels).
+struct Recognised {
+    id: u32,
+    island: u32,
+    position: Vec3,
+    at: (f64, f64),
+}
+
+/// What was mapped long ago is looked for in the whole picture this often at
+/// first, and after looks that know nothing again down to this often (frames).
+pub(super) const HOME_INTERVAL: u32 = 20;
+pub(super) const HOME_LONGEST: u32 = 80;
+/// Only by what was seen looking about the same way (the cosine of 60
+/// degrees): from the other side nothing is known again.
+const SAME_WAY: f64 = 0.5;
+/// Coming back from afar the heading may have drifted by this much (radians;
+/// gravity sees to the rest of the turn), and so few recognised points have to
+/// agree: many more are looked for from there.
+const MOST_HEADING: f64 = 0.35;
+const AGREE: usize = 6;
+/// Ways to try from two of the recognised points.
+const HOME_TRIES: usize = 600;
+/// How closely the orientation is held to the one found while the place is
+/// fitted (radians).
+const FOUND_ROTATION_SIGMA: f64 = 0.004;
+/// From there so many times as many points have to be found as from where the
+/// tracker takes itself to be (one in three was found from a place 9 cm off
+/// that a few alike corners agreed on); and they have to be so far from where
+/// they are expected (pixels of a picture 640 wide).
+const CLEAR_OF_HERE: usize = 2;
+const FAR_PX: f64 = 12.0;
+/// And no further from there than it may have gone off since (`off_since`),
+/// and this much (m; without metres, typical distances of the scene). Along a
+/// hall of like columns, two minutes on, 7 to 11 of 41 recognised points
+/// agreed on a place 6 m off, and 50 more were found from there.
+const OFF_AT_ONCE: f64 = 0.5;
+
 impl Tracker6DoF {
+    /// Look for what was mapped long ago in the whole picture, wherever it is
+    /// expected: a long walk may have drifted further than `come_full_circle`
+    /// looks. Returns `None` if there is too little to be known by, and
+    /// otherwise whether the pose was put right.
+    pub(super) fn come_back_from_afar(
+        &mut self,
+        gray: &GrayImage,
+        corners: &mut Option<Vec<KeyPoint>>,
+        tracks: &mut Vec<Track>,
+    ) -> Option<bool> {
+        // Those first that were last seen from the nearest: a walk drifts by a
+        // small share of its length.
+        let centre = pose_position(&self.current_pose);
+        let rotation = quaternion_to_mat3(&self.current_pose.rotation);
+        let ahead = rotation.mul_vec(&Vec3::new(0.0, 0.0, 1.0));
+        let mut near: Vec<(f64, (u32, u32, Vec3, u32))> = Vec::new();
+        for (id, point) in self.map.iter() {
+            let Some(looks) = point.looks.as_ref().filter(|_| !point.tracked) else {
+                continue;
+            };
+            if point.described.is_some()
+                && Some(point.island) != self.left_in_the_turn
+                && self.frame_count.saturating_sub(point.last_seen) >= LONG_AGO
+                && looks.way.dot(&ahead) > SAME_WAY
+            {
+                let from = point.position.sub(&looks.way.scale(looks.from));
+                near.push((
+                    from.sub(&centre).norm(),
+                    (id, point.island, point.position, point.last_seen),
+                ));
+            }
+        }
+        order::sort_by(&mut near, |&(away, _)| away);
+        near.truncate(RELOCALIZE_MOST);
+        let old: Vec<(u32, u32, Vec3, u32)> = near.into_iter().map(|(_, old)| old).collect();
+        if old.len() < AGREEING {
+            return None;
+        }
+        let parts: Vec<(u32, u32)> = old.iter().map(|&(id, part, ..)| (id, part)).collect();
+        let mut recognised = self.recognise(gray, corners, old)?;
+        // The part of the map that most of them are on.
+        let mut by_part: Vec<(u32, usize)> = Vec::new();
+        for known in &recognised {
+            match by_part.iter_mut().find(|(part, _)| *part == known.island) {
+                Some(part) => part.1 += 1,
+                None => by_part.push((known.island, 1)),
+            }
+        }
+        most_first(&mut by_part);
+        let Some(&(part, _)) = by_part.first() else {
+            return Some(false);
+        };
+        recognised.retain(|known| known.island == part);
+        let ids: Vec<u32> = parts
+            .iter()
+            .filter(|(_, p)| *p == part)
+            .map(|&(id, _)| id)
+            .collect();
+        if recognised.len() < AGREE {
+            return Some(false);
+        }
+        let (mut seen, mut world, mut trust) = (Vec::new(), Vec::new(), Vec::new());
+        for known in &recognised {
+            seen.push(self.camera.normalize_point(known.at.0, known.at.1));
+            world.push(known.position);
+            let opened = self.map.get(known.id).map_or(0.0, |point| point.opened);
+            trust.push((opened / WELL_PLACED_PARALLAX).clamp(LEAST_TRUST, 1.0));
+        }
+        let threshold = RECOGNISED_FIT_PX / self.camera.fx;
+        // Gravity holds the orientation but for the heading.
+        let up = rotation.mul_vec(&self.up_in_the_camera());
+        let seed = self.frame_count as u64;
+        let (heading, guess) =
+            pose_held_level(&seen, &world, &rotation, &up, threshold, HOME_TRIES, seed)?;
+        let (turned, place, agree) = (guess.rotation, guess.centre, guess.count);
+        if agree < AGREE || heading.abs() > MOST_HEADING {
+            return Some(false);
+        }
+        // (Those that do not agree would pull it away from there.)
+        for (trust, agrees) in trust.iter_mut().zip(&guess.inliers) {
+            if !agrees {
+                *trust = 0.0;
+            }
+        }
+        let Some(fit) = pose_from_map(
+            &world,
+            &seen,
+            Some(&trust),
+            &turned,
+            &place,
+            Some(&RotationPrior {
+                rotation: turned,
+                sigma: FOUND_ROTATION_SIGMA,
+            }),
+            MATCH_NOISE_PX / self.camera.fx,
+            threshold,
+        ) else {
+            return Some(false);
+        };
+        if fit.fits.iter().filter(|fits| **fits).count() < AGREE {
+            return Some(false);
+        }
+        let last_seen = |known: &Recognised| Some(f64::from(self.map.get(known.id)?.last_seen));
+        let since = middle(recognised.iter().filter_map(last_seen).collect()) as u32;
+        let metre = match self.metres.units() {
+            Units::Metres => 1.0,
+            _ => self.scale as f64,
+        };
+        let may_be = metre * (OFF_AT_ONCE + self.together.off_since(since));
+        if fit.centre.sub(&centre).norm() > may_be {
+            return Some(false);
+        }
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let squares = CornerSquares::new(self.corners_of(gray, corners), w, h);
+        let (found, in_view) = self.try_out(
+            gray,
+            &squares,
+            ids.iter().copied(),
+            &fit.rotation,
+            &fit.centre,
+        );
+        if found.len() < MAP_POINTS_TO_START || found.len() * ELSEWHERE_SHARE < in_view {
+            return Some(false);
+        }
+        // What lies near is for `come_full_circle`: it asks more points, and
+        // moves nothing for a step that is hardly one.
+        let off = |&(id, x, y): &(u32, i64, i64)| {
+            let point = self.map.get(id)?.position;
+            let expected = self.where_seen(&rotation, &centre, &point);
+            Some(expected.map_or(f64::INFINITY, |at| (at.0 - x as f64).hypot(at.1 - y as f64)))
+        };
+        if middle(found.iter().filter_map(off).collect()) < FAR_PX * w.max(h) as f64 / 640.0 {
+            return Some(false);
+        }
+        let (here, _) = self.try_out(gray, &squares, ids.into_iter(), &rotation, &centre);
+        if found.len() < CLEAR_OF_HERE * here.len().max(MAP_POINTS_TO_START) {
+            return Some(false);
+        }
+        Some(self.close_the_circle(tracks, found, fit, part))
+    }
+
     /// Look for the tracker's place in its map from the picture alone, and
     /// if it is found, stand there: the points found are taken up by the
     /// followed points, the pose is set, and the tracker's own part of the
@@ -104,102 +284,20 @@ impl Tracker6DoF {
         if parts.iter().all(|&(_, count)| count < MAP_POINTS_TO_START) {
             return None;
         }
-        // Of a large map, the points seen last, and in turn some of the
-        // others: each try costs in proportion to the points it compares.
-        if others.len() > RELOCALIZE_MOST {
-            order::sort_by(&mut others, |&(id, ..)| f64::from(id));
-            order::sort_by(&mut others, |&(.., last_seen)| -f64::from(last_seen));
-            let rest = others.split_off(RELOCALIZE_MOST / 2);
-            let from = self.relocalize_turn % rest.len();
-            others.extend(
-                rest.iter()
-                    .cycle()
-                    .skip(from)
-                    .take((RELOCALIZE_MOST / 2).min(rest.len())),
-            );
-            self.relocalize_turn = from + RELOCALIZE_MOST / 2;
-        }
-        let points: Vec<Described> = others
-            .iter()
-            .filter_map(|&(id, ..)| self.map.get(id))
-            .filter_map(|point| point.described.as_deref().cloned())
-            .collect();
-        if points.len() != others.len() {
-            return None;
-        }
-
-        // The strongest corners of the picture, described with the pattern
-        // upright.
-        let (w, h) = (gray.width as usize, gray.height as usize);
-        let corners = self.corners_of(gray, corners);
-        let mut strongest =
-            non_maximum_suppression_grid(corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
-        strongest_first(&mut strongest);
-        strongest.truncate(ELSEWHERE_CORNERS);
-        let mut describer = Describer::new(&gray.data, w, h);
-        let up = self.up_in_the_camera();
-        let described: Vec<(f64, f64, Described)> = strongest
-            .iter()
-            .filter_map(|corner| {
-                let (x, y) = (corner.x as f64, corner.y as f64);
-                let turn = upright_turn(&up, &self.camera.normalize_point(x, y));
-                describer.describe(x, y, turn).map(|d| (x, y, d))
-            })
-            .collect();
-
-        // Each corner's likest lost point, where it is clearly likest: the
-        // next likest that is not the same place must differ by clearly
-        // more. And each point is recognised in one corner at most, the
-        // likest.
-        let same_place = SAME_PLACE * self.scale as f64;
-        let mut recognised: Vec<(usize, usize, u32)> = Vec::new();
-        for (corner, (_, _, description)) in described.iter().enumerate() {
-            // The four likest, likest first: (bits, point).
-            let mut likest = [(u32::MAX, usize::MAX); 4];
-            for (index, point) in points.iter().enumerate() {
-                let bits = description.unlike(point);
-                if bits < likest[3].0 {
-                    let mut at = 3;
-                    while at > 0 && likest[at - 1].0 > bits {
-                        likest[at] = likest[at - 1];
-                        at -= 1;
-                    }
-                    likest[at] = (bits, index);
-                }
-            }
-            let (bits, best) = likest[0];
-            if bits > RECOGNISED_WITHIN {
-                continue;
-            }
-            let elsewhere = likest[1..]
-                .iter()
-                .find(|(_, other)| {
-                    *other == usize::MAX
-                        || others[*other].2.sub(&others[best].2).norm() > same_place
-                })
-                .map_or(u32::MAX, |(bits, _)| *bits);
-            if (bits as f64) > CLEARLY_LIKER * elsewhere as f64 {
-                continue;
-            }
-            match recognised.iter_mut().find(|(_, point, _)| *point == best) {
-                Some(entry) if entry.2 > bits => *entry = (corner, best, bits),
-                Some(_) => {}
-                None => recognised.push((corner, best, bits)),
-            }
-        }
+        let recognised = self.recognise(gray, corners, others)?;
 
         // The parts with most recognised points first; the first whose
         // points agree on a pose that stands up to trying out is taken.
         let mut by_part: Vec<(u32, usize)> = Vec::new();
-        for &(_, point, _) in &recognised {
-            let island = others[point].1;
-            match by_part.iter_mut().find(|(part, _)| *part == island) {
+        for known in &recognised {
+            match by_part.iter_mut().find(|(part, _)| *part == known.island) {
                 Some(part) => part.1 += 1,
-                None => by_part.push((island, 1)),
+                None => by_part.push((known.island, 1)),
             }
         }
         most_first(&mut by_part);
-        let squares = CornerSquares::new(corners, w, h);
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let squares = CornerSquares::new(self.corners_of(gray, corners), w, h);
         let threshold = RECOGNISED_FIT_PX / self.camera.fx;
         let gyro_rotation = self.turned_since_that_part();
         for (part, count) in by_part {
@@ -209,17 +307,10 @@ impl Tracker6DoF {
             let mut seen = Vec::with_capacity(count);
             let mut world = Vec::with_capacity(count);
             let mut trust = Vec::with_capacity(count);
-            for &(corner, point, _) in recognised
-                .iter()
-                .filter(|(_, point, _)| others[*point].1 == part)
-            {
-                let (x, y, _) = &described[corner];
-                seen.push(self.camera.normalize_point(*x, *y));
-                world.push(others[point].2);
-                let opened = self
-                    .map
-                    .get(others[point].0)
-                    .map_or(0.0, |point| point.opened);
+            for known in recognised.iter().filter(|known| known.island == part) {
+                seen.push(self.camera.normalize_point(known.at.0, known.at.1));
+                world.push(known.position);
+                let opened = self.map.get(known.id).map_or(0.0, |point| point.opened);
                 trust.push((opened / WELL_PLACED_PARALLAX).clamp(LEAST_TRUST, 1.0));
             }
             let seed = self.frame_count as u64 ^ ((part as u64) << 32);
@@ -315,6 +406,108 @@ impl Tracker6DoF {
             return Some(true);
         }
         Some(false)
+    }
+
+    /// Compare the strongest corners of the picture with the points `others`
+    /// of the map (which, on which part, where, when last seen) by their
+    /// descriptions: each point that is recognised, and where. `None` where
+    /// they cannot be compared.
+    fn recognise(
+        &mut self,
+        gray: &GrayImage,
+        corners: &mut Option<Vec<KeyPoint>>,
+        mut others: Vec<(u32, u32, Vec3, u32)>,
+    ) -> Option<Vec<Recognised>> {
+        // Of a large map, the points seen last, and in turn some of the
+        // others: each try costs in proportion to the points it compares.
+        if others.len() > RELOCALIZE_MOST {
+            order::sort_by(&mut others, |&(id, ..)| f64::from(id));
+            order::sort_by(&mut others, |&(.., last_seen)| -f64::from(last_seen));
+            let rest = others.split_off(RELOCALIZE_MOST / 2);
+            let from = self.relocalize_turn % rest.len();
+            others.extend(
+                rest.iter()
+                    .cycle()
+                    .skip(from)
+                    .take((RELOCALIZE_MOST / 2).min(rest.len())),
+            );
+            self.relocalize_turn = from + RELOCALIZE_MOST / 2;
+        }
+        let points: Vec<Described> = others
+            .iter()
+            .filter_map(|&(id, ..)| self.map.get(id))
+            .filter_map(|point| point.described.as_deref().cloned())
+            .collect();
+        if points.len() != others.len() {
+            return None;
+        }
+
+        // The strongest corners of the picture, described with the pattern
+        // upright.
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let corners = self.corners_of(gray, corners);
+        let mut strongest =
+            non_maximum_suppression_grid(corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
+        strongest_first(&mut strongest);
+        strongest.truncate(ELSEWHERE_CORNERS);
+        let mut describer = Describer::new(&gray.data, w, h);
+        let up = self.up_in_the_camera();
+        let described: Vec<(f64, f64, Described)> = strongest
+            .iter()
+            .filter_map(|corner| {
+                let (x, y) = (corner.x as f64, corner.y as f64);
+                let turn = upright_turn(&up, &self.camera.normalize_point(x, y));
+                describer.describe(x, y, turn).map(|d| (x, y, d))
+            })
+            .collect();
+
+        // Each corner's likest lost point, where it is clearly likest: the
+        // next likest that is not the same place must differ by clearly
+        // more. And each point is recognised in one corner at most, the
+        // likest.
+        let same_place = SAME_PLACE * self.scale as f64;
+        let mut recognised: Vec<(usize, usize, u32)> = Vec::new();
+        for (corner, (_, _, description)) in described.iter().enumerate() {
+            // The four likest, likest first: (bits, point).
+            let mut likest = [(u32::MAX, usize::MAX); 4];
+            for (index, point) in points.iter().enumerate() {
+                let bits = description.unlike(point);
+                if bits < likest[3].0 {
+                    let mut at = 3;
+                    while at > 0 && likest[at - 1].0 > bits {
+                        likest[at] = likest[at - 1];
+                        at -= 1;
+                    }
+                    likest[at] = (bits, index);
+                }
+            }
+            let (bits, best) = likest[0];
+            if bits > RECOGNISED_WITHIN {
+                continue;
+            }
+            let elsewhere = likest[1..]
+                .iter()
+                .find(|(_, other)| {
+                    *other == usize::MAX
+                        || others[*other].2.sub(&others[best].2).norm() > same_place
+                })
+                .map_or(u32::MAX, |(bits, _)| *bits);
+            if (bits as f64) > CLEARLY_LIKER * elsewhere as f64 {
+                continue;
+            }
+            match recognised.iter_mut().find(|(_, point, _)| *point == best) {
+                Some(entry) if entry.2 > bits => *entry = (corner, best, bits),
+                Some(_) => {}
+                None => recognised.push((corner, best, bits)),
+            }
+        }
+        let known = |&(corner, point, _): &(usize, usize, u32)| Recognised {
+            id: others[point].0,
+            island: others[point].1,
+            position: others[point].2,
+            at: (described[corner].0, described[corner].1),
+        };
+        Some(recognised.iter().map(known).collect())
     }
 
     /// Where in the picture (pixels) the camera at `rotation`, `centre` sees

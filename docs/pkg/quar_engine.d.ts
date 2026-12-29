@@ -810,8 +810,8 @@ export interface InitOutput {
   readonly tracker6dofhandle_units: (a: number) => [number, number];
   readonly tracker6dofhandle_up_source: (a: number) => [number, number];
   readonly version: () => [number, number];
-  readonly init: () => void;
   readonly qrdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
+  readonly init: () => void;
   readonly __wbindgen_free: (a: number, b: number, c: number) => void;
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

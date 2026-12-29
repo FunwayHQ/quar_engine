@@ -71,7 +71,7 @@ const LOST_FOR: u32 = 8;
 const AGAIN_ON: f64 = 0.1;
 /// Readings are kept this long (s). A hole in them longer than this, or a
 /// pause of the pictures: nothing is known of how the phone went meanwhile.
-const KEPT: f64 = 3.0;
+const KEPT: f64 = 8.0;
 const HOLE: f64 = 0.1;
 const PAUSE: f64 = 0.5;
 /// Fewer readings than this are none.
@@ -363,7 +363,7 @@ impl Solver {
         }
         window.sees_through(self.through, self.lens_held);
         let last = self.pictures.len() - 1;
-        let mut first = Vec::new();
+        let mut first: Vec<(f64, Vec3)> = Vec::new();
         for (k, picture) in self.pictures.iter().enumerate() {
             let solve = k == last || k % 6 == 5;
             window.frame(picture.at_s, &self.readings, &picture.seen, solve);
@@ -373,6 +373,17 @@ impl Solver {
             && window.fitting >= BEGIN_FITTING
             && window.now().1.speed.norm() < BEGIN_FAST;
         holds.then_some((window, first))
+    }
+
+    /// Where the camera was at `at_ms`, counted back by the sensors alone from
+    /// where it is, if the readings reach so far back, and it comes out no
+    /// faster there than a hand moves. (Just begun it may have the gyroscope
+    /// far wrong: a phone moved about in a hand came out 180 m away five
+    /// seconds before.)
+    pub fn counted_back(&self, at_ms: f64) -> Option<Vec3> {
+        let window = self.window.as_ref()?;
+        let (place, speed) = window.camera_before(at_ms / 1000.0, &self.readings)?;
+        (speed < BEGIN_FAST).then_some(place)
     }
 
     /// Where the camera was at one of the pictures it began with, taken at

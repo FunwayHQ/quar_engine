@@ -47,6 +47,10 @@ const SPEED_FOR: u32 = 30;
 /// again on a walk, and its parts are of different sizes: where the way
 /// through it is out by as much.
 const OUT: f64 = 0.12;
+const OUT_AT_ALL: f64 = 0.03;
+/// Where the solver cannot say how the camera went, it is taken to have gone
+/// no further than so many metres from one picture to the next (30 a second).
+const WALKED: f64 = 0.05;
 
 /// A picture the solver has still to be told of.
 pub(super) struct Picture {
@@ -95,24 +99,28 @@ struct Step {
 pub(super) struct SoFar {
     /// The way as the solver has it, in its own world...
     way: Vec<Step>,
+    /// When the first of these was taken (ms).
+    first_ms: f64,
     lost: u32,
     /// The pictures it was told of since it lost its way, by when they were
     /// taken (ms).
     unsolved: Vec<(u32, f64)>,
     /// ...and as the tracker has it.
     trail: Vec<(u32, Vec3)>,
-    /// How it has it held at each of these.
+    /// How it has it held at each of these, and when that was (ms).
     held: Vec<Mat3>,
+    times: Vec<f64>,
     /// The last picture at which it did not know where the camera was.
     astray: u32,
 }
 
 impl SoFar {
     /// The tracker has the camera here.
-    pub fn stood(&mut self, frame: u32, held: Mat3, place: Vec3) {
+    pub fn stood(&mut self, frame: u32, at_ms: f64, held: Mat3, place: Vec3) {
         if self.trail.len() < NOTED && (self.trail.is_empty() || frame.is_multiple_of(EVERY)) {
             self.trail.push((frame, place));
             self.held.push(held);
+            self.times.push(at_ms);
         }
     }
 
@@ -139,8 +147,13 @@ impl SoFar {
             return;
         };
         let first = std::mem::take(&mut self.unsolved).into_iter();
-        let first = first.filter_map(|(frame, at_ms)| Some((frame, solver.began_at(at_ms)?)));
-        for (frame, place) in first.chain([(frame, place)]) {
+        let first =
+            first.filter_map(|(frame, at_ms)| Some((frame, at_ms, solver.began_at(at_ms)?)));
+        let begins = self.way.is_empty();
+        for (frame, at_ms, place) in first.chain([(frame, at_ms, place)]) {
+            if begins && self.way.is_empty() {
+                self.first_ms = at_ms;
+            }
             self.way.push(Step {
                 frame,
                 place,
@@ -177,6 +190,37 @@ impl SoFar {
         for (_, place) in &mut self.trail {
             *place = *place * factor;
         }
+    }
+
+    /// Before the solver had begun, the sensors say how the camera went,
+    /// counted back from where it is now: which way is down, how fast it goes
+    /// and what the sensors read too much is known by now.
+    fn count_back(&mut self, solver: &Solver) {
+        let Some(first) = self.way.first() else {
+            return;
+        };
+        let (since, lost) = (first.frame, first.lost);
+        let at = self.trail.iter().zip(&self.times);
+        // (The way begins at a picture between two that were noted.)
+        let mut early: Vec<(u32, Vec3)> = Vec::new();
+        for (&(frame, _), &at_ms) in at.take_while(|step| step.0 .0 < since) {
+            match solver.counted_back(at_ms) {
+                Some(place) => early.push((frame, place)),
+                // (Back to there only: before, it is as wrong at least.)
+                None => early.clear(),
+            }
+        }
+        let Some(there) = solver.counted_back(self.first_ms) else {
+            return;
+        };
+        let shift = first.place - there;
+        let steps = early.into_iter().map(|(frame, place)| Step {
+            frame,
+            place: place + shift,
+            unit: None,
+            lost,
+        });
+        self.way.splice(0..0, steps);
     }
 
     /// How the camera went from one picture to a later one, in the solver's
@@ -290,7 +334,12 @@ impl SoFar {
                 } else {
                     None
                 };
-                let own = (centre - there) * size;
+                let mut own = (centre - there) * size;
+                if k <= unmapped || slipped {
+                    // (Its units then were any length.)
+                    let far = WALKED * f64::from(frame - was);
+                    own = own * (far / own.norm().max(far));
+                }
                 place = place + told.map_or(own, |told| *turn * told);
             }
             let turn = Mat3::identity();
@@ -298,7 +347,7 @@ impl SoFar {
             moves.push((frame, Move { turn, size, shift }));
         }
         let off = moves.last()?.1.apply(&mapped.last()?.1) - mapped.last()?.1;
-        (off.norm() > OUT * (told + long + 1.0)).then(|| Spread::of(moves))
+        (off.norm() > OUT_AT_ALL * (told + long + 1.0)).then(|| Spread::of(moves))
     }
 }
 
@@ -312,13 +361,14 @@ impl Tracker6DoF {
     /// units have now, `unit`. They were not that long all the time: the
     /// walk so far is laid as the solver has it.
     pub(super) fn lay_the_walk_so_far(&mut self, unit: f64) {
-        let so_far = std::mem::take(&mut self.together.so_far);
+        let mut so_far = std::mem::take(&mut self.together.so_far);
         let Some((held, _)) = self.together.solver.pose() else {
             return;
         };
         if so_far.trail.is_empty() || so_far.trail.len() == NOTED {
             return;
         }
+        so_far.count_back(&self.together.solver);
         let turn = quaternion_to_mat3(&self.current_pose.rotation) * held.transpose();
         let now = (self.frame_count, pose_position(&self.current_pose));
         let keyframes = self.map.keyframes().iter();
@@ -363,7 +413,7 @@ mod tests {
             if (20..40).contains(&k) {
                 so_far.astray(k);
             }
-            so_far.stood(k, Mat3::identity(), Vec3::new(0.02 * place, 0.0, 0.0));
+            so_far.stood(k, 0.0, Mat3::identity(), Vec3::new(0.02 * place, 0.0, 0.0));
             match so_far.unit() {
                 Some(unit) if k >= 45 => assert!((unit - 2.0).abs() < 1e-6, "{unit} at {k}"),
                 Some(unit) => panic!("{unit} at {k}"),

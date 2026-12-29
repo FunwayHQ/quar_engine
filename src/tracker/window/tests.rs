@@ -225,6 +225,10 @@ fn the_sensors_say_how_the_phone_came_from_one_place_to_the_next() {
     let told = over(&readings(Vec3::zero(), Vec3::zero())).from(&stand(0.05), &none);
     let (turned, faster, further) = off(&told);
     assert!(turned < 1e-4 && faster < 1e-3 && further < 1e-4);
+    // And counted back from where it came to, to where it began.
+    let began = over(&readings(Vec3::zero(), Vec3::zero())).back_from(&stand(0.25));
+    assert!((began.place - SWAYED.place(0.05)).norm() < 1e-4);
+    assert!((began.speed - SWAYED.speed(0.05)).norm() < 1e-3);
 
     // With sensors that read too much, and once that is known: as well as
     // summed anew, without having been.
@@ -533,4 +537,41 @@ fn it_says_how_long_the_trackers_units_are() {
     solver.rescaled(0.5);
     let (longer, _) = solver.unit().expect("it knew it");
     assert!((longer / unit - 2.0).abs() < 1e-9);
+}
+
+/// The first seconds, on which it could not begin, are known once it runs: by
+/// the sensors alone, counted back from where it is.
+#[test]
+fn where_the_camera_was_before_it_began_is_counted_back() {
+    let walk = Walk {
+        far: 0.12,
+        quick: 1.5,
+        onward: 0.3,
+    };
+    let mut world = World::new(walk);
+    let mut solver = Solver::new(1.0, 0.05);
+    world.follow(&mut solver, 0.0, 5.0);
+    let (turn, now) = solver.pose().expect("it runs");
+    let last = (5.0f64 * 30.0).round() / 30.0 - 1.0 / 30.0;
+    let into = walk.turn(last) * turn.transpose();
+    for k in 1..5 {
+        let t = f64::from(k);
+        let back = solver
+            .counted_back(t * 1000.0)
+            .expect("the readings are kept");
+        let off = (into * (back - now) - (world.camera(t) - world.camera(last))).norm();
+        assert!(
+            off < 0.02 * (last - t).powi(2) + 0.02,
+            "{off:.3} m at {t} s"
+        );
+    }
+    // Not from before the first reading, nor from what is still to come.
+    assert!(solver.counted_back(-100.0).is_none());
+    assert!(solver.counted_back(6_000.0).is_none());
+    // With a gyroscope read far wrong the phone would lean over, and what
+    // holds it up carry it away: that is not how it went.
+    for reading in &mut solver.readings.gyro {
+        reading.1.x += 0.3;
+    }
+    assert!(solver.counted_back(1_000.0).is_none());
 }

@@ -394,6 +394,21 @@ impl Window {
         self.camera_at(&between.from(&last.stand, &self.shared.excess))
     }
 
+    /// The camera at an earlier moment, counted back from the last picture by
+    /// the sensors alone, and how fast it went (m/s).
+    pub fn camera_before(&self, at_s: f64, readings: &Readings) -> Option<(Vec3, f64)> {
+        let last = self.newest();
+        let span = (at_s + self.shared.delay, last.at_s + last.delay);
+        let since = readings.gyro.first()?.0.max(readings.felt.first()?.0);
+        if span.0 < since || span.0 >= span.1 {
+            return None;
+        }
+        let excess = self.shared.excess;
+        let (way, _) = Between::over(None, excess, span, Vec3::zero(), readings);
+        let then = way.back_from(&last.stand);
+        Some((self.camera_at(&then), then.speed.norm()))
+    }
+
     /// The points in the last picture that are the map's: each one's name
     /// there, how far it is from the camera, and what share of that may be
     /// wrong.

@@ -13,10 +13,11 @@ and compiled to WebAssembly, a TypeScript SDK (`quar-engine`) whose one AR
 session runs on that engine or on the browser's own AR (WebXR), and the site
 with its demos and tutorials (`engine.quar.pro`, GitHub Pages from `main`).
 
-- Version 0.7.2 (crate and SDK, tag `v0.7.2`). Nothing is on crates.io or npm
+- Version 0.7.3 (crate and SDK, tag `v0.7.3`). Nothing is on crates.io or npm
   yet. What changes goes under `[Unreleased]` in `CHANGELOG.md`.
-- The engine is about 299 KB gzipped; keep it under 300 (things are put in
-  order by `src/order.rs` only: each other way is a copy of the sorting more).
+- The engine is about 292 KB gzipped; keep it under 300 (things are put in
+  order by `src/order.rs` only: each other way is a copy of the sorting more;
+  `opt-level = 2`: with 3 it is 15 KB larger and some 3% faster).
 
 ## Read before you touch
 
@@ -120,7 +121,8 @@ its failures can be read as annotations without signing in
   `push_orientation`, exactly as the browser gives them. Never convert or
   reorder them in JavaScript: the engine finds the axes, signs and delays.
 - **The gyroscope is checked against the picture's matches**, never against an
-  orientation. Smoothing is off by default and touches the output only.
+  orientation; gravity, as the accelerometer feels it, is a second witness and
+  not enough alone. Smoothing is off by default and touches the output only.
 - **One camera has no scale**: units are the engine's own until the
   accelerometer has put the world in metres (`units()`); then everything held
   is rescaled at once, and `set_scale` would take it out of metres again. The
@@ -136,7 +138,8 @@ its failures can be read as annotations without signing in
   `ENGINE.md`): bundle adjustment at each keyframe, fitting all mapped points
   together across parts of the map, moving an unbroken walk in one piece,
   metres from stretches compared, one estimator's size taken for two that agree
-  (`first_metre`: judged over many starts, never by one replay), leading the
+  or the older filter waited for (`first_metre`: judged over many starts, never
+  by one replay), slopes kept from the first estimate, leading the
   flow by the gyroscope from fewer than 25 px, beginning surfaces from the
   best-fitting plane, SIMD by compiler flag.
 - **A change to tracking needs a ground-truth test** (`tests/`), and judging
@@ -225,6 +228,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-415 unit and 125 ground-truth tests (Rust), 706 of the SDK (Jest), 29 of the
+422 unit and 126 ground-truth tests (Rust), 706 of the SDK (Jest), 29 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
 about 550). Say so here when they change.

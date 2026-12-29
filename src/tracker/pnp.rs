@@ -15,7 +15,7 @@
 //! (camera-to-world), as everywhere in the tracker: a world point `X` is
 //! seen along `R^T (X - C)`.
 
-use super::essential_pure::{required_iterations, MIN_RANSAC_ITERATIONS};
+use super::essential_pure::{required_iterations, rotation_from_vector, MIN_RANSAC_ITERATIONS};
 use super::linalg::{jacobi_eigen_symmetric, solve_linear, svd_3x3, Mat3, Vec2, Vec3};
 use super::map_pose::pose_from_map;
 use crate::order;
@@ -531,6 +531,112 @@ fn nearest_rotation(m: &Mat3) -> Option<Mat3> {
     r.data.iter().flatten().all(|x| x.is_finite()).then_some(r)
 }
 
+/// The poses, with the camera held level, from which two points of the world
+/// are seen where they are: `rays` are the sightings turned into axes that
+/// have the world's `up`, and what is not known is the turn about it
+/// (`heading`) and where the camera is. At most two of them.
+fn poses_from_two(rays: [Vec3; 2], world: [Vec3; 2], up: &Vec3) -> Vec<(f64, Vec3)> {
+    // World 1 less world 2 is the turned `far1 ray1 - far2 ray2`: as high, and
+    // as long along the ground.
+    let level = |v: &Vec3| v.sub(&up.scale(v.dot(up)));
+    let apart = world[0].sub(&world[1]);
+    let (high, long) = (apart.dot(up), level(&apart));
+    let (high0, high1) = (rays[0].dot(up), rays[1].dot(up));
+    let (flat0, flat1) = (level(&rays[0]), level(&rays[1]));
+    // far0 = (high + far1 high1) / high0, or the other way round where the
+    // second ray is the steeper.
+    let swap = high1.abs() > high0.abs();
+    let (high, long, high0, high1, flat0, flat1) = if swap {
+        (-high, long.scale(-1.0), high1, high0, flat1, flat0)
+    } else {
+        (high, long, high0, high1, flat0, flat1)
+    };
+    if high0.abs() < 1e-3 {
+        return Vec::new();
+    }
+    let still = flat0.scale(high / high0);
+    let going = flat0.scale(high1 / high0).sub(&flat1);
+    let (a, b, c) = (
+        going.dot(&going),
+        still.dot(&going),
+        still.dot(&still) - long.dot(&long),
+    );
+    let root = b * b - a * c;
+    if root < 0.0 || a < 1e-12 {
+        return Vec::new();
+    }
+    let mut poses = Vec::new();
+    for sign in [-1.0, 1.0] {
+        let far1 = (-b + sign * root.sqrt()) / a;
+        let far0 = (high + far1 * high1) / high0;
+        if far0 <= 0.0 || far1 <= 0.0 {
+            continue;
+        }
+        let from = still.add(&going.scale(far1));
+        let heading = from.cross(&long).dot(up).atan2(from.dot(&long));
+        let turn = rotation_from_vector(&up.scale(heading));
+        let (ray, point) = if swap {
+            (rays[1], world[1])
+        } else {
+            (rays[0], world[0])
+        };
+        poses.push((heading, point.sub(&turn.mul_vec(&ray.scale(far0)))));
+    }
+    poses
+}
+
+/// As `pose_from_points`, where gravity holds the orientation but for the
+/// heading: `held` is the orientation so far, `up` the world's. Two points say
+/// the rest, and a turn cannot be traded for a step, as three points of one
+/// wall or table let it. Returns the heading's change, and the pose.
+pub fn pose_held_level(
+    seen: &[Vec2],
+    world: &[Vec3],
+    held: &Mat3,
+    up: &Vec3,
+    threshold: f64,
+    tries: usize,
+    seed: u64,
+) -> Option<(f64, PointsFit)> {
+    let n = seen.len();
+    if n < 4 {
+        return None;
+    }
+    let ray = |i: usize| held.mul_vec(&Vec3::new(seen[i].x, seen[i].y, 1.0));
+    let mut state = seed ^ 0x9e37_79b9_7f4a_7c15;
+    let mut best: Option<(f64, usize, f64, CameraPose)> = None;
+    for _ in 0..tries {
+        let i = next_index(&mut state, n);
+        let mut j = next_index(&mut state, n - 1);
+        if j >= i {
+            j += 1;
+        }
+        for (heading, centre) in poses_from_two([ray(i), ray(j)], [world[i], world[j]], up) {
+            let rotation = rotation_from_vector(&up.scale(heading)).mul(held);
+            let pose = CameraPose { rotation, centre };
+            let least = best.as_ref().map_or(f64::INFINITY, |(cost, ..)| *cost);
+            if let Some((cost, count)) = score(&pose, seen, world, threshold * threshold, least) {
+                if cost < least {
+                    best = Some((cost, count, heading, pose));
+                }
+            }
+        }
+    }
+    let (_, count, heading, pose) = best?;
+    let inliers = (0..n)
+        .map(|i| error_sq(&pose, &seen[i], &world[i]) < threshold * threshold)
+        .collect();
+    Some((
+        heading,
+        PointsFit {
+            rotation: pose.rotation,
+            centre: pose.centre,
+            inliers,
+            count,
+        },
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -575,6 +681,35 @@ mod tests {
             .map(|pose| pose.centre.sub(&centre).norm() + angle(&pose.rotation, &rotation))
             .fold(f64::INFINITY, f64::min);
         assert!(best < 1e-6, "nearest pose {best}");
+    }
+
+    /// Held level by gravity, two points say the rest: among many wrong pairs
+    /// as well, and on one wall, where three points trade a turn for a step.
+    #[test]
+    fn held_level_the_heading_and_the_place_are_found_among_wrong_pairs() {
+        let up = Vec3::new(0.1, -0.99, 0.05).normalize();
+        let held = rot(Vec3::new(1.0, 0.2, 0.0), 0.4);
+        let truly = rot(up, 0.3).mul(&held);
+        let centre = Vec3::new(1.5, 0.2, -0.7);
+        let mut state = 5u64;
+        let mut dice = || next_index(&mut state, 2001) as f64 / 1000.0 - 1.0;
+        let (mut seen, mut world) = (Vec::new(), Vec::new());
+        for k in 0..30 {
+            // The points of a wall, three metres ahead of the camera.
+            let sight = Vec3::new(0.6 * dice(), 0.6 * dice(), 1.0);
+            let ahead = truly.mul_vec(&sight.scale(3.0 / sight.z));
+            world.push(centre.add(&ahead));
+            seen.push(if k < 12 {
+                Vec2::new(sight.x, sight.y)
+            } else {
+                Vec2::new(0.6 * dice(), 0.6 * dice())
+            });
+        }
+        let (heading, fit) =
+            pose_held_level(&seen, &world, &held, &up, 0.01, 600, 1).expect("a pose");
+        assert!((heading - 0.3).abs() < 1e-6, "{heading}");
+        assert!(fit.centre.sub(&centre).norm() < 1e-6);
+        assert!(fit.inliers[..12].iter().all(|fits| *fits) && fit.count < 16);
     }
 
     #[test]

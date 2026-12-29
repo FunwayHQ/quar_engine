@@ -2055,3 +2055,20 @@ stayed round its figure for a walk and a half round it.
 - Another phone than an iPhone, any demo: put something down and walk half round
   it. Does it slide? Then open the page **6DoF tracking**: its slider shows the
   lens that was found (70 where none was).
+
+### 73. The engine of 0.7.3: the first seconds, and there and back (the iPhone, then an Android phone)
+
+Since 0.7.3 (2026-12-29) sizes come in metres sooner, and a thing left some metres
+away is looked for in the whole picture on the way back. By recordings and
+simulation only: not tried on a phone yet. After **Reload** each time, as the
+phone may still hold the version before.
+
+- <https://engine.quar.pro/distance-check.html>, the phone 30 cm over the printed
+  code (or one on a screen) with its true width put in: slide it a hand's width
+  from side to side. After how many seconds does it say a width, and which? Five
+  times, begun anew each time.
+- With the width showing, walk five metres off, round a corner if there is one,
+  and back within half a minute. Does it still say the same, and is the mark on
+  the code? Three times.
+- Any demo, opened while walking along: put something down as soon as it lets you,
+  and walk on past it and back. Is it where it was put?

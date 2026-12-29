@@ -50,7 +50,7 @@ pub(super) const CIRCLE_LONGEST: u32 = 60;
 
 /// A point out of view for this many frames (15 seconds at thirty a second)
 /// belongs to an earlier part of the walk.
-const LONG_AGO: u32 = 450;
+pub(super) const LONG_AGO: u32 = 450;
 
 /// It can be known again only from about the side it was mapped from (the
 /// cosine of 35 degrees): on a table, from much higher up or lower down, it
@@ -115,7 +115,6 @@ type Step = [f64; 4];
 /// A point of long ago that is looked for.
 struct Old {
     id: u32,
-    last_seen: u32,
     /// Where it is expected (normalised), and how far ahead.
     at: (f64, f64),
     far: f64,
@@ -140,14 +139,13 @@ fn along(row: &Step, step: &Step) -> f64 {
 
 impl Old {
     /// A point seen at `p` (camera axes), with `up` the vertical there.
-    fn new(id: u32, last_seen: u32, p: &Vec3, up: &Vec3, finds: Vec<Find>) -> Self {
+    fn new(id: u32, p: &Vec3, up: &Vec3, finds: Vec<Find>) -> Self {
         // A camera that steps by `s` and turns by `a` about `up` has the
         // point at `p - s - a (up x p)`.
         let swing = up.cross(p);
         let (u, v, z) = (p.x / p.z, p.y / p.z, p.z);
         Self {
             id,
-            last_seen,
             at: (u, v),
             far: z,
             across: [-1.0 / z, 0.0, u / z, -(swing.x - u * swing.z) / z],
@@ -178,7 +176,7 @@ impl Old {
     }
 }
 
-fn middle(mut values: Vec<f64>) -> f64 {
+pub(super) fn middle(mut values: Vec<f64>) -> f64 {
     order::middle_of(&mut values).unwrap_or(0.0)
 }
 
@@ -307,7 +305,7 @@ impl Tracker6DoF {
         // The points of long ago that should be in view, seen from about the
         // side they were mapped from: how alike the sides are, which point,
         // where it is from the camera, how it should look.
-        let mut asked: Vec<(f64, u32, u32, Vec3, f64, f64)> = Vec::new();
+        let mut asked: Vec<(f64, u32, Vec3, f64, f64)> = Vec::new();
         for (id, point) in self.map.iter() {
             let Some(looks) = point.looks.as_ref().filter(|_| !point.tracked) else {
                 continue;
@@ -333,7 +331,7 @@ impl Tracker6DoF {
                 continue;
             }
             let turn = turned_about(&way, &looks.right, &right);
-            asked.push((side, id, point.last_seen, p, looks.from / away, turn));
+            asked.push((side, id, p, looks.from / away, turn));
         }
         if asked.len() < LEAST_ASKED {
             return None;
@@ -350,10 +348,10 @@ impl Tracker6DoF {
         let up = self.up_in_the_camera();
         let old: Vec<Old> = asked
             .iter()
-            .filter_map(|(_, id, last_seen, p, size, turn)| {
+            .filter_map(|(_, id, p, size, turn)| {
                 let looks = self.map.get(*id)?.looks.as_ref()?.as_seen(*size, *turn)?;
                 let finds = self.finds_of(&looks, p, gray, &squares);
-                (!finds.is_empty()).then(|| Old::new(*id, *last_seen, p, &up, finds))
+                (!finds.is_empty()).then(|| Old::new(*id, p, &up, finds))
             })
             .collect();
         if old.len() < LEAST_ASKED {
@@ -409,11 +407,37 @@ impl Tracker6DoF {
             return Some(false);
         }
 
+        Some(self.close_the_circle(tracks, found, fit, self.island))
+    }
+
+    /// The camera stands at `fit` by the points `found` of long ago (which, and
+    /// at which corner): what was mapped since the last of them left the view
+    /// is laid out anew between there and here.
+    pub(super) fn close_the_circle(
+        &mut self,
+        tracks: &mut Vec<Track>,
+        found: Vec<(u32, i64, i64)>,
+        fit: MapFit,
+        part: u32,
+    ) -> bool {
+        let pixel = 1.0 / self.camera.fx;
+        let (rotation, centre) = (
+            quaternion_to_mat3(&self.current_pose.rotation),
+            pose_position(&self.current_pose),
+        );
         // What was mapped since the last of them left the view becomes a
         // part of its own, and the tracker stands on it.
-        let since = agreeing.iter().map(|(point, _)| point.last_seen).max()?;
-        let Some(older) = self.part_from(since) else {
-            return Some(false);
+        let last_seen = |(id, ..): &(u32, i64, i64)| self.map.get(*id).map(|p| p.last_seen);
+        let Some(since) = found.iter().filter_map(last_seen).max() else {
+            return false;
+        };
+        let older = if part == self.island {
+            let Some(older) = self.part_from(since) else {
+                return false;
+            };
+            older
+        } else {
+            part
         };
         // A followed point that some other search had taken for one of the
         // older ones, and that is not where the pose found has it, is not
@@ -467,7 +491,7 @@ impl Tracker6DoF {
         // that is no longer that of what it stands among, and what was put
         // right would slide away again at every step.
         let size = self.size_of_the_beginning(tracks, older, &(rotation, centre), &fit);
-        Some(self.join_parts(tracks, older, &which, fit, size))
+        self.join_parts(tracks, older, &which, fit, size)
     }
 
     /// How many times larger the older part of the map has the scene than what
@@ -600,7 +624,7 @@ mod tests {
                 );
                 let far = if i % 4 == 0 { 2.4 } else { 0.8 - 0.3 * v };
                 let p = Vec3::new(u * far, v * far, far);
-                let mut point = Old::new(i, 100, &p, &up, Vec::new());
+                let mut point = Old::new(i, &p, &up, Vec::new());
                 let (dx, dy) = point.shift(step);
                 let give = 0.5 * PIXEL * if i % 2 == 0 { 1.0 } else { -1.0 };
                 let square = 24.0 * PIXEL;

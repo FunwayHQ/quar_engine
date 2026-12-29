@@ -14,14 +14,14 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | | QUAR Engine | 8th Wall |
 |---|---|---|
 | Licence | MIT, all of it, world tracking included | MIT, except world tracking (SLAM): a closed binary under a licence of its own, released in January 2026 |
-| History | Young: version 0.7.2, December 2026 | Previously a paid service; Niantic bought it in 2022 |
+| History | Young: version 0.7.3, December 2026 | Previously a paid service; Niantic bought it in 2022 |
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
 | Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone and an Android phone | Face effects |
 | The sky | None | Sky effects |
 | Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. Tried on a phone several times; Duskjar, in which a pinch catches fireflies, works on an iPhone | Not included |
 | Gaussian splats | New in December 2026, drawn by World Labs' Spark (MIT), which is hosted with the site: PLY or SPZ, from any trainer. A potted plant made here from a free (CC0) model stands on the floor at its real size, a shadow painted under it. Seen on an iPhone and an Android phone | In 8th Wall Studio: `.SPZ` splats exported from Niantic's Scaniverse app, up to 100 MB. They are not lit and cast no shadows |
 | AR tied to places on a map | New in December 2026, an optional module: things at a latitude and longitude from the GPS and the compass, lined up with the room the engine follows, to a few metres; no visual positioning (VPS). Not yet tried on a phone | Not included (VPS and Maps) |
-| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer once the phone has been slid side to side: a printed code of 14.5 cm read 14.9, 15.2 and once 22.8 on an iPhone (version 0.7.2, live; what caused the last has been mended since); on replays close to that code lengths came out typically 5% off, once 42% (three live checks of the version before 0.7.0 came out 7% short to 13% long). Before it has measured, a page can size the world roughly, by how high the phone is held, once the floor is found (not yet tried on a phone) | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
+| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer once the phone has been slid side to side: a printed code of 14.5 cm read 14.9, 15.2 and once 22.8 on an iPhone (version 0.7.2, live; what caused the last has been mended since); on replays close to that code lengths came out typically 4% off, twice by about 40% (version 0.7.3) (three live checks of the version before 0.7.0 came out 7% short to 13% long). Before it has measured, a page can size the world roughly, by how high the phone is held, once the floor is found (not yet tried on a phone) | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
 
 8th Wall's README says it "is now community-driven".
@@ -37,7 +37,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 ## Where 8th Wall is ahead
 
 - **The sky and faces, with a record.** Sky effects and face effects are in its open-source engine. QUAR's face module, new in December 2026, has been seen working on two phones and measured on none, and QUAR has nothing for the sky.
-- **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.7.2 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
+- **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.7.3 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
 - **An app to build in.** 8th Wall has a desktop app. QUAR has no editor: a page is HTML and JavaScript, written in whatever editor you use.
 
 ## What QUAR brings

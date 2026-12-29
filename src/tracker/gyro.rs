@@ -31,6 +31,14 @@
 //! and a gyroscope that stops agreeing is dropped again. If no reading ever
 //! agrees, the gyroscope is left out and the tracker carries on with the
 //! camera alone.
+//!
+//! There is a second witness: gravity, as the accelerometer feels it, turns
+//! under the phone just as the gyroscope says, or its axes are others. It is
+//! not enough by itself (of 1846 starts in recordings it had the axes wrong
+//! in 22, by a jolt or a hole in the readings). But where it and the picture
+//! are for the same axis order, the picture need not explain nearly all it
+//! sees: on a brisk walk the matches are poor just while the gyroscope is
+//! wanted, and the right reading was refused for up to twenty seconds.
 
 use std::collections::VecDeque;
 
@@ -186,6 +194,25 @@ const FAILED_TO_STAY_ON_TRIAL: f64 = 0.2;
 /// And by how much the other axis order must do worse, in the cost below.
 const MARGIN_OVER_OTHER_ORDER: f64 = 0.08;
 
+/// Where gravity is for the axis order that does better, less will do: it is
+/// believed after this much turning, and explaining this share of the matches;
+/// and it is kept for as long as it explains that and fails no more than this
+/// share of the frames.
+const TURNING_WITH_GRAVITY: f64 = 3.0;
+const EXPLAINED_WITH_GRAVITY: f64 = 0.6;
+const FAILED_WITH_GRAVITY: f64 = 0.4;
+
+/// Gravity is for an axis order when what is felt strays by this much
+/// ((m/s2)2 s) under the other, and by less than this share of that under it.
+/// It is what was felt over this long (s), held as the gyroscope says the
+/// phone turned; a straying counts when it lasts (s); and it is forgotten in
+/// time (s).
+const GRAVITY_TELLS: f64 = 0.3;
+const GRAVITY_FOR: f64 = 0.5;
+const GRAVITY_OVER: f64 = 1.5;
+const STRAYS_FOR: f64 = 0.25;
+const STRAYS_KEPT: f64 = 20.0;
+
 /// A reading has failed a frame if it explains less than this share of the
 /// frame's matches.
 const EXPLAINED_IN_A_FRAME: f64 = 0.7;
@@ -310,6 +337,15 @@ impl Hypothesis {
     }
 }
 
+/// Gravity in the phone's own axes, turned as the gyroscope says under one
+/// axis order, and how far what is felt strays from it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Pull {
+    down: Vec3,
+    off: Vec3,
+    strayed: f64,
+}
+
 /// The gyroscope's readings, and the verdict on how to read them.
 #[derive(Debug, Clone)]
 pub struct Gyro {
@@ -318,6 +354,8 @@ pub struct Gyro {
     status: GyroStatus,
     /// The axis order and delay in use, while the status is `Used`.
     chosen: Option<(AxisOrder, f64)>,
+    /// The delay is known well enough for the solver to go by.
+    timed: bool,
     /// By which of the two measures it was found.
     found_by: usize,
     /// Share of the matches the best reading explains.
@@ -330,6 +368,11 @@ pub struct Gyro {
     /// What became of weighing the last frames, each outcome counted (older
     /// frames fading), in the order of `Weighing`.
     tally: [f64; 5],
+    /// Gravity under either axis order (standard, WebKit), when it was felt
+    /// last, and how many times without a hole.
+    pulls: [Pull; 2],
+    felt_ms: f64,
+    felt: u32,
 }
 
 impl Default for Gyro {
@@ -351,11 +394,15 @@ impl Gyro {
             hypotheses,
             status: GyroStatus::None,
             chosen: None,
+            timed: false,
             found_by: 0,
             agreement: 0.0,
             remembered: None,
             start_ms: None,
             tally: [0.0; 5],
+            pulls: [Pull::default(); 2],
+            felt_ms: 0.0,
+            felt: 0,
         }
     }
 
@@ -428,6 +475,7 @@ impl Gyro {
             GyroStatus::Used => {}
             GyroStatus::Checking | GyroStatus::Rejected => {
                 self.chosen = Some((order, delay_ms));
+                self.timed = true;
                 self.status = GyroStatus::Used;
             }
         }
@@ -471,6 +519,7 @@ impl Gyro {
             match self.remembered.take() {
                 Some(reading) => {
                     self.chosen = Some(reading);
+                    self.timed = true;
                     self.status = GyroStatus::Used;
                 }
                 None => self.status = GyroStatus::Checking,
@@ -478,16 +527,71 @@ impl Gyro {
         }
     }
 
+    /// What the accelerometer feels, gravity and all, in the phone's own
+    /// axes (their sign does not matter), at a time by the clock of the
+    /// gyroscope's readings.
+    pub fn feel(&mut self, t_ms: f64, felt: [f64; 3]) {
+        let felt = Vec3::new(felt[0], felt[1], felt[2]);
+        let Some(reading) = self.readings.back() else {
+            return;
+        };
+        if !felt.norm().is_finite() {
+            return;
+        }
+        let gap = t_ms - self.felt_ms;
+        self.felt_ms = t_ms;
+        if !(0.0..HOLE_MS).contains(&gap) {
+            self.felt = 0;
+        }
+        self.felt += 1;
+        let seconds = gap / 1000.0;
+        for (pull, order) in self
+            .pulls
+            .iter_mut()
+            .zip([AxisOrder::Standard, AxisOrder::WebKit])
+        {
+            if self.felt == 1 {
+                (pull.down, pull.off) = (felt, Vec3::zero());
+                continue;
+            }
+            let (x, y, z) = Self::device_rate(reading, order);
+            let turned = rotation_from_vector(&(Vec3::new(x, y, z) * -seconds));
+            let down = turned.mul_vec(&pull.down);
+            let off = felt - down;
+            let share = (seconds / GRAVITY_OVER).max(1.0 / f64::from(self.felt));
+            pull.down = down + off * share;
+            pull.off = pull.off + (off - pull.off) * (seconds / STRAYS_FOR).min(1.0);
+            pull.strayed =
+                pull.strayed * (1.0 - seconds / STRAYS_KEPT) + pull.off.dot(&pull.off) * seconds;
+        }
+    }
+
+    /// Which axis order gravity is for, if it can say.
+    fn gravity_is_for(&self) -> Option<AxisOrder> {
+        let [standard, webkit] = self.pulls.map(|pull| pull.strayed);
+        let told = standard.max(webkit) > GRAVITY_TELLS
+            && standard.min(webkit) < GRAVITY_FOR * standard.max(webkit);
+        told.then_some(if webkit < standard {
+            AxisOrder::WebKit
+        } else {
+            AxisOrder::Standard
+        })
+    }
+
+    /// The rates about the device's own axes: X to the right edge, Y to the
+    /// top edge, Z out of the screen.
+    fn device_rate(reading: &Reading, order: AxisOrder) -> (f64, f64, f64) {
+        let [alpha, beta, gamma] = reading.reported;
+        match order {
+            AxisOrder::Standard => (beta, gamma, alpha),
+            AxisOrder::WebKit => (alpha, beta, gamma),
+        }
+    }
+
     /// A reading's turn rate in the rear camera's axes (X right, Y down, Z
     /// forward), in radians per second, for one axis order.
     fn camera_rate(reading: &Reading, order: AxisOrder) -> Vec3 {
-        let [alpha, beta, gamma] = reading.reported;
-        // The device's own axes: X to the right edge, Y to the top edge, Z
-        // out of the screen.
-        let (x, y, z) = match order {
-            AxisOrder::Standard => (beta, gamma, alpha),
-            AxisOrder::WebKit => (alpha, beta, gamma),
-        };
+        let (x, y, z) = Self::device_rate(reading, order);
         // The picture is upright for however the device is turned.
         let (sin, cos) = reading.screen_angle.sin_cos();
         let screen_x = x * cos - y * sin;
@@ -559,9 +663,9 @@ impl Gyro {
 
     /// What was read after the moment `after_ms` (by the sensor's clock), in
     /// the camera's axes, and how much later the frames' clock is; nothing
-    /// while the gyroscope is not believed.
+    /// while the gyroscope is not believed, or how much later is not known.
     pub fn read_since(&self, after_ms: f64) -> Option<(f64, Vec<(f64, Vec3)>)> {
-        let (order, delay_ms) = self.chosen?;
+        let (order, delay_ms) = self.chosen.filter(|_| self.timed)?;
         let new = self.readings.iter().filter(|r| r.t_ms > after_ms);
         let read = new.map(|r| (r.t_ms, Self::camera_rate(r, order)));
         Some((delay_ms, read.collect()))
@@ -836,6 +940,7 @@ impl Gyro {
     fn judge(&mut self) {
         let turning = self.hypotheses.iter().map(|h| h.weight).fold(0.0, f64::max);
         let enough_turning = turning >= TURNING_FOR_VERDICT;
+        let gravity = self.gravity_is_for();
         let of = |gyro: &Self, order, by| gyro.best_of(order, by);
         let other = |order: AxisOrder| match order {
             AxisOrder::Standard => AxisOrder::WebKit,
@@ -860,13 +965,19 @@ impl Gyro {
             };
             let rival = of(self, other(order), self.found_by);
             self.agreement = score.explained;
-            let failing = score.explained < EXPLAINED_TO_KEEP || score.failed > FAILED_TO_KEEP;
+            let (explains, fails) = if gravity == Some(order) {
+                (EXPLAINED_WITH_GRAVITY, FAILED_WITH_GRAVITY)
+            } else {
+                (EXPLAINED_TO_KEEP, FAILED_TO_KEEP)
+            };
+            let failing = score.explained < explains || score.failed > fails;
             let beaten = rival.is_some_and(|rival| clearly(&rival, Some(score)));
             if enough_turning && (failing || beaten) {
                 self.chosen = None;
                 self.status = GyroStatus::Checking;
             } else if enough_turning {
                 self.chosen = Some((order, score.delay_ms));
+                self.timed = true;
             } else {
                 // Too little seen yet to move a delay taken on trust.
                 self.chosen = Some((order, delay_ms));
@@ -894,7 +1005,29 @@ impl Gyro {
             if enough_turning && clearly(&best, rival) {
                 self.status = GyroStatus::Used;
                 self.chosen = Some((order, best.delay_ms));
+                self.timed = true;
                 self.found_by = by;
+                return;
+            }
+            let better =
+                rival.is_none_or(|rival| rival.cost - best.cost >= MARGIN_OVER_OTHER_ORDER);
+            if turning >= TURNING_WITH_GRAVITY
+                && better
+                && gravity == Some(order)
+                && best.explained >= EXPLAINED_WITH_GRAVITY
+            {
+                self.status = GyroStatus::Used;
+                self.chosen = Some((order, best.delay_ms));
+                self.found_by = by;
+                self.timed = enough_turning;
+                // Whether it is kept is for what is seen with it to say. (What
+                // was seen of the delay stays.)
+                for hypothesis in &mut self.hypotheses {
+                    for did in &mut hypothesis.did {
+                        did.explained = hypothesis.weight;
+                        did.failed = 0.0;
+                    }
+                }
                 return;
             }
             believable |= best.explained >= EXPLAINED_TO_USE && best.failed <= FAILED_TO_USE;
@@ -1228,6 +1361,10 @@ mod tests {
         flat: bool,
         /// One axis of the gyroscope reads backwards.
         flip_an_axis: bool,
+        /// The accelerometer feels gravity.
+        felt: bool,
+        /// Of so many matches one is wrong, by up to a tenth of the picture.
+        one_wrong_in: usize,
         frames: usize,
     }
 
@@ -1240,6 +1377,8 @@ mod tests {
                 travel: |_| Vec3::zero(),
                 flat: false,
                 flip_an_axis: false,
+                felt: false,
+                one_wrong_in: usize::MAX,
                 frames: 240,
             }
         }
@@ -1294,6 +1433,11 @@ mod tests {
                 let (t, a, b, g) = readings[next_reading];
                 let b = if take.flip_an_axis { -b } else { b };
                 gyro.push(t, a, b, g, 0.0);
+                if take.felt {
+                    let down = Vec3::new(0.0, 9.81, 0.0);
+                    let g = (take.motion)(t).0.transpose().mul_vec(&down);
+                    gyro.feel(t, [g.x, -g.y, -g.z]);
+                }
                 next_reading += 1;
             }
             let now = seen_from(shown_ms, &mut random);
@@ -1303,10 +1447,15 @@ mod tests {
                 continue;
             }
             let (mut first, mut second) = (Vec::new(), Vec::new());
-            for (before, now) in keyframe.iter().zip(now.iter()) {
+            for (k, (before, now)) in keyframe.iter().zip(now.iter()).enumerate() {
                 if let (Some(before), Some(now)) = (before, now) {
+                    let wrong = if (k + 1).is_multiple_of(take.one_wrong_in) {
+                        Vec2::new(0.1 * random.next(), 0.1 * random.next())
+                    } else {
+                        Vec2::new(0.0, 0.0)
+                    };
                     first.push(*before);
-                    second.push(*now);
+                    second.push(Vec2::new(now.x + wrong.x, now.y + wrong.y));
                 }
             }
             gyro.weigh_matches(stamped_ms, &first, &second, 1.5 * PIXEL, PIXEL);
@@ -1346,6 +1495,34 @@ mod tests {
         assert_eq!(gyro.status(), GyroStatus::Rejected);
         assert!(gyro.chosen().is_none());
         assert!(gyro.turn_between(1000.0, 1100.0).is_none());
+    }
+
+    #[test]
+    fn where_many_matches_are_wrong_gravity_has_the_right_reading_believed() {
+        // One match in four is wrong: too many for the picture alone.
+        for order in [AxisOrder::WebKit, AxisOrder::Standard] {
+            let take = |felt| Take {
+                felt,
+                one_wrong_in: 4,
+                ..Take::turning(order, 40.0)
+            };
+            assert!(session(&take(false)).chosen().is_none(), "{order:?}");
+            let gyro = session(&take(true));
+            assert_eq!(gyro.status(), GyroStatus::Used, "{order:?}");
+            assert_eq!(gyro.chosen().unwrap().0, order);
+        }
+    }
+
+    #[test]
+    fn gravity_does_not_have_a_reversed_axis_believed() {
+        for order in [AxisOrder::WebKit, AxisOrder::Standard] {
+            let gyro = session(&Take {
+                flip_an_axis: true,
+                felt: true,
+                ..Take::turning(order, 30.0)
+            });
+            assert!(gyro.chosen().is_none(), "{order:?}");
+        }
     }
 
     #[test]

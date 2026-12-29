@@ -463,7 +463,7 @@ Say so plainly when a request runs into these; do not promise them:
   at best after: with version 0.7.2 an iPhone read a printed code of 14.5 cm
   as 14.9, 15.2 and once 22.8 (live, 2026-12-27; what caused the last
   has been mended since); on replays close to that code
-  lengths came out typically 5% off, once 42%. Held almost still, the phone
+  lengths came out typically 4% off, twice by about 40%. Held almost still, the phone
   is never measured. Coach a slide that keeps the phone facing the same way.
   Phones that hand the page few sensor readings (seen on a slow Android
   phone) never measure.

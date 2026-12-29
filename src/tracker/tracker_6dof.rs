@@ -62,7 +62,7 @@ use mapping::{
     ELSEWHERE_INTERVAL, ELSEWHERE_LONGEST, FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS,
     REFIND_INTERVAL,
 };
-use relocalize::{RELOCALIZE_INTERVAL, RELOCALIZE_LONGEST};
+use relocalize::{HOME_INTERVAL, HOME_LONGEST, RELOCALIZE_INTERVAL, RELOCALIZE_LONGEST};
 use together::Together;
 
 /// Configuration specific to 6DoF tracking.
@@ -613,6 +613,10 @@ pub struct Tracker6DoF {
     /// (`come_full_circle`), and how long the look after that waits.
     circle_next: u32,
     circle_wait: u32,
+    /// The next frame in which it is looked for in the whole picture
+    /// (`come_back_from_afar`).
+    home_next: u32,
+    home_wait: u32,
     /// An estimate that leapt and was held back: where it put the camera,
     /// and how many frames running an estimate has landed there
     leap_seen: Option<(Vec3, u8)>,
@@ -720,6 +724,8 @@ impl Tracker6DoF {
             elsewhere_wait: ELSEWHERE_INTERVAL,
             circle_next: 0,
             circle_wait: CIRCLE_INTERVAL,
+            home_next: 0,
+            home_wait: HOME_INTERVAL,
             leap_seen: None,
             frame_report: FrameReport::default(),
             up: Up::default(),
@@ -1036,6 +1042,7 @@ impl Tracker6DoF {
         screen_angle_deg: f64,
     ) {
         let taken = self.felt_clock.taken(time_ms);
+        self.gyro.feel(taken, with_gravity);
         self.metres
             .push(taken, linear, with_gravity, screen_angle_deg);
     }
@@ -1774,6 +1781,17 @@ impl Tracker6DoF {
                     };
                     self.circle_next = self.frame_count + self.circle_wait;
                 }
+                // And in the whole picture, for a walk that drifted further.
+                if !adrift && !came_round && self.frame_count >= self.home_next {
+                    let found = self.come_back_from_afar(&curr_gray, &mut corners, &mut tracks);
+                    came_round = found == Some(true);
+                    self.home_wait = if found == Some(false) {
+                        (2 * self.home_wait).min(HOME_LONGEST)
+                    } else {
+                        HOME_INTERVAL
+                    };
+                    self.home_next = self.frame_count + self.home_wait;
+                }
                 // And while the pose may be anywhere, the whole picture is
                 // compared with the whole map: the camera may have been
                 // carried far while the picture was lost.
@@ -1797,8 +1815,10 @@ impl Tracker6DoF {
                 let was_on_the_map = self.map_tracking;
                 self.map_tracking =
                     came_round || self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
+                let seconds = self.since_the_last_s;
                 self.together
-                    .on_the_map(self.map_tracking, self.since_the_last_s);
+                    .follows(self.frame_count, tracks.len(), seconds);
+                self.together.on_the_map(self.map_tracking, seconds);
                 if self.together.led.is_none() {
                     self.stand_on_what_was_reckoned(&tracks, &last_pose, was_on_the_map);
                 } else if came_round || self.rejoined || self.relocalized {
@@ -2392,6 +2412,8 @@ impl Tracker6DoF {
         self.elsewhere_wait = ELSEWHERE_INTERVAL;
         self.circle_next = 0;
         self.circle_wait = CIRCLE_INTERVAL;
+        self.home_next = 0;
+        self.home_wait = HOME_INTERVAL;
         self.leap_seen = None;
         self.frame_count = 0;
         self.last_max_parallax = 0.0;

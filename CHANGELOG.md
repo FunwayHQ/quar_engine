@@ -4,6 +4,67 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-29
+
+By recordings, public walks and simulation: not tried on a phone yet.
+
+### Changed
+
+- **Sizes come in metres sooner, and nearer the truth** (2026-12-28). The engine
+  has two ways of telling how long a metre is, and waited for them to agree; held
+  in a hand the older one is typically 10 to 40% long, and sure of it. Now the
+  solver's word is enough once it has said the same for 0.7 seconds. Begun at 71
+  moments of an iPhone's recordings, the world is in metres after 7.7 seconds
+  typically, where it was 11.1, and within 25 seconds in 63 of them, where it was
+  52; the first size is 5% off typically and 15 in the worst tenth, where it was 7
+  and 21. Held close over a printed code, mostly almost still, it comes into metres in
+  19 of 41 beginnings, where it was 15, with lengths typically 4% off; but two of
+  the 17 measured are 40% off, where it was one of 13.
+- **The gyroscope is believed sooner on a walk** (2026-12-28). Gravity, as the
+  accelerometer feels it, is asked as well as the picture: it goes on pointing
+  down only if the gyroscope's axes are read rightly. Begun in mid-walk at 30
+  moments of public walks down two corridors and through a hall, the gyroscope is
+  in use after 1.2 seconds in the worst tenth, where it was 10.6.
+- **Long walks drift less** (2026-12-28). At the end of those 30 walks, 1.6 to 7.4
+  minutes long, the camera is typically 1.9 m from its true place, where it was
+  2.5 (TUM-VI, on which this was developed).
+- **On the walks kept aside** (2026-12-28; the same 42 beginnings as for 0.7.2): round
+  a room the camera is typically 16 cm from its true place, counted from where it
+  began, where it was 29, and 26 cm in the worst tenth, where it was 39. On the
+  longer walks it is 7.5 m, where it was 9.0, and 10.2 in the worst tenth, where it was
+  14.6; but compared walk by walk the longer ones are a draw, and part of that gain is
+  one walk that had gone very wrong before. (Apple's ARKit: 2.9 and 4.5 m.) The world
+  is in metres after 4.1 and 4.9 seconds, where it was 5.3 and 11.9. Lengths are
+  typically 2% off in rooms, where it was 3, and 11% on the longer walks, mostly too
+  short, where it was 9. One beginning of the 24 in rooms has a world 2.9 times too
+  large, and two of the 18 on the longer walks leap by over 2 m, where none did
+  either; after one of the two leaps the camera is clearly nearer its true place.
+- **The engine is 6.6 KB smaller**, 292.2 KB gzipped (2026-12-28), and takes about 2%
+  more of the processor's time for each picture (the beginnings of three recordings of
+  an iPhone, 450 pictures each, in Node on a computer, either engine first in turn).
+
+### Fixed
+
+- **No size is told by a tracker that has only just begun** (2026-12-28). Where the
+  tracker loses its way in its first seconds, both ways of measuring begin anew, and
+  the one that knew nothing yet was taken to agree. Of 644 beginnings of two public
+  recordings of walks round a room (322 moments, each with the readings as they are
+  and as a phone would give them) eight had a world over 1.65 times too large or too
+  small at first, one of them ten times. Now none has, all but one come into metres
+  within 20 seconds, where eight did not, and typically after 4.5, where it was 5.2.
+  What is left: in 5 of them (7 before) the camera runs off for a second or more
+  while the phone turns so fast that nothing can be followed.
+- **A thing left some metres away is where it was on the way back** (2026-12-28).
+  A place was found again only near where it was expected. Now what was mapped
+  more than 15 seconds ago is looked for in the whole picture, a dozen points of
+  every second of the walk are kept for that, and a place is believed no further
+  off than the walk can have drifted. Of 16 replays of an iPhone's walks some
+  metres off and back, two had left the sheet 23 and 34 cm from its place; those
+  are 1.0 and 1.6 cm from it now.
+- **The first seconds of a walk are where they were** (2026-12-28). What came before
+  the sensors were believed was guessed; it is now counted back by them, once it
+  is known which way is down and what they read too much.
+
 ## [0.7.2] - 2026-12-27
 
 ### Changed

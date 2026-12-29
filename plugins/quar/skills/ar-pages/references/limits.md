@@ -84,9 +84,9 @@ write a page that pretends otherwise. The QUAR repository's
   version 0.7.2 an iPhone read a printed code of 14.5 cm as 14.9, 15.2 and
   once 22.8 (live, 2026-12-27, three readings; what caused the last has been
   mended since). Replayed from 41 moments of recordings close to
-  that code, the world came into metres within 20 seconds in 17, since the
-  phone was mostly held almost still, and lengths then came out typically 5%
-  off, once 42%. On public recordings of walks round a room they come out
+  that code, the world came into metres within 20 seconds in 19, since the
+  phone was mostly held almost still, and lengths then came out typically 4%
+  off, twice by about 40% (version 0.7.3). On public recordings of walks round a room they come out
   typically 1% short. On long, brisk walks through a building the size still
   wanders, and the place with it. So let a page work without metres as well.
   Coach a slide that keeps the phone facing the same way (the tape

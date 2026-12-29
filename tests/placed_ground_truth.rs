@@ -230,6 +230,29 @@ fn covered_walk(t: f64, jolt: f64) -> (Mat3, Vec3) {
     (orientation, centre)
 }
 
+/// As `covered_walk`, but the lens is uncovered before the wall on the right,
+/// of which nothing was seen before: the holder looks about there, for longer
+/// than the tracker goes on looking for its place, and only then turns and
+/// walks back to where the thing was hung.
+fn covered_and_elsewhere(t: f64, jolt: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let (from, to) = (COVERED.0 + 0.1, COVERED.1 - 0.2);
+    let back = smooth((t - TURNS_BACK) / 3.0);
+    let away = smooth((t - from) / (to - from)) - back;
+    let walking = (t > from && t < to || t > TURNS_BACK && back < 1.0).then_some(t - from);
+    let (yaw, pitch, roll) = hand(t, walking, jolt);
+    let orientation = rot_y(90f64.to_radians() * away + yaw)
+        .mul(&rot_x(pitch))
+        .mul(&rot_z(roll));
+    let looking_about = away * 0.25 * (turn * 0.17 * (t - to)).sin();
+    let centre = Vec3::new(
+        0.35 * smooth(t / STEPPED) + 0.4 * away,
+        0.01 * (turn * 0.5 * t).sin(),
+        -0.9 * away + looking_about,
+    );
+    (orientation, centre)
+}
+
 /// Round the room (`room_all_round`, which has a wall behind as well): a
 /// step to the side, a pause; then four times a quarter turn to the right,
 /// each followed by a walk of a metre or so sideways along the wall then
@@ -280,6 +303,8 @@ const ROUND_ONCE_MORE: f64 = 20.6;
 
 /// When the lens of `covered_walk` is covered, in seconds.
 const COVERED: (f64, f64) = (2.8, 5.8);
+/// When the holder of `covered_and_elsewhere` turns back.
+const TURNS_BACK: f64 = 20.0;
 
 /// The room's things: three walls with small and large things on them, and
 /// a floor. `(place, width)`.
@@ -852,6 +877,15 @@ fn walk_covered(seed: u64) -> Take {
     }
 }
 
+/// The lens covered on the way to another wall, and back a good while later.
+fn walk_covered_and_back(seed: u64) -> Take {
+    Take {
+        path: covered_and_elsewhere,
+        seconds: 26.0,
+        ..walk_covered(seed)
+    }
+}
+
 /// As `walk_covered`, but the lens is uncovered in another room.
 fn walk_covered_into(seed: u64, other: u64) -> Take {
     Take {
@@ -1288,6 +1322,18 @@ fn after_the_lens_is_covered_on_a_walk_the_tracker_finds_its_place_again() {
     assert!(
         belongs < 1.0 && shown < 1.0,
         "from the first picture on it is up to {belongs:.1} px from its place, and shown {shown:.1} px from it"
+    );
+}
+
+#[test]
+fn what_was_hung_is_known_again_a_good_while_after_the_way_was_lost() {
+    let session = run(&walk_covered_and_back(12));
+    let (worst, last) = session.off_from(TURNS_BACK + 4.5);
+    let astray = session.shots.last().expect("frames").astray;
+    assert!(
+        worst < 2.0 && last < 2.0 && astray < 0.03,
+        "back at the wall the thing is up to {worst:.2} px from its place, {last:.2} at the end, and the camera {:.1}% of the wall's distance astray",
+        100.0 * astray
     );
 }
 
