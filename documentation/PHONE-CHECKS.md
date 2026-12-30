@@ -2097,3 +2097,15 @@ yet.
   ahead. Walk half way round it, not too fast, and stop. Is it still on the mark? About
   how many centimetres beside it? And back where you began?
 - Three times, begun anew each time.
+
+### 76. The floor after a still start (the iPhone, then an Android phone)
+
+Since 0.7.6 a floor is found though the phone was held nearly still for the first
+seconds. By an iPhone's recording played again on a computer only: not checked live on a
+phone yet.
+
+- Sit down, open any demo that puts something on the floor, start it with the phone
+  pointed at the floor about a metre away, and hold it as still as you comfortably can
+  for fifteen seconds. Then sway it from side to side by a hand's width. Does the page
+  find the floor? After about how many seconds of swaying?
+- Three times, begun anew each time; once over a carpet or another floor with a pattern.

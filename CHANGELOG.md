@@ -4,6 +4,19 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-30
+
+### Fixed
+
+- **The floor is found though the phone was held nearly still at first** (2026-12-30). How
+  flat and how wide a surface has to be is told in shares of how far away the scene is, and
+  that was taken to be what was assumed as the map began. Where the first map was lost while
+  the phone hardly moved, the next could be drawn many times smaller, and with a measure that
+  much too long no floor was ever found. Now the map is believed where it says that
+  everything is far nearer. On an iPhone's recording in which no floor came, begun at 41
+  moments, one is found in 40; it was in 29. How soon the world comes into metres, and how
+  well what is put down stays, are as they were. Not checked live on a phone yet.
+
 ### Added
 - **The landing page says which version is out**, since when, and links what changed. The
   build takes it from this file's newest release (`released()` in `scripts/build-site.py`),

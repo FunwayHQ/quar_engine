@@ -56,6 +56,7 @@ mod relocalize;
 mod slip;
 mod so_far;
 mod together;
+mod yardstick;
 
 use circle::{CIRCLE_INTERVAL, CIRCLE_LONGEST};
 use company::Company;
@@ -478,6 +479,8 @@ pub struct Tracker6DoF {
     /// many frames running it has not (see `adrift`)
     stood_on_the_map: bool,
     frames_off_the_map: u32,
+    /// How far away the scene is taken to be where surfaces are looked for.
+    yardstick: yardstick::Yardstick,
     /// The part of the map that newly placed points join. When the pose
     /// comes adrift a new part begins: what is mapped from then on is true
     /// in itself, but where it lies against the older map is not known
@@ -680,6 +683,7 @@ impl Tracker6DoF {
             turn_lost: false,
             stood_on_the_map: false,
             frames_off_the_map: 0,
+            yardstick: yardstick::Yardstick::default(),
             island: 0,
             next_island: 1,
             was_adrift: false,
@@ -847,6 +851,7 @@ impl Tracker6DoF {
         // metres.
         self.compare_with_the_solver();
         self.measure_metres();
+        self.measure_the_yardstick();
         self.keep_company();
         self.ease_the_anchors(self.since_the_last_s);
         let estimate = self.current_pose;
@@ -936,7 +941,7 @@ impl Tracker6DoF {
             self.frame_count,
             &self.surface_points,
             self.island,
-            self.scale as f64,
+            self.yardstick(),
         );
         for point in self
             .surface_points
@@ -946,6 +951,7 @@ impl Tracker6DoF {
             point.position = rescaled(&point.position);
         }
         self.scene_depth_lately *= factor;
+        self.yardstick.rescaled(factor);
         self.recent_step *= factor;
         for pose in [
             &mut self.current_pose,
@@ -1199,7 +1205,7 @@ impl Tracker6DoF {
             origin,
             &direction.scale(1.0 / length),
             &self.up(),
-            self.scale as f64,
+            self.yardstick(),
         )
     }
 
@@ -1382,12 +1388,12 @@ impl Tracker6DoF {
             mapped.truncate(SURFACES_FROM);
         }
         // A place that was mapped more than once counts once.
-        self.surface_points = each_place_once(&mapped, self.scale as f64);
+        self.surface_points = each_place_once(&mapped, self.yardstick());
         self.surfaces.look(
             &self.surface_points,
             &self.up.get().0,
             &pose_position(&self.current_pose),
-            self.scale as f64,
+            self.yardstick(),
             self.frame_count,
         );
     }
@@ -2520,6 +2526,7 @@ impl Tracker6DoF {
             point.position = point.position.scale(factor);
         }
         self.scene_depth_lately *= factor;
+        self.yardstick.rescaled(factor);
         self.recent_step *= factor;
         for anchor in self.anchors.iter_mut().flatten() {
             anchor.moved(|place| place.scale(factor));

@@ -120,6 +120,7 @@ impl Tracker6DoF {
         self.metres.rescaled(factor);
         self.together.solver.rescaled(factor);
         self.scene_depth_lately *= factor;
+        self.yardstick.rescaled(factor);
         self.recent_step *= factor;
         self.lay_along(&spread, parts);
     }
@@ -201,6 +202,7 @@ impl Tracker6DoF {
         let centre = grown(&pose_position(&self.keyframe_pose));
         self.keyframe_pose.translation = [centre.x as f32, centre.y as f32, centre.z as f32];
         self.scene_depth_lately *= factor;
+        self.yardstick.rescaled(factor);
         self.recent_step *= factor;
         self.metres.rescaled(factor);
         self.together.solver.rescaled(factor);

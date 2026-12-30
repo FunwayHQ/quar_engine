@@ -4,7 +4,7 @@
  * end.
  */
 
-import { $, keepOnDevice, readKept, say, setText } from './quar-demo.js?v=13ad8a5948';
+import { $, keepOnDevice, readKept, say, setText } from './quar-demo.js?v=9d9a5443c7';
 
 const PLACES = ['1st', '2nd', '3rd', '4th'];
 
