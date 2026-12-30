@@ -1120,6 +1120,18 @@ test.describe('being found', () => {
     }
   });
 
+  test('landing page: it says which version is out, and since when', async ({ page }) => {
+    const [, version, day] = fs.readFileSync(path.join(repo, 'CHANGELOG.md'), 'utf8').match(/^## \[(\d+\.\d+\.\d+)\] - (\S+)$/m);
+    await page.goto('/index.html');
+    const line = page.locator('.hero-version');
+    await expect(line).toBeVisible();
+    await expect(line).toContainText(`Version ${version}, `);
+    await expect(line.locator('time')).toHaveAttribute('datetime', day);
+    await expect(line.getByRole('link')).toHaveAttribute('href', `https://github.com/FunwayHQ/quar_engine/releases/tag/v${version}`);
+    const { version: told } = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent());
+    expect(told).toBe(version);
+  });
+
   test('landing page: its questions are answered on the page, and in its structured data in the same words', async ({ page }) => {
     await page.goto('/index.html');
     const shown = await page.locator('#questions .question').evaluateAll((items) => items.map((item) => ({

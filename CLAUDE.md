@@ -45,8 +45,8 @@ one of them untrue, change that line with it.
 - **`docs/` is the website and nothing else**: GitHub Pages publishes all of
   it, Markdown included. Documents go in `documentation/`.
 - **Never edit what is built.** Built: `docs/*.html` (but `docs/index.html`,
-  which is written by hand except between its `[found]` and `[questions]`
-  lines), `docs/tutorials/`, `docs/compare/`, `docs/notes/`,
+  which is written by hand except between its `[found]`, `[version]` and
+  `[questions]` lines), `docs/tutorials/`, `docs/compare/`, `docs/notes/`,
   `docs/architecture/`, `examples/`, `docs/llms.txt`, `docs/sitemap.xml`,
   `docs/pkg/`, `docs/assets/quar-engine/`, `docs/assets/quar-starter-files.js`,
   and in `docs/assets/`: `quar-sdk`, `quar-face`, `quar-hands`,

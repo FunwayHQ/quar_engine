@@ -103,14 +103,15 @@ def head_tags(path, title, description, kind, data):
     return "\n".join(lines) + "\n" + json_ld(data)
 
 
-def landing_tags(title, questions):
-    """The landing page's tags: `title` its own, `questions` (question, answer) in plain words."""
+def landing_tags(title, questions, version):
+    """The landing page's tags: `title` its own, `questions` (question, answer) in plain words, `version` the newest release."""
     data = {
         "@type": "SoftwareSourceCode",
         "name": SITE_NAME,
         "description": LANDING_DESCRIPTION,
         "url": SITE_URL,
         "codeRepository": REPOSITORY,
+        "version": version,
         "programmingLanguage": ["Rust", "TypeScript", "JavaScript"],
         "runtimePlatform": "Web browsers, through WebAssembly",
         "license": "https://opensource.org/licenses/MIT",

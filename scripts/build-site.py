@@ -32,7 +32,9 @@ Five things are kept in step here, in this order.
    docs/sitemap.xml; docs/llms.txt, from site/llms.md; docs/robots.txt; and
    docs/CNAME, the site's host for GitHub Pages. The landing page's
    share is written between its `<!-- [found] -->` lines, and its questions
-   (site/questions.md) between its `<!-- [questions] -->` lines. With them,
+   (site/questions.md) between its `<!-- [questions] -->` lines; the version
+   under its buttons, between its `<!-- [version] -->` lines, is the newest
+   release in CHANGELOG.md. With them,
    the sheet to print for checking distances, a QR code of the site's
    address of known size (docs/assets/quar-measuring-sheet.svg, drawn by
    scripts/measuring_sheet.py).
@@ -55,6 +57,7 @@ Five things are kept in step here, in this order.
 Run this after rebuilding docs/pkg or changing anything in docs/ or site/
 (`make site` does both).
 """
+import datetime
 import gzip
 import hashlib
 import html
@@ -388,12 +391,26 @@ def read_questions():
     return questions
 
 
+def released():
+    """The newest release, (version, day), from CHANGELOG.md; the crate and the SDK have to be of that version."""
+    said = re.search(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+    if not said:
+        raise SourceError("CHANGELOG.md: no `## [version] - day`")
+    version, day = said.group(1), datetime.date.fromisoformat(said.group(2))
+    for path, pattern in (("Cargo.toml", r'^version = "([^"]+)"'), ("sdk/package.json", r'^  "version": "([^"]+)"')):
+        theirs = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M).group(1)
+        if theirs != version:
+            raise SourceError(f"{path} is of version {theirs}, and CHANGELOG.md's newest is {version}")
+    return version, day
+
+
 def landing_page(text):
     """The landing page with what it says about itself, and its questions, written between its markers."""
     title = re.search(r"<title>(.*?)</title>", text)
     if not title:
         raise SourceError("docs/index.html: no <title>")
     questions = read_questions()
+    version, day = released()
     plain = [
         (site_tutorials.plain(question), " ".join(site_tutorials.plain(part) for part in answer))
         for question, answer in questions
@@ -404,7 +421,9 @@ def landing_page(text):
         + "</div>\n"
         for question, answer in questions
     )
-    text = marked(text, "found", site_found.landing_tags(html.unescape(title.group(1)), plain))
+    text = marked(text, "found", site_found.landing_tags(html.unescape(title.group(1)), plain, version))
+    when = f'<time datetime="{day}">{day.day} {day:%B %Y}</time>'
+    text = marked(text, "version", f'        <p class="hero-version">Version {version}, {when}. <a href="{site_found.REPOSITORY}/releases/tag/v{version}">What changed</a></p>\n')
     return marked(text, "questions", '        <div class="questions">\n' + shown + "        </div>\n")
 
 

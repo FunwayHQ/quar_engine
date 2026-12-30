@@ -124,6 +124,17 @@ body.site {
   padding-inline: 1.4rem;
 }
 
+.hero-version {
+  margin-top: 1.1rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* A finger's height for the link, without moving the line. */
+.hero-version a {
+  padding-block: 0.8rem;
+}
+
 /* Shown only where there is likely no camera to point: wide screens with a
    mouse. The code is framed by the logo's brackets: the place to aim at. */
 .hero-phone {

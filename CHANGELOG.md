@@ -4,6 +4,12 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **The landing page says which version is out**, since when, and links what changed. The
+  build takes it from this file's newest release (`released()` in `scripts/build-site.py`),
+  and stops where `Cargo.toml` or `sdk/package.json` is of another version. The page's
+  structured data carries it too.
+
 ## [0.7.5] - 2026-12-30
 
 ### Fixed
