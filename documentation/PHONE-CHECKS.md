@@ -2085,3 +2085,15 @@ fast turn. By recordings and simulation only: not checked on a phone yet.
   begun anew each time.
 - The same, and then turn round on the spot as fast as you would to look behind you,
   and back. Is the thing where it was? Does the picture ever seem to drop?
+
+### 75. Walking round a thing on the floor (the iPhone, then an Android phone)
+
+Since 0.7.5 a thing put down goes with the floor around it while the engine learns how
+far off that floor is. By simulation and public recordings only: not checked on a phone
+yet.
+
+- Any demo that puts something on the floor. Mark a spot (a coin, a corner of a tile),
+  sway the phone until the page lets you, and put the thing on the mark about two metres
+  ahead. Walk half way round it, not too fast, and stop. Is it still on the mark? About
+  how many centimetres beside it? And back where you began?
+- Three times, begun anew each time.

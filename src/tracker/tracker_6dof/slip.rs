@@ -134,7 +134,8 @@ impl Tracker6DoF {
                 .carry_over_along(part, part, spread, |point| point.last_seen);
             for anchor in self.anchors.iter_mut().flatten() {
                 if anchor.island == part {
-                    anchor.position = spread.at(anchor.placed).apply(&anchor.position);
+                    let by = spread.at(anchor.placed);
+                    anchor.moved(|place| by.apply(place));
                 }
             }
         }
@@ -178,13 +179,19 @@ impl Tracker6DoF {
         let since = self.frame_count.saturating_sub(LATELY);
         self.map
             .grow_what_was_seen(self.island, since, &grown, factor);
-        // What stands there goes with it, if this is no trifle: a little of
-        // one after the other, a door walked up to was a pixel off.
+        // What stands there goes with the points around it (`company.rs`).
+        // Where there are none it goes with the rest, if this is no trifle: a
+        // little of one after the other, a door walked up to was a pixel off.
         let ahead = quaternion_to_mat3(&self.current_pose.rotation) * Vec3::new(0.0, 0.0, 1.0);
         for anchor in self.anchors.iter_mut().flatten() {
             let way = anchor.position - camera;
             let in_view = way.dot(&ahead) > IN_VIEW * way.norm();
-            if out.abs() > may_be && anchor.island == self.island && in_view {
+            if anchor.island != self.island || !in_view {
+                continue;
+            }
+            if !anchor.company.is_none() {
+                anchor.company.grown(&grown);
+            } else if out.abs() > may_be {
                 anchor.position = grown(&anchor.position);
             }
         }

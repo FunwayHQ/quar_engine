@@ -47,6 +47,7 @@ use super::up::{Up, UpSource};
 use super::{GrayImage, LucasKanadeTracker};
 
 mod circle;
+mod company;
 mod easing;
 mod keyframe;
 mod lens;
@@ -57,6 +58,7 @@ mod so_far;
 mod together;
 
 use circle::{CIRCLE_INTERVAL, CIRCLE_LONGEST};
+use company::Company;
 use easing::{Followed, Glide, Seen, EASE_S};
 use mapping::{
     ELSEWHERE_INTERVAL, ELSEWHERE_LONGEST, FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS,
@@ -174,11 +176,14 @@ const MATCH_NOISE_PX: f64 = 0.5;
 /// does revise that: when it finds its way back to a part of the map it had
 /// drifted away from, everything it mapped in between is moved by the drift
 /// that is taken out (by its share of it, where the correction is spread
-/// along the walk), and an anchor placed in between moves with it.
-#[derive(Debug, Clone, Copy)]
+/// along the walk), and an anchor placed in between moves with it. And it goes
+/// where the mapped points around it go (`company.rs`).
+#[derive(Debug, Clone)]
 struct Anchor {
     /// Where it is, in world coordinates.
     position: Vec3,
+    /// The mapped points around it.
+    company: Company,
     /// How the world has been turned under it since it was placed: the
     /// product of the turns of every move it has been carried through.
     turned: Mat3,
@@ -194,6 +199,14 @@ struct Anchor {
     /// where the last correction put it (`easing.rs`).
     seen: Seen,
     glide: Glide,
+}
+
+impl Anchor {
+    /// The world is moved under it.
+    fn moved(&mut self, how: impl Fn(&Vec3) -> Vec3) {
+        self.position = how(&self.position);
+        self.company.moved(&how);
+    }
 }
 
 /// A frame's length where the frames come without their times, and the
@@ -834,6 +847,7 @@ impl Tracker6DoF {
         // metres.
         self.compare_with_the_solver();
         self.measure_metres();
+        self.keep_company();
         self.ease_the_anchors(self.since_the_last_s);
         let estimate = self.current_pose;
         // Smoothing is applied to what is handed out only. Feeding smoothed
@@ -1212,6 +1226,7 @@ impl Tracker6DoF {
         }
         self.anchors.push(Some(Anchor {
             position,
+            company: self.company_about(position),
             turned: Mat3::identity(),
             scaled: 1.0,
             island: self.island,
@@ -1299,7 +1314,7 @@ impl Tracker6DoF {
             .flatten()
             .filter(|anchor| from.is_none_or(|from| anchor.island == from))
         {
-            anchor.position = turn.mul_vec(&anchor.position).scale(size).add(shift);
+            anchor.moved(|place| turn.mul_vec(place).scale(size).add(shift));
             anchor.turned = turn.mul(&anchor.turned);
             anchor.scaled *= size;
             anchor.glide.carried(turn, size);
@@ -1319,7 +1334,7 @@ impl Tracker6DoF {
             .filter(|anchor| anchor.island == from)
         {
             let by = spread.at(anchor.placed);
-            anchor.position = by.apply(&anchor.position);
+            anchor.moved(|place| by.apply(place));
             anchor.turned = by.turn.mul(&anchor.turned);
             anchor.scaled *= by.size;
             anchor.glide.carried(&by.turn, by.size);
@@ -2507,7 +2522,7 @@ impl Tracker6DoF {
         self.scene_depth_lately *= factor;
         self.recent_step *= factor;
         for anchor in self.anchors.iter_mut().flatten() {
-            anchor.position = anchor.position.scale(factor);
+            anchor.moved(|place| place.scale(factor));
             anchor.scaled *= factor;
             anchor.glide.carried(&Mat3::identity(), factor);
             anchor.seen.rescaled(factor);

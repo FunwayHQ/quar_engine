@@ -385,6 +385,7 @@ impl Tracker6DoF {
             for (anchor, place) in early {
                 if let Some(anchor) = &mut self.anchors[anchor] {
                     anchor.position = place;
+                    anchor.company = Company::none(place);
                 }
             }
             let now = spread.at(now.0);

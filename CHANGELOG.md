@@ -4,6 +4,22 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-30
+
+### Fixed
+
+- **What is put down stays in its place as one walks round it** (2026-12-30). When a thing
+  is put on the floor, the engine knows how far off that floor is to a few percent, and
+  learns it better in the seconds after. The mapped points of the floor were put right
+  then and the thing was not: it slid over the floor as one went round it. Now it goes
+  with the mapped points around it until they are well placed. In 32 simulated walks half
+  way round a thing 2 m away it was more than 10 cm off in three, at worst 14 cm; now in
+  none, at worst 7 cm. In a second simulated room, with a worse accelerometer, over 18
+  walks: typically 5.5 cm at most, where it was 11.6, and at worst 16, where it was 52.
+  On two public walks (TUM-VI, on which this was developed) things put down stand as they
+  did or a little better. The engine is 2.3 KB larger, 295.4 KB gzipped. Not checked on a
+  phone yet.
+
 ### Added
 
 - A page on [what happens to 8th Wall projects on 28 February

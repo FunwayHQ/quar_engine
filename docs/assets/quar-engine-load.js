@@ -11,7 +11,7 @@ let loading = null;
 export function loadEngine() {
   if (!loading) {
     loading = import('../pkg/quar_engine.js?v=42ee4b0a08').then(async (engine) => {
-      await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=87da9d0c39', import.meta.url) });
+      await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=a6dece1dbf', import.meta.url) });
       return engine;
     });
     // A failed load (the network gone for a moment) is tried again with the next start.
@@ -22,5 +22,5 @@ export function loadEngine() {
 
 /** A new worker for the engine's tracker: the AR session's own. */
 export function engineWorker() {
-  return new Worker(new URL('./quar-engine-worker.js?v=161db56499', import.meta.url), { type: 'module' });
+  return new Worker(new URL('./quar-engine-worker.js?v=f215ccbe58', import.meta.url), { type: 'module' });
 }

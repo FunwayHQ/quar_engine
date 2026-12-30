@@ -102,7 +102,8 @@ impl Tracker6DoF {
             seen_in(last, &point.position)
         });
         for anchor in self.anchors.iter_mut().flatten() {
-            anchor.position = seen_in(anchor.placed, &anchor.position);
+            let placed = anchor.placed;
+            anchor.moved(|place| seen_in(placed, place));
             anchor.seen.seen_through(longer);
         }
         for point in &mut self.surface_points {
