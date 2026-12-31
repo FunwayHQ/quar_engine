@@ -321,8 +321,9 @@ export interface ARHit {
   distance: number;
   /**
    * 'surface': a surface the back end has found. 'points' (engine): mapped
-   * points that lie level together but are not a surface yet. 'beyond'
-   * (engine): a floor or wall continued past what is mapped of it.
+   * points that are not a surface yet: they lie level together, or stand
+   * where a wall would be carried on (`upright` then). 'beyond' (engine): a
+   * floor or wall continued past what is mapped of it.
    */
   kind: 'surface' | 'points' | 'beyond';
   /**

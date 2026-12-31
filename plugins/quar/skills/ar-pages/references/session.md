@@ -61,7 +61,7 @@ This page says what a page author needs of them, and why.
 | `details` | Below. |
 | `cameraPicture()` | Below. |
 | `photo(options?)`, `record(options?)`, `recording` | Below. |
-| `onEnd`, `onReset`, `onSelect`, `onError` | The session ended (the person left the browser's AR view, or `end()`); the world started afresh (on the engine, when the phone turns between portrait and landscape: clear what was placed); a tap on the AR view where the page is not shown over it (`can.overlay` false), a headset's trigger pull or pinch, or a click on the made-up room; an error stopped the session. Each returns a function that removes the callback. |
+| `onEnd`, `onReset`, `onSelect`, `onError` | The session ended (the person left the browser's AR view, or `end()`); the world started afresh: clear what was placed (on the engine, when the camera's pictures come in another shape; turning the phone between portrait and landscape keeps the world); a tap on the AR view where the page is not shown over it (`can.overlay` false), a headset's trigger pull or pinch, or a click on the made-up room; an error stopped the session. Each returns a function that removes the callback. |
 | `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs its own loop. |
 
 ## What runs where

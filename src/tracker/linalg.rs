@@ -862,6 +862,8 @@ impl Mat3 {
     }
 
     /// Matrix multiplication: self * other
+    /// (One copy for all: in each of its callers it was 5.7 KB more, packed.)
+    #[inline(never)]
     pub fn mul(&self, other: &Self) -> Self {
         let mut result = Self::zeros();
         for i in 0..3 {

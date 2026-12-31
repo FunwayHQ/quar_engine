@@ -4,6 +4,58 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-31
+
+### Fixed
+
+- **A place seen again no longer changes the size of the world** (2026-12-31). The engine's
+  map is in parts, and where the camera comes back to an older one the two are put together.
+  If the older one seemed larger, everything mapped since was made larger with it, up to 1.4
+  times, although both were in metres. At 57 such places on two public walks (TUM-VI, rooms
+  1 and 3, on which this was developed) it was the older part that was out: by 11%, the
+  camera's own way by 5%. Now each keeps its size. Of 136 things put down on those walks,
+  half were more than 7.6% nearer or further than they should be 20 seconds later; now half
+  are more than 4.5%. The camera's own way is no more exact for it: on walks kept apart for
+  judging, in eight other rooms, it came out neither better nor worse.
+- **A tap beside a wall lands on what stands there** (2026-12-31). A wall is carried on a
+  little past what is mapped of it, so that a picture can be hung between two others. A tap
+  on a cupboard or a plant at its end landed on that wall too, behind it. Now it lands as far
+  off as the points seen all round the finger are, where they agree. On the same two walks 408
+  taps past the edge of a wall were out by 18% in the middle and by 94% in one of ten; it is 13
+  and 76%. A tap on a bare wall over a sofa stays on the wall. Such a hit has the kind
+  `points`, and may now be upright.
+- **A page that stands still no longer loses its bearings** (2026-12-31). A page that loads
+  a model on a tap can stand still for most of a second while the phone moves on. An iPhone
+  then hands over all the motion readings of that time at once, stamped with one moment,
+  and the engine took a turn of most of a second for one of a few milliseconds. Now they
+  are spread over the time they come from, and the engine follows the phone's way through
+  it. Where the readings are lost, as on Android, the phone's own word on how it is held
+  says how far it turned. On two public walks (TUM-VI, rooms 1 and 3, on which this was
+  developed), with a standstill of 0.7 s added as the first thing is put down, half of
+  those things were later seen more than 42 degrees from their place; now half are within
+  1 degree, as without a standstill. Where the readings are lost it helps less: how far the
+  phone was carried meanwhile stays unknown.
+- **A phone turned on its side keeps its world** (2026-12-31). Turned between portrait and
+  landscape, the phone began a new world, and what had been put down was gone. Now it stays
+  where it is, the map and the metres with it. The world begins afresh (`onReset`) only where
+  the camera's pictures come in another shape altogether. A page that drives the engine by
+  itself keeps its tracker as well when the frames come turned: `frames_turned()`
+  (`framesTurned` in the SDK) says by how much. In a simulated room, over seven turns, the
+  camera was as near its true place as with a phone that is never turned.
+- **A quick turn on a busy page no longer leaves the camera askew** (2026-12-31). Where the
+  phone turns faster than its pictures can be followed, the gyroscope carries the camera,
+  and on a page that draws ten pictures a second it is not known exactly when each was
+  taken: at 200 degrees a second that is several degrees. In Chromium, in a made-up room, a
+  phone turned on its side came out of it leaning by up to 11 degrees, and did not find what
+  it had mapped before. With the readings stopping for a moment as well, it was 76 degrees
+  at worst in simulation. Now the turn is taken once more between the calm moments before
+  and after it, where the time does not matter, or from the phone's own word on how it is
+  held. Over sixty such gaps in the readings the camera had ended more than 5 degrees askew
+  in 25; now in none.
+- The turned phone was tried on an iPhone, by eye, on the day of the release: a marker put
+  on a wall, and one on the floor, stayed on its spot. The other four have not been checked
+  on a phone yet. The engine is 2 KB larger, 297.6 KB gzipped.
+
 ## [0.7.6] - 2026-12-30
 
 ### Fixed

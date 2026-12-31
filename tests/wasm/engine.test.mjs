@@ -50,15 +50,14 @@ test('a frame that is not what it is said to be is let pass, and the engine goes
   assert.ok(!tracker.process_frame_at(new Uint8Array(0), 0, 0, 40));
   assert.ok(tracker.process_frame_at(frame(1), SIM.width, SIM.height, 66), 'the next good frame is tracked');
   assert.ok(tracker.tracked_points() > 40);
-  // A phone turned on its side: tracking begins again in the new frame, the lens the same.
-  const [w, h] = [SIM.height, SIM.width];
-  const seen = frame(2);
-  const turned = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) for (let k = 0; k < 4; k += 1) turned[(y * w + x) * 4 + k] = seen[((w - 1 - x) * h + y) * 4 + k];
-  assert.ok(tracker.process_frame_at(turned, w, h, 100));
+  // Pictures of another shape: tracking begins again in the new frame, the lens the same.
+  const [w, h] = [SIM.width, SIM.height / 2];
+  const strip = (i) => frame(i).slice(SIM.width * (SIM.height / 4) * 4, SIM.width * (SIM.height / 4) * 4 + w * h * 4);
+  assert.ok(tracker.process_frame_at(strip(2), w, h, 100));
+  assert.equal(tracker.frames_turned(), 0);
   assert.ok(Math.abs(tracker.get_field_of_view() - sim.SIM_FIELD_OF_VIEW) < 1e-6);
   assert.deepEqual([...tracker.get_pose().translation], [0, 0, 0]);
-  assert.ok(tracker.process_frame_at(turned, w, h, 133));
+  assert.ok(tracker.process_frame_at(strip(3), w, h, 133));
   tracker.reset();
   tracker.free();
 
@@ -99,6 +98,53 @@ test('settings are validated and reported back', () => {
   assert.equal(tracker.set_gyro_reading('webkit', 40), true);
   assert.equal(tracker.gyro_status(), 'none'); // nothing to read yet
   assert.equal(tracker.get_settled_map_points().length, 0);
+  tracker.free();
+});
+
+test('a phone turned on its side stays in its world', () => {
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  const [w, h] = [SIM.height, SIM.width];
+  // The picture as the browser gives it once the screen has turned, the top of the room to the right or to the left.
+  const onItsSide = (seen, right) => {
+    const turned = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const from = right ? (w - 1 - x) * h + y : x * h + (h - 1 - y);
+        for (let k = 0; k < 4; k += 1) turned[(y * w + x) * 4 + k] = seen[from * 4 + k];
+      }
+    }
+    return turned;
+  };
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  tracker.set_scale(sim.typicalDistance(sim.makeRoom(), intrinsics()));
+  const said = [];
+  let worst = 0;
+  let anchor;
+  for (let i = 0; i < 120; i += 1) {
+    const { R, C } = truePose((2 * Math.PI * i) / 450);
+    const seen = renderer.render(R, C);
+    const side = i < 50 || i >= 100 ? null : i < 75 ? 'right' : 'left';
+    // (From one side straight to the other only gravity or the screen's angle can tell: back upright between them.)
+    if (i === 75) assert.ok(tracker.process_frame_at(seen, SIM.width, SIM.height, (i - 0.5) * 33));
+    const pose = side
+      ? tracker.process_frame_at(onItsSide(seen, side === 'right'), w, h, i * 33)
+      : tracker.process_frame_at(seen, SIM.width, SIM.height, i * 33);
+    assert.ok(pose, `no pose for frame ${i}`);
+    if (i % 25 === 24) said.push(tracker.frames_turned());
+    // The camera whose picture it is: turned about the way it looks.
+    const about = side === 'right' ? [0, 1, 0, -1, 0, 0, 0, 0, 1] : side === 'left' ? [0, -1, 0, 1, 0, 0, 0, 0, 1] : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    const truth = multiply(R, about);
+    const k = side ? intrinsics(w, h) : intrinsics();
+    const [a, b] = [project(k, truth, C, CUBE), project(k, quaternionToMatrix(pose.rotation), pose.translation, CUBE)];
+    worst = Math.max(worst, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    if (i === 40) anchor = tracker.place_anchor(...CUBE);
+    if (i > 40) assert.ok(tracker.anchor_pose(anchor).located);
+    assert.ok(Math.abs(tracker.get_field_of_view() - sim.SIM_FIELD_OF_VIEW) < 1e-6);
+  }
+  assert.deepEqual([...said].map((s) => s % 180), [0, 0, 90, 90, 0].slice(0, said.length));
+  assert.notEqual(said[2], said[3], 'one side is not the other');
+  assert.ok(worst < 8, `${worst.toFixed(1)} px off at worst`);
   tracker.free();
 });
 

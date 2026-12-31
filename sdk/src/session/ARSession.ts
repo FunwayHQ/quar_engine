@@ -497,9 +497,10 @@ export class ARSession {
   }
 
   /**
-   * Call `callback` when the world starts afresh (engine: the phone was
-   * turned between portrait and landscape). What was placed means nothing
-   * in the new world, and nothing is held any more.
+   * Call `callback` when the world starts afresh (engine: the camera's
+   * pictures come in another shape, and not only turned with the phone).
+   * What was placed means nothing in the new world, and nothing is held any
+   * more.
    */
   onReset(callback: () => void): () => void {
     return this.resets.add(callback);

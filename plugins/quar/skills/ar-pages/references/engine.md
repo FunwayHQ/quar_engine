@@ -36,8 +36,9 @@ from the gyroscope's), and changing it restarts tracking. With
 `tracker.set_finding_the_lens(0.05)` the engine finds it in the first
 seconds, by the picture and the gyroscope: read `tracker.get_field_of_view()`
 after each frame, and set the page's camera by it. When the picture
-changes shape (the phone turned between portrait and landscape) tracking
-starts afresh with a new tracker:
+comes turned (the phone turned between portrait and landscape) the same
+tracker goes on in the same world; a picture of any other shape needs a new
+tracker, and starts afresh:
 
 <!-- from assets/engine-page.html -->
 ```js
@@ -46,10 +47,13 @@ function trackerForPicture() {
   const width = Math.round(video.videoWidth * scale);
   const height = Math.round(video.videoHeight * scale);
   if (tracker && frame.width === width && frame.height === height) return;
-  clear();
-  tracker?.free();
-  tracker = new Tracker6DoFHandle(width, height);
-  tracker.set_field_of_view(FIELD_OF_VIEW);
+  const turned = tracker && frame.width === height && frame.height === width;
+  if (!turned) {
+    clear();
+    tracker?.free();
+    tracker = new Tracker6DoFHandle(width, height);
+    tracker.set_field_of_view(FIELD_OF_VIEW);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

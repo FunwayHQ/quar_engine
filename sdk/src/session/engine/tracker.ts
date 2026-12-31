@@ -15,6 +15,11 @@ export interface EngineModule {
   version?: () => string;
 }
 
+/** Whether this engine's tracker keeps its world when its frames come turned by a quarter (from 0.7.7 on; the ones before begin again). */
+export function keepsItsWorld(engine: EngineModule): boolean {
+  return typeof engine.Tracker6DoFHandle.prototype?.frames_turned === 'function';
+}
+
 /**
  * Field of view of a phone's main camera along the longer side of the
  * frame, in degrees. Measured on an iPhone: its camera and its gyroscope

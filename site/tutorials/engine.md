@@ -29,7 +29,7 @@ The field of view matters: assuming a lens narrower than the real one is what ma
 
 ## A tracker for the picture's shape
 
-`Tracker6DoFHandle(width, height)` is a tracker for frames of that size. Frames are handed over at the camera's own shape, never stretched, about 640 pixels on the longer side. When the phone is turned between portrait and landscape the shape changes, and a new tracker starts a new world:
+`Tracker6DoFHandle(width, height)` is a tracker for frames of that size. Frames are handed over at the camera's own shape, never stretched, about 640 pixels on the longer side. When the phone is turned between portrait and landscape the picture comes turned as well, and the same tracker goes on with it, in the same world. Only a picture of another shape altogether needs a new tracker, and starts a new world:
 
 <!-- code: engine.html#tracker -->
 

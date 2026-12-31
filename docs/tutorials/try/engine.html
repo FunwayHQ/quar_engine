@@ -72,7 +72,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=42ee4b0a08';
+    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=8d38335e1e';
 
     const $ = (id) => document.getElementById(id);
     const video = $('camera');
@@ -86,7 +86,7 @@
     const LONGEST = 640;
 
     // The engine is loaded before the tap, so the tap can start at once.
-    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=3787e7e3c4' });
+    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=ab380a0d85' });
 
     const renderer = new THREE.WebGLRenderer({
       canvas: $('scene'), alpha: true, antialias: true,
@@ -156,8 +156,8 @@
     window.addEventListener('resize', fitView);
 
     // A tracker for frames of the picture's own shape, never stretched.
-    // When the shape changes (the phone turned between portrait and
-    // landscape), tracking starts afresh in a new world.
+    // Turned between portrait and landscape, the phone stays in the
+    // same world. Any other shape starts tracking afresh in a new one.
     function trackerForPicture() {
       const scale = LONGEST
         / Math.max(video.videoWidth, video.videoHeight);
@@ -166,10 +166,14 @@
       if (tracker && frame.width === width && frame.height === height) {
         return;
       }
-      clear();
-      tracker?.free();
-      tracker = new Tracker6DoFHandle(width, height);
-      tracker.set_field_of_view(FIELD_OF_VIEW);
+      const turned = tracker
+        && frame.width === height && frame.height === width;
+      if (!turned) {
+        clear();
+        tracker?.free();
+        tracker = new Tracker6DoFHandle(width, height);
+        tracker.set_field_of_view(FIELD_OF_VIEW);
+      }
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;

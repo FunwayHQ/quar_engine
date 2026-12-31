@@ -228,9 +228,10 @@ page on the phones it is for before handing it over.
    tap on the view arrives as `onSelect` (on a headset, a trigger pull or a
    pinch), and it is the only way the person can act, unless the page puts
    its controls on a panel in the view (`XRPanel`, below).
-8. **The world can start afresh.** On the engine, turning the phone between
-   portrait and landscape begins a new world: `onReset` should clear what
-   was placed (nothing is held any more). `onEnd` (the person left the
+8. **The world can start afresh.** On the engine, a camera whose pictures
+   come in another shape begins a new world (turning the phone between
+   portrait and landscape does not): `onReset` should clear what was placed
+   (nothing is held any more). `onEnd` (the person left the
    browser's AR, or `end()`) should bring the start screen back.
 9. **The session's errors are written for people.** Show `err.message` from
    a failed `start()` as it is: it says what to do (allow the camera, open

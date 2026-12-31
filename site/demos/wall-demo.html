@@ -71,6 +71,7 @@ three: yes
       if (!landing.upright) return 'A floor or a table top';
       if (landing.kind === 'surface' && inTheMadeUpRoom(session)) return 'A wall of the made-up room';
       if (landing.kind === 'surface') return session.backend === 'webxr' ? 'A wall the browser found' : `A wall the engine found (${landing.points} points)`;
+      if (landing.kind === 'points') return 'Something beside a wall';
       return 'A wall, past what is mapped of it';
     }
 

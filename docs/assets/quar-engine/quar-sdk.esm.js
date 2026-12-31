@@ -2198,7 +2198,7 @@ class TrackerWorker {
                 const message = event.data;
                 if (message.type === 'ready') {
                     clearTimeout(timer);
-                    resolve(new TrackerWorker(worker, message.version));
+                    resolve(new TrackerWorker(worker, message.version, message.keepsItsWorld === true));
                 }
                 else if (message.type === 'error') {
                     give(new Error(message.message));
@@ -2206,9 +2206,10 @@ class TrackerWorker {
             };
         });
     }
-    constructor(worker, version) {
+    constructor(worker, version, keepsItsWorld) {
         this.worker = worker;
         this.version = version;
+        this.keepsItsWorld = keepsItsWorld;
         /** A frame is with the worker. */
         this.busy = false;
         /** What the worker said after the last frame of the present tracker, or null before the first. */
@@ -2237,6 +2238,8 @@ class TrackerWorker {
         this.placed = new Map();
         this.wanted = new Map();
         this.hits = new Map();
+        /** The last frame handed over before the frames came turned: its answer does not say which way up the next ones come. */
+        this.turnedAfter = 0;
         worker.onmessage = (event) => this.heard(event.data);
         worker.onerror = (event) => {
             event.preventDefault();
@@ -2279,7 +2282,7 @@ class TrackerWorker {
             }
         }
         this.latest = message;
-        if (message.turned)
+        if (message.turned && message.seq > this.turnedAfter)
             this.turnKnown = true;
         if (message.surfaces)
             this.surfaces = message.surfaces;
@@ -2321,6 +2324,19 @@ class TrackerWorker {
         this.hits = new Map();
         this.wanted.clear();
         this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, lensWithin, gyroReading });
+    }
+    /**
+     * The camera's frames come turned by a quarter from here on, in the other
+     * shape (the phone was turned on its side): the same tracker and the same
+     * world, where the engine `keepsItsWorld`. Which way up the camera's own
+     * frames come has to be told afresh.
+     */
+    turned() {
+        this.turnedAfter = this.seq;
+        this.turnKnown = false;
+        this.hits = new Map();
+        this.wanted.clear();
+        this.post({ type: 'turned', generation: this.generation });
     }
     /**
      * Hand a frame to the tracker, with its capture time. Its pixels are handed
@@ -3696,6 +3712,10 @@ async function watchMotion() {
  * gyroscope was read last time, fed the motion sensors, given each frame with
  * its capture time.
  */
+/** Whether this engine's tracker keeps its world when its frames come turned by a quarter (from 0.7.7 on; the ones before begin again). */
+function keepsItsWorld(engine) {
+    return typeof engine.Tracker6DoFHandle.prototype?.frames_turned === 'function';
+}
 /**
  * Field of view of a phone's main camera along the longer side of the
  * frame, in degrees. Measured on an iPhone: its camera and its gyroscope
@@ -4092,6 +4112,8 @@ class EngineBackend {
         this.grabber = null;
         /** For the camera's pictures, where the page reads them. */
         this.pictureGrabber = null;
+        /** The video's width and height as these read it. */
+        this.shape = [0, 0];
         /** The picture of the last camera frame tracked, until a frame is drawn with it. */
         this.picture = null;
         /** The picture of the frame being drawn, if a new one came with it. */
@@ -4212,11 +4234,11 @@ class EngineBackend {
             }
         }
         this.makeTracker();
-        // A phone turned between portrait and landscape gives frames of
-        // another shape: a new tracker, and a new world.
         this.stopResize = onVideoResize(video, () => {
-            this.makeTracker();
-            this.host.reset();
+            if (this.reshaped() === 'other') {
+                this.makeTracker();
+                this.host.reset();
+            }
         });
         this.stopWatching = watchCamera(video, stream, (err) => this.host.error(err));
         window.addEventListener('resize', this.fitToStage);
@@ -4378,27 +4400,13 @@ class EngineBackend {
         if (!video || (!engine && !remote))
             return;
         this.dropTracker();
-        this.grabber?.free();
-        this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
-        this.pictureGrabber?.free();
-        this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE$1) : null;
+        const grabber = this.makeGrabbers(video);
         // Told the lens by the page or for this device, the engine keeps to it.
         const lensWithin = this.options.fieldOfView === undefined ? lensMayBeOff() : 0;
         if (remote) {
             this.fieldOfView = this.options.fieldOfView ?? cameraFieldOfView();
-            remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, lensWithin, rememberedGyroReading());
-            // Which way up the camera's frames come is told afresh for frames of a new shape.
-            this.thumbnails = null;
-            this.thumbnailAt = -Infinity;
-            this.thumbnailsTaken = 0;
-            if (this.frameSource === 'camera') {
-                try {
-                    this.thumbnails = new Thumbnails(video);
-                }
-                catch (err) {
-                    this.readOnPage('The page cannot draw the video small.', err);
-                }
-            }
+            remote.begin(grabber.width, grabber.height, this.fieldOfView, lensWithin, rememberedGyroReading());
+            this.makeThumbnails(video);
             // The sensors' readings go to the worker as they come (fed once: the
             // same worker serves every tracker).
             this.motion?.feed(remote);
@@ -4406,7 +4414,7 @@ class EngineBackend {
             this.anchors.use(remote);
         }
         else if (engine) {
-            this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView, lensWithin);
+            this.tracker = newTracker(engine, grabber.width, grabber.height, this.options.fieldOfView, lensWithin);
             this.fieldOfView = this.tracker.get_field_of_view();
             this.anchors.use(this.tracker);
         }
@@ -4416,6 +4424,57 @@ class EngineBackend {
         camera.position.set(0, 0, 0);
         camera.quaternion.identity();
         this.fit();
+    }
+    /** What reads the video's pictures, for its present shape. */
+    makeGrabbers(video) {
+        this.grabber?.free();
+        const grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
+        this.grabber = grabber;
+        this.pictureGrabber?.free();
+        this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE$1) : null;
+        this.shape = [video.videoWidth, video.videoHeight];
+        return grabber;
+    }
+    /** Which way up the camera's own frames come is told afresh for frames of a new shape. */
+    makeThumbnails(video) {
+        this.thumbnails = null;
+        this.thumbnailAt = -Infinity;
+        this.thumbnailsTaken = 0;
+        if (this.frameSource !== 'camera')
+            return;
+        try {
+            this.thumbnails = new Thumbnails(video);
+        }
+        catch (err) {
+            this.readOnPage('The page cannot draw the video small.', err);
+        }
+    }
+    /**
+     * Whether the video's pictures have another shape than those read so far.
+     * Turned by a quarter (the phone was turned on its side, or upright again)
+     * they are read so from here on, and the tracker and its world stay: the
+     * engine knows them for what they are. For any other shape, or an engine
+     * that does not, there has to be a new tracker, and a new world.
+     */
+    reshaped() {
+        const { video, grabber, engine, remote } = this;
+        if (!video || !video.videoWidth || !video.videoHeight)
+            return 'no';
+        if (video.videoWidth === this.shape[0] && video.videoHeight === this.shape[1])
+            return 'no';
+        const { width, height } = processingSize(video.videoWidth, video.videoHeight, this.options.processingSize ?? 640);
+        const turned = this.made && grabber && width === grabber.height && height === grabber.width;
+        if (!turned || !(remote ? remote.keepsItsWorld : engine && keepsItsWorld(engine)))
+            return 'other';
+        this.makeGrabbers(video);
+        if (remote) {
+            remote.turned();
+            this.makeThumbnails(video);
+        }
+        // (The camera of the scene turns with the pictures, and not the phone.)
+        this.turns.reset();
+        this.fit();
+        return 'turned';
     }
     dropTracker() {
         this.made = false;
@@ -4506,6 +4565,8 @@ class EngineBackend {
     }
     /** One camera frame: to the tracker, and the pose and what is held into the world. */
     track(at, metadata) {
+        // (The video may show a turned picture before it says so.)
+        this.reshaped();
         const { grabber, tracker, remote } = this;
         this.frameCameAt = performance.now();
         this.drawnSinceCamera = 0;
@@ -9055,9 +9116,10 @@ class ARSession {
         return this.ends.add(callback);
     }
     /**
-     * Call `callback` when the world starts afresh (engine: the phone was
-     * turned between portrait and landscape). What was placed means nothing
-     * in the new world, and nothing is held any more.
+     * Call `callback` when the world starts afresh (engine: the camera's
+     * pictures come in another shape, and not only turned with the phone).
+     * What was placed means nothing in the new world, and nothing is held any
+     * more.
      */
     onReset(callback) {
         return this.resets.add(callback);
@@ -13321,6 +13383,10 @@ function serveTracker(engine, scope = self) {
                 generation = message.generation;
                 return;
             }
+            case 'turned':
+                if (message.generation === generation)
+                    turn = null;
+                return;
             case 'motion':
                 tracker?.push_rotation_rate(message.t, message.alpha, message.beta, message.gamma, message.angle);
                 return;
@@ -13402,7 +13468,7 @@ function serveTracker(engine, scope = self) {
     };
     Promise.resolve(engine).then((module) => {
         loaded = module;
-        post({ type: 'ready', version: typeof module.version === 'function' ? module.version() : '' });
+        post({ type: 'ready', version: typeof module.version === 'function' ? module.version() : '', keepsItsWorld: keepsItsWorld(module) });
         drain();
     }, (err) => {
         // Nothing asked will be done: the camera's frames are let go.
@@ -13793,6 +13859,15 @@ class Tracker6DoF {
         return Number.isFinite(doubt) ? doubt : null;
     }
     /**
+     * By how many degrees clockwise the frames come turned against the first
+     * one: 0, or 90, 180 or 270 once the phone has been turned on its side.
+     * Frames of the other shape (as wide as the others were high) are taken for
+     * that: the world stays, and the pose is the camera's for the frame as it is.
+     */
+    get framesTurned() {
+        return this.ensureNotDisposed().frames_turned();
+    }
+    /**
      * Set the field of view (20 to 150 degrees). Tracking starts afresh.
      * @returns false if the value is out of range (nothing changes)
      */
@@ -13881,7 +13956,9 @@ class Tracker6DoF {
      * reports it (`deviceorientation`): the event's `timeStamp`, its `alpha`,
      * `beta` and `gamma` in degrees (null where the browser gives none), and
      * the screen's angle. Do not convert them. The engine learns from them
-     * which way is up in its world, which is what tells a floor from a wall.
+     * which way is up in its world, which is what tells a floor from a wall, and
+     * how far the phone turned while the page stood still, where the
+     * gyroscope's readings of that time are lost.
      */
     pushOrientation(timeMs, alpha, beta, gamma, screenAngle = 0) {
         const degrees = (value) => (value === null ? Number.NaN : value);

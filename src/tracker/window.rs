@@ -69,11 +69,12 @@ const LOST_FOR: u32 = 8;
 /// Told that it began wrong, it begins again on the readings since so long
 /// before (s).
 const AGAIN_ON: f64 = 0.1;
-/// Readings are kept this long (s). A hole in them longer than this, or a
-/// pause of the pictures: nothing is known of how the phone went meanwhile.
+/// Readings are kept this long (s). A hole in them longer than this:
+/// nothing is known of how the phone went meanwhile. A pause of the pictures
+/// alone is gone over by the readings, if it is no longer than this.
 const KEPT: f64 = 8.0;
 const HOLE: f64 = 0.1;
-const PAUSE: f64 = 0.5;
+const PAUSE: f64 = 1.2;
 /// Fewer readings than this are none.
 const LEAST_READINGS: usize = 8;
 /// The readings' clock found to be this much out (ms): all begins anew.

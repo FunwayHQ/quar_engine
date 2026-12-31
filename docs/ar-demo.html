@@ -94,7 +94,7 @@
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
-    } from './assets/quar-demo.js?v=9d9a5443c7';
+    } from './assets/quar-demo.js?v=82111c0472';
 
     let THREE, session, camera, level, cube, coaching;
     let levelled = false; // the grid and the cube stand level by the world's "up"
@@ -196,8 +196,8 @@
       // What to do with the phone, where the tracking needs something of it.
       coaching = new Coaching(session, { words: { lookBack: 'Point the camera back towards the cube.' } });
       session.onFrame(onFrame);
-      // A new world (the engine, when the phone is turned between portrait
-      // and landscape): the cube goes back in front.
+      // A new world (the engine, when the camera's pictures come in another
+      // shape): the cube goes back in front.
       session.onReset(start);
       session.onSelect(() => {
         if (!session.can.overlay) placeAhead(true);

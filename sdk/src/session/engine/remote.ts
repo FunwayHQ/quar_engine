@@ -97,7 +97,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
         const message = event.data as FromWorker;
         if (message.type === 'ready') {
           clearTimeout(timer);
-          resolve(new TrackerWorker(worker, message.version));
+          resolve(new TrackerWorker(worker, message.version, message.keepsItsWorld === true));
         } else if (message.type === 'error') {
           give(new Error(message.message));
         }
@@ -135,7 +135,10 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
   private readonly wanted = new Map<string, { x: number; y: number; asked: number }>();
   private hits = new Map<string, Landing | null>();
 
-  private constructor(private readonly worker: Worker, readonly version: string) {
+  /** The last frame handed over before the frames came turned: its answer does not say which way up the next ones come. */
+  private turnedAfter = 0;
+
+  private constructor(private readonly worker: Worker, readonly version: string, readonly keepsItsWorld: boolean) {
     worker.onmessage = (event: MessageEvent) => this.heard(event.data as FromWorker);
     worker.onerror = (event: ErrorEvent) => {
       event.preventDefault();
@@ -177,7 +180,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
       }
     }
     this.latest = message;
-    if (message.turned) this.turnKnown = true;
+    if (message.turned && message.seq > this.turnedAfter) this.turnKnown = true;
     if (message.surfaces) this.surfaces = message.surfaces;
     this.gyro.state = message.gyro;
     this.gyro.lens = { fieldOfView: message.fieldOfView, doubt: message.lensDoubt };
@@ -216,6 +219,20 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     this.hits = new Map();
     this.wanted.clear();
     this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, lensWithin, gyroReading });
+  }
+
+  /**
+   * The camera's frames come turned by a quarter from here on, in the other
+   * shape (the phone was turned on its side): the same tracker and the same
+   * world, where the engine `keepsItsWorld`. Which way up the camera's own
+   * frames come has to be told afresh.
+   */
+  turned(): void {
+    this.turnedAfter = this.seq;
+    this.turnKnown = false;
+    this.hits = new Map();
+    this.wanted.clear();
+    this.post({ type: 'turned', generation: this.generation });
   }
 
   /**

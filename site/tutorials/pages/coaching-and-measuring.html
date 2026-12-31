@@ -212,10 +212,11 @@
 
     // [landed]
     // What a hit landed on, in words. On the QUAR engine a hit lands on
-    // a surface it has found (`kind` 'surface'), on a level patch of the
-    // points it has mapped ('points': things lying on a table, say), or
-    // on a surface's plane continued past its edge ('beyond'). A
-    // surface keeps its number while it is followed.
+    // a surface it has found (`kind` 'surface'), on points it has mapped
+    // that are no surface yet ('points': things lying on a table, or
+    // standing beside a wall), or on a surface's plane continued past
+    // its edge ('beyond'). A surface keeps its number while it is
+    // followed.
     function landedOn(hit) {
       if (hit.kind === 'points') return 'mapped points';
       const surface = hit.surface === null

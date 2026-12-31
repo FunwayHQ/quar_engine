@@ -151,10 +151,11 @@ function inMetres(metres) {
 <h2 id="what-each-end-landed-on">What each end landed on</h2>
 <p>A hit says what it landed on. <code>hit.kind</code> is <code>'surface'</code> where the line of sight meets a surface the tracking has found, and <code>hit.surface</code> is that surface's number; on the QUAR engine it may also be <code>'points'</code>, where no surface has been found there but the engine has mapped a level patch of points, or <code>'beyond'</code>, a surface's plane continued past its edge. The page keeps each end's hit, and says what the two landed on, for instance "From surface 2 to surface 2." or "From surface 2 to mapped points: not one surface, so the length may be out.":</p>
 <figure class="cut"><figcaption>coaching-and-measuring.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// What a hit landed on, in words. On the QUAR engine a hit lands on</span>
-<span class="note">// a surface it has found (`kind` 'surface'), on a level patch of the</span>
-<span class="note">// points it has mapped ('points': things lying on a table, say), or</span>
-<span class="note">// on a surface's plane continued past its edge ('beyond'). A</span>
-<span class="note">// surface keeps its number while it is followed.</span>
+<span class="note">// a surface it has found (`kind` 'surface'), on points it has mapped</span>
+<span class="note">// that are no surface yet ('points': things lying on a table, or</span>
+<span class="note">// standing beside a wall), or on a surface's plane continued past</span>
+<span class="note">// its edge ('beyond'). A surface keeps its number while it is</span>
+<span class="note">// followed.</span>
 function landedOn(hit) {
   if (hit.kind === 'points') return 'mapped points';
   const surface = hit.surface === null
@@ -421,10 +422,11 @@ function showMeasures() {
     }
 
     <span class="note">// What a hit landed on, in words. On the QUAR engine a hit lands on</span>
-    <span class="note">// a surface it has found (`kind` 'surface'), on a level patch of the</span>
-    <span class="note">// points it has mapped ('points': things lying on a table, say), or</span>
-    <span class="note">// on a surface's plane continued past its edge ('beyond'). A</span>
-    <span class="note">// surface keeps its number while it is followed.</span>
+    <span class="note">// a surface it has found (`kind` 'surface'), on points it has mapped</span>
+    <span class="note">// that are no surface yet ('points': things lying on a table, or</span>
+    <span class="note">// standing beside a wall), or on a surface's plane continued past</span>
+    <span class="note">// its edge ('beyond'). A surface keeps its number while it is</span>
+    <span class="note">// followed.</span>
     function landedOn(hit) {
       if (hit.kind === 'points') return 'mapped points';
       const surface = hit.surface === null

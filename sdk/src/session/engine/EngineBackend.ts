@@ -49,7 +49,7 @@ import { Levelling, flipYZ, type Vec3 } from '../world';
 import { EngineAnchors } from './anchors';
 import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, watchCamera, type VideoFrameInfo } from './camera';
 import { watchStage } from '../stage';
-import { FrameGrabber, coverRect } from './frames';
+import { FrameGrabber, coverRect, processingSize } from './frames';
 import { TrackerWorker } from './remote';
 import { Thumbnails, type Grey } from './videoframe';
 import { CameraBackdrop } from './backdrop';
@@ -60,6 +60,7 @@ import { watchMotion, watchOrientation, type MotionWatcher, type OrientationWatc
 import {
   cameraFieldOfView,
   engineFocal,
+  keepsItsWorld,
   newTracker,
   lensMayBeOff,
   noteLens,
@@ -252,6 +253,8 @@ export class EngineBackend implements Backend {
   private grabber: FrameGrabber | null = null;
   /** For the camera's pictures, where the page reads them. */
   private pictureGrabber: FrameGrabber | null = null;
+  /** The video's width and height as these read it. */
+  private shape: [number, number] = [0, 0];
   /** The picture of the last camera frame tracked, until a frame is drawn with it. */
   private picture: ARCameraPicture | null = null;
   /** The picture of the frame being drawn, if a new one came with it. */
@@ -379,11 +382,11 @@ export class EngineBackend implements Backend {
       }
     }
     this.makeTracker();
-    // A phone turned between portrait and landscape gives frames of
-    // another shape: a new tracker, and a new world.
     this.stopResize = onVideoResize(video, () => {
-      this.makeTracker();
-      this.host.reset();
+      if (this.reshaped() === 'other') {
+        this.makeTracker();
+        this.host.reset();
+      }
     });
     this.stopWatching = watchCamera(video, stream, (err) => this.host.error(err));
     window.addEventListener('resize', this.fitToStage);
@@ -549,33 +552,20 @@ export class EngineBackend implements Backend {
     const { video, engine, remote } = this;
     if (!video || (!engine && !remote)) return;
     this.dropTracker();
-    this.grabber?.free();
-    this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
-    this.pictureGrabber?.free();
-    this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE) : null;
+    const grabber = this.makeGrabbers(video);
     // Told the lens by the page or for this device, the engine keeps to it.
     const lensWithin = this.options.fieldOfView === undefined ? lensMayBeOff() : 0;
     if (remote) {
       this.fieldOfView = this.options.fieldOfView ?? cameraFieldOfView();
-      remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, lensWithin, rememberedGyroReading());
-      // Which way up the camera's frames come is told afresh for frames of a new shape.
-      this.thumbnails = null;
-      this.thumbnailAt = -Infinity;
-      this.thumbnailsTaken = 0;
-      if (this.frameSource === 'camera') {
-        try {
-          this.thumbnails = new Thumbnails(video);
-        } catch (err) {
-          this.readOnPage('The page cannot draw the video small.', err);
-        }
-      }
+      remote.begin(grabber.width, grabber.height, this.fieldOfView, lensWithin, rememberedGyroReading());
+      this.makeThumbnails(video);
       // The sensors' readings go to the worker as they come (fed once: the
       // same worker serves every tracker).
       this.motion?.feed(remote);
       this.orientation?.feed(remote);
       this.anchors.use(remote);
     } else if (engine) {
-      this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView, lensWithin);
+      this.tracker = newTracker(engine, grabber.width, grabber.height, this.options.fieldOfView, lensWithin);
       this.fieldOfView = this.tracker.get_field_of_view();
       this.anchors.use(this.tracker);
     }
@@ -585,6 +575,55 @@ export class EngineBackend implements Backend {
     camera.position.set(0, 0, 0);
     camera.quaternion.identity();
     this.fit();
+  }
+
+  /** What reads the video's pictures, for its present shape. */
+  private makeGrabbers(video: HTMLVideoElement): FrameGrabber {
+    this.grabber?.free();
+    const grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
+    this.grabber = grabber;
+    this.pictureGrabber?.free();
+    this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE) : null;
+    this.shape = [video.videoWidth, video.videoHeight];
+    return grabber;
+  }
+
+  /** Which way up the camera's own frames come is told afresh for frames of a new shape. */
+  private makeThumbnails(video: HTMLVideoElement): void {
+    this.thumbnails = null;
+    this.thumbnailAt = -Infinity;
+    this.thumbnailsTaken = 0;
+    if (this.frameSource !== 'camera') return;
+    try {
+      this.thumbnails = new Thumbnails(video);
+    } catch (err) {
+      this.readOnPage('The page cannot draw the video small.', err);
+    }
+  }
+
+  /**
+   * Whether the video's pictures have another shape than those read so far.
+   * Turned by a quarter (the phone was turned on its side, or upright again)
+   * they are read so from here on, and the tracker and its world stay: the
+   * engine knows them for what they are. For any other shape, or an engine
+   * that does not, there has to be a new tracker, and a new world.
+   */
+  private reshaped(): 'no' | 'turned' | 'other' {
+    const { video, grabber, engine, remote } = this;
+    if (!video || !video.videoWidth || !video.videoHeight) return 'no';
+    if (video.videoWidth === this.shape[0] && video.videoHeight === this.shape[1]) return 'no';
+    const { width, height } = processingSize(video.videoWidth, video.videoHeight, this.options.processingSize ?? 640);
+    const turned = this.made && grabber && width === grabber.height && height === grabber.width;
+    if (!turned || !(remote ? remote.keepsItsWorld : engine && keepsItsWorld(engine))) return 'other';
+    this.makeGrabbers(video);
+    if (remote) {
+      remote.turned();
+      this.makeThumbnails(video);
+    }
+    // (The camera of the scene turns with the pictures, and not the phone.)
+    this.turns.reset();
+    this.fit();
+    return 'turned';
   }
 
   private dropTracker(): void {
@@ -675,6 +714,8 @@ export class EngineBackend implements Backend {
 
   /** One camera frame: to the tracker, and the pose and what is held into the world. */
   private track(at: number, metadata: VideoFrameInfo | null): void {
+    // (The video may show a turned picture before it says so.)
+    this.reshaped();
     const { grabber, tracker, remote } = this;
     this.frameCameAt = performance.now();
     this.drawnSinceCamera = 0;

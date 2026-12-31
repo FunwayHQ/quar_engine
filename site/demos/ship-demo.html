@@ -148,8 +148,8 @@ aframe: yes
       wireCapture(session);
       coaching = new Coaching(session, { surfaces: 'level', words: COACHING_WORDS });
       session.onFrame(onFrame);
-      // A new world (the engine, when the phone is turned between portrait
-      // and landscape): where the tank stood means nothing in it.
+      // A new world (the engine, when the camera's pictures come in another
+      // shape): where the tank stood means nothing in it.
       session.onReset(clearTank);
       // The engine has measured distances: a tank sized by a guess grows, or
       // shrinks, into its real size.

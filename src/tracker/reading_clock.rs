@@ -15,6 +15,15 @@
 //! so its times are right as they are. It never gives two in one instant; so
 //! the stamps are gone by until two come so close together (`TOGETHER_MS`)
 //! that one of them must have waited.
+//!
+//! A page that stood still hears of all it missed at once, stamped with that
+//! one moment: on an iPhone 16 readings after a silence of 275 ms, 40 after
+//! 681, 49 after 838. (Of 123 silences of more than a tenth of a second that
+//! ended with four readings or more together, on its recordings, 113 were
+//! filled to within two readings.) Taken as they are stamped, a turn of most
+//! of a second would have been over in fifty milliseconds. So what comes after
+//! a silence is kept until the last of it is there (`Readings`), and spread
+//! over the silence.
 use std::collections::VecDeque;
 
 /// So many of the last arrivals are held against each other: two seconds.
@@ -25,9 +34,93 @@ const LEAST: usize = 30;
 const TOGETHER_MS: f64 = 4.0;
 /// Nothing for so long, in milliseconds: the readings begin anew.
 const SILENCE_MS: f64 = 250.0;
+/// Nothing for so long: what comes next may be all that was missed.
+const LATE_AFTER_MS: f64 = 100.0;
+/// They fill the silence if at most so many are missing.
+const MISSING: f64 = 2.0;
+/// An iPhone's readings are so far apart (ms).
+const USUAL_MS: f64 = 50.0 / 3.0;
+
+/// What a sensor told: which one, when the page heard of it, and what.
+#[derive(Clone, Copy)]
+pub(super) struct Told {
+    pub sensor: Sensor,
+    pub t_ms: f64,
+    pub values: [f64; 7],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sensor {
+    Turning,
+    Felt,
+    Held,
+}
+
+/// The clocks of the three sensors, and what came after a silence, until the
+/// last of it is there.
+#[derive(Default)]
+pub(super) struct Readings {
+    clocks: [ReadingClock; 3],
+    late: Vec<Told>,
+}
+
+impl Readings {
+    /// A reading as the page heard of it; what can be handed on now, with the
+    /// times at which it was taken.
+    pub(super) fn hear(&mut self, told: Told) -> Vec<Told> {
+        let mut ready = Vec::new();
+        if self
+            .late
+            .last()
+            .is_some_and(|last| !(0.0..TOGETHER_MS).contains(&(told.t_ms - last.t_ms)))
+        {
+            ready = self.all_there();
+        }
+        let clock = &mut self.clocks[told.sensor as usize];
+        let silent = clock.arrivals.back().map_or(0.0, |last| told.t_ms - last);
+        if !self.late.is_empty() || silent > LATE_AFTER_MS {
+            self.late.push(told);
+        } else {
+            let t_ms = clock.taken(told.t_ms);
+            ready.push(Told { t_ms, ..told });
+        }
+        ready
+    }
+
+    /// Nothing more is to be waited for: another reading has come later, or a
+    /// picture.
+    #[inline(never)]
+    pub(super) fn all_there(&mut self) -> Vec<Told> {
+        let mut late = std::mem::take(&mut self.late);
+        for sensor in [Sensor::Turning, Sensor::Felt, Sensor::Held] {
+            let clock = &mut self.clocks[sensor as usize];
+            let count = late.iter().filter(|told| told.sensor == sensor).count() as f64;
+            let of_it = late.iter_mut().filter(|told| told.sensor == sensor);
+            let Some(&before) = clock.arrivals.back() else {
+                of_it.for_each(|told| told.t_ms = clock.taken(told.t_ms));
+                continue;
+            };
+            let mut ends = f64::NAN;
+            let mut every = USUAL_MS;
+            for (i, told) in of_it.enumerate() {
+                if i == 0 {
+                    ends = told.t_ms;
+                    if ends - before > (count + MISSING) * USUAL_MS {
+                        // Some are lost for good: those that came are the last.
+                        *clock = ReadingClock::default();
+                    } else {
+                        every = every.min((ends - before) / count);
+                    }
+                }
+                told.t_ms = clock.taken(ends - (count - 1.0 - i as f64) * every);
+            }
+        }
+        late
+    }
+}
 
 #[derive(Default)]
-pub(super) struct ReadingClock {
+struct ReadingClock {
     arrivals: VecDeque<f64>,
     /// Two have come together: the stamps are those of the arrivals.
     waits: bool,
@@ -36,7 +129,8 @@ pub(super) struct ReadingClock {
 
 impl ReadingClock {
     /// When the reading that is stamped `arrived` was taken.
-    pub(super) fn taken(&mut self, arrived: f64) -> f64 {
+    #[inline(never)]
+    fn taken(&mut self, arrived: f64) -> f64 {
         if !arrived.is_finite() {
             return arrived;
         }
@@ -116,6 +210,54 @@ mod tests {
                 assert!(off.abs() < 1.5, "reading {k} is {off:.1} ms off");
             }
             last = taken;
+        }
+    }
+
+    /// Readings of all three sensors, one every `EVERY`, heard at once but for
+    /// a page that stands still from the 100th for `missed` of them, of which
+    /// it hears the last `kept` as it wakes. Of each sensor the greatest error
+    /// of a time from then on.
+    fn slept(missed: usize, kept: usize) -> [f64; 3] {
+        let mut readings = Readings::default();
+        let mut out = Vec::new();
+        for k in 0..300 {
+            let (first, woke) = (100, 100 + missed);
+            if (first..woke - kept).contains(&k) {
+                continue;
+            }
+            let at = 1000.0 + k.max(if k < first { 0 } else { woke - 1 }) as f64 * EVERY;
+            for sensor in [Sensor::Turning, Sensor::Felt, Sensor::Held] {
+                // (Before that two came together: it is known that they wait.)
+                let t_ms = if k == 50 { at + EVERY - 1.0 } else { at };
+                let values = [k as f64; 7];
+                out.extend(readings.hear(Told {
+                    sensor,
+                    t_ms,
+                    values,
+                }));
+            }
+        }
+        out.extend(readings.all_there());
+        let mut worst = [0.0f64; 3];
+        for told in out.iter().filter(|told| told.values[0] >= 100.0) {
+            let off = told.t_ms - (1000.0 + told.values[0] * EVERY);
+            worst[told.sensor as usize] = worst[told.sensor as usize].max(off.abs());
+        }
+        let heard = out.iter().filter(|told| told.sensor == Sensor::Felt);
+        assert_eq!(heard.count(), 300 - missed + kept);
+        worst
+    }
+
+    #[test]
+    fn what_a_page_missed_is_spread_over_the_silence() {
+        // All of it, or the last sixty of eighty, as an iPhone has it; or the
+        // newest alone, as on Android.
+        for (missed, kept) in [(8, 8), (24, 24), (50, 50), (80, 60), (40, 1)] {
+            let worst = slept(missed, kept);
+            assert!(
+                worst.iter().all(|off| *off < 1.5),
+                "{kept} of {missed}: {worst:?} ms off"
+            );
         }
     }
 

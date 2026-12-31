@@ -258,7 +258,7 @@ three: yes
         if (inTheMadeUpRoom(session)) return 'A surface of the made-up room';
         return session.backend === 'webxr' ? 'A surface the browser found' : `A surface the engine found (${landing.points} points)`;
       }
-      if (landing.kind === 'points') return `Mapped points that lie level together (${landing.points})`;
+      if (landing.kind === 'points') return landing.upright ? `Mapped points beside a wall (${landing.points})` : `Mapped points that lie level together (${landing.points})`;
       return landing.upright ? 'A wall, past what is mapped of it' : 'A floor, past what is mapped of it';
     }
 

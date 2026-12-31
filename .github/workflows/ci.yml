@@ -20,7 +20,7 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       matrix:
         # Ubuntu only. On 2026-12-15 GitHub's macOS runners had not taken

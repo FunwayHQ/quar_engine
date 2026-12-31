@@ -784,6 +784,16 @@ pub fn orientation_reading(r_wc: &Mat3, up: &Vec3, noise: f64, rng: &mut Rng) ->
     )
 }
 
+/// The heading a page is given with those (`alpha`, degrees), counted from
+/// wherever the phone began to count: here from `ahead`.
+pub fn heading_reading(r_wc: &Mat3, up: &Vec3, ahead: &Vec3, noise: f64, rng: &mut Rng) -> f64 {
+    let top = r_wc.mul_vec(&Vec3::new(0.0, -1.0, 0.0));
+    let left = up.cross(ahead);
+    let (x, y) = (-top.dot(&left), top.dot(ahead));
+    let alpha = (-x).atan2(y).to_degrees() + rng.symmetric(noise);
+    alpha.rem_euclid(360.0)
+}
+
 // ----- a simulated accelerometer ---------------------------------------------
 
 /// How a simulated browser reports its accelerometer.

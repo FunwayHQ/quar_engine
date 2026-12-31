@@ -119,6 +119,7 @@ const createMockWasmTracker = () => {
     get_field_of_view: jest.fn().mockReturnValue(70),
     set_finding_the_lens: jest.fn(),
     lens_doubt: jest.fn().mockReturnValue(NaN),
+    frames_turned: jest.fn().mockReturnValue(0),
     set_field_of_view: jest.fn().mockImplementation((degrees: number) => degrees >= 20 && degrees <= 150),
     set_intrinsics: jest.fn().mockImplementation((fx: number, fy: number) => fx > 0 && fy > 0),
     get_smoothing: jest.fn().mockReturnValue(0),
@@ -458,6 +459,9 @@ describe('Tracker6DoF', () => {
       expect(tracker.lensDoubt).toBeNull();
       handle.lens_doubt.mockReturnValue(0.021);
       expect(tracker.lensDoubt).toBe(0.021);
+      expect(tracker.framesTurned).toBe(0);
+      handle.frames_turned.mockReturnValue(90);
+      expect(tracker.framesTurned).toBe(90);
 
       const other = createMockWasmTracker();
       new Tracker6DoF(other, { fieldOfView: 65 });

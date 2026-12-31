@@ -642,9 +642,10 @@ impl Surface {
 /// What a line of sight lands on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Landing {
-    /// "surface" (within a surface's outline), "points" (a level patch of
-    /// mapped points that is not a surface yet) or "beyond" (the plane of a
-    /// surface, continued past its outline).
+    /// "surface" (within a surface's outline), "points" (mapped points that
+    /// are not a surface yet: a level patch, or what stands where a wall would
+    /// be carried on) or "beyond" (the plane of a surface, continued past its
+    /// outline).
     pub kind: &'static str,
     /// The surface, where there is one.
     pub surface: Option<u32>,

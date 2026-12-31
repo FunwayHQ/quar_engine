@@ -412,6 +412,15 @@ impl Tracker6DoFHandle {
         self.tracker.set_intrinsics(fx, fy, cx, cy)
     }
 
+    /// By how many degrees clockwise the frames come turned against the first
+    /// one: 0, or 90, 180 or 270 once the phone has been turned on its side
+    /// (or from one side to the other) and the browser gives its pictures
+    /// upright for that. The world stays as it is, and the pose, the hit tests
+    /// and the field of view are those of the frames as they are given.
+    pub fn frames_turned(&self) -> u32 {
+        self.tracker.frames_turned()
+    }
+
     /// How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
     #[wasm_bindgen]
     pub fn get_smoothing(&self) -> f32 {
@@ -504,7 +513,9 @@ impl Tracker6DoFHandle {
     /// the browser gives as null), and the screen's angle in degrees
     /// (`screen.orientation.angle`). Nothing is to be converted in
     /// JavaScript. This is how the tracker learns which way is up, which is
-    /// what tells a floor from a wall (see `get_up`).
+    /// what tells a floor from a wall (see `get_up`), and how far the phone
+    /// turned while the page stood still, where the gyroscope's readings of
+    /// that time are lost.
     #[wasm_bindgen]
     pub fn push_orientation(
         &mut self,

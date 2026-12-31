@@ -132,10 +132,10 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching, levelLabel, prepareGeo,
       startWithGeo, geoAdvice, showGeoDetails, distanceWords, bearingWords, readKept, keepOnDevice,
-    } from './assets/quar-demo.js?v=9d9a5443c7';
+    } from './assets/quar-demo.js?v=82111c0472';
     import { seeded } from './assets/quar-shared.js?v=66e4bd7ac0';
-    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=012bc79167';
-    import { isTap, isThePages } from './assets/quar-sdk.js?v=657a6433d5';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=7119c1fcbb';
+    import { isTap, isThePages } from './assets/quar-sdk.js?v=4288c7fdb4';
     import { Chest, CHEST, WayArrow, fontsReady, PlacesSounds } from './assets/quar-places.js?v=d8f060797c';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
 
@@ -495,8 +495,8 @@
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
-      // A new world (on the engine, when the phone is turned on its side): a
-      // room's chests belonged to the old one. Those on the map stand there
+      // A new world (on the engine, when the camera's pictures come in another
+      // shape): a room's chests belonged to the old one. Those on the map stand there
       // again as soon as the map is known in the new one.
       session.onReset(() => {
         if (!hunt || !AREAS[hunt.area].onTheMap) forget();

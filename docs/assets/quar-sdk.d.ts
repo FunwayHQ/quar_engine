@@ -199,7 +199,8 @@ interface Landing {
     /**
      * "surface": the line meets a surface within its outline. "points": it
      * comes down among mapped points that lie level together but are too few
-     * to be a surface yet. "beyond": it meets the plane of a surface outside
+     * to be a surface yet, or meets some that stand where a wall would be
+     * carried on. "beyond": it meets the plane of a surface outside
      * its outline (a floor is taken to go on, a wall a little way).
      */
     kind: 'surface' | 'points' | 'beyond';
@@ -375,6 +376,7 @@ interface WasmTracker6DoF {
     set_field_of_view(degrees: number): boolean;
     set_finding_the_lens(within: number): void;
     lens_doubt(): number;
+    frames_turned(): number;
     set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
     get_smoothing(): number;
     set_smoothing(strength: number): void;
@@ -976,8 +978,9 @@ interface ARHit {
     distance: number;
     /**
      * 'surface': a surface the back end has found. 'points' (engine): mapped
-     * points that lie level together but are not a surface yet. 'beyond'
-     * (engine): a floor or wall continued past what is mapped of it.
+     * points that are not a surface yet: they lie level together, or stand
+     * where a wall would be carried on (`upright` then). 'beyond' (engine): a
+     * floor or wall continued past what is mapped of it.
      */
     kind: 'surface' | 'points' | 'beyond';
     /**
@@ -1504,9 +1507,10 @@ declare class ARSession {
     /** Call `callback` when the session ends (by `end()`, or the person leaving the browser's AR view). */
     onEnd(callback: () => void): () => void;
     /**
-     * Call `callback` when the world starts afresh (engine: the phone was
-     * turned between portrait and landscape). What was placed means nothing
-     * in the new world, and nothing is held any more.
+     * Call `callback` when the world starts afresh (engine: the camera's
+     * pictures come in another shape, and not only turned with the phone).
+     * What was placed means nothing in the new world, and nothing is held any
+     * more.
      */
     onReset(callback: () => void): () => void;
     /**
@@ -4144,6 +4148,11 @@ type ToWorker =
     time: number;
     hits: number[];
 }
+/** The camera's frames come turned from here on: which way up is told afresh. */
+ | {
+    type: 'turned';
+    generation: number;
+}
 /**
  * Make the world `factor` times larger about its origin (`set_scale`),
  * between frames, as the page has decided (sized by the phone's height).
@@ -4264,6 +4273,7 @@ interface FrameUnread {
 type FromWorker = {
     type: 'ready';
     version: string;
+    keepsItsWorld: boolean;
 } | FrameResult | FrameUnread | {
     type: 'error';
     message: string;
@@ -4321,6 +4331,7 @@ declare class GyroNews implements GyroReporter, GyroReadingSource, LensSource {
 declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink {
     private readonly worker;
     readonly version: string;
+    readonly keepsItsWorld: boolean;
     /**
      * Start a worker from `url` (a script that calls `serveTracker`), or by
      * the function given (which makes it, as a bundler wants to see it made),
@@ -4356,11 +4367,20 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     private readonly placed;
     private readonly wanted;
     private hits;
+    /** The last frame handed over before the frames came turned: its answer does not say which way up the next ones come. */
+    private turnedAfter;
     private constructor();
     private post;
     private heard;
     /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
     begin(width: number, height: number, fieldOfView: number, lensWithin: number, gyroReading: KeptGyroReading | null): void;
+    /**
+     * The camera's frames come turned by a quarter from here on, in the other
+     * shape (the phone was turned on its side): the same tracker and the same
+     * world, where the engine `keepsItsWorld`. Which way up the camera's own
+     * frames come has to be told afresh.
+     */
+    turned(): void;
     /**
      * Hand a frame to the tracker, with its capture time. Its pixels are handed
      * over (the frame's buffer is left empty here). `done` is called with what

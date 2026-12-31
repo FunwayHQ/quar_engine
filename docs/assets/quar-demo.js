@@ -29,7 +29,7 @@ import {
   stopCamera,
   threadFromAddress,
   watchCamera,
-} from './quar-sdk.js?v=657a6433d5';
+} from './quar-sdk.js?v=4288c7fdb4';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -70,14 +70,14 @@ export {
   watchCamera,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=657a6433d5';
+} from './quar-sdk.js?v=4288c7fdb4';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=42ee4b0a08', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3787e7e3c4', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=8d38335e1e', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ab380a0d85', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=e3ad801032', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f5dfddcfc3', import.meta.url);
 
 import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
@@ -214,7 +214,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=657a6433d5';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=4288c7fdb4';
 
 // ------------------------------------------------------ a target's size
 

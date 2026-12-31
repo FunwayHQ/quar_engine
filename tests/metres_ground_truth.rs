@@ -223,6 +223,17 @@ fn wall_places() -> Vec<Vec3> {
     places
 }
 
+/// What a page that stood still hears of the readings it missed, stamped
+/// with the moment it woke.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Missed {
+    Nothing,
+    /// Of each sensor the newest alone, as on Android.
+    Newest,
+    /// All at once, as on an iPhone.
+    AllAtOnce,
+}
+
 /// What a session is given besides the frames.
 #[derive(Clone, Copy)]
 struct Take {
@@ -239,6 +250,12 @@ struct Take {
     /// that loads a model on a tap: no frame comes and no sensor's reading,
     /// and the phone moves on.
     asleep: Option<(f64, f64)>,
+    /// What it hears afterwards of the readings it missed.
+    missed: Missed,
+    /// Only every so many pictures come, as on a slow phone (with 1, all),
+    /// and each shows a moment up to so many milliseconds before its time.
+    every: usize,
+    stamped_late: f64,
     /// From when to when (seconds) no reading comes, while the pictures do.
     silent: Option<(f64, f64)>,
     /// The page starts over (`reset`) at this second.
@@ -246,9 +263,33 @@ struct Take {
     /// The field of view the page tells, where it is not the camera's (which
     /// is 70 degrees), and how far it may be wrong.
     lens_told: Option<(f64, f64)>,
+    /// The phone is turned on its side, back, or from one side to the other:
+    /// from when (seconds), and the screen's angle from then on (degrees; it
+    /// takes `TIPPED_OVER`). The pictures come turned from where 30 degrees
+    /// are left, and the angle is told so many seconds later; with no `angle_late` it is
+    /// told as it was at first, as by a page that does not follow it.
+    tipped: &'static [(f64, f64)],
+    angle_late: Option<f64>,
 }
 
+/// How long it takes to turn the phone on its side (seconds).
+const TIPPED_OVER: f64 = 0.6;
+
 impl Take {
+    /// How far the phone is turned at `t` seconds against how it was held at
+    /// first, and the angle of the screen that its pictures go by.
+    fn tipping(&self, t: f64) -> (f64, f64) {
+        let mut held = (0.0, 0.0);
+        for &(from, angle) in self.tipped {
+            let s = ((t - from) / TIPPED_OVER).clamp(0.0, 1.0);
+            held.0 += (angle - held.0) * s * s * (3.0 - 2.0 * s);
+            if (angle - held.0).abs() < 30.0 {
+                held.1 = angle;
+            }
+        }
+        held
+    }
+
     fn swaying() -> Self {
         // `QUAR_LEVER=x,y,z`: the accelerometer elsewhere (camera's axes, metres).
         let lever: Vec<f64> = std::env::var("QUAR_LEVER")
@@ -271,9 +312,14 @@ impl Take {
             anchor_at: Some(1.5),
             covered: None,
             asleep: None,
+            missed: Missed::Nothing,
+            every: 1,
+            stamped_late: 0.0,
             silent: None,
             begun_again: None,
             lens_told: None,
+            tipped: &[],
+            angle_late: Some(0.0),
         }
     }
 
@@ -370,17 +416,40 @@ fn run(take: &Take) -> Session {
     } else {
         room_places()
     };
-    let scene = Scene::of_points(31, &places.iter().map(to_world).collect::<Vec<_>>());
+    let scene = if take.tipped.is_empty() {
+        Scene::of_points(31, &places.iter().map(to_world).collect::<Vec<_>>())
+    } else {
+        // (What is drawn upright however the camera is held does not turn
+        // with it.)
+        let things: Vec<_> = places.iter().map(|room| (to_world(room), 0.09)).collect();
+        let axis = |x: f64, y: f64, z: f64| r0.transpose().mul_vec(&Vec3::new(x, y, z));
+        let lying: Vec<_> = places
+            .iter()
+            .map(|room| {
+                Some(if room.y == FLOOR {
+                    (axis(1.0, 0.0, 0.0), axis(0.0, 0.0, 1.0))
+                } else if room.x == LEFT_WALL {
+                    (axis(0.0, 0.0, 1.0), axis(0.0, 1.0, 0.0))
+                } else {
+                    (axis(1.0, 0.0, 0.0), axis(0.0, 1.0, 0.0))
+                })
+            })
+            .collect();
+        Scene::of_things(31, &things).lying_flat(&lying)
+    };
     let pose = |t_ms: f64| {
-        let (orientation, centre) = held(take.hand, t_ms / 1000.0);
+        let (upright, centre) = held(take.hand, t_ms / 1000.0);
+        let tipped = rot_z(-take.tipping(t_ms / 1000.0).0.to_radians());
+        let orientation = upright.mul(&tipped);
         (r0.transpose().mul(&orientation), to_world(&centre))
     };
     let up = r0.transpose().mul_vec(&Vec3::new(0.0, -1.0, 0.0));
+    let ahead = r0.transpose().mul_vec(&Vec3::new(0.0, 0.0, 1.0));
 
-    let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
     let mut noise = Rng::new(4321);
     let mut sensor_noise = Rng::new(77);
     let mut accel_noise = Rng::new(91);
+    let mut lateness = Rng::new(17);
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
     if let Some((degrees, within)) = take.lens_told {
         assert!(tracker.set_field_of_view(degrees));
@@ -409,12 +478,27 @@ fn run(take: &Take) -> Session {
     };
     for i in 0..frames {
         let shown_ms = i as f64 * FRAME_MS;
-        let (r_wc, centre) = pose(shown_ms);
+        // The camera sits in the phone; its pictures come turned to suit the
+        // screen.
+        let taken_ms = (shown_ms - take.stamped_late * lateness.uniform()).max(0.0);
+        let (in_the_phone, centre) = pose(taken_ms);
+        let screen = take.tipping(taken_ms / 1000.0).1;
+        let r_wc = in_the_phone.mul(&rot_z(screen.to_radians()));
+        let (width, height) = if screen.rem_euclid(180.0) == 0.0 {
+            (WIDTH, HEIGHT)
+        } else {
+            (HEIGHT, WIDTH)
+        };
+        let intrinsics = Intrinsics::tracker_default(width, height);
+        let told = |t_ms: f64| match take.angle_late {
+            Some(late) => take.tipping(t_ms / 1000.0 - late).1.rem_euclid(360.0),
+            None => 0.0,
+        };
         let frame = render(
             &scene,
             &intrinsics,
-            WIDTH as usize,
-            HEIGHT as usize,
+            width as usize,
+            height as usize,
             &r_wc,
             &centre,
             9.0,
@@ -446,6 +530,9 @@ fn run(take: &Take) -> Session {
             session.estimates.push(still);
             session.truth.push(centre);
             session.turned_off.push(0.0);
+            if take.missed != Missed::Nothing {
+                continue;
+            }
             while next_rate_ms <= stamped_ms {
                 next_rate_ms += 10.0;
             }
@@ -457,6 +544,14 @@ fn run(take: &Take) -> Session {
             }
             continue;
         }
+        if i % take.every != 0 {
+            // (No picture, and nothing estimated: as with the last.)
+            let last = (session.estimates.len() - 1, session.truth.len() - 1);
+            session.estimates.push(session.estimates[last.0]);
+            session.truth.push(session.truth[last.1]);
+            session.turned_off.push(session.turned_off[last.1]);
+            continue;
+        }
         if take
             .begun_again
             .is_some_and(|at| i == Session::frame_at(at))
@@ -464,6 +559,15 @@ fn run(take: &Take) -> Session {
             tracker.reset();
             session.measured = None;
         }
+        // When the page hears of a reading, if it does.
+        let woke = stamped_ms - 5.0;
+        let slept = sleeps(shown_ms - FRAME_MS);
+        let heard = |ms: f64, every: f64| {
+            if !slept || ms >= woke {
+                return Some(ms);
+            }
+            (take.missed == Missed::AllAtOnce || ms + every >= woke).then_some(woke)
+        };
         let silent = |ms: f64| {
             take.silent
                 .is_some_and(|(from, to)| ms / 1000.0 >= from && ms / 1000.0 < to)
@@ -471,8 +575,8 @@ fn run(take: &Take) -> Session {
         while next_rate_ms <= stamped_ms {
             let (alpha, beta, gamma) =
                 gyro_reading(&orientation, next_rate_ms, &gyro, &mut sensor_noise);
-            if !silent(next_rate_ms) {
-                tracker.push_rotation_rate(next_rate_ms, alpha, beta, gamma, 0.0);
+            if let Some(at) = heard(next_rate_ms, 10.0).filter(|_| !silent(next_rate_ms)) {
+                tracker.push_rotation_rate(at, alpha, beta, gamma, told(at));
             }
             next_rate_ms += 10.0;
         }
@@ -483,21 +587,36 @@ fn run(take: &Take) -> Session {
                 0.4,
                 &mut sensor_noise,
             );
-            if !silent(next_tilt_ms) {
-                tracker.push_orientation(next_tilt_ms, 0.0, beta, gamma, 0.0);
+            // (The heading is told where it matters: to go without it is what
+            // every other session has to do.)
+            let alpha = if take.missed == Missed::Nothing {
+                0.0
+            } else {
+                heading_reading(
+                    &orientation(next_tilt_ms.max(0.0)),
+                    &up,
+                    &ahead,
+                    0.4,
+                    &mut sensor_noise,
+                )
+            };
+            let at = heard(next_tilt_ms, 1000.0 / 60.0).filter(|_| !silent(next_tilt_ms));
+            if let Some(at) = at {
+                tracker.push_orientation(at, alpha, beta, gamma, told(at));
             }
             next_tilt_ms += 1000.0 / 60.0;
         }
         while next_accel_ms <= stamped_ms {
             let (linear, with_gravity) =
                 acceleration_reading(&pose, next_accel_ms, &up, &take.accel, &mut accel_noise);
-            if !silent(next_accel_ms) {
-                tracker.push_acceleration(next_accel_ms, linear, with_gravity, 0.0);
+            let at = heard(next_accel_ms, take.every_ms).filter(|_| !silent(next_accel_ms));
+            if let Some(at) = at {
+                tracker.push_acceleration(at, linear, with_gravity, told(at));
             }
             next_accel_ms += take.every_ms;
         }
         let estimate = tracker
-            .process_frame_at(&frame, WIDTH, HEIGHT, stamped_ms)
+            .process_frame_at(&frame, width, height, stamped_ms)
             .expect("a pose for every frame");
         let report = tracker.frame_report();
         if report.metres_slipped != 0.0 {
@@ -884,6 +1003,137 @@ fn a_page_that_stood_still_finds_its_place_again() {
             (turned > 0.5 || away > 0.04 || !session.unlocated.is_empty()).then_some(line)
         })
         .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn turned_round_while_the_page_stood_still_it_knows_which_way_it_faces() {
+    // Nothing that was in view before is in view after, so only the sensors
+    // can tell how far the phone was turned, and the readings of that time
+    // come all together, or are lost but for the last. Taken as they were
+    // stamped, or passed over, they left the camera facing some other way:
+    // on walks through a real room, what had just been put down stood 40 to
+    // 140 degrees from its place from then on.
+    let mut wrong = Vec::new();
+    for (missed, over, back_at) in [
+        (Missed::AllAtOnce, 0.7, None),
+        (Missed::Newest, 0.9, Some(11.0)),
+    ] {
+        let woke = TURN_AT + over + 0.05;
+        let session = run(&Take {
+            seconds: woke + if back_at.is_some() { 4.0 } else { 2.0 },
+            asleep: Some((TURN_AT - 0.05, woke)),
+            missed,
+            ..Take::turned_round(over, false, back_at)
+        });
+        let from = Session::frame_at(woke + 0.1);
+        let turned = session.turned_off[from..]
+            .iter()
+            .copied()
+            .fold(0.0, f64::max);
+        let line = format!("{missed:?}, turned round in {over} s: up to {turned:.2} degrees off");
+        println!("{line}");
+        if turned > 2.5 {
+            wrong.push(line);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn turned_on_its_side_the_phone_stays_in_its_world() {
+    // Its pictures come in the other shape then, and from one side to the
+    // other upside down; the screen's angle is told with them, some pictures
+    // earlier or later, or never, and there may be no picture while the phone
+    // is turned. The tracker used to begin again.
+    let mut wrong = Vec::new();
+    let there_and_back: &[(f64, f64)] = &[(5.0, 90.0), (8.0, 0.0)];
+    let from_side_to_side: &[(f64, f64)] = &[(5.0, -90.0), (7.5, 90.0)];
+    for (tipped, angle_late, asleep) in [
+        (there_and_back, Some(0.0), None),
+        (there_and_back, None, None),
+        (there_and_back, Some(0.1), Some((5.05, 5.6))),
+        (from_side_to_side, Some(0.2), None),
+        (from_side_to_side, None, None),
+        (from_side_to_side, Some(-0.1), Some((7.55, 8.1))),
+        (&[(1.2, 90.0)], Some(-0.2), None),
+    ] {
+        let session = run(&Take {
+            tipped,
+            angle_late,
+            asleep,
+            missed: Missed::AllAtOnce,
+            ..Take::swaying()
+        });
+        let line = format!("{tipped:?}, told {angle_late:?} s late, asleep {asleep:?}");
+        let measured = session.measured_from().unwrap_or(usize::MAX);
+        let from = Session::frame_at(tipped[0].0).max(measured);
+        if from + 60 > session.truth.len() {
+            wrong.push(format!("{line}: in metres from {measured}"));
+            continue;
+        }
+        let far = |k: usize| session.estimates[k].sub(&session.truth[k]).norm();
+        let astray = (from..session.truth.len()).map(far).fold(0.0, f64::max);
+        let after = (session.truth.len() - 30..session.truth.len())
+            .map(far)
+            .fold(0.0, f64::max);
+        let turned = session.turned_off[from..]
+            .iter()
+            .copied()
+            .fold(0.0, f64::max);
+        let units = session.units_per_metre(from, session.truth.len());
+        let line = format!(
+            "{line}: {astray:.3} m, at the end {after:.3}, {turned:.2} degrees off, x{units:.3}"
+        );
+        println!("{line}, metres after {measured} pictures");
+        // (While no picture comes it goes by the readings, as it does where
+        // the phone is not turned: 15 to 22 cm in half a second of a swing.)
+        let allowed = if asleep.is_some() { 0.25 } else { 0.04 };
+        if astray > allowed || after > 0.05 || turned > 2.0 || (units - 1.0).abs() > 0.1 {
+            wrong.push(line);
+        }
+        if !session.unlocated.is_empty() {
+            wrong.push(format!("anchor lost at {:?}", session.unlocated));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn turned_faster_than_it_can_be_followed_it_still_knows_which_way_it_faces() {
+    // On a slow phone the pictures cannot be followed through a brisk turn,
+    // and the gyroscope carries the camera. When each picture was taken is
+    // known to some hundredths of a second there, and the readings may stop
+    // for a moment. The camera was left up to 76 degrees askew, and stayed so.
+    let mut wrong = Vec::new();
+    for (every, silent, stamped_late) in [
+        (2, Some((5.2, 5.5)), 0.0),
+        (3, Some((5.2, 5.35)), 0.0),
+        (4, Some((5.1, 5.7)), 0.0),
+        (2, None, 80.0),
+        (3, None, 80.0),
+        (4, None, 80.0),
+    ] {
+        let session = run(&Take {
+            tipped: &[(5.0, 90.0)],
+            every,
+            silent,
+            stamped_late,
+            missed: Missed::Newest,
+            ..Take::swaying()
+        });
+        let end = session.truth.len() - 1;
+        let turned = session.turned_off[Session::frame_at(6.5)].max(session.turned_off[end]);
+        let away = session.estimates[end].sub(&session.truth[end]).norm();
+        let line = format!(
+            "every {every} pictures, up to {stamped_late} ms late, no readings {silent:?}: {turned:.2} degrees and {:.1} cm off",
+            100.0 * away
+        );
+        println!("{line}");
+        if turned > 1.5 || away > 0.06 {
+            wrong.push(line);
+        }
+    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

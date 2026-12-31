@@ -238,6 +238,24 @@ const STRETCH_MS: f64 = 25.0;
 /// device turned in it is unknown.
 const HOLE_MS: f64 = 100.0;
 
+/// How the phone says it was held is kept for this long (ms), and says no more
+/// than that how it turned: a page put away and called back is told of another
+/// heading.
+const POSES_KEPT_MS: f64 = 2500.0;
+/// A pose this near in time will do (ms): the readings there say the rest.
+const NEAR_MS: f64 = 100.0;
+/// Its poses are believed while they say the same as the readings, over so
+/// many of them (a quarter of a second), or a quarter as many: so far off at most (radians, about a
+/// degree), and this share of the turn. (Held against 11,800 stretches of an
+/// iPhone's readings, 0.3 s each, they were 0.06 degrees off in the middle, and
+/// 1.1 in one of a hundred.) After so many comparisons, of which older ones
+/// fade.
+const POSES_COMPARED_OVER: usize = 16;
+const POSES_OFF: f64 = 0.0175;
+const POSES_OFF_BY_THE_TURN: f64 = 0.2;
+const POSES_COMPARED: f64 = 10.0;
+const POSES_FADE: f64 = 0.98;
+
 /// Tracking begins with the first frame, which shows a moment a little
 /// before the first reading can have arrived (by the delay between the two
 /// clocks, which is what has yet to be found). So the oldest reading is
@@ -373,6 +391,11 @@ pub struct Gyro {
     pulls: [Pull; 2],
     felt_ms: f64,
     felt: u32,
+    /// How the camera was held lately by the phone's own reckoning (when, and
+    /// camera to earth), and how that compares with the readings: the squares
+    /// of how far off it was, those of the turns, and how many.
+    poses: VecDeque<(f64, Mat3)>,
+    poses_off: [f64; 3],
 }
 
 impl Default for Gyro {
@@ -403,6 +426,8 @@ impl Gyro {
             pulls: [Pull::default(); 2],
             felt_ms: 0.0,
             felt: 0,
+            poses: VecDeque::new(),
+            poses_off: [0.0; 3],
         }
     }
 
@@ -485,6 +510,7 @@ impl Gyro {
     /// Add a reading as the browser reported it: `rotationRate.alpha`,
     /// `.beta`, `.gamma` in degrees per second, the event's time in
     /// milliseconds, and the screen's angle in degrees.
+    #[inline(never)]
     pub fn push(&mut self, t_ms: f64, alpha: f64, beta: f64, gamma: f64, screen_angle_deg: f64) {
         let values = [t_ms, alpha, beta, gamma, screen_angle_deg];
         if values.iter().any(|v| !v.is_finite()) {
@@ -525,6 +551,79 @@ impl Gyro {
                 None => self.status = GyroStatus::Checking,
             }
         }
+    }
+
+    /// How the phone says it is held (`deviceorientation`: `alpha`, `beta`,
+    /// `gamma` and the screen's angle in degrees), at a time by the clock of
+    /// the gyroscope's readings.
+    pub fn held(&mut self, t_ms: f64, alpha: f64, beta: f64, gamma: f64, screen_angle_deg: f64) {
+        let values = [t_ms, alpha, beta, gamma, screen_angle_deg];
+        if values.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        // (By another clock, it begins again.)
+        self.poses
+            .retain(|pose| pose.0 < t_ms && pose.0 > t_ms - POSES_KEPT_MS);
+        let pose = camera_to_earth(alpha, beta, gamma, screen_angle_deg);
+        self.poses.push_back((t_ms, pose));
+
+        // How well it goes with the readings, over as long as there is no
+        // hole in them. (On a busy page there nearly always is one in the
+        // longest stretch.)
+        let Some((order, _)) = self.chosen else {
+            return;
+        };
+        let since = |over: usize| {
+            let (before, was) = self.poses[self.poses.len().saturating_sub(over)];
+            Some((was, Self::turn_as(&self.readings, before, t_ms, order)?))
+        };
+        let over = POSES_COMPARED_OVER;
+        let Some((was, turn)) = since(over).or_else(|| since(over / 4)) else {
+            return;
+        };
+        let off = (was * turn).transpose() * pose;
+        let square = |turn: &Mat3| {
+            let turn = rotation_vector(turn);
+            turn.dot(&turn)
+        };
+        let more = [square(&off), square(&turn), 1.0];
+        for (sum, more) in self.poses_off.iter_mut().zip(more) {
+            *sum = *sum * POSES_FADE + more;
+        }
+    }
+
+    /// How the camera turned between two frame times while the page stood
+    /// still, as `turn_between`, by how the phone says it was held before and
+    /// after.
+    ///
+    /// It adds its gyroscope up by itself, and goes on when a page does not:
+    /// the readings of that time are lost, and how far it turned meanwhile is
+    /// in what it says next. That is taken for such a gap alone. (Its heading
+    /// may leap where a compass has a say in it, and from one picture to the
+    /// next the readings and the picture are far more exact.)
+    pub fn turn_over(&self, from_ms: f64, to_ms: f64) -> Option<Mat3> {
+        let (order, delay_ms) = self.chosen?;
+        let [off, turned, count] = self.poses_off;
+        let most = POSES_OFF.powi(2) * count + POSES_OFF_BY_THE_TURN.powi(2) * turned;
+        if count < POSES_COMPARED || off > most {
+            return None;
+        }
+        let held_at = |frame_ms: f64| {
+            let t = frame_ms - delay_ms;
+            let near = |t_ms: f64| (t_ms - t).abs() < NEAR_MS;
+            let after = self.poses.iter().find(|pose| pose.0 >= t && near(pose.0));
+            let before = || {
+                self.poses
+                    .iter()
+                    .rev()
+                    .find(|pose| pose.0 < t && near(pose.0))
+            };
+            let &(at, pose) = after.or_else(before)?;
+            let reading = self.readings.iter().rev().find(|r| r.t_ms <= at + 1.0)?;
+            let rate = Self::camera_rate(reading, order);
+            Some(pose * rotation_from_vector(&rate.scale((t - at) / 1000.0)))
+        };
+        Some(held_at(from_ms)?.transpose() * held_at(to_ms)?)
     }
 
     /// What the accelerometer feels, gravity and all, in the phone's own
@@ -637,13 +736,13 @@ impl Gyro {
             let reading = &readings[index];
             let (rate, until) = match readings.get(index + 1) {
                 Some(next) => {
+                    let until = next.t_ms.min(to_ms);
                     if next.t_ms - reading.t_ms > HOLE_MS {
                         return None;
                     }
                     // Between two readings the rate is taken to change
                     // evenly; over a piece of that stretch, the rate at the
                     // piece's middle stands for all of it.
-                    let until = next.t_ms.min(to_ms);
                     let share = (0.5 * (t + until) - reading.t_ms) / (next.t_ms - reading.t_ms);
                     let a = Self::camera_rate(reading, order);
                     let b = Self::camera_rate(next, order);
@@ -1170,6 +1269,25 @@ fn explained_by(
     }
     let to_all = told(to_all);
     [to_all, by_pairs.map_or(to_all, told)]
+}
+
+/// How the rear camera is held against the earth (Z up), from a
+/// `deviceorientation` reading: turned by `alpha` about Z, then by `beta`
+/// about X, then by `gamma` about Y, and the screen by its own angle.
+fn camera_to_earth(alpha: f64, beta: f64, gamma: f64, screen_angle_deg: f64) -> Mat3 {
+    [
+        Vec3::new(0.0, 0.0, alpha),
+        Vec3::new(beta, 0.0, 0.0),
+        Vec3::new(0.0, gamma, 0.0),
+        // The screen's axes in the device's, and the camera's in the screen's
+        // (X right, Y down, looking away).
+        Vec3::new(0.0, 0.0, -screen_angle_deg),
+        Vec3::new(180.0, 0.0, 0.0),
+    ]
+    .iter()
+    .fold(Mat3::identity(), |held, turn| {
+        held * rotation_from_vector(&turn.scale(std::f64::consts::PI / 180.0))
+    })
 }
 
 /// Rotation vector (axis times angle, radians) of a rotation matrix.
@@ -1722,6 +1840,68 @@ mod tests {
         }
         assert_eq!(sparse.status(), GyroStatus::Checking);
         assert_eq!(sparse.waiting_for(), "readings");
+    }
+
+    /// Turned about all three axes at once, held on its side: a reading every
+    /// so many hundredths of a second but where `lost` says (in hundredths),
+    /// for `long` of them. How far off, in degrees, is the turn told over the
+    /// 0.78 s that end 0.45 s before the last?
+    fn turn_told(every: usize, long: usize, lost: impl Fn(usize) -> bool) -> f64 {
+        let held = |t: f64| (70.0 + 60.0 * t, 60.0 + 15.0 * t.sin(), 9.0 * t);
+        let camera = |t: f64| {
+            let (alpha, beta, gamma) = held(t);
+            camera_to_earth(alpha, beta, gamma, 90.0)
+        };
+        let mut gyro = Gyro::new();
+        assert!(gyro.believe(AxisOrder::WebKit, 40.0));
+        for k in (0..long).step_by(every).filter(|k| !lost(*k)) {
+            let t = k as f64 / 100.0;
+            let turn = camera(t - 0.001).transpose() * camera(t + 0.001);
+            let rate = rotation_vector(&turn).scale(500f64.to_degrees());
+            // (From the camera's axes to those of the phone, whose screen is
+            // turned by a quarter.)
+            gyro.push(1000.0 * t, -rate.y, -rate.x, -rate.z, 90.0);
+            let (alpha, beta, gamma) = held(t);
+            gyro.held(1000.0 * t + 1.0, alpha, beta, gamma, 90.0);
+        }
+        // (Frames are stamped 40 ms after the readings of their moment.)
+        let to = long as f64 / 100.0 - 0.45;
+        let (from_ms, to_ms) = (1000.0 * to - 740.0, 1000.0 * to + 40.0);
+        assert!(gyro.turn_between(from_ms, to_ms).is_none());
+        let turn = gyro.turn_over(from_ms, to_ms).expect("a turn");
+        let truth = camera(to - 0.78).transpose() * camera(to);
+        assert!(rotation_vector(&truth).norm() > 0.6, "it hardly turned");
+        let off = rotation_vector(&(truth.transpose() * turn)).norm();
+        off.to_degrees()
+    }
+
+    #[test]
+    fn a_turn_whose_readings_are_lost_is_told_by_how_the_phone_is_held() {
+        // 100 readings a second, and none from 2 s to 2.7 s.
+        let off = turn_told(1, 320, |k| k > 200 && k < 270);
+        assert!(off < 0.3, "{off:.2} degrees off");
+        // On a busy page there is a hole in every third of a second, so none
+        // of the longest stretches they are compared over is without one.
+        let off = turn_told(4, 320, |k| k % 32 >= 20 || (k > 200 && k < 270));
+        assert!(off < 0.6, "{off:.2} degrees off");
+    }
+
+    #[test]
+    fn a_heading_that_goes_its_own_way_is_not_believed() {
+        // A browser that gives no heading of its own says 0 all the while.
+        let mut gyro = Gyro::new();
+        assert!(gyro.believe(AxisOrder::WebKit, 40.0));
+        for k in 0..320 {
+            let t = k as f64 * 10.0;
+            if t > 2000.0 && t < 2700.0 {
+                continue;
+            }
+            // Held upright, turned about its own long side at 40 degrees a
+            // second.
+            gyro.push(t, 0.0, 40.0, 0.0, 0.0);
+            gyro.held(t, 0.0, 90.0, 0.0, 0.0);
+        }
+        assert!(gyro.turn_over(2010.0, 2790.0).is_none());
     }
 
     #[test]

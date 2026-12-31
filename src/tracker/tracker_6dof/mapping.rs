@@ -703,7 +703,7 @@ impl Tracker6DoF {
     /// Put the part `other` of the map and the tracker's own together, the
     /// followed points `which` sitting on the other and the camera standing
     /// at `fit` by its reckoning (`MapFit::fits`: which of them agree), which
-    /// has the scene `size` times larger. See `meet_another_part`.
+    /// seems to have the scene `size` times larger. See `meet_another_part`.
     pub(super) fn join_parts(
         &mut self,
         tracks: &mut [Track],
@@ -719,6 +719,19 @@ impl Tracker6DoF {
         for (&index, &fits) in which.iter().zip(fit.fits.iter()) {
             tracks[index].map_misses = if fits { 0 } else { 1 };
         }
+        // In metres no size between two parts is believed, as in `stand_on`.
+        // Both are meant to be in metres, and where they are not alike it is
+        // rather the older one that is out: it keeps the size known when it was
+        // last in view. At 57 such joins in two recorded rooms (TUM-VI 1 and 3)
+        // the camera's own way was 5% too long or short, by the older part it
+        // was 11%, and believed, that made everything up to 1.4 times larger.
+        // Left alone, the older part is put right as it is seen
+        // (`grow_what_is_in_view`).
+        let size = if self.metres.units() == Units::Metres {
+            1.0
+        } else {
+            size
+        };
         if other < self.island {
             // The camera is where the older part says. A point that the
             // pose so far had at `p` was seen from `here`; seen the same
@@ -2121,6 +2134,41 @@ mod tests {
             vec![track],
             id,
         )
+    }
+
+    #[test]
+    fn a_part_met_again_gives_its_size_only_while_there_are_no_metres() {
+        // The camera stands on a part of its own and meets an older one, by
+        // which everything seems to be a quarter larger.
+        let met = |in_metres: bool| {
+            let mut tracker = Tracker6DoF::new(640, 480);
+            if in_metres {
+                tracker.metres.settled();
+            }
+            let older = tracker.place_anchor(Vec3::new(0.0, 0.0, 3.0)).unwrap();
+            tracker.island = 4;
+            let own = tracker.place_anchor(Vec3::new(0.0, 0.0, 2.0)).unwrap();
+            let fit = MapFit {
+                rotation: Mat3::identity(),
+                centre: Vec3::new(0.1, 0.0, 0.0),
+                fits: Vec::new(),
+                fitting: 0,
+                misfit: 0.0,
+            };
+            assert!(tracker.join_parts(&mut [], 0, &[], fit, 1.25));
+            assert_eq!(tracker.island, 0);
+            let (stayed, _, unscaled) = tracker.anchor(older).unwrap();
+            assert!(stayed.sub(&Vec3::new(0.0, 0.0, 3.0)).norm() < 1e-12);
+            assert_eq!(unscaled, 1.0);
+            let (at, _, scaled) = tracker.anchor(own).unwrap();
+            (at, scaled)
+        };
+        let (at, scaled) = met(false);
+        assert!(at.sub(&Vec3::new(0.1, 0.0, 2.5)).norm() < 1e-12, "{at:?}");
+        assert!((scaled - 1.25).abs() < 1e-12);
+        let (at, scaled) = met(true);
+        assert!(at.sub(&Vec3::new(0.1, 0.0, 2.0)).norm() < 1e-12, "{at:?}");
+        assert!((scaled - 1.0).abs() < 1e-12);
     }
 
     #[test]

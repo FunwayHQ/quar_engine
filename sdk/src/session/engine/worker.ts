@@ -30,7 +30,7 @@
  */
 
 import type { Landing, Surface, WasmTracker6DoF } from '../../ar/Tracker6DoF';
-import type { EngineModule, KeptGyroReading } from './tracker';
+import { keepsItsWorld, type EngineModule, type KeptGyroReading } from './tracker';
 import { chooseTurn, greyToRgba, pictureFor, planesOf, sameTurn, turnNoted, type FrameLike, type Grey, type Turn } from './videoframe';
 
 /** A sensor's reading, as `push_rotation_rate` and `push_orientation` take it. */
@@ -69,6 +69,8 @@ export type ToWorker =
    * picture of it to tell that by.
    */
   | { type: 'videoframe'; generation: number; seq: number; frame: FrameLike; thumbnail: Grey | null; width: number; height: number; time: number; hits: number[] }
+  /** The camera's frames come turned from here on: which way up is told afresh. */
+  | { type: 'turned'; generation: number }
   /**
    * Make the world `factor` times larger about its origin (`set_scale`),
    * between frames, as the page has decided (sized by the phone's height).
@@ -173,7 +175,7 @@ export interface FrameUnread {
 }
 
 /** What the worker tells the page. */
-export type FromWorker = { type: 'ready'; version: string } | FrameResult | FrameUnread | { type: 'error'; message: string };
+export type FromWorker = { type: 'ready'; version: string; keepsItsWorld: boolean } | FrameResult | FrameUnread | { type: 'error'; message: string };
 
 /** As much of a worker's global scope as is used here. */
 export interface WorkerScope {
@@ -343,6 +345,9 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
         generation = message.generation;
         return;
       }
+      case 'turned':
+        if (message.generation === generation) turn = null;
+        return;
       case 'motion':
         tracker?.push_rotation_rate(message.t, message.alpha, message.beta, message.gamma, message.angle);
         return;
@@ -420,7 +425,7 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
   Promise.resolve(engine).then(
     (module) => {
       loaded = module;
-      post({ type: 'ready', version: typeof module.version === 'function' ? module.version() : '' });
+      post({ type: 'ready', version: typeof module.version === 'function' ? module.version() : '', keepsItsWorld: keepsItsWorld(module) });
       drain();
     },
     (err: unknown) => {

@@ -132,19 +132,23 @@
 
     /**
      * A tracker for frames of the picture's shape, at the camera's own aspect
-     * ratio (never stretched). When the shape changes (the phone turned
-     * between portrait and landscape) tracking starts afresh, and what was
-     * placed means nothing in the new world.
+     * ratio (never stretched). Turned between portrait and landscape, the
+     * phone stays in the same world, with the same tracker. Any other shape
+     * starts tracking afresh, and what was placed means nothing in the new
+     * world.
      */
     function trackerForPicture() {
       const scale = LONGEST / Math.max(video.videoWidth, video.videoHeight);
       const width = Math.round(video.videoWidth * scale);
       const height = Math.round(video.videoHeight * scale);
       if (tracker && frame.width === width && frame.height === height) return;
-      clear();
-      tracker?.free();
-      tracker = new Tracker6DoFHandle(width, height);
-      tracker.set_field_of_view(FIELD_OF_VIEW);
+      const turned = tracker && frame.width === height && frame.height === width;
+      if (!turned) {
+        clear();
+        tracker?.free();
+        tracker = new Tracker6DoFHandle(width, height);
+        tracker.set_field_of_view(FIELD_OF_VIEW);
+      }
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;

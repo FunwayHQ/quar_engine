@@ -95,11 +95,11 @@
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=657a6433d5';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=4288c7fdb4';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=9d9a5443c7';
+    } from './assets/quar-demo.js?v=82111c0472';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then.
@@ -184,8 +184,8 @@
         words: { lookBack: 'Point the camera back at the shapes.' },
       });
       session.onFrame(onFrame);
-      // A new world (the engine, when the phone is turned between portrait
-      // and landscape): what was placed means nothing in it.
+      // A new world (the engine, when the camera's pictures come in another
+      // shape): what was placed means nothing in it.
       session.onReset(clearShapes);
       // Where the browser shows its AR without the page over it, a tap on
       // the view places a shape.

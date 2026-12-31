@@ -96,12 +96,12 @@
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=657a6433d5';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=4288c7fdb4';
     import { registerShipTank, TANK } from './assets/quar-ship.js?v=ba9a2df02e';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn, Growth,
-    } from './assets/quar-demo.js?v=9d9a5443c7';
+    } from './assets/quar-demo.js?v=82111c0472';
     import { makeReady } from './assets/quar-room.js?v=1cf5b644ae';
 
     // First, before anything is awaited: A-Frame starts its scene once the
@@ -199,8 +199,8 @@
       wireCapture(session);
       coaching = new Coaching(session, { surfaces: 'level', words: COACHING_WORDS });
       session.onFrame(onFrame);
-      // A new world (the engine, when the phone is turned between portrait
-      // and landscape): where the tank stood means nothing in it.
+      // A new world (the engine, when the camera's pictures come in another
+      // shape): where the tank stood means nothing in it.
       session.onReset(clearTank);
       // The engine has measured distances: a tank sized by a guess grows, or
       // shrinks, into its real size.

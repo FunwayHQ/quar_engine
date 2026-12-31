@@ -444,8 +444,8 @@ three: yes
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);
-      // A new world (on the engine, when the phone is turned on its side): a
-      // room's chests belonged to the old one. Those on the map stand there
+      // A new world (on the engine, when the camera's pictures come in another
+      // shape): a room's chests belonged to the old one. Those on the map stand there
       // again as soon as the map is known in the new one.
       session.onReset(() => {
         if (!hunt || !AREAS[hunt.area].onTheMap) forget();

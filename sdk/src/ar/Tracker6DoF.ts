@@ -148,7 +148,8 @@ export interface Landing {
   /**
    * "surface": the line meets a surface within its outline. "points": it
    * comes down among mapped points that lie level together but are too few
-   * to be a surface yet. "beyond": it meets the plane of a surface outside
+   * to be a surface yet, or meets some that stand where a wall would be
+   * carried on. "beyond": it meets the plane of a surface outside
    * its outline (a floor is taken to go on, a wall a little way).
    */
   kind: 'surface' | 'points' | 'beyond';
@@ -371,6 +372,7 @@ export interface WasmTracker6DoF {
   set_field_of_view(degrees: number): boolean;
   set_finding_the_lens(within: number): void;
   lens_doubt(): number;
+  frames_turned(): number;
   set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
   get_smoothing(): number;
   set_smoothing(strength: number): void;
@@ -820,6 +822,16 @@ export class Tracker6DoF {
   }
 
   /**
+   * By how many degrees clockwise the frames come turned against the first
+   * one: 0, or 90, 180 or 270 once the phone has been turned on its side.
+   * Frames of the other shape (as wide as the others were high) are taken for
+   * that: the world stays, and the pose is the camera's for the frame as it is.
+   */
+  get framesTurned(): number {
+    return this.ensureNotDisposed().frames_turned();
+  }
+
+  /**
    * Set the field of view (20 to 150 degrees). Tracking starts afresh.
    * @returns false if the value is out of range (nothing changes)
    */
@@ -918,7 +930,9 @@ export class Tracker6DoF {
    * reports it (`deviceorientation`): the event's `timeStamp`, its `alpha`,
    * `beta` and `gamma` in degrees (null where the browser gives none), and
    * the screen's angle. Do not convert them. The engine learns from them
-   * which way is up in its world, which is what tells a floor from a wall.
+   * which way is up in its world, which is what tells a floor from a wall, and
+   * how far the phone turned while the page stood still, where the
+   * gyroscope's readings of that time are lost.
    */
   pushOrientation(
     timeMs: number,

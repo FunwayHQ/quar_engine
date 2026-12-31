@@ -38,7 +38,7 @@ use super::metres::{Metres, Units, Waiting, USUAL_DELAY_MS};
 use super::pose_filter::PoseSmoother;
 use super::pose_graph::{Keyframe, Spread};
 use super::pyramid::build_pyramid;
-use super::reading_clock::ReadingClock;
+use super::reading_clock::{Readings, Sensor, Told};
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
 use super::surfaces::{each_place_once, Landing, Surface, SurfacePoint, Surfaces};
 use super::track::{Sighting, Track};
@@ -46,6 +46,7 @@ use super::types::{Point2, Pose3D, TrackerConfig};
 use super::up::{Up, UpSource};
 use super::{GrayImage, LucasKanadeTracker};
 
+mod bearings;
 mod circle;
 mod company;
 mod easing;
@@ -55,9 +56,12 @@ mod mapping;
 mod relocalize;
 mod slip;
 mod so_far;
+mod standing_there;
 mod together;
+mod turned;
 mod yardstick;
 
+use bearings::Bearings;
 use circle::{CIRCLE_INTERVAL, CIRCLE_LONGEST};
 use company::Company;
 use easing::{Followed, Glide, Seen, EASE_S};
@@ -67,6 +71,7 @@ use mapping::{
 };
 use relocalize::{HOME_INTERVAL, HOME_LONGEST, RELOCALIZE_INTERVAL, RELOCALIZE_LONGEST};
 use together::Together;
+use turned::Turned;
 
 /// Configuration specific to 6DoF tracking.
 #[derive(Debug, Clone)]
@@ -475,6 +480,8 @@ pub struct Tracker6DoF {
     /// how the camera is turned against what was mapped before is not known,
     /// until its place there is found again
     turn_lost: bool,
+    /// The last good word on how the camera is turned, and what came since
+    bearings: Bearings,
     /// Whether the pose has rested on the map at some time, and for how
     /// many frames running it has not (see `adrift`)
     stood_on_the_map: bool,
@@ -537,9 +544,8 @@ pub struct Tracker6DoF {
     /// The solver of the camera and the sensors together
     together: Together,
     lens_within: Option<f64>,
-    /// When the readings of the two were truly taken.
-    gyro_clock: ReadingClock,
-    felt_clock: ReadingClock,
+    /// When the sensors' readings were truly taken.
+    readings: Readings,
     /// How many times a part of the map has been put in metres again
     measured_again: u32,
     /// The reckoning stands at the frame being processed, so that what the
@@ -650,6 +656,10 @@ pub struct Tracker6DoF {
     shown_pose: Pose3D,
     /// Camera intrinsics
     camera: CameraIntrinsics,
+
+    /// How the pictures given are turned against the ones held here: the
+    /// phone was turned on its side since it began.
+    turned: Turned,
     /// Configuration
     config: Tracker6DoFConfig,
     /// Frame counter
@@ -681,6 +691,7 @@ impl Tracker6DoF {
             placed_by_reckoning: Vec::new(),
             finding_the_map: false,
             turn_lost: false,
+            bearings: Bearings::default(),
             stood_on_the_map: false,
             frames_off_the_map: 0,
             yardstick: yardstick::Yardstick::default(),
@@ -714,8 +725,7 @@ impl Tracker6DoF {
             metres: Metres::new(),
             together: Together::new(None),
             lens_within: None,
-            gyro_clock: ReadingClock::default(),
-            felt_clock: ReadingClock::default(),
+            readings: Readings::default(),
             measured_again: 0,
             reckoning: false,
             pose_jumped: false,
@@ -751,6 +761,7 @@ impl Tracker6DoF {
             smoother: PoseSmoother::default(),
             shown_pose: Pose3D::identity(),
             camera,
+            turned: Turned::default(),
             config,
             frame_count: 0,
             scale,
@@ -765,11 +776,13 @@ impl Tracker6DoF {
     /// the map points were all worked out with the old intrinsics. The scene
     /// distance and the smoothing strength are kept.
     pub fn set_camera(&mut self, camera: CameraIntrinsics) {
+        self.turned = Turned::default();
         self.camera = camera;
         self.reset();
     }
 
-    /// The camera intrinsics in use.
+    /// The camera intrinsics in use, for the way the phone was held when
+    /// tracking began.
     pub fn camera(&self) -> &CameraIntrinsics {
         &self.camera
     }
@@ -808,7 +821,8 @@ impl Tracker6DoF {
     /// wrong focal length do not fit any rigid motion. Tracking restarts, as
     /// for `set_camera`.
     pub fn set_field_of_view(&mut self, degrees: f64) -> bool {
-        match CameraIntrinsics::with_field_of_view(self.camera.width, self.camera.height, degrees) {
+        let CameraIntrinsics { width, height, .. } = self.lens_given();
+        match CameraIntrinsics::with_field_of_view(width, height, degrees) {
             Some(camera) => {
                 self.set_camera(camera);
                 true
@@ -825,7 +839,7 @@ impl Tracker6DoF {
         if !valid || fx <= 0.0 || fy <= 0.0 {
             return false;
         }
-        let (width, height) = (self.camera.width, self.camera.height);
+        let CameraIntrinsics { width, height, .. } = self.lens_given();
         self.set_camera(CameraIntrinsics::new(fx, fy, cx, cy, width, height));
         true
     }
@@ -837,57 +851,13 @@ impl Tracker6DoF {
     /// X right, Y down, Z forward.
     ///
     /// `None`, with nothing changed, for a frame with no size or with fewer
-    /// bytes than its size asks for. A frame of another size than the ones
-    /// before (a phone turned on its side) begins tracking again, with the
-    /// lens fitted to it: what was known in the old frame's pixels does not
-    /// hold in the new one's.
+    /// bytes than its size asks for. The phone may be turned on its side
+    /// meanwhile, so that the frames come in the other shape: the world stays
+    /// (`turned.rs`). A frame of quite another size begins tracking again,
+    /// with the lens fitted to it: what was known in the old frame's pixels
+    /// does not hold in the new one's.
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
-        if !self.takes_frame(rgba, width, height) {
-            return None;
-        }
-        self.estimate_frame(rgba, width, height)?;
-        // The accelerometer's account of the motion is held against the
-        // picture's, and once the two agree well enough the world is put in
-        // metres.
-        self.compare_with_the_solver();
-        self.measure_metres();
-        self.measure_the_yardstick();
-        self.keep_company();
-        self.ease_the_anchors(self.since_the_last_s);
-        let estimate = self.current_pose;
-        // Smoothing is applied to what is handed out only. Feeding smoothed
-        // poses back into the estimate would make its errors persist. Where
-        // the gyroscope says how the camera turned into this frame, the
-        // smoother follows it and has no need to trail behind.
-        self.shown_pose = self
-            .smoother
-            .update_with(&estimate, self.scale, self.gyro_turn.as_ref());
-        Some(self.shown_pose)
-    }
-
-    /// Whether a frame can be tracked at all, the camera made to fit it
-    /// where its size is not the last one's.
-    fn takes_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> bool {
-        let bytes = width as usize * height as usize * 4;
-        if bytes == 0 || rgba.len() < bytes {
-            return false;
-        }
-        let camera = &self.camera;
-        if (width, height) != (camera.width, camera.height) {
-            // The same lens: its focal length goes with the longer side,
-            // which a camera's sensor keeps however the phone is held.
-            let larger = width.max(height) as f64 / camera.width.max(camera.height).max(1) as f64;
-            let fitted = CameraIntrinsics::new(
-                camera.fx * larger,
-                camera.fy * larger,
-                camera.cx * width as f64 / camera.width.max(1) as f64,
-                camera.cy * height as f64 / camera.height.max(1) as f64,
-                width,
-                height,
-            );
-            self.set_camera(fitted);
-        }
-        true
+        self.process_frame_at(rgba, width, height, f64::NAN)
     }
 
     /// Make the part of the map the tracker stands on `factor` times larger
@@ -1015,11 +985,26 @@ impl Tracker6DoF {
     ) -> Option<Pose3D> {
         // (First: a frame of another size begins tracking again, and with it
         // the clock.)
-        if !self.takes_frame(rgba, width, height) {
-            return None;
-        }
+        let picture = self.picture_of(rgba, width, height)?;
         self.frame_time_ms = time_ms.is_finite().then_some(time_ms);
-        self.process_frame(rgba, width, height)
+        self.estimate_frame(picture)?;
+        // The accelerometer's account of the motion is held against the
+        // picture's, and once the two agree well enough the world is put in
+        // metres.
+        self.compare_with_the_solver();
+        self.measure_metres();
+        self.measure_the_yardstick();
+        self.keep_company();
+        self.ease_the_anchors(self.since_the_last_s);
+        let estimate = self.current_pose;
+        // Smoothing is applied to what is handed out only. Feeding smoothed
+        // poses back into the estimate would make its errors persist. Where
+        // the gyroscope says how the camera turned into this frame, the
+        // smoother follows it and has no need to trail behind.
+        self.shown_pose = self
+            .smoother
+            .update_with(&estimate, self.scale, self.gyro_turn.as_ref());
+        Some(self.get_pose())
     }
 
     /// Give the tracker a gyroscope reading exactly as a browser reports it:
@@ -1039,8 +1024,12 @@ impl Tracker6DoF {
         gamma: f64,
         screen_angle_deg: f64,
     ) {
-        let taken = self.gyro_clock.taken(time_ms);
-        self.gyro.push(taken, alpha, beta, gamma, screen_angle_deg);
+        let angle = self.screen_angle(screen_angle_deg);
+        self.hear(
+            Sensor::Turning,
+            time_ms,
+            [alpha, beta, gamma, angle, 0.0, 0.0, 0.0],
+        );
     }
 
     /// Give the tracker an accelerometer reading exactly as a browser
@@ -1061,10 +1050,36 @@ impl Tracker6DoF {
         with_gravity: [f64; 3],
         screen_angle_deg: f64,
     ) {
-        let taken = self.felt_clock.taken(time_ms);
-        self.gyro.feel(taken, with_gravity);
-        self.metres
-            .push(taken, linear, with_gravity, screen_angle_deg);
+        let ([x, y, z], [a, b, c]) = (linear, with_gravity);
+        let angle = self.screen_angle(screen_angle_deg);
+        self.hear(Sensor::Felt, time_ms, [x, y, z, a, b, c, angle]);
+    }
+
+    #[inline(never)]
+    fn hear(&mut self, sensor: Sensor, t_ms: f64, values: [f64; 7]) {
+        if t_ms.is_finite() {
+            let ready = self.readings.hear(Told {
+                sensor,
+                t_ms,
+                values,
+            });
+            self.take_in(ready);
+        }
+    }
+
+    #[inline(never)]
+    fn take_in(&mut self, ready: Vec<Told>) {
+        for told in ready {
+            let (t_ms, [a, b, c, d, e, f, g]) = (told.t_ms, told.values);
+            match told.sensor {
+                Sensor::Turning => self.gyro.push(t_ms, a, b, c, d),
+                Sensor::Held => self.gyro.held(t_ms, a, b, c, d),
+                Sensor::Felt => {
+                    self.gyro.feel(t_ms, [d, e, f]);
+                    self.metres.push(t_ms, [a, b, c], [d, e, f], g);
+                }
+            }
+        }
     }
 
     /// What the world's units are: the tracker's own (the typical scene
@@ -1131,17 +1146,25 @@ impl Tracker6DoF {
     /// milliseconds, `alpha`, `beta` and `gamma` in degrees, and the
     /// screen's angle in degrees (`screen.orientation.angle`). This is how
     /// the tracker learns which way is up (see [`Self::up`]); the tilt
-    /// front to back and side to side say it, and the heading (`alpha`) is
-    /// not used. Readings that are not numbers are passed over.
+    /// front to back and side to side say it. The heading (`alpha`) is used
+    /// only to know how the phone turned while the page stood still and the
+    /// gyroscope's readings were lost (`turn_over` in `gyro.rs`). Readings that are not numbers are passed
+    /// over.
     pub fn push_orientation(
         &mut self,
-        _time_ms: f64,
-        _alpha: f64,
+        time_ms: f64,
+        alpha: f64,
         beta: f64,
         gamma: f64,
         screen_angle_deg: f64,
     ) {
-        self.up.push(beta, gamma, screen_angle_deg);
+        let angle = self.screen_angle(screen_angle_deg);
+        self.up.push(beta, gamma, angle);
+        self.hear(
+            Sensor::Held,
+            time_ms,
+            [alpha, beta, gamma, angle, 0.0, 0.0, 0.0],
+        );
     }
 
     /// Say which way is up in the tracker's world (the first camera's
@@ -1191,8 +1214,9 @@ impl Tracker6DoF {
     }
 
     /// What a line of sight lands on: a surface, a level patch of mapped
-    /// points that is not a surface yet, or a floor continued past what has
-    /// been mapped of it. `origin` and `direction` are in world coordinates.
+    /// points that is not a surface yet, or a floor or wall continued past what
+    /// has been mapped of it (a wall only where nothing else is seen to stand
+    /// there). `origin` and `direction` are in world coordinates.
     /// `None` if it lands on nothing that is mapped, or the direction is
     /// not one.
     pub fn landing_of(&self, origin: &Vec3, direction: &Vec3) -> Option<Landing> {
@@ -1200,13 +1224,15 @@ impl Tracker6DoF {
         if !length.is_finite() || length < 1e-9 || !origin.norm().is_finite() {
             return None;
         }
-        self.surfaces.landing(
+        let direction = direction.scale(1.0 / length);
+        let landing = self.surfaces.landing(
             &self.surface_points,
             origin,
-            &direction.scale(1.0 / length),
+            &direction,
             &self.up(),
             self.yardstick(),
-        )
+        )?;
+        Some(self.unless_something_stands_there(landing, origin, &direction))
     }
 
     /// What the line of sight through a point of the picture lands on, for
@@ -1216,6 +1242,7 @@ impl Tracker6DoF {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
+        let (x, y) = self.as_held(x, y);
         let through = self.camera.normalize_point(x, y);
         let direction = quaternion_to_mat3(&self.shown_pose.rotation)
             .mul_vec(&Vec3::new(through.x, through.y, 1.0));
@@ -1493,17 +1520,33 @@ impl Tracker6DoF {
     }
 
     /// The unsmoothed pose estimate for a frame; see `process_frame`.
-    fn estimate_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
+    fn estimate_frame(&mut self, curr_gray: GrayImage) -> Option<Pose3D> {
         self.frame_count += 1;
+        let ready = self.readings.all_there();
+        self.take_in(ready);
 
         // How the camera turned since the previous frame, by the gyroscope
         // (only once it is believed, and only if both frames came with times).
         let frame_ms = self.frame_time_ms.take();
+        // (The usual gap is NaN before the second frame: that is no waking.)
+        let gap = match (self.previous_frame_time_ms, frame_ms) {
+            (Some(from), Some(to)) => to - from,
+            _ => 0.0,
+        };
+        let woke = gap > WOKE_AFTER_MS && gap > WOKE_AFTER_TIMES * self.frame_gap_lately();
         let gyro_turn = match (self.previous_frame_time_ms, frame_ms) {
             // (A frame stamped no later than the one before it tells nothing.)
-            (Some(from), Some(to)) if to > from => self.gyro.turn_between(from, to),
+            (Some(from), Some(to)) if to > from => {
+                let turn = self.gyro.turn_between(from, to);
+                turn.or_else(|| self.gyro.turn_over(from, to).filter(|_| woke))
+            }
             _ => None,
         };
+        if let Some(before) = self.previous_frame_time_ms.filter(|_| self.gyro_in_use) {
+            self.keep_its_bearings(before, gap, gyro_turn.as_ref());
+        } else {
+            self.bearings = Bearings::default();
+        }
         self.gyro_since_keyframe = match (self.gyro_since_keyframe, gyro_turn) {
             (Some(so_far), Some(turn)) => Some(so_far.mul(&turn)),
             _ => None,
@@ -1532,21 +1575,16 @@ impl Tracker6DoF {
             self.gyro_rate_change = f64::INFINITY;
             self.gyro_gap_ms = 0.0;
         }
-        if let (Some(from), Some(to)) = (self.previous_frame_time_ms, frame_ms) {
-            let gap = to - from;
-            // (NaN before the second frame: that is no waking.)
-            let usual = self.frame_gap_lately();
-            if gap > WOKE_AFTER_MS && gap > WOKE_AFTER_TIMES * usual {
-                for track in std::mem::take(&mut self.tracks) {
-                    Self::let_go(&mut self.map, &track, self.frame_count);
-                }
-                self.turn_lost |= gyro_turn.is_none();
+        if woke {
+            for track in std::mem::take(&mut self.tracks) {
+                Self::let_go(&mut self.map, &track, self.frame_count);
             }
-            if gap > 0.0 {
-                let kept = (-gap / FRAME_GAP_MEMORY_MS).exp();
-                let (sum, count) = self.frame_gaps;
-                self.frame_gaps = (sum * kept + gap, count * kept + 1.0);
-            }
+            self.turn_lost |= gyro_turn.is_none();
+        }
+        if gap > 0.0 {
+            let kept = (-gap / FRAME_GAP_MEMORY_MS).exp();
+            let (sum, count) = self.frame_gaps;
+            self.frame_gaps = (sum * kept + gap, count * kept + 1.0);
         }
         self.since_the_last_s = match (self.previous_frame_time_ms, frame_ms) {
             (Some(from), Some(to)) if to > from => ((to - from) / 1000.0).min(LONGEST_FRAME_S),
@@ -1562,9 +1600,6 @@ impl Tracker6DoF {
             self.carry_the_reckoning_on(frame_ms, &rotation);
         }
 
-        // Convert to grayscale
-        let gray_data = rgba_to_grayscale(rgba);
-        let curr_gray = GrayImage::new(gray_data, width, height);
         let curr_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
         // (The picture's corners are found once, for all below that want
         // them.)
@@ -2118,10 +2153,15 @@ impl Tracker6DoF {
         self.prev_pyramid = Some(curr_pyramid);
 
         // Which way is up, by the orientation sensor's latest reading; and,
-        // every few frames, what the map shows of floors and walls.
+        // every few frames, what the map shows of floors and walls. (While
+        // the camera may be askew its readings count for nothing.)
         self.up.take_in(
             &quaternion_to_mat3(&self.current_pose.rotation),
-            self.gyro_rate.norm(),
+            if self.bearings.astray {
+                1e9
+            } else {
+                self.gyro_rate.norm()
+            },
         );
         if self.frame_count.is_multiple_of(SURFACES_INTERVAL) {
             self.look_for_surfaces();
@@ -2371,6 +2411,8 @@ impl Tracker6DoF {
     /// Reset the tracker state.
     pub fn reset(&mut self) {
         self.prev_pyramid = None;
+        self.camera = self.lens_given();
+        self.turned = Turned::default();
         self.tracks.clear();
         self.map.clear();
         self.placed_by_reckoning.clear();
@@ -2379,6 +2421,7 @@ impl Tracker6DoF {
         self.map_tracking = false;
         self.finding_the_map = false;
         self.turn_lost = false;
+        self.bearings = Bearings::default();
         self.stood_on_the_map = false;
         self.frames_off_the_map = 0;
         self.island = 0;
@@ -2442,7 +2485,7 @@ impl Tracker6DoF {
 
     /// Get the current pose.
     pub fn get_pose(&self) -> Pose3D {
-        self.shown_pose
+        self.as_given(self.shown_pose)
     }
 
     /// Get the number of currently tracked points.

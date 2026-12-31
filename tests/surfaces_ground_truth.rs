@@ -554,6 +554,62 @@ fn a_line_of_sight_lands_where_the_room_is() {
     assert!(walk.tracker.landing_of(&eye, &walk.up()).is_none());
 }
 
+/// Things on the wall ahead where `x` lies in one of `on`, others standing
+/// about in the box `xs`, `ys`, `zs` before it, and the floor.
+fn wall_and_things(on: &[(f64, f64)], xs: (f64, f64), ys: (f64, f64), zs: (f64, f64)) -> Walk {
+    let mut rng = Rng::new(88);
+    let mut within = |(from, to): (f64, f64)| from + (to - from) * rng.uniform();
+    let mut places = Vec::new();
+    for _ in 0..420 {
+        places.push(Vec3::new(within((-2.2, 2.2)), FLOOR, within((0.6, 5.0))));
+    }
+    for &x in on {
+        for _ in 0..(110.0 * (x.1 - x.0)) as usize {
+            places.push(Vec3::new(within(x), within((-1.2, 1.1)), BACK_WALL));
+        }
+    }
+    for _ in 0..70 {
+        places.push(Vec3::new(within(xs), within(ys), within(zs)));
+    }
+    walk(&places, 57, false)
+}
+
+#[test]
+fn a_wall_is_not_carried_on_through_what_stands_beside_it() {
+    // The wall is mapped as far as a plant that stands at its end.
+    let walk = wall_and_things(&[(-2.2, 1.0)], (1.3, 2.3), (-0.8, 1.0), (3.1, 3.6));
+    let plant = Vec3::new(1.8, 0.0, 3.35);
+    let landing = walk.looking_at(&plant).expect("something");
+    let away = landing.distance / walk.units / (plant - walk.r0.mul_vec(&walk.last.1)).norm();
+    assert!(
+        (away - 1.0).abs() < 0.12,
+        "lands at {away:.2} of the plant's distance ({})",
+        landing.kind
+    );
+}
+
+#[test]
+fn a_tap_on_a_bare_wall_over_a_sofa_lands_on_the_wall() {
+    let walk = wall_and_things(
+        &[(-2.2, -0.9), (1.0, 2.2)],
+        (-0.8, 0.9),
+        (0.35, 1.1),
+        (3.4, 4.2),
+    );
+    for height in [-0.7, -0.4, -0.1] {
+        let place = Vec3::new(0.05, height, BACK_WALL);
+        let landing = walk.looking_at(&place).expect("a wall");
+        let there = walk.in_room(&landing.position);
+        assert!(landing.upright);
+        assert!(
+            (there.z - BACK_WALL).abs() < 0.2,
+            "{height} up the wall lands {:.2} away, not {BACK_WALL} ({})",
+            there.z,
+            landing.kind
+        );
+    }
+}
+
 #[test]
 fn a_surface_keeps_its_number_from_first_sight() {
     let walk = room();

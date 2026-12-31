@@ -142,7 +142,7 @@ function fadeWhatIsNotLocated() {
   }
 }</code></pre></figure>
 <h2 id="clearing-up">Clearing up</h2>
-<p>Clear releases each box and takes it out of the scene. The same happens when the session starts a new world: on the QUAR engine, when the phone is turned between portrait and landscape.</p>
+<p>Clear releases each box and takes it out of the scene. The same happens when the session starts a new world: on the QUAR engine, when the camera's pictures come in another shape. Turning the phone between portrait and landscape keeps the world, and the boxes in it.</p>
 <figure class="cut"><figcaption>floors-and-tables.html</figcaption><pre class="code" tabindex="0"><code>function clear() {
   for (const box of boxes) {
     session.release(box);
@@ -153,8 +153,8 @@ function fadeWhatIsNotLocated() {
 
 $('place-btn').addEventListener('click', place);
 $('clear-btn').addEventListener('click', clear);
-<span class="note">// A new world (the engine starts afresh when the phone is turned</span>
-<span class="note">// between portrait and landscape): what was placed means nothing.</span>
+<span class="note">// A new world (the engine starts afresh when the camera's pictures</span>
+<span class="note">// come in another shape): what was placed means nothing.</span>
 session.onReset(clear);</code></pre></figure>
 <p>On a headset the browser does not show the page over its AR view, so the buttons cannot be pressed. A tap on the view, or a pull of a controller's trigger, comes to <code>onSelect</code>, and there it places a box. <code>session.can.overlay</code> is false where the page is not shown over the view:</p>
 <figure class="cut"><figcaption>floors-and-tables.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Where the browser's AR hides the page (a headset), a tap or a</span>
@@ -342,8 +342,8 @@ session.onSelect(() =&gt; {
 
     $('place-btn').addEventListener('click', place);
     $('clear-btn').addEventListener('click', clear);
-    <span class="note">// A new world (the engine starts afresh when the phone is turned</span>
-    <span class="note">// between portrait and landscape): what was placed means nothing.</span>
+    <span class="note">// A new world (the engine starts afresh when the camera's pictures</span>
+    <span class="note">// come in another shape): what was placed means nothing.</span>
     session.onReset(clear);
 
     <span class="note">// Where the browser's AR hides the page (a headset), a tap or a</span>

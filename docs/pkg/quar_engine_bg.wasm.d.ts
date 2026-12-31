@@ -39,6 +39,7 @@ export const tracker6dofhandle_anchor_count: (a: number) => number;
 export const tracker6dofhandle_anchor_pose: (a: number, b: number) => any;
 export const tracker6dofhandle_clear_map_points: (a: number) => void;
 export const tracker6dofhandle_frame_report: (a: number) => any;
+export const tracker6dofhandle_frames_turned: (a: number) => number;
 export const tracker6dofhandle_get_anchor_easing: (a: number) => number;
 export const tracker6dofhandle_get_field_of_view: (a: number) => number;
 export const tracker6dofhandle_get_last_parallax: (a: number) => number;

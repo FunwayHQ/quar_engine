@@ -11,7 +11,7 @@
 
 import { TrackerWorker } from '../../session/engine/remote';
 import { serveTracker, type FrameResult, type FrameUnread, type FromWorker, type ToWorker, type WorkerScope } from '../../session/engine/worker';
-import type { EngineModule } from '../../session/engine/tracker';
+import { keepsItsWorld, type EngineModule } from '../../session/engine/tracker';
 import type { Grey } from '../../session/engine/videoframe';
 import type { Landing, Surface } from '../../ar/Tracker6DoF';
 import { FakeFrame, scene, unturned } from './cameraFrames';
@@ -64,6 +64,10 @@ class StandInTracker {
 
   lens_doubt(): number {
     return this.finds && this.frames >= 2 ? 0.02 : NaN;
+  }
+
+  frames_turned(): number {
+    return 0;
   }
 
   set_gyro_reading(order: string, delay: number): boolean {
@@ -787,6 +791,43 @@ describe('the camera\'s own frames, read in the worker', () => {
     // A new tracker: told afresh.
     remote.begin(32, 18, 70, 0, null);
     expect(remote.turnKnown).toBe(false);
+  });
+
+  it('goes on with the same tracker when the phone is turned on its side, and has the way up told afresh', async () => {
+    await settle(); // (what the test before asked last)
+    heard = [];
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    expect(remote.keepsItsWorld).toBe(true);
+    remote.begin(32, 18, 70, 0, null);
+    const results: FrameResult[] = [];
+    const said = (result: FrameResult) => results.push(result);
+    remote.trackVideoFrame(onItsSide() as unknown as VideoFrame, 32, 18, 10, thumbnail, said);
+    // Turned while a frame is with the worker: what that one says of the way
+    // up is not true of the next.
+    remote.turned();
+    for (let k = 0; k < 4; k += 1) await settle();
+    expect(results).toHaveLength(1);
+    expect(remote.turnKnown).toBe(false);
+
+    const upright = scene(18, 32, 11);
+    const turned = () => new FakeFrame(unturned(upright, { rotation: 0, flip: false }), 'RGBA') as unknown as VideoFrame;
+    remote.trackVideoFrame(turned(), 18, 32, 20, null, said);
+    for (let k = 0; k < 4; k += 1) await settle();
+    expect(results).toHaveLength(1);
+    remote.trackVideoFrame(turned(), 18, 32, 30, upright, said);
+    for (let k = 0; k < 4; k += 1) await settle();
+    expect(results).toHaveLength(2);
+    expect(remote.turnKnown).toBe(true);
+    expect(results[1].turned).toEqual({ rotation: 0, flip: false });
+    expect(greyGiven()).toEqual(Array.from(upright.grey));
+    expect(heard.filter((line) => line.startsWith('made'))).toEqual(['made 32x18']);
+    expect(heard.filter((line) => line.startsWith('frame'))).toEqual(['frame 10 2304 32x18', 'frame 30 2304 18x32']);
+  });
+
+  it('knows an engine that begins again when its frames come turned', () => {
+    class Older {}
+    expect(keepsItsWorld({ Tracker6DoFHandle: Older } as unknown as EngineModule)).toBe(false);
+    expect(keepsItsWorld(standInEngine)).toBe(true);
   });
 
   it('on the page\'s side: closes a frame the browser will not hand over, and says so', async () => {

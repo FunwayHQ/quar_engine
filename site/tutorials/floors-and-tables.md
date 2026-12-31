@@ -60,7 +60,7 @@ The session holds an object by its own position, so it must sit in the scene its
 
 ## Clearing up
 
-Clear releases each box and takes it out of the scene. The same happens when the session starts a new world: on the QUAR engine, when the phone is turned between portrait and landscape.
+Clear releases each box and takes it out of the scene. The same happens when the session starts a new world: on the QUAR engine, when the camera's pictures come in another shape. Turning the phone between portrait and landscape keeps the world, and the boxes in it.
 
 <!-- code: floors-and-tables.html#clear -->
 

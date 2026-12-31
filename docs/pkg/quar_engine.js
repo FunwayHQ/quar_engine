@@ -794,6 +794,18 @@ export class Tracker6DoFHandle {
         return ret === 0x100000001 ? undefined : ret;
     }
     /**
+     * By how many degrees clockwise the frames come turned against the first
+     * one: 0, or 90, 180 or 270 once the phone has been turned on its side
+     * (or from one side to the other) and the browser gives its pictures
+     * upright for that. The world stays as it is, and the pose, the hit tests
+     * and the field of view are those of the frames as they are given.
+     * @returns {number}
+     */
+    frames_turned() {
+        const ret = wasm.tracker6dofhandle_frames_turned(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
      * @returns {number}
      */
@@ -1008,7 +1020,9 @@ export class Tracker6DoFHandle {
      * the browser gives as null), and the screen's angle in degrees
      * (`screen.orientation.angle`). Nothing is to be converted in
      * JavaScript. This is how the tracker learns which way is up, which is
-     * what tells a floor from a wall (see `get_up`).
+     * what tells a floor from a wall (see `get_up`), and how far the phone
+     * turned while the page stood still, where the gyroscope's readings of
+     * that time are lost.
      * @param {number} time_ms
      * @param {number} alpha
      * @param {number} beta

@@ -74,10 +74,10 @@ const LONGEST = 640;
 await init({ module_or_path: './quar/pkg/quar_engine_bg.wasm' });</code></pre></figure>
 <p>The field of view matters: assuming a lens narrower than the real one is what makes tracking shaky. Phones' main cameras are near 70 degrees along the longer side of the picture. (The SDK's session has the engine find the lens in the first seconds, with <code>set_finding_the_lens(0.05)</code>; a page that asks for that has to draw through <code>get_field_of_view()</code> as it is after each frame.)</p>
 <h2 id="a-tracker-for-the-picture-s-shape">A tracker for the picture's shape</h2>
-<p><code>Tracker6DoFHandle(width, height)</code> is a tracker for frames of that size. Frames are handed over at the camera's own shape, never stretched, about 640 pixels on the longer side. When the phone is turned between portrait and landscape the shape changes, and a new tracker starts a new world:</p>
+<p><code>Tracker6DoFHandle(width, height)</code> is a tracker for frames of that size. Frames are handed over at the camera's own shape, never stretched, about 640 pixels on the longer side. When the phone is turned between portrait and landscape the picture comes turned as well, and the same tracker goes on with it, in the same world. Only a picture of another shape altogether needs a new tracker, and starts a new world:</p>
 <figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A tracker for frames of the picture's own shape, never stretched.</span>
-<span class="note">// When the shape changes (the phone turned between portrait and</span>
-<span class="note">// landscape), tracking starts afresh in a new world.</span>
+<span class="note">// Turned between portrait and landscape, the phone stays in the</span>
+<span class="note">// same world. Any other shape starts tracking afresh in a new one.</span>
 function trackerForPicture() {
   const scale = LONGEST
     / Math.max(video.videoWidth, video.videoHeight);
@@ -86,10 +86,14 @@ function trackerForPicture() {
   if (tracker &amp;&amp; frame.width === width &amp;&amp; frame.height === height) {
     return;
   }
-  clear();
-  tracker?.free();
-  tracker = new Tracker6DoFHandle(width, height);
-  tracker.set_field_of_view(FIELD_OF_VIEW);
+  const turned = tracker
+    &amp;&amp; frame.width === height &amp;&amp; frame.height === width;
+  if (!turned) {
+    clear();
+    tracker?.free();
+    tracker = new Tracker6DoFHandle(width, height);
+    tracker.set_field_of_view(FIELD_OF_VIEW);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -505,8 +509,8 @@ function clear() {
     window.addEventListener('resize', fitView);
 
     <span class="note">// A tracker for frames of the picture's own shape, never stretched.</span>
-    <span class="note">// When the shape changes (the phone turned between portrait and</span>
-    <span class="note">// landscape), tracking starts afresh in a new world.</span>
+    <span class="note">// Turned between portrait and landscape, the phone stays in the</span>
+    <span class="note">// same world. Any other shape starts tracking afresh in a new one.</span>
     function trackerForPicture() {
       const scale = LONGEST
         / Math.max(video.videoWidth, video.videoHeight);
@@ -515,10 +519,14 @@ function clear() {
       if (tracker &amp;&amp; frame.width === width &amp;&amp; frame.height === height) {
         return;
       }
-      clear();
-      tracker?.free();
-      tracker = new Tracker6DoFHandle(width, height);
-      tracker.set_field_of_view(FIELD_OF_VIEW);
+      const turned = tracker
+        &amp;&amp; frame.width === height &amp;&amp; frame.height === width;
+      if (!turned) {
+        clear();
+        tracker?.free();
+        tracker = new Tracker6DoFHandle(width, height);
+        tracker.set_field_of_view(FIELD_OF_VIEW);
+      }
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;

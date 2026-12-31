@@ -105,7 +105,7 @@
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=9d9a5443c7';
+    } from './assets/quar-demo.js?v=82111c0472';
     import { makeReady } from './assets/quar-room.js?v=1cf5b644ae';
 
     // A code not seen for this long is out of view, and the tower is held
@@ -333,8 +333,8 @@
 
       coaching = new Coaching(session, { depth: false, words: { lookBack: 'Point the camera back at the code.' } });
       session.onFrame(onFrame);
-      // A new world (the engine, when the phone is turned between portrait
-      // and landscape): the code is looked for afresh.
+      // A new world (the engine, when the camera's pictures come in another
+      // shape): the code is looked for afresh.
       session.onReset(startAfresh);
       // The engine has measured distances and put its world in metres,
       // every position this many times larger: what was measured and placed

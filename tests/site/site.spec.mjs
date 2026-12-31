@@ -2272,7 +2272,7 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
  * stands in the room as well.
  */
 const ROOM = `
-  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false, sheet = null, turn = 0) {
+  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false, sheet = null, turn = 0, roll = null) {
     const random = sim.mulberry32(41);
     const room = [];
     const add = (x, y, z) => {
@@ -2381,9 +2381,11 @@ const ROOM = `
        * and with \`sway\` swayed side to side that far either way, once in
        * two seconds, and a little up and down; with \`turn\` turned that
        * many degrees either way as well; held where it starts for the
-       * first \`still\` seconds.
+       * first \`still\` seconds. \`roll(seconds)\` turns its picture
+       * about the way it looks (radians, clockwise as it is seen).
        */
       pose(seconds) {
+        const about = roll ? roll(seconds) : 0;
         seconds = Math.max(0, seconds - still);
         const phase = (2 * Math.PI * seconds) / 12;
         const turned = sim.rotationY((Math.PI / 180) * (2 * Math.sin(2 * phase) + turn * Math.sin(0.9 * Math.PI * seconds)));
@@ -2392,12 +2394,42 @@ const ROOM = `
           0.2 * sway * Math.sin(1.6 * Math.PI * seconds + 0.5),
           0,
         ];
-        return { R: sim.multiply(turned, sim.rotationX((-down * Math.PI) / 180)), C };
+        const R = sim.multiply(turned, sim.rotationX((-down * Math.PI) / 180));
+        if (Math.abs(about) < 1e-9) return { R, C };
+        const [c, s] = [Math.cos(about), Math.sin(about)];
+        return { R: sim.multiply(R, [c, -s, 0, s, c, 0, 0, 0, 1]), C, straight: R, about };
+      },
+      /**
+       * What a camera turned about the way it looks sees: the picture of one
+       * held straight, large enough, turned. (The renderer draws its things
+       * upright however the camera is turned.)
+       */
+      turnedPicture(straight, C, about) {
+        const side = Math.ceil(Math.hypot(width, height)) + 2;
+        this.wide ??= new sim.FrameRenderer(room, { fx: f, fy: f, cx: side / 2, cy: side / 2 }, side, side);
+        this.wide.room = renderer.room;
+        const seen = this.wide.render(straight, C);
+        const [c, s] = [Math.cos(about), Math.sin(about)];
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        for (let y = 0, o = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1, o += 4) {
+            const [dx, dy] = [x - width / 2, y - height / 2];
+            const [u, v] = [side / 2 + c * dx - s * dy, side / 2 + s * dx + c * dy];
+            const [i, j] = [Math.floor(u), Math.floor(v)];
+            const [a, b] = [u - i, v - j];
+            const at = (j * side + i) * 4;
+            const below = at + side * 4;
+            const grey = (1 - b) * ((1 - a) * seen[at] + a * seen[at + 4]) + b * ((1 - a) * seen[below] + a * seen[below + 4]);
+            rgba[o] = rgba[o + 1] = rgba[o + 2] = grey;
+            rgba[o + 3] = 255;
+          }
+        }
+        return rgba;
       },
       render(seconds) {
-        const { R, C } = this.pose(seconds);
+        const { R, C, straight, about } = this.pose(seconds);
         if (top) renderer.room = room.filter((tag) => !hidden(tag.p, C));
-        const rgba = renderer.render(R, C);
+        const rgba = straight ? this.turnedPicture(straight, C, about) : renderer.render(R, C);
         if (sheet) drawSheet(rgba, R, C);
         return rgba;
       },
@@ -2472,13 +2504,45 @@ function pictureInRoom({ picture, width, aspect, middle = [0, 0, 2], greyWidth =
  * as `roomCamera` gives them, and `window.roomSeconds`). A page that sets
  * `window.roomHeld` to `performance.now()` has the phone come to rest within
  * half a second, picture and readings alike, and one that then sets
- * `window.roomLetGo` has it move on from there.
+ * `window.roomLetGo` has it move on from there. One that sets
+ * `window.roomTipped` to `performance.now()` has it turned on its side, its
+ * left edge down, in the 0.6 s after that: from where 30 degrees are left the
+ * camera's pictures come 640x360 and the screen's angle is 90, as a browser
+ * gives them.
  */
 async function cameraInRoom(page, down = 0, { sway = 0, turn = 0, still = 0, table = false, paced = false, sheet = null } = {}) {
   await page.addInitScript(`
     ${ROOM}
+    // How far the phone has been turned on its side (radians), and whether
+    // its screen has.
+    const TIPS = 600;
+    const tipped = (ms) => {
+      const u = window.roomTipped ? Math.max(0, Math.min(1, (ms - window.roomTipped) / TIPS)) : 0;
+      return (Math.PI / 2) * u * u * (3 - 2 * u);
+    };
+    const onItsSide = (ms) => tipped(ms) > Math.PI / 3;
+    Object.defineProperty(screen.orientation, 'angle', { get: () => (onItsSide(performance.now()) ? 90 : 0) });
+    // How the camera is turned (camera to room, Y down), once it moves.
+    let turned = null;
+    const DEGREES = 180 / Math.PI;
+    // The phone's orientation as a browser tells it, by its turn.
+    const orientation = (R) => {
+      const [east, north, up] = [[R[0], -R[1], -R[2]], [R[6], -R[7], -R[8]], [-R[3], R[4], R[5]]];
+      if (Math.hypot(east[1], north[1]) < 1e-6) {
+        // Upright to a hair: the other two angles turn about one axis.
+        return { alpha: (Math.atan2(north[0], east[0]) * DEGREES + 360) % 360, beta: Math.sign(up[1]) * 90, gamma: 0 };
+      }
+      const over = up[2] < 0 ? -1 : 1;
+      const beta = Math.asin(Math.max(-1, Math.min(1, up[1])));
+      return {
+        alpha: (Math.atan2(-over * east[1], over * north[1]) * DEGREES + 360) % 360,
+        beta: (over > 0 ? beta : Math.sign(beta || 1) * Math.PI - beta) * DEGREES,
+        gamma: Math.atan2(-over * up[0], over * up[2]) * DEGREES,
+      };
+    };
     setInterval(() => {
-      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: ${90 - down}, gamma: 0 }));
+      const said = turned ? orientation(turned(performance.now())) : { alpha: 0, beta: ${90 - down}, gamma: 0 };
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', said));
     }, 40);
     let began = null;
     // Seconds of the walk at a moment: the clock's, but for a phone held.
@@ -2497,7 +2561,8 @@ async function cameraInRoom(page, down = 0, { sway = 0, turn = 0, still = 0, tab
     };
     if (${sway} > 0) {
       import('/assets/quar-sim.js').then((sim) => {
-        const path = roomCamera(sim, 2, 2, ${down}, ${sway}, ${still}, false, null, ${turn});
+        const path = roomCamera(sim, 2, 2, ${down}, ${sway}, ${still}, false, null, ${turn}, (seconds) => -tipped(began + seconds * 1000));
+        turned = (ms) => path.pose(began === null ? 0 : walked(ms)).R;
         // In the device's axes (X right, Y to the top edge, Z out of the
         // screen), for a camera turned by R (camera to world, Y down).
         const device = (R, v) => {
@@ -2549,7 +2614,8 @@ async function cameraInRoom(page, down = 0, { sway = 0, turn = 0, still = 0, tab
         for (let i = 0; i < values.length; i += 1) values[i] = (77 * rgba[i * 4] + 150 * rgba[i * 4 + 1] + 29 * rgba[i * 4 + 2]) >> 8;
         sheet.grey = { width: w, height: h, values };
       }
-      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, sheet, ${turn});
+      const upright = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, sheet, ${turn}, (seconds) => -tipped(began + seconds * 1000));
+      const sideways = roomCamera(sim, height, width, ${down}, ${sway}, ${still}, ${table}, sheet, ${turn}, (seconds) => Math.PI / 2 - tipped(began + seconds * 1000));
       began = performance.now();
       // Drawn at the stream's 30 frames a second, not at every frame the
       // screen draws: drawing the room takes the page's time, which a page
@@ -2571,8 +2637,14 @@ async function cameraInRoom(page, down = 0, { sway = 0, turn = 0, still = 0, tab
           // Where the room's camera truly is, for tests that hold what is
           // drawn against the room itself (\`seenInRoom\`).
           window.roomSeconds = seconds;
+          const camera = onItsSide(performance.now()) ? sideways : upright;
+          const across = camera === upright ? width : height;
+          if (canvas.width !== across) {
+            canvas.width = across;
+            canvas.height = width + height - across;
+          }
           window.roomPose = camera.pose(seconds);
-          ctx.putImageData(new ImageData(camera.render(seconds), width, height), 0, 0);
+          ctx.putImageData(new ImageData(camera.render(seconds), canvas.width, canvas.height), 0, 0);
         }
         requestAnimationFrame(draw);
       };
@@ -2757,6 +2829,69 @@ test.describe('the accelerometer', () => {
     await page.screenshot({ path: testInfo.outputPath('hit-testing-in-metres.png') });
     expect(problems).toEqual([]);
   });
+
+  for (const thread of ['worker', 'page']) {
+    test(`hit testing: the phone turned on its side stays in its world, with what was placed (${thread})`, async ({ page }, testInfo) => {
+      test.setTimeout(240_000);
+      await cameraInRoom(page, 0, { sway: 0.12 });
+      const { problems } = watch(page);
+      await page.goto(`/hit-testing.html${thread === 'page' ? '?thread=page' : ''}`);
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      await page.click('.readout-more');
+      await expect(page.locator('#sizes')).toHaveText('Metres, measured from the phone\'s motion', { timeout: 120_000 });
+      await expect(page.locator('#rests-on')).toHaveText('A wall', { timeout: 120_000 });
+      await page.click('.readout-more');
+      await page.click('#place-btn');
+      await expect(page.locator('#placed')).toHaveText('1');
+      // Where the camera is in the page's world, and which way it and its top face.
+      const stands = () => page.evaluate(() => {
+        const { camera, session } = window.quarDemo;
+        camera.updateMatrixWorld();
+        const m = camera.matrixWorld.elements;
+        const video = document.querySelector('video');
+        return {
+          up: [m[4], m[5], m[6]],
+          ahead: [-m[8], -m[9], -m[10]],
+          at: [m[12], m[13], m[14]],
+          room: window.roomPose.C,
+          video: [video.videoWidth, video.videoHeight],
+          units: session.units,
+          thread: session.details.thread,
+          aim: document.getElementById('aim').textContent,
+          points: session.details.points,
+          resets: window.resets,
+        };
+      });
+      await page.evaluate(() => {
+        window.resets = 0;
+        window.quarDemo.session.onReset(() => { window.resets += 1; });
+      });
+      const before = await stands();
+      expect(before).toMatchObject({ video: [360, 640], units: 'metres', thread });
+      await page.setViewportSize({ width: 740, height: 360 });
+      await page.evaluate(() => { window.roomTipped = performance.now(); });
+      await expect.poll(async () => (await stands()).video, { timeout: 30_000 }).toEqual([640, 360]);
+      await page.waitForTimeout(3000);
+      const after = await stands();
+      console.log(`on its side (${thread}): ${JSON.stringify({ before, after })}`);
+      expect(after).toMatchObject({ video: [640, 360], units: 'metres', thread, resets: 0 });
+      // It looks at the same wall, its picture upright still, from where it is.
+      expect(after.up[1]).toBeGreaterThan(0.99);
+      expect(after.ahead[2]).toBeLessThan(-0.99);
+      for (const [axis, sign] of [[0, 1], [1, -1], [2, -1]]) {
+        const [moved, truly] = [after.at[axis] - before.at[axis], sign * (after.room[axis] - before.room[axis])];
+        expect(Math.abs(moved - truly)).toBeLessThan(0.15);
+      }
+      await expect(page.locator('#placed')).toHaveText('1');
+      await expect(page.locator('#aim')).toHaveText(/^Wall, \d+\.\d m$/, { timeout: 30_000 });
+      const away = parseFloat((await page.locator('#aim').textContent()).slice('Wall, '.length));
+      expect(away).toBeGreaterThan(3.5);
+      expect(away).toBeLessThan(4.5);
+      await page.screenshot({ path: testInfo.outputPath('on-its-side.png') });
+      expect(problems).toEqual([]);
+    });
+  }
 
   test('hit testing: a camera whose lens is not the one supposed is found out, drawn through and remembered', async ({ page }) => {
     test.setTimeout(180_000);

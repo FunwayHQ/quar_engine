@@ -2109,3 +2109,43 @@ phone yet.
   for fifteen seconds. Then sway it from side to side by a hand's width. Does the page
   find the floor? After about how many seconds of swaying?
 - Three times, begun anew each time; once over a carpet or another floor with a pattern.
+
+### 77. A tap beside a wall (the iPhone, then an Android phone)
+
+A tap past the end of a wall lands on what stands there since 0.7.7. By
+public recordings and simulation only: not checked on a phone yet.
+
+- The hit testing demo, in a room with a cupboard, a shelf or a plant beside a wall with
+  pictures. Look at the wall first, moving sideways, until the ring lies on it. Then point
+  at the thing beside it. Does the ring come forward to it, or stay at the wall behind?
+  What does the page say under "Known from"?
+- Then a bare piece of wall over a sofa or a bed. Does the ring stay on the wall, or jump
+  forward into the air?
+
+### 78. A page that stands still as something is put down (the iPhone, then an Android phone)
+
+Since 0.7.7 the engine knows how far the phone was turned while the page
+stood still. By public recordings and simulation only: not checked on a phone yet.
+
+- Any demo that puts something on the floor. Put it down and turn to the side at once, by a
+  quarter of a turn, before the page has drawn it; then turn back. Does it stand where it
+  was put? If not: about how far beside it?
+- Five times, with something new to load each time (another model, another demo).
+
+### 79. The phone turned on its side (the iPhone, then an Android phone)
+
+Since 0.7.7 what was put down stays when the phone is turned between
+upright and on its side. (The phone's own lock on turning the screen has to be off.) Tried
+on the user's iPhone on 2026-12-31, before the release, on the hit testing demo, by eye:
+with the marker on a wall ("the marker stays on its spot"), then on the floor ("the marker
+stays"). Which of the ways below it was turned was not said, so all are still worth a try.
+
+- Any demo that puts something on the floor. Put it down on a mark, wait until distances are
+  in metres, then turn the phone on its side as you would for a film. Does the thing stay on
+  its mark, upright? Then back; then on the other side; then from one side straight to the
+  other. After each: about how far beside the mark?
+- The hit testing demo, on its side: does the ring lie where you point, and does a tap put
+  the marker there?
+- Once more, turned within the first second after Start.
+- Turned as quickly as you can, and once with a finger held on the screen meanwhile. Does the
+  thing stand upright afterwards, on its mark?
