@@ -2190,3 +2190,7 @@ Not yet tried on a phone.
 - Is the gauge in the way of anything, the phone upright and on its side? Is it shown once, and
   not again when you place the next thing?
 - On an Android phone with its own AR: no gauge at all (sizes are known there).
+- [Roundkeep](https://engine.quar.pro/roundkeep.html) on the iPhone, a thing on a table: does the
+  ruler show while the ring lies on the table, and is **Put the ring here** grey until it says
+  "Measured"? Are the ring's width and height right then, by a tape measure, and does the ring
+  keep its size on the walk round?

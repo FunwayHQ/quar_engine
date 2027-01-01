@@ -1413,8 +1413,13 @@ export function waitsForSizes(session) {
   return true;
 }
 
-/** The hint's words, beside the gauge, which stands over them while it has something to show. */
-function sayInHint(el, words, gauged) {
+/**
+ * The hint's words, beside the gauge, which stands over them while it has
+ * something to show. (Roundkeep has words of its own and no coaching: it
+ * reads `gauge` and calls this by itself.)
+ */
+export { gauge };
+export function sayInHint(el, words, gauged) {
   let said = el.querySelector(':scope > .hint-words');
   if (!said) {
     said = document.createElement('span');

@@ -87,11 +87,12 @@ export class Walk {
    * - `sized(half, metres)`, `raised(up, metres)`: the ring's size and height, by hand or found, and whether they are in metres.
    * - `shaped(high, metres, tall)`: how high the dome over it is, and that in halves of its width.
    * - `keep(file, set, first)`: one more picture is ready, and all that is known of them.
+   * - `waits()`: asked with every frame before the ring is put down, whether it had better wait, for sizes are being measured.
    * - `note(line)`: for the report.
    */
   constructor(prepared, page, { least = LEAST, most = MOST } = {}) {
     Object.assign(this, prepared);
-    this.page = { tell() {}, hold() {}, changed() {}, stands() {}, sized() {}, shaped() {}, raised() {}, keep() {}, note() {}, ...page };
+    this.page = { tell() {}, hold() {}, changed() {}, stands() {}, sized() {}, shaped() {}, raised() {}, keep() {}, note() {}, waits: () => false, ...page };
     this.least = least;
     this.most = most;
     /** Where on the screen one points: its middle. */
@@ -640,7 +641,8 @@ export class Walk {
    * First the surface the thing stands on: what is found is drawn, and the
    * ring is lit once it lies on one. A smooth table top may never be found:
    * after ten seconds the points near it will do, and after fifteen what the
-   * camera looks at.
+   * camera looks at. While the phone measures real sizes the ring can be seen
+   * but not put down yet: put down before, it would be of a guessed size.
    */
   find() {
     const { session, ring, rim } = this;
@@ -664,8 +666,9 @@ export class Walk {
     rim.material.opacity = sure ? 0.95 : 0.35;
     this.drawSurfaces();
     if (this.dome.visible) this.showShape(this.camera.position);
-    const aimed = sure || now - this.began > (flat ? 10_000 : 15_000);
-    const found = sure ? 'sure' : !aimed ? 'looking' : flat ? 'unsure' : 'none';
+    const waits = this.page.waits();
+    const aimed = !waits && (sure || now - this.began > (flat ? 10_000 : 15_000));
+    const found = sure ? (waits ? 'unsized' : 'sure') : !aimed ? 'looking' : flat ? 'unsure' : 'none';
     if (found === this.found) return;
     this.found = found;
     this.aimed = aimed;

@@ -6025,8 +6025,11 @@ async function railwayRunning(page) {
 
 test('toy railway on the engine: on the floor the engine found, sized by distance, both trains running on their track, stopped and started', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
-  // A phone looking 35 degrees down at a floor 1.2 m below it.
-  await cameraInRoom(page, 35);
+  // A phone looking 35 degrees down at a floor 1.2 m below it, held still
+  // for its first 8 seconds, as in the door's test below: the page waits a
+  // moment for motion readings before it takes a floor to be there, and on a
+  // slow machine the engine had found the real one by then.
+  await cameraInRoom(page, 35, { still: 8 });
   const { problems } = watch(page);
   await page.goto('/railway-demo.html');
   await page.click('#start-btn');
@@ -24531,6 +24534,52 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await context.close();
   });
 
+  test('the ring waits until real sizes are measured, which the gauge shows', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await pretendWebGPU(page);
+    await cameraInRoom(page, 38, { sway: 0.2 });
+    const { problems } = watch(page);
+    await page.goto('/roundkeep.html');
+    await page.click('#start-btn');
+    await expect.poll(() => phase(page), { timeout: 30_000 }).toBe('find');
+    // With each picture drawn: the gauge, the hint's words, whether the ring can be put down, and whether sizes are known.
+    await page.evaluate(() => {
+      window.seen = [];
+      const hint = document.getElementById('hint');
+      const look = () => {
+        const { walk } = window.quarDemo;
+        const now = {
+          gauge: Boolean(hint.querySelector('.size-gauge')?.getBoundingClientRect().width),
+          says: hint.textContent.trim(),
+          ring: !document.getElementById('ring-btn').disabled,
+          dome: walk.dome.visible,
+          metres: walk.session.units === 'metres',
+        };
+        const last = window.seen.at(-1);
+        if (!last || Object.keys(now).some((key) => now[key] !== last[key])) window.seen.push(now);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await expect(page.locator('#hint .size-gauge')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('#hint')).toContainText('slide the phone from shoulder to shoulder and back', { ignoreCase: true });
+    await page.screenshot({ path: testInfo.outputPath('roundkeep-gauge.png') });
+    await expect(page.locator('#ring-btn')).toBeEnabled({ timeout: 90_000 });
+    await expect(page.locator('#hint .size-gauge')).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('#hint')).toContainText('Put the ring round the foot');
+    await expect(page.locator('#ring-size-said')).toHaveText(/m$/);
+    const seen = await page.evaluate(() => window.seen);
+    console.log(`the gauge in Roundkeep: ${seen.map((one) => `${one.gauge ? 'gauge' : '-'}/${one.ring ? 'ring' : 'wait'}/${one.metres ? 'm' : '?'}`).join(' ')}`);
+    expect(seen.filter((one) => (one.ring || one.dome) && !one.metres)).toEqual([]);
+    expect(seen.some((one) => one.gauge && one.says === 'Measured')).toBe(true);
+    // While one walks the hint is for the walk alone.
+    await page.click('#ring-btn');
+    await expect.poll(() => phase(page)).toBe('walk');
+    await expect(page.locator('#hint')).toHaveText(/Go round it|Stop here|Hold still|Keep the thing/);
+    await expect(page.locator('#hint .size-gauge')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
   test('the walk, in the made-up room: the surface found, the ring sized, raised and put down, pictures taken by themselves, the dial lit, and the pictures looked through', async ({ page, baseURL }, testInfo) => {
     test.setTimeout(240_000);
     const { problems, requests } = watch(page);
@@ -24714,6 +24763,11 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
         document.getElementById('trouble-said').textContent = 'The graphics of this device stopped answering. Load the page again.';
         document.getElementById('scan-said').textContent = '24 cm wide, 31 cm high, 22 cm deep · 38 pictures · 24 December';
         document.getElementById('work-btn').hidden = false;
+        // The hint at its largest: the gauge, which shows as the ring is fitted, and the longest words.
+        const hint = document.getElementById('hint');
+        hint.classList.toggle('is-gauged', phase === 'find');
+        hint.innerHTML = '<svg class="size-gauge" width="224" height="56" style="display: block; max-width: 100%"></svg><span class="hint-words"></span>';
+        hint.lastChild.textContent = phase === 'find' ? 'The surface is found. Slide the phone from shoulder to shoulder and back, to measure real sizes.' : 'Go round it in small steps, and at each one stop until it clicks.';
       }, step);
       for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
         await page.setViewportSize({ width, height });
@@ -24722,6 +24776,12 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
           const box = (element) => element.getBoundingClientRect();
           const bar = box(document.getElementById('readout'));
           if (document.scrollingElement.scrollWidth > width) clashes.push('the page is wider than the screen');
+          const hint = box(document.getElementById('hint'));
+          if (hint.width && (hint.left < 0 || hint.top < bar.bottom)) clashes.push('the hint off the screen or under the bar');
+          for (const one of document.querySelectorAll('#actions > *')) {
+            const at = box(one);
+            if (hint.width && at.width && at.left < hint.right && at.right > hint.left && at.top < hint.bottom && at.bottom > hint.top) clashes.push(`the hint on ${one.className}`);
+          }
           for (const one of document.querySelectorAll('#actions button, #actions a, #actions input, #look button')) {
             // The pictures' page is scrolled.
             if (step === 'look') one.scrollIntoView({ block: 'center' });

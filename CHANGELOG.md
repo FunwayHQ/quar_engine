@@ -21,7 +21,9 @@ All notable changes to QUAR Engine are documented in this file.
   how far the measure has come, and `holdOn` says whether a page had better wait, for 15
   seconds at most. The demos now show it over their hint and take the first thing only once
   sizes are known. On a simulated phone slid 20 cm each way, that was after 3 to 5 seconds.
-  Not yet tried on a phone in this form.
+  Roundkeep shows it too, while its ring is fitted to the thing: the ring can be put down once
+  sizes are known, so that it is as large from the start as it says. Not yet tried on a phone in
+  this form.
 - **A furnished made-up room** (2027-01-01). On a computer ("Try it in a made-up room") and in
   VR on a headset with no AR, the demos stand in a furnished flat in late afternoon light
   instead of the painted room. It is one file of 4.4 MB, fetched on the start screen only where

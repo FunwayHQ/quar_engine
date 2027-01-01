@@ -542,6 +542,12 @@ splat: yes
         bottom: calc(var(--safe-bottom) + 14px);
       }
 
+      /* Over the view that is left, or its words went under the controls. */
+      .stage .hint {
+        left: calc((100% - min(50vw, 25rem)) / 2);
+        max-width: calc(100% - min(50vw, 25rem) - 20px);
+      }
+
       .card {
         gap: 4px;
       }
@@ -704,7 +710,7 @@ splat: yes
 <script>
     import {
       $, setText, setState, say, prepareSession, wireSessionStart, wireReadout, showTracking, readKept, keepOnDevice,
-      cameraFieldOfView, setCameraFieldOfView,
+      cameraFieldOfView, setCameraFieldOfView, gauge, sayInHint,
     } from './assets/quar-demo.js?v=0';
     import { SmallSounds } from './assets/quar-sound.js?v=0';
     import { lengthWords, PLANT } from './assets/quar-splat.js?v=0';
@@ -842,7 +848,11 @@ splat: yes
     let told = '';
     let held = null;
     const HOLD_WORDS = { stop: 'Stop here and hold still…', still: 'Hold still…', gone: 'Keep the thing in the picture.' };
-    const showHintNow = () => setText('hint', HOLD_WORDS[held] ?? told);
+    /** While the ring is fitted, the gauge of real sizes stands over the words until they are measured. */
+    const showHintNow = () => {
+      const sizes = walk && !walk.chosen && stage.dataset.phase === 'find' ? gauge.state : null;
+      sayInHint($('hint'), sizes === 'measured' ? 'Measured' : HOLD_WORDS[held] ?? told, sizes !== null);
+    };
 
     const forWalk = {
       note,
@@ -880,6 +890,11 @@ splat: yes
         $('ring-up').value = up;
         setText('ring-up-said', !up ? 'found' : metres ? `${up > 0 ? '+' : '−'}${Math.abs(Math.round(up * 100))} cm` : up > 0 ? 'higher' : 'lower');
       },
+      waits() {
+        const was = gauge.state;
+        if (gauge.update(walk.session) !== was) showHintNow();
+        return gauge.holdOn;
+      },
       keep(file, set, first) {
         putting = putting.then(() => shelf.putBy(file, set, first)).catch((error) => note(`A picture was not put by: ${error.message}`));
       },
@@ -890,7 +905,8 @@ splat: yes
 
     const FIND_WORDS = {
       sure: 'The surface is found. Put the ring round the foot of the thing, and the dome over all of it.',
-      looking: 'First the surface it stands on: point at it, and move the phone slowly from side to side.',
+      unsized: 'The surface is found. Slide the phone from shoulder to shoulder and back, to measure real sizes.',
+      looking: 'First the surface it stands on: point at it, and slide the phone from shoulder to shoulder and back.',
       unsure: 'No clear surface here, but it can be done: put the ring round the foot of the thing.',
       none: 'No surface here, but it can be done: point at the thing.',
     };
