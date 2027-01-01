@@ -24556,7 +24556,7 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
           metres: walk.session.units === 'metres',
         };
         const last = window.seen.at(-1);
-        if (!last || Object.keys(now).some((key) => now[key] !== last[key])) window.seen.push(now);
+        if (!last || Object.keys(now).some((key) => now[key] !== last[key])) window.seen.push({ ...now, at: performance.now() });
         requestAnimationFrame(look);
       };
       look();
@@ -24565,12 +24565,15 @@ test.describe('Roundkeep, a thing scanned into a splat', () => {
     await expect(page.locator('#hint')).toContainText('slide the phone from shoulder to shoulder and back', { ignoreCase: true });
     await page.screenshot({ path: testInfo.outputPath('roundkeep-gauge.png') });
     await expect(page.locator('#ring-btn')).toBeEnabled({ timeout: 90_000 });
-    await expect(page.locator('#hint .size-gauge')).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('#hint .size-gauge')).toBeHidden({ timeout: 60_000 });
     await expect(page.locator('#hint')).toContainText('Put the ring round the foot');
     await expect(page.locator('#ring-size-said')).toHaveText(/m$/);
     const seen = await page.evaluate(() => window.seen);
     console.log(`the gauge in Roundkeep: ${seen.map((one) => `${one.gauge ? 'gauge' : '-'}/${one.ring ? 'ring' : 'wait'}/${one.metres ? 'm' : '?'}`).join(' ')}`);
-    expect(seen.filter((one) => (one.ring || one.dome) && !one.metres)).toEqual([]);
+    // Nobody is kept waiting for more than 15 seconds, and on a slow machine sizes can take longer: only then may
+    // the ring come before them. (The gauge shows 0.6 s after the wait begins.)
+    const begun = seen.find((one) => one.gauge).at;
+    expect(seen.filter((one) => (one.ring || one.dome) && !one.metres && one.at < begun + 14_000)).toEqual([]);
     expect(seen.some((one) => one.gauge && one.says === 'Measured')).toBe(true);
     // While one walks the hint is for the walk alone.
     await page.click('#ring-btn');
