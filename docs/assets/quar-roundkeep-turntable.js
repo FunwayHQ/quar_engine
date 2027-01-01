@@ -6,7 +6,7 @@
  */
 
 import { SplatPiece } from './quar-splat.js?v=eb2ef74043';
-import { canRecord, videoTypeFor } from './quar-sdk.js?v=4288c7fdb4';
+import { canRecord, videoTypeFor } from './quar-sdk.js?v=42bb890cbe';
 import { farFor, VIEW_DEG, WHOLE } from './quar-roundkeep-orbit.js?v=0ba618830c';
 
 /** One turn of the video, in seconds, and its size: upright, as phones show videos. */

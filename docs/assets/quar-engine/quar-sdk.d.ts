@@ -1978,6 +1978,8 @@ declare class ARSession {
     private makeBackend;
     /** Which back end runs the session: 'engine', 'webxr', 'preview' or 'vr'. */
     get backend(): ARBackendName;
+    /** The renderer the session draws with (`renderer` in the options). */
+    get renderer(): ARSessionOptions['renderer'];
     /** The element the AR view fills (`stage` in the options). */
     get stage(): HTMLElement;
     /**
@@ -3734,6 +3736,82 @@ declare class TurnMeter {
 }
 
 /**
+ * How well sizes are known by now, for the person to see: a ruler whose
+ * marks light up one after the other, and over it a phone that slides to one
+ * side and back, which is the motion the measure is read from.
+ *
+ * On the engine a world has no size until the accelerometer has measured it,
+ * and a phone held still measures nothing, however long it is held. What is
+ * put down before then is of a guessed size, and grows or shrinks once the
+ * size is known. A page shows the gauge until then, and best lets things be
+ * put down only after (`holdOn`, which gives up after a while).
+ */
+
+/** What the gauge reads of a session. An `ARSession` has all of it. */
+interface GaugedSession {
+    readonly running: boolean;
+    readonly backend: ARBackendName;
+    readonly units: 'metres' | 'assumed';
+    readonly details: Pick<EngineDetails, 'metresWaitingFor' | 'metresProgress'> | null;
+}
+/**
+ * 'measuring': sizes are not known yet, and sliding the phone measures them.
+ * 'measured': they have just become known, and the gauge is seen full for a
+ * moment. Null: nothing to show (known already, or not to be had: no motion
+ * sensors; or the browser's AR or the made-up room, which are in metres).
+ */
+type SizeGaugeState = 'measuring' | 'measured' | null;
+interface SizeGaugeOptions {
+    /** What a screen reader calls it. 'Measuring real sizes' by default. */
+    label?: string;
+    /** `holdOn` gives up after so long (ms): 15,000 by default, 0 for never holding on. */
+    patience?: number;
+}
+/**
+ * How exact sizes are, of how exact they have to be to count as measured, 0
+ * to 1. The engine's progress (`metresProgress`) goes by the logarithm of
+ * what may be wrong, from 120 times that at first (`metres.rs`); this grows
+ * about as evenly as the phone is moved.
+ */
+declare function sizeExactness(progress: number): number;
+declare class SizeGauge {
+    /** The drawing, to be put where it is seen: 224 by 56 pixels, in the text's own colour. Shown by `update`. */
+    readonly element: SVGElement;
+    private readonly marks;
+    private readonly phone;
+    private readonly arrows;
+    private readonly patience;
+    private slide;
+    private filled;
+    private shown;
+    private lit;
+    private at;
+    /** Since when it has been measuring, and since when measured with the gauge in view (ms). */
+    private since;
+    private fullSince;
+    /** Since when there has been nothing to measure with (ms), and whether there ever was. */
+    private lackingSince;
+    private came;
+    private now;
+    constructor({ label, patience }?: SizeGaugeOptions);
+    /** What `update` gave last. */
+    get state(): SizeGaugeState;
+    /**
+     * Whether a page had better wait with putting things down: sizes are being
+     * measured, and have been for less than `patience`. Somebody who does not
+     * move the phone, or whose phone finds no size, is held up no longer.
+     */
+    get holdOn(): boolean;
+    /** Once a frame: shows how far the measure has come, hides the gauge where there is none, and gives which. */
+    update(session: GaugedSession, now?: number): SizeGaugeState;
+    /** A new world, or the page's own start anew: nothing is known of it. */
+    reset(): void;
+    /** The phone slides to and fro; for who wants less motion it stands in the middle, between two arrowheads. */
+    private goes;
+    private fill;
+}
+
+/**
  * Photos and recordings of the AR view: the camera's picture with the scene
  * drawn over it, as the person sees them (the page's own buttons and words
  * left out).
@@ -4194,6 +4272,46 @@ declare function webKitAgent(agent?: string): boolean;
  * wanting). A Quest's browser has AR, and keeps it.
  */
 declare function vrInsteadOfAR(): Promise<boolean>;
+
+/**
+ * What draws the made-up room, on a computer (`PreviewBackend`) and in VR
+ * (`VRBackend`): the painted room of this folder (`RoomPainter`), or another
+ * that the page brings (`furnishMadeUpRoom`). Only what is seen is the
+ * page's: the floor, the walls and the table top are found, and hit tests
+ * land, where `room.ts` has them, so another room has to have them there too.
+ */
+/** What draws the made-up room. The session's own is `RoomPainter`. */
+interface MadeUpRoomPainter {
+    /** The canvas it draws on: its own, or that of the context it was asked for. */
+    readonly canvas: HTMLCanvasElement;
+    /** On its own canvas: the drawing buffer's size in pixels. */
+    resize(width: number, height: number): void;
+    /**
+     * On its own canvas: the room as the camera with this projection (as
+     * Three.js keeps it, its depth range the painter's to set) and view (the
+     * world to the eye) sees it. Column by column.
+     */
+    draw(projection: ArrayLike<number>, view: Float32Array): void;
+    /**
+     * On another's context, once a frame and before `drawView`: everything in
+     * the framebuffer bound cleared, colour, depth and stencil. Whether the
+     * room can be drawn. Its owner takes stock of the context's state afterwards.
+     */
+    clearShared(): boolean;
+    /** On another's context: one eye's view, within `viewport` (x, y, width, height). */
+    drawView(projection: ArrayLike<number>, view: Float32Array, viewport: readonly [number, number, number, number]): void;
+    /** The session has ended. (A painter that is kept for the next start takes its canvas off the page here.) */
+    dispose(): void;
+}
+/**
+ * Gives the painter for a session that is starting: on a canvas of its own,
+ * or (in VR) on `context`, the renderer's. Null where it has none ready; the
+ * painted room is drawn then. It is asked from inside the tap, so nothing
+ * can be waited for: load and upload on the start screen.
+ */
+type MadeUpRoomSource = (context?: WebGLRenderingContext | WebGL2RenderingContext) => MadeUpRoomPainter | null;
+/** Have every session of this page draw its made-up room with another painter; null for the painted one again. */
+declare function furnishMadeUpRoom(from: MadeUpRoomSource | null): void;
 
 /**
  * Which way up the browser's AR hands its camera picture over, told from how
@@ -5761,5 +5879,5 @@ declare function forgetGyroReading(): void;
  */
 declare function checkCompatibility(): CompatibilityResult;
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index_d as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lensMayBeOff, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARBox, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARKeptThing, ARLight, ARLoop, ARMesh, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, CompatibilityResult, DistanceMeasure, EngineAnchor, EngineDetails, EngineModule, EngineSource, EngineThread, FrameReport, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, GyroReading, GyroStatus, GyroWaitingFor, Holdable, KeptGyroReading, Landing, LayOutOptions, LightingCallbacks, LightingEstimate, LightingEstimatorConfig, LightingEventType, LightingManagerConfig, Measure, MetresWaitingFor, MotionWatcher, Object3D, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, Pose3D, Pose6DoF, QrReading, RgbaFrame, RoomOccluderOptions, RoomSource, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, Surface, SurfaceColours, TargetSighting, ThingBox, ToWorker, Tracker6DoFOptions, TrackerFrame, TrackerPose, TrackerStats, TrackingConfidence, Triple, Units, UpSource, Vec3$1 as Vec3, VideoFrameInfo, WasmLightingEstimatorClass, WasmLightingEstimatorHandle, WasmTracker6DoF, WorkerScope, XRPanelOptions };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index_d as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SizeGauge, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, furnishMadeUpRoom, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lensMayBeOff, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizeExactness, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARBox, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARKeptThing, ARLight, ARLoop, ARMesh, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, CompatibilityResult, DistanceMeasure, EngineAnchor, EngineDetails, EngineModule, EngineSource, EngineThread, FrameReport, FrameResult, FrameWay, FromWorker, GaugedSession, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, GyroReading, GyroStatus, GyroWaitingFor, Holdable, KeptGyroReading, Landing, LayOutOptions, LightingCallbacks, LightingEstimate, LightingEstimatorConfig, LightingEventType, LightingManagerConfig, MadeUpRoomPainter, MadeUpRoomSource, Measure, MetresWaitingFor, MotionWatcher, Object3D, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, Pose3D, Pose6DoF, QrReading, RgbaFrame, RoomOccluderOptions, RoomSource, SeeingCamera, SeenCode, SensorReading, SizeGaugeOptions, SizeGaugeState, SlowDownOptions, Surface, SurfaceColours, TargetSighting, ThingBox, ToWorker, Tracker6DoFOptions, TrackerFrame, TrackerPose, TrackerStats, TrackingConfidence, Triple, Units, UpSource, Vec3$1 as Vec3, VideoFrameInfo, WasmLightingEstimatorClass, WasmLightingEstimatorHandle, WasmTracker6DoF, WorkerScope, XRPanelOptions };

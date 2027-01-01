@@ -31,6 +31,8 @@ import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails,
 import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } from '../index';
 import { FrameRate, SettledAdvice, slowDownAdvice, TOO_FAST_DEG_PER_S, TurnMeter, tooFastFor, watchMotion } from '../index';
 import type { CoachingAdvice, CoachingTopic } from '../index';
+import { SizeGauge, furnishMadeUpRoom } from '../index';
+import type { MadeUpRoomPainter, SizeGaugeState } from '../index';
 import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
@@ -157,6 +159,24 @@ export function coaching(session: ARSession): void {
   coaching.options.surfaces = 'any';
   const now: CoachingAdvice | null = adviceFor(coachingState(session), coaching.options);
   void [topics, settle, now];
+}
+
+/** The gauge of real sizes, and the page's first thing waiting for it. */
+export function gaugeOfRealSizes(session: ARSession, placeButton: HTMLButtonElement): void {
+  const gauge = new SizeGauge();
+  hint.before(gauge.element);
+  session.onFrame(() => {
+    const state: SizeGaugeState = gauge.update(session);
+    hint.hidden = state !== 'measuring';
+    hint.textContent = 'Slide the phone from shoulder to shoulder and back.';
+    placeButton.disabled = gauge.holdOn || !session.hitTest();
+  });
+  void [new SizeGauge({ patience: 0, label: 'Measuring' })];
+}
+
+/** Another room in place of the painted one. */
+export function anotherMadeUpRoom(myRoom: { painterFor(context?: WebGLRenderingContext | WebGL2RenderingContext): MadeUpRoomPainter | null }): void {
+  furnishMadeUpRoom((context) => myRoom.painterFor(context));
 }
 
 /** The README's page that drives the engine itself, asking to slow down. */

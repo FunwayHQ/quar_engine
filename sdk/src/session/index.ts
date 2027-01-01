@@ -58,6 +58,8 @@ export {
   slowDownAdvice,
 } from './coaching';
 export { FRAME_RATE_SMOOTHING_MS, FrameRate, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TurnMeter, tooFastFor } from './turning';
+export { SizeGauge, sizeExactness } from './SizeGauge';
+export type { GaugedSession, SizeGaugeOptions, SizeGaugeState } from './SizeGauge';
 export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, SlowDownOptions } from './coaching';
 export { PHOTO_LONGEST, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, canRecord, videoTypeFor } from './capture';
 export type { SurfaceColours } from './SurfaceOutlines';
@@ -106,6 +108,8 @@ export {
 export type { DistanceMeasure, PictureSeenFrom, QrReading, SeenCode } from './distanceCheck';
 export { webxrSupported } from './webxr/WebXRBackend';
 export { vrInsteadOfAR, vrSupported, webKitAgent } from './vr/VRBackend';
+export { furnishMadeUpRoom } from './preview/furnished';
+export type { MadeUpRoomPainter, MadeUpRoomSource } from './preview/furnished';
 export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';
 
 // The engine's path, for pages that drive the engine themselves.

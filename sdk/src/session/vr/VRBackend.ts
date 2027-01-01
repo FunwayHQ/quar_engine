@@ -44,7 +44,8 @@ import { ARSessionError } from '../errors';
 import { normalizeQuat, rotate, unit, type Quat, type Vec3 } from '../world';
 import { withoutProjectionLayers } from '../webxr/layers';
 import { invert4 } from '../webxr/WebXRBackend';
-import { RoomPainter, multiply4, roomProjection } from '../preview/painter';
+import { roomPainter, type MadeUpRoomPainter } from '../preview/furnished';
+import { multiply4, roomProjection } from '../preview/painter';
 import { FLOOR_Y, Finding, landing } from '../preview/room';
 
 interface Placement {
@@ -115,7 +116,7 @@ export class VRBackend implements Backend {
   private session: XRSession | null = null;
   private space: XRReferenceSpace | null = null;
   private viewer: Placement | null = null;
-  private painter: RoomPainter | null = null;
+  private painter: MadeUpRoomPainter | null = null;
   private readonly finding = new Finding();
   private readonly held = new Set<Object3D>();
   /** Whether the room's floor is on the real floor (`local-floor` granted). */
@@ -228,7 +229,7 @@ export class VRBackend implements Backend {
         this.floorKnown = true;
       }
       this.space = space;
-      this.painter = new RoomPainter(renderer.getContext());
+      this.painter = roomPainter(renderer.getContext());
       renderer.resetState();
     } catch (err) {
       const closed = this.session !== session;

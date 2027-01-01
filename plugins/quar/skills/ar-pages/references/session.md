@@ -165,6 +165,28 @@ session.onFrame(() => {
 topic's, and `coaching.options` may be changed at any time (a page that
 needs no surface once its thing stands).
 
+### The gauge of real sizes
+
+On the engine a page that stands things at their real size best waits with
+the first one until sizes are known. `SizeGauge` draws how far the measure
+has come (a ruler that fills, a phone sliding over it):
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+const gauge = new SizeGauge();
+hint.before(gauge.element);
+session.onFrame(() => {
+  const state = gauge.update(session); // 'measuring', 'measured' (about a second), or null
+  hint.hidden = state !== 'measuring';
+  hint.textContent = 'Slide the phone from shoulder to shoulder and back.';
+  placeButton.disabled = gauge.holdOn || !session.hitTest();
+});
+```
+
+`holdOn` gives up after 15 seconds, and where the phone gives no motion
+readings. On the browser's own AR, in the made-up room and in VR sizes are
+known from the start, and nothing shows.
+
 ## Units, and `onRescale`
 
 `session.units` is `'metres'` on WebXR. On the engine it is `'assumed'` at

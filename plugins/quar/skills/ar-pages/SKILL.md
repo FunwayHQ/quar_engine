@@ -203,8 +203,8 @@ page on the phones it is for before handing it over.
    `hold` again.
 5. **Units.** WebXR's are metres. The engine's are its own (`units` is
    `'assumed'`, about metres: the typical point in view is taken to be 1.5
-   units away) until the person has slid the phone side to side, a hand's
-   width each way, for a few seconds; the engine then puts its world in
+   units away) until the person has slid the phone from shoulder to
+   shoulder and back for a few seconds; the engine then puts its world in
    metres, and `session.onRescale(factor)` is called. Held almost still, it
    never is. It is called again where the
    part of the map the camera is on is measured again. Held things grow
@@ -220,8 +220,8 @@ page on the phones it is for before handing it over.
    `coaching.update()` in `onFrame` give one sentence at a time, in the
    order tracking needs it: slow down, more detail in view, move a little
    to one side, look back at what was placed, find a floor or a wall, move
-   side to side to measure. A page that shows nothing leaves people
-   waiting.
+   side to side to measure. Where real sizes matter, show `SizeGauge` too
+   and hold the first thing back while `holdOn` (references/session.md).
 7. **After `start()`, read `session.backend` and `session.can`.** On 'auto'
    a refused or missing browser AR runs the engine instead. Where the
    browser cannot show the page over its AR view (`can.overlay` false), a
@@ -459,8 +459,8 @@ The code, and the rest of the engine's interface, are in
 
 Say so plainly when a request runs into these; do not promise them:
 
-- On the engine, sizes are approximate until the phone has been slid side to
-  side for a few seconds, a hand's width each way, and right to a few percent
+- On the engine, sizes are approximate until the phone has been slid from
+  shoulder to shoulder and back for a few seconds, and right to a few percent
   at best after: with version 0.7.2 an iPhone read a printed code of 14.5 cm
   as 14.9, 15.2 and once 22.8 (live, 2026-12-27; what caused the last
   has been mended since); on replays close to that code

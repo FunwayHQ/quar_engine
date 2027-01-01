@@ -280,7 +280,12 @@ real size. Things are aimed by looking and placed by a pinch.
   the start button say **Start in VR**, and "More" say "A made-up room, in
   VR"? Does a tap on it go straight into the room, without a question
   first, or does Safari ask?
-- **The room.** Is the room all round you, the floor about where your
+- **The room.** Since 2027-01-01 it is a furnished flat in late
+  afternoon light: a window over hills to the left, a sofa, a low table, a
+  floor that shines. Does it come, or the plain painted one (More says the
+  same of both)? Does it look solid and in scale in both eyes, or does
+  something swim, flicker or look flat? Do the frames come evenly? Is the
+  room all round you, the floor about where your
   feet are (1.5 m below your eyes; it may be off by how tall you are), the
   table ahead and a little to the left, the walls at their distances? Is
   it steady and sharp when you turn your head? Is it comfortable?

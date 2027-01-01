@@ -2152,7 +2152,8 @@ stays"). Which of the ways below it was turned was not said, so all are still wo
 
 ### 80. Speleorex AR, a cave's animals (the iPhone, then an Android phone)
 
-Not yet tried on a phone or a headset.
+2027-01-01, the user, on their iPhone: "Speleorex AR is super cool. Works on iPhone." Nothing
+more was said of the points below; not yet tried on Android or a headset.
 
 <https://engine.quar.pro/speleorex.html>
 
@@ -2171,3 +2172,21 @@ Not yet tried on a phone or a headset.
 - All seventeen with **Next animal**: is any slow to come, or drawn oddly (dark seams,
   parts missing)? The frames a second under **More**; does the phone get warm?
 - Turn the phone on its side: is everything still to be reached?
+
+### 81. The gauge, and the first thing waiting for it (the iPhone, then an Android phone with the engine)
+
+Not yet tried on a phone.
+
+- [Hit testing](https://engine.quar.pro/hit-testing.html) on the iPhone: a second after Start,
+  is there a ruler with a small phone sliding over it, above "Slide the phone from shoulder to
+  shoulder and back, to measure real sizes."? Do its marks fill as you slide, and how long does
+  it take? Does it say "Measured", and go?
+- Is **Place marker** grey until then, and can it be pressed at once after?
+- Do as it says at your own pace. Then start again and hold the phone nearly still: can you
+  place something after 15 seconds all the same?
+- [Speleorex AR](https://engine.quar.pro/speleorex.html) and the
+  [room planner](https://engine.quar.pro/room-planner.html): is the first thing its right size
+  from the start, or does it still change size after it was put down?
+- Is the gauge in the way of anything, the phone upright and on its side? Is it shown once, and
+  not again when you place the next thing?
+- On an Android phone with its own AR: no gauge at all (sizes are known there).

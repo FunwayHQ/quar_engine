@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Roundkeep: scan a thing into a splat", "description": "Scan a real thing with your phone's browser: walk round it, watch a Gaussian splat grow from the pictures on the phone itself, trim it, save an .spz and stand it in your room.", "url": "https://engine.quar.pro/roundkeep.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar.css?v=f5ebffdef4">
   <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* Roundkeep: one stage, and what stands on it by where one has come
@@ -764,10 +764,10 @@
     import {
       $, setText, setState, say, prepareSession, wireSessionStart, wireReadout, showTracking, readKept, keepOnDevice,
       cameraFieldOfView, setCameraFieldOfView,
-    } from './assets/quar-demo.js?v=82111c0472';
+    } from './assets/quar-demo.js?v=5a92a80c2c';
     import { SmallSounds } from './assets/quar-sound.js?v=ad696cbbb7';
     import { lengthWords, PLANT } from './assets/quar-splat.js?v=eb2ef74043';
-    import { PHONE_HEIGHT } from './assets/quar-size.js?v=492dd56aa6';
+    import { PHONE_HEIGHT } from './assets/quar-size.js?v=f6a06d291d';
     import { ENOUGH, LEAST, PICTURE_LONG, SIDES, Walk } from './assets/quar-roundkeep-walk.js?v=bb16ec0041';
     import { Dial } from './assets/quar-roundkeep-dial.js?v=c6758002ac';
     import { Globe, litBy, roundsLeft, TILES } from './assets/quar-roundkeep-globe.js?v=98b3f30725';
@@ -1395,7 +1395,7 @@
     async function theTable() {
       if (table) return table;
       const [THREE, { SparkRenderer, SplatMesh }, { Turntable }] = await Promise.all([
-        import('three'), import('@sparkjsdev/spark'), import('./assets/quar-roundkeep-turntable.js?v=cb99880c20'),
+        import('three'), import('@sparkjsdev/spark'), import('./assets/quar-roundkeep-turntable.js?v=dc95dd8e9e'),
       ]);
       table = new Turntable({ THREE, SparkRenderer, SplatMesh, canvas: $('turntable'), orbit: new Orbit($('turntable')) });
       tell({ table });

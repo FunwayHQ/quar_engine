@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Speleorex AR, the animals of a sealed cave", "description": "Sixteen animals of Romania's sealed Movile Cave and its bacteria in AR, on your table: see each at its true size, tap its parts for facts, see who eats whom, turn the lights down. In the browser.", "url": "https://engine.quar.pro/speleorex.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar.css?v=f5ebffdef4">
   <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* The two organs (site/demos/heart-demo.html, lungs-demo.html): the panel with
@@ -480,7 +480,7 @@
       <p class="start-making" id="start-making" role="status">Waking the animals</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The animals come from <a href="https://speleorex.funwayinteractive.com">the game Speleorex</a>. Not yet tried on a phone or a headset. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <p class="start-note">The animals come from <a href="https://speleorex.funwayinteractive.com">the game Speleorex</a>. Seen working on an iPhone; not yet tried on Android or a headset. Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
@@ -493,10 +493,10 @@
     import {
       $, setText, say, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       GuessedFloor, Growth, keepOnDevice, chosenDetail, mayJudge, SlowFrames, drawPixels, forHeadset, aimedByLooking,
-    } from './assets/quar-demo.js?v=82111c0472';
-    import { GroundAim, sizeByEye, towardsThePhone, turnedTo, wireTaps } from './assets/quar-place.js?v=7119c1fcbb';
+    } from './assets/quar-demo.js?v=5a92a80c2c';
+    import { GroundAim, sizeByEye, towardsThePhone, turnedTo, wireTaps } from './assets/quar-place.js?v=f6b4741ed2';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
-    import { PHONE_HEIGHT } from './assets/quar-size.js?v=492dd56aa6';
+    import { PHONE_HEIGHT } from './assets/quar-size.js?v=f6a06d291d';
     import { Menagerie, REACH } from './assets/quar-speleorex.js?v=715df137be';
     import { ANIMALS, SOURCES, animalOf } from './assets/quar-speleorex-facts.js?v=8e374f816f';
 

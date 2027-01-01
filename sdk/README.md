@@ -296,7 +296,7 @@ session.onFrame(() => {
 | `depth` | The engine has no map yet: one camera sees depth only once it has moved (off with `depth: false`) | "Move the phone a little to one side, keeping the same things in view." |
 | `surfaces` | The page wants surfaces (`surfaces`: `level`, `upright` or `any`), the back end reports them, and none of that kind is found | "Point at the floor or a table, and move the phone a little to one side." (and the like for walls) |
 | `room` | On a headset that reports its room, the session has run 4 s (`ROOM_EMPTY_AFTER_MS`) and the headset has reported nothing of it (`roomEmpty`): no room is set up. In place of `surfaces` there | "This headset has no room set up: set it up, and its floor, tables and walls are known." |
-| `metres` | The page wants metres (`metres: true`), and the engine waits for the motion that measures them, or is measuring (`progress`, 0 to 1) | "Move the phone side to side, a hand's width each way, to measure distances." |
+| `metres` | The page wants metres (`metres: true`), and the engine waits for the motion that measures them, or is measuring (`progress`, 0 to 1) | "Slide the phone from shoulder to shoulder and back, to measure real sizes." |
 
 Advice is shown once it has been wanted for a moment (`COACHING_SETTLE_MS`:
 at once for `tooFast`, whose turn has already been kept to for a fifth of a
@@ -307,6 +307,32 @@ topic's usual one, and `options` may be changed at any time (a page that no
 longer needs a floor once its thing stands on one).
 `adviceFor(coachingState(session), options)` gives the advice of the
 moment, unsettled.
+
+#### The gauge of real sizes: `SizeGauge`
+
+On the engine the world has no size until the phone has been slid to and fro
+for a few seconds. What is put down sooner is of a guessed size, and changes
+it under the person's eyes. `SizeGauge` draws how far the measure has come: a
+ruler whose marks light up, and over it a phone sliding as the person should.
+Until it is full, a page best waits with its first thing:
+
+```typescript
+const gauge = new SizeGauge();
+hint.before(gauge.element); // 224 by 56 pixels, drawn in the colour of the text
+session.onFrame(() => {
+  const state = gauge.update(session); // 'measuring', 'measured' (for about a second), or null
+  hint.hidden = state !== 'measuring';
+  hint.textContent = 'Slide the phone from shoulder to shoulder and back.';
+  placeButton.disabled = gauge.holdOn || !session.hitTest();
+});
+```
+
+`holdOn` gives up after 15 seconds (`patience`, in milliseconds; 0 never
+holds on), for somebody who does not move the phone, and where the phone
+gives no motion readings. On the browser's own AR and in the made-up room
+sizes are known from the start: `update` gives null there, and nothing shows.
+`label` is what a screen reader calls the gauge. Slid 20 cm each way, a
+simulated phone in a simulated room had its sizes in about 3 to 5 seconds.
 
 On a headset (`can.worldSpace`) there is no phone to speak of: `tooFast` is
 never given (a head turns as fast as it likes, and the headset's own
@@ -570,6 +596,18 @@ const session = await ARSession.create({
   renderer, scene, camera, stage,
   prefer: 'preview', // or preferenceFromAddress(), with ?tracking=preview
 });
+```
+
+The room is a painted one, and small. A page can have another drawn in its
+place, here and in VR (below), with its floor, walls and table where this
+one's are, for surfaces and hit tests stay as they are:
+`furnishMadeUpRoom(source)` is given a function that hands the painter
+(`MadeUpRoomPainter`) to each session that starts, or null where it has none
+ready. It is asked within the tap, so what the painter needs is loaded
+before. The demos of this project bring a furnished flat that way.
+
+```typescript
+furnishMadeUpRoom((context) => myRoom.painterFor(context)); // in VR, on the renderer's own context
 ```
 
 It shows how a page behaves, not how tracking does: the room never loses
@@ -939,7 +977,7 @@ What still differs between the two, by design or by what the browser gives:
   height. Those sizes are as right as the height, and the measure from the
   phone's motion replaces them. Since version 0.7.2 (2026-12-27) the motion
   sensors are worked out together with the camera, and hold the size all the
-  time. The phone has to be slid side to side, a hand's width each way: held
+  time. The phone has to be slid from shoulder to shoulder and back: held
   almost still it is not measured. Live, an iPhone read a printed code of
   14.5 cm as 14.9, 15.2 and once 22.8 (three readings; what caused the last
   has been mended since); on replays of its recordings close to that
@@ -1104,7 +1142,7 @@ Where a page drives the engine's tracker itself, without the session.
   which the typical scene point is `sceneDistance` away (1.5 unless set), not
   in metres, until the engine has measured distances with the accelerometer
   (`tracker.pushAcceleration`, raw like the gyroscope's): after a few
-  seconds of the phone being slid side to side, a hand's width each way (held
+  seconds of the phone being slid from shoulder to shoulder and back (held
   almost still it is never measured), it puts its world in metres
   (`tracker.units`), poses, map and anchors together, and `getAnchor` says
   how much larger the world was made under each anchor (`scale`).

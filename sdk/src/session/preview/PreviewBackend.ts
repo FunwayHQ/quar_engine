@@ -22,7 +22,8 @@ import { pictureSizeFor } from '../picture';
 import { watchStage } from '../stage';
 import { rotate, type Vec3 } from '../world';
 import { PreviewControls } from './controls';
-import { multiply4, roomProjection, viewMatrix, RoomPainter } from './painter';
+import { roomPainter, type MadeUpRoomPainter } from './furnished';
+import { multiply4, roomProjection, viewMatrix } from './painter';
 import { Finding, landing } from './room';
 
 /** The camera's field of view along the longer side of the view, in degrees: a phone's camera's. */
@@ -38,7 +39,7 @@ export class PreviewBackend implements Backend {
   readonly can: ARCapabilities;
   tracking: ARTrackingState = 'starting';
 
-  private painter: RoomPainter | null = null;
+  private painter: MadeUpRoomPainter | null = null;
   private controls: PreviewControls | null = null;
   private readonly finding = new Finding();
   private readonly held = new Set<Object3D>();
@@ -78,7 +79,7 @@ export class PreviewBackend implements Backend {
     if (this.options.cameraPicture === 'needed') {
       throw new ARSessionError('The made-up room has no camera picture to hand over, and this page needs one. Try it on a phone.');
     }
-    const painter = new RoomPainter();
+    const painter = roomPainter();
     const { canvas } = painter;
     canvas.className = 'stage-layer backdrop';
     Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', pointerEvents: 'none' });

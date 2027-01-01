@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "The beating heart", "description": "A beating heart in AR, in the phone's browser: look inside it, watch its valves, and see how smoking leads to a heart attack. A teaching sketch.", "url": "https://engine.quar.pro/heart-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar.css?v=f5ebffdef4">
   <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* The two organs (site/demos/heart-demo.html, lungs-demo.html): the panel with
@@ -350,8 +350,8 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, keepOnDevice,
       chosenDetail, SlowFrames,
-    } from './assets/quar-demo.js?v=82111c0472';
-    import { GroundAim, towardsThePhone, turnedTo } from './assets/quar-place.js?v=7119c1fcbb';
+    } from './assets/quar-demo.js?v=5a92a80c2c';
+    import { GroundAim, towardsThePhone, turnedTo } from './assets/quar-place.js?v=f6b4741ed2';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
     import {
       buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, beatAt, FOOT_RADIUS, SLOW_BEAT,

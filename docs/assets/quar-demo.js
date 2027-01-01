@@ -13,15 +13,19 @@ import {
   ARSession,
   ARSessionError,
   CameraBackdrop,
+  COACHING_WORDS,
+  Coaching as SessionCoaching,
   FrameRate,
   PointerRay,
   RoomOccluder,
   SettledAdvice,
+  SizeGauge,
   XRPanel,
   backdropFromAddress,
   coverRect,
   currentMotionWatcher,
   engineFocal,
+  furnishMadeUpRoom,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   slowDownAdvice,
@@ -29,14 +33,13 @@ import {
   stopCamera,
   threadFromAddress,
   watchCamera,
-} from './quar-sdk.js?v=4288c7fdb4';
+} from './quar-sdk.js?v=42bb890cbe';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
 // show the engine's insides run the same code as the AR session does.
 export {
   CameraBackdrop,
-  Coaching,
   DEFAULT_FIELD_OF_VIEW,
   FrameGrabber,
   FrameRate,
@@ -70,14 +73,14 @@ export {
   watchCamera,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=4288c7fdb4';
+} from './quar-sdk.js?v=42bb890cbe';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
 const ENGINE_URL = new URL('../pkg/quar_engine.js?v=8d38335e1e', import.meta.url);
 const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ab380a0d85', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f5dfddcfc3', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=9554f49485', import.meta.url);
 
 import { pictureTexture } from './quar-shared.js?v=66e4bd7ac0';
 
@@ -214,7 +217,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=4288c7fdb4';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=42bb890cbe';
 
 // ------------------------------------------------------ a target's size
 
@@ -1345,17 +1348,130 @@ export function metresWords(units, waiting, readingsCome, again = 0) {
   }
 }
 
+/** How well sizes are known, drawn in the hint (the engine; elsewhere the world is in metres from the start). */
+const gauge = new SizeGauge();
+/** Whose sizes the gauge is of: the session, its coaching, whether the page has wanted them, and whether it holds on for them. */
+let sizing = null;
+/** A hit was last kept from the page for want of sizes then (ms). */
+let heldBackAt = -Infinity;
+/** What to do about it is said for so long after (ms): the floor comes and goes at first. */
+const HELD_BACK_FOR = 1200;
+/** Since when something has stood (ms). */
+let standsSince = null;
+/** Once something stands, sizes are asked for no longer than this (ms); the page has more to say. */
+const SIZES_ASKED_FOR = 30_000;
+
+/**
+ * The SDK's coaching, and for a page that puts things in the room the gauge
+ * of how well sizes are known (`showHint`). On the engine, until they are,
+ * the session's hit tests give such a page nothing to put its first thing
+ * on: put down sooner, it would be of a guessed size, and change it under
+ * the person's eyes. They are held back for 15 seconds at most
+ * (`SizeGauge.holdOn`), and not at all with `holdOn: false`. A page whose
+ * thing has a size of its own (a printed code or picture) asks for neither
+ * travel nor metres (`depth: false`), and gets no gauge.
+ */
+export class Coaching extends SessionCoaching {
+  constructor(session, { holdOn = true, ...options } = {}) {
+    super(session, options);
+    const mine = { session, holdOn, wanted: false, coaching: this };
+    this.sizing = mine;
+    sizing = mine;
+    if (!holdOn || !(session instanceof ARSession)) return;
+    const { hitTest } = session;
+    session.hitTest = function heldBack(...where) {
+      const hit = hitTest.apply(this, where);
+      return hit && waitsForSizes(this) ? null : hit;
+    };
+  }
+
+  /** As the page's options stand: it says so itself, or it puts things in the room. */
+  get wantsSizes() {
+    const { metres, depth } = this.options;
+    return Boolean(metres ?? depth !== false);
+  }
+
+  update(now = performance.now()) {
+    if (this.wantsSizes) this.sizing.wanted = true;
+    return super.update(now);
+  }
+}
+
+/**
+ * Whether the page's first thing had better wait, for sizes are being
+ * measured: asked where there would be a place for it, and the hint then
+ * says what to do. (Its session's hit tests ask by themselves; a page that
+ * takes a floor to be there where none is found yet asks before it does.)
+ */
+export function waitsForSizes(session) {
+  // (A page asks for its first hit before it has asked for any coaching.)
+  if (sizing?.session !== session || !(sizing.wanted || sizing.coaching.wantsSizes) || !sizing.holdOn || session.held.length) return false;
+  const now = performance.now();
+  gauge.update(session, now);
+  if (!gauge.holdOn) return false;
+  heldBackAt = now;
+  return true;
+}
+
+/** The hint's words, beside the gauge, which stands over them while it has something to show. */
+function sayInHint(el, words, gauged) {
+  let said = el.querySelector(':scope > .hint-words');
+  if (!said) {
+    said = document.createElement('span');
+    said.className = 'hint-words';
+    el.replaceChildren(gauge.element, said);
+  }
+  setText(said, words);
+  el.classList.toggle('is-gauged', gauged);
+}
+
 /**
  * The hint over the view (`#hint`), from the session's coaching (`advice`,
  * what `Coaching.update()` gave for this frame) and the page's own words.
  * Coaching comes first where the tracker needs something done (more detail,
  * a look back at what was placed, a little travel, a surface); then what the
  * page says about where to aim (`aim`); then coaching's asking for the
- * motion that measures distances, with how far the measure has come; then
- * the page's last word (`otherwise`). The hint carries the topic of the
+ * motion that measures sizes; then the page's last word (`otherwise`), which
+ * comes first once something stands. While sizes are being measured the
+ * gauge of how far that has come (`SizeGauge`) stands over the words, unless
+ * the tracker needs something else done. The hint carries the topic of the
  * coaching it shows (`data-coaching`), which draws a small phone making the
  * motion asked for.
  */
+export function showHint(advice, { aim = '', otherwise = '' } = {}) {
+  const el = $('hint');
+  if (!el) return;
+  const now = performance.now();
+  const { session, holdOn } = sizing?.wanted ? sizing : { session: null, holdOn: false };
+  const sizes = session ? gauge.update(session, now) : null;
+  const stands = Boolean(session?.held.length);
+  if (stands) standsSince ??= now;
+  else standsSince = null;
+  // (Advice lingers a moment once it is no longer wanted; by then sizes are known.)
+  const asked = advice?.topic === 'metres' && (!session || sizes === 'measuring') ? advice : null;
+  const first = advice?.topic === 'metres' ? null : advice;
+  const page = (words) => (words ? { topic: null, words, progress: null } : null);
+  const tired = stands && holdOn && now - standsSince > SIZES_ASKED_FOR;
+  const shown = first
+    ?? (sizes === 'measured' && !stands ? page('Measured') : null)
+    ?? (sizes === 'measuring' && now - heldBackAt < HELD_BACK_FOR ? { topic: 'metres', words: COACHING_WORDS.metres, progress: session.details?.metresProgress ?? 0 } : null)
+    ?? page(aim)
+    ?? (stands && holdOn ? page(otherwise) : null)
+    ?? (tired ? null : asked)
+    ?? page(otherwise);
+  el.hidden = !shown;
+  if (!shown) return;
+  const gauged = sizes !== null && !tired && (!first || first.topic === 'depth' || first.topic === 'surfaces');
+  sayInHint(el, headsetRuns ? forHeadset(shown.words, { gaze: aimedByLooking() }) : shown.words, gauged);
+  if (shown.topic) {
+    if (el.dataset.coaching !== shown.topic) el.dataset.coaching = shown.topic;
+  } else if (el.dataset.coaching) {
+    delete el.dataset.coaching;
+  }
+  if (shown.progress !== null) el.style.setProperty('--progress', shown.progress.toFixed(3));
+  else el.style.removeProperty('--progress');
+}
+
 /**
  * Whether the session that runs is a headset's (`can.worldSpace`): no page
  * over its view, aimed with a controller. Set by `wireSessionStart`.
@@ -1424,26 +1540,6 @@ export function forHeadset(words, { gaze = false } = {}) {
   for (const [phone, headset] of HEADSET_WORDS) said = said.replace(phone, headset);
   if (gaze) for (const [trigger, pinch] of GAZE_WORDS) said = said.replace(trigger, pinch);
   return said;
-}
-
-export function showHint(advice, { aim = '', otherwise = '' } = {}) {
-  const el = $('hint');
-  if (!el) return;
-  const first = advice && advice.topic !== 'metres' ? advice : null;
-  const shown = first
-    ?? (aim ? { topic: null, words: aim, progress: null } : null)
-    ?? advice
-    ?? (otherwise ? { topic: null, words: otherwise, progress: null } : null);
-  el.hidden = !shown;
-  if (!shown) return;
-  setText(el, headsetRuns ? forHeadset(shown.words, { gaze: aimedByLooking() }) : shown.words);
-  if (shown.topic) {
-    if (el.dataset.coaching !== shown.topic) el.dataset.coaching = shown.topic;
-  } else if (el.dataset.coaching) {
-    delete el.dataset.coaching;
-  }
-  if (shown.progress !== null) el.style.setProperty('--progress', shown.progress.toFixed(3));
-  else el.style.removeProperty('--progress');
 }
 
 /**
@@ -1620,6 +1716,55 @@ function offerThePreview(session, button) {
   button.insertAdjacentElement('afterend', line);
 }
 
+/**
+ * The made-up room as it is furnished (`quar-made-up-room.js`, and its file
+ * in `models/`, 4.4 MB): the two fetched together.
+ */
+function fetchTheRoom() {
+  const file = new URL('./models/made_up_room-1.bin', import.meta.url).href;
+  return import('./quar-made-up-room.js?v=932776f1d3').then(({ MadeUpRoom }) => MadeUpRoom.load(file));
+}
+
+/** What the address says of the room: 'furnished' or 'painted', whatever this computer makes of it; null, as it can. */
+const ROOM_ASKED = new URLSearchParams(location.search).get('room');
+/** The room waited for this long behind the start screen (ms); the painted one is drawn where it is not there by then. */
+const ROOM_WITHIN = 20_000;
+/** A million pixels of it drawn in this long at most (ms), or the painted one is: a headset draws it for two eyes. */
+const ROOM_PACE = 20;
+/** On its way at once where the address asks for the made-up room. */
+let roomComing = ['preview', 'vr'].includes(preferenceFromAddress()) && ROOM_ASKED !== 'painted' ? fetchTheRoom() : null;
+roomComing?.catch(() => undefined);
+
+/**
+ * The made-up room furnished for a session that runs in one (the preview,
+ * VR), ready to draw when this resolves: fetched, its pictures decoded and
+ * uploaded, its shaders compiled. The session's own painted room stands in
+ * where the file does not come, or this computer draws it too slowly.
+ * Never rejects.
+ */
+async function furnishTheRoom(session) {
+  if (ROOM_ASKED === 'painted') return;
+  const gl = session.backend === 'vr' ? session.renderer.getContext() : undefined;
+  let late;
+  const tooLate = new Promise((_, reject) => {
+    late = setTimeout(() => reject(new Error('it took too long to come')), ROOM_WITHIN);
+  });
+  try {
+    roomComing ??= fetchTheRoom();
+    const painter = await Promise.race([roomComing.then((room) => room.ready(gl)), tooLate]);
+    const pace = painter.pace();
+    if (pace > ROOM_PACE && ROOM_ASKED !== 'furnished') throw new Error(`a million pixels of it take ${pace.toFixed(0)} ms here`);
+    const room = await roomComing;
+    furnishMadeUpRoom((context) => room.painter(context));
+  } catch (err) {
+    roomComing = null;
+    console.info(`[QUAR] The made-up room is the plain one: ${err.message}.`);
+  } finally {
+    clearTimeout(late);
+    if (gl) session.renderer.resetState();
+  }
+}
+
 /** The session the room setup button asks (`wireRoomSetup`). */
 let roomSession = null;
 
@@ -1689,9 +1834,14 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
 
   button.disabled = true;
   let readings = null;
-  ready.then((p) => {
-    prepared = p;
+  ready.then(async (p) => {
     const { session } = p;
+    if (session instanceof ARSession && inTheMadeUpRoom(session)) {
+      button.textContent = 'Getting the room ready…';
+      await furnishTheRoom(session);
+      button.textContent = label;
+    }
+    prepared = p;
     // The AR session's own: which back end runs, and the made-up room.
     if (session instanceof ARSession) {
       showBackend(session);
@@ -1751,6 +1901,7 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
       // First, while the tap still counts.
       await (start ? start(prepared) : prepared.session.start());
       headsetRuns = Boolean(prepared.session?.can?.worldSpace);
+      gauge.reset();
       runningSession = prepared.session instanceof ARSession ? prepared.session : null;
       showRunning();
       clearInterval(readings);
@@ -1833,7 +1984,7 @@ export function wireCapture(sessions, { dock = null } = {}) {
     <div class="capture-actions">
       <button class="btn btn-primary" type="button" id="share-btn">Share</button>
       <a class="btn" id="save-btn" href="#" download>Save</a>
-      <button class="btn" type="button" id="close-btn">Close</button>
+      <button class="btn" type="button" id="capture-close-btn">Close</button>
     </div>`;
   if (dock) {
     stage.append(flash, sheet);
@@ -1964,7 +2115,7 @@ export function wireCapture(sessions, { dock = null } = {}) {
       if (!err || err.name !== 'AbortError') console.error(err);
     }
   });
-  sheet.querySelector('#close-btn').addEventListener('click', close);
+  sheet.querySelector('#capture-close-btn').addEventListener('click', close);
 
   let shownTime = '';
   for (const session of all) watch(session);

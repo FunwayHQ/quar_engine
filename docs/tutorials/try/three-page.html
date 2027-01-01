@@ -56,7 +56,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, Coaching, PointerRay, RoomOccluder, XRPanel, preferenceFromAddress, threadFromAddress } from '../../assets/quar-sdk.js?v=4288c7fdb4';
+    import { ARSession, Coaching, PointerRay, RoomOccluder, XRPanel, preferenceFromAddress, threadFromAddress } from '../../assets/quar-sdk.js?v=42bb890cbe';
 
     const $ = (id) => document.getElementById(id);
     const UP = new THREE.Vector3(0, 1, 0);
@@ -94,7 +94,7 @@
       },
       // On Chrome the engine runs in this worker, which leaves the page free
       // to be handed the motion sensors' readings.
-      engineWorker: '../../assets/quar-engine-worker.js?v=f5dfddcfc3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9554f49485',
       // ?tracking=engine, ?tracking=webxr or ?tracking=preview (a made-up
       // room, at a desk) in the address chooses the back end; otherwise the
       // browser's own AR where it has one.

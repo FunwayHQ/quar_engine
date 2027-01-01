@@ -64,7 +64,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, threadFromAddress } from '../../assets/quar-sdk.js?v=4288c7fdb4';
+    import { ARSession, threadFromAddress } from '../../assets/quar-sdk.js?v=42bb890cbe';
     import { Shoes, WornShoe } from '../../assets/quar-shoes.js?v=fcb9bab48a';
 
     const $ = (id) => document.getElementById(id);
@@ -92,7 +92,7 @@
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=f5dfddcfc3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9554f49485',
       prefer: 'engine',
       engineThread: threadFromAddress(),
     });

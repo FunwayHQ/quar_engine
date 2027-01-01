@@ -216,6 +216,11 @@ export class ARSession {
     return this.backendInUse.name;
   }
 
+  /** The renderer the session draws with (`renderer` in the options). */
+  get renderer(): ARSessionOptions['renderer'] {
+    return this.options.renderer;
+  }
+
   /** The element the AR view fills (`stage` in the options). */
   get stage(): HTMLElement {
     return this.options.stage;

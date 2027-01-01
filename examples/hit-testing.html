@@ -22,7 +22,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hit testing", "description": "Web AR hit testing in the phone's browser: aim at a floor, a table top or a wall and place markers on it. Surfaces are found as you move.", "url": "https://engine.quar.pro/hit-testing.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../docs/assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=f5ebffdef4">
   <link rel="stylesheet" href="../docs/assets/quar-controls.css?v=78f588e59d">
 </head>
 <body class="demo">
@@ -109,11 +109,11 @@
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, waitsForSizes, Coaching,
       landingOn, dashedRing, heightLine, heightWords, GuessedFloor, inTheMadeUpRoom, pictureTexture,
-    } from '../docs/assets/quar-demo.js?v=82111c0472';
+    } from '../docs/assets/quar-demo.js?v=5a92a80c2c';
     import { makeReady } from '../docs/assets/quar-room.js?v=1cf5b644ae';
-    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=4288c7fdb4';
+    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=42bb890cbe';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
     let guesses; // markers placed on the floor taken to be there, until what is under them is found
@@ -367,7 +367,7 @@
         floor.normal.fromArray(session.up);
         floor.constant = parseFloat($('floor').value) * (unitsPerMetre || 1);
         const position = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (position) {
+        if (position && !waitsForSizes(session)) {
           hit = {
             position, normal: floor.normal.clone(), upright: false,
             metres: position.distanceTo(camera.position) / (unitsPerMetre || 1),

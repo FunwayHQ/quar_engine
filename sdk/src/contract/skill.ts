@@ -12,7 +12,7 @@
 
 import * as THREE from 'three';
 import type * as Engine from '../../../docs/pkg/quar_engine';
-import { ARSession, SurfaceOutlines, Coaching, Gestures } from '../index';
+import { ARSession, SurfaceOutlines, Coaching, Gestures, SizeGauge } from '../index';
 
 declare const renderer: THREE.WebGLRenderer;
 declare const scene: THREE.Scene;
@@ -49,6 +49,17 @@ export function coachingForAPage(session: ARSession, hint: HTMLElement): Coachin
     if (advice) hint.textContent = advice.words;
   });
   return coaching;
+}
+
+export function gaugeOfRealSizes(session: ARSession, hint: HTMLElement, placeButton: HTMLButtonElement): void {
+  const gauge = new SizeGauge();
+  hint.before(gauge.element);
+  session.onFrame(() => {
+    const state = gauge.update(session); // 'measuring', 'measured' (about a second), or null
+    hint.hidden = state !== 'measuring';
+    hint.textContent = 'Slide the phone from shoulder to shoulder and back.';
+    placeButton.disabled = gauge.holdOn || !session.hitTest();
+  });
 }
 
 export function lengthsKept(session: ARSession): void {

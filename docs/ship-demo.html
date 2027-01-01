@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy ship", "description": "A tank of water in AR, in the phone's browser: a toy steamer sails round an island in it and rocks on the waves you make. Built with A-Frame.", "url": "https://engine.quar.pro/ship-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar.css?v=f5ebffdef4">
   <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <script src="assets/vendor/aframe.min.js?v=01db1a7031"></script>
 </head>
@@ -96,12 +96,12 @@
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=4288c7fdb4';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=42bb890cbe';
     import { registerShipTank, TANK } from './assets/quar-ship.js?v=ba9a2df02e';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn, Growth,
-    } from './assets/quar-demo.js?v=82111c0472';
+    } from './assets/quar-demo.js?v=5a92a80c2c';
     import { makeReady } from './assets/quar-room.js?v=1cf5b644ae';
 
     // First, before anything is awaited: A-Frame starts its scene once the

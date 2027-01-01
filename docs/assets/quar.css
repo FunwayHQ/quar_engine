@@ -752,6 +752,32 @@ body.demo {
   background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
 }
 
+/* How well sizes are known: the gauge over the words, with the phone that slides; it says what the small phone and the line say. */
+.hint .size-gauge {
+  margin: 2px auto 6px;
+  color: var(--lilac);
+}
+
+.hint:not(.is-gauged) .size-gauge {
+  display: none !important;
+}
+
+.hint.is-gauged {
+  display: block;
+  padding: 10px 14px;
+  background-image: none;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.hint.is-gauged[hidden] {
+  display: none;
+}
+
+.hint.is-gauged::before {
+  content: none;
+}
+
 /*
  * Slowing down: the one hint in the site's coral, the colour of tracking
  * trouble, and asked before any other. Its phone shakes, then settles; the

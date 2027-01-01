@@ -13,8 +13,28 @@ All notable changes to QUAR Engine are documented in this file.
   whom** stands what it eats and what eats it round it, a tap away; **Lights down** leaves the
   phone the only lamp. Every length and fact is from a paper or an article named on the page;
   for nine of the seventeen no published length was found, and the page says so. Tested in a
-  made-up room, on the engine, in an emulated phone's own AR and on an emulated headset; not
-  yet tried on a phone or a headset.
+  made-up room, on the engine, in an emulated phone's own AR and on an emulated headset; seen
+  working on an iPhone, and first in the landing page's list since; not yet tried on a headset.
+- **A gauge of real sizes** (2027-01-01; `SizeGauge` in the SDK). On the engine a world has no
+  size until the phone has been slid to and fro, and what was put down sooner changed its size
+  under the person's eyes. The gauge, a ruler that fills and a phone that slides over it, shows
+  how far the measure has come, and `holdOn` says whether a page had better wait, for 15
+  seconds at most. The demos now show it over their hint and take the first thing only once
+  sizes are known. On a simulated phone slid 20 cm each way, that was after 3 to 5 seconds.
+  Not yet tried on a phone in this form.
+- **A furnished made-up room** (2027-01-01). On a computer ("Try it in a made-up room") and in
+  VR on a headset with no AR, the demos stand in a furnished flat in late afternoon light
+  instead of the painted room. It is one file of 4.4 MB, fetched on the start screen only where
+  it is shown; the painted room stands in where it does not come, or where it would draw too
+  slowly. `furnishMadeUpRoom` in the SDK lets any page bring a room of its own. Tested in
+  Chromium, in WebKit and on an emulated headset; nobody has seen it on a real one yet.
+
+### Changed
+
+- **Coaching says how far to slide the phone** (2027-01-01): "from shoulder to shoulder and
+  back", no longer "a hand's width each way". In a made-up room, a slide of 10 cm from end to
+  end took from 1.2 to 3 times as long to give a size as one of 30 cm, longest when moved
+  slowly, and one of 5 cm moved slowly gave none.
 
 ## [0.7.7] - 2026-12-31
 

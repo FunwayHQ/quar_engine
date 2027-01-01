@@ -22,5 +22,5 @@ export function loadEngine() {
 
 /** A new worker for the engine's tracker: the AR session's own. */
 export function engineWorker() {
-  return new Worker(new URL('./quar-engine-worker.js?v=f5dfddcfc3', import.meta.url), { type: 'module' });
+  return new Worker(new URL('./quar-engine-worker.js?v=9554f49485', import.meta.url), { type: 'module' });
 }

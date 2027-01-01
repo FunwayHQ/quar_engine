@@ -195,7 +195,7 @@ its failures can be read as annotations without signing in
   It goes in `UNLISTED` beside `DEMOS`.
 - **What demos have in common is written once** (`SITE.md`, "What the demos
   share"): `docs/assets/quar-{shared,place,size,parked,standing,sound,stick,race,
-  loading,organ,city}.js`, `quar-controls.css`, and `site/parts/` by `{{part: name}}`. Look
+  loading,organ,city,made-up-room}.js`, `quar-controls.css`, and `site/parts/` by `{{part: name}}`. Look
   there before writing a helper in a page.
 - **Everything is made ready on the start screen**: models loaded, textures
   painted, the soft room made, every shader compiled (`warmUp`), again after
@@ -204,6 +204,8 @@ its failures can be read as annotations without signing in
   dies. A picture painted once is painted again when the context is restored.
 - **Meshes in pieces of at most 16,384 vertices**: an AMD chip in this
   project's Mac draws larger buffers torn. Do not merge them back.
+- **The made-up room the demos show** (on a computer, in VR) is one file made by
+  `tools/made-up-room/`; its floor, walls and table stay where the SDK's are.
 - **The camera's picture lies under the page's canvas**: it can be darkened
   or tinted, never brightened or erased. Lights are added without touching
   the canvas's alpha.
@@ -228,6 +230,6 @@ its failures can be read as annotations without signing in
 
 ## Tests, in numbers
 
-440 unit and 133 ground-truth tests (Rust), 708 of the SDK (Jest), 30 of the
+440 unit and 133 ground-truth tests (Rust), 719 of the SDK (Jest), 30 of the
 built engine (Node), 20 of the plugin (Node), and the site's (Playwright,
-about 560). Say so here when they change.
+about 570). Say so here when they change.

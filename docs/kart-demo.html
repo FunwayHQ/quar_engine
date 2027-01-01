@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Skidway", "description": "Skidway, a toy kart race on your floor in AR in the phone's browser: drive a closed toy kart with two sticks like a remote-control car, race three rivals, drift, boost and use pick-ups.", "url": "https://engine.quar.pro/kart-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar.css?v=f5ebffdef4">
   <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
   <style>
     /* The two races (site/demos/kart-demo.html, gyrolane.html): rows of controls,
@@ -317,10 +317,10 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching, GuessedFloor,
       Growth, onAHeadset, aimedByLooking, waitsFor, restSounds, heldKeys, readKept, keepOnDevice, say,
-    } from './assets/quar-demo.js?v=82111c0472';
-    import { placeOf4, Records, restBanner, seconds, showItem, showRaceCard, tellRace } from './assets/quar-race.js?v=a4e87ff980';
+    } from './assets/quar-demo.js?v=5a92a80c2c';
+    import { placeOf4, Records, restBanner, seconds, showItem, showRaceCard, tellRace } from './assets/quar-race.js?v=85b490a890';
     import { wireStick } from './assets/quar-stick.js?v=d52918a522';
-    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=7119c1fcbb';
+    import { GroundAim, sizeByEye } from './assets/quar-place.js?v=f6b4741ed2';
     import { makeReady, prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
     import { KartSet, KartSounds, Race, Circuit, Ghost, TRACKS, ITEMS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=5cfce2c113';
 

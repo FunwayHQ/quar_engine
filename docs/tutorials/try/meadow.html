@@ -78,7 +78,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=4288c7fdb4';
+    } from '../../assets/quar-sdk.js?v=42bb890cbe';
 
     const $ = (id) => document.getElementById(id);
 
@@ -283,7 +283,7 @@
       },
       // On Chrome the engine runs in this worker: drawing the meadow
       // and tracking the camera do not wait for each other there.
-      engineWorker: '../../assets/quar-engine-worker.js?v=f5dfddcfc3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9554f49485',
       // On the engine, sizes come from the phone held 1.4 m above the
       // floor, once the floor is found.
       phoneHeight: 1.4,

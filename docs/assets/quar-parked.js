@@ -5,8 +5,8 @@
  * never round them; held there; its doors opened by a tap, or by a headset's
  * trigger; and kept for the next visit where a headset keeps things.
  */
-import { landingOn } from './quar-demo.js?v=82111c0472';
-import { isTap, isThePages } from './quar-sdk.js?v=4288c7fdb4';
+import { landingOn } from './quar-demo.js?v=5a92a80c2c';
+import { isTap, isThePages } from './quar-sdk.js?v=42bb890cbe';
 
 /** It stands turned this far from facing the phone, so that its front and its side are seen together. */
 const THREE_QUARTER = (35 * Math.PI) / 180;

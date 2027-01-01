@@ -56,7 +56,7 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, waitsForSizes, Coaching,
       landingOn, dashedRing, heightLine, heightWords, GuessedFloor, inTheMadeUpRoom, pictureTexture,
     } from './assets/quar-demo.js?v=0';
     import { makeReady } from './assets/quar-room.js?v=0';
@@ -314,7 +314,7 @@ three: yes
         floor.normal.fromArray(session.up);
         floor.constant = parseFloat($('floor').value) * (unitsPerMetre || 1);
         const position = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-        if (position) {
+        if (position && !waitsForSizes(session)) {
           hit = {
             position, normal: floor.normal.clone(), upright: false,
             metres: position.distanceTo(camera.position) / (unitsPerMetre || 1),

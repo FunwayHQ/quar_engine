@@ -3225,7 +3225,7 @@ test('photos on the engine: the camera\'s picture with the scene drawn over it, 
   const taken = await smallCopy(page, { selector: '.capture-view img' }, 120);
 
   // The page as it shows the camera and the scene, without its controls.
-  await page.click('#close-btn');
+  await page.click('#capture-close-btn');
   await expect(page.locator('#capture-sheet')).toBeHidden();
   await expect(page.locator('#capture')).toBeVisible();
   await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
@@ -18793,7 +18793,7 @@ test('door to the sea at a desk: on the made-up room\'s floor at its real size, 
   console.log(`door to the sea at a desk: through the doorway ${JSON.stringify(shown.sea)}, above the door ${JSON.stringify(shown.room)}; in the photo ${JSON.stringify(photo.sea)} and ${JSON.stringify(photo.room)}`);
   expect(photo.sea.cyan).toBeGreaterThan(SEA_CYAN);
   expect(photo.room.cyan).toBeLessThan(ROOM_CYAN);
-  await page.click('#close-btn');
+  await page.click('#capture-close-btn');
   await expect(page.locator('#capture-sheet')).toBeHidden();
 
   // Walked through: in the sea, the sea all round.
@@ -20162,7 +20162,7 @@ test.describe('faces', () => {
     await page.click('#photo-btn');
     await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
     const photo = skinAcross(await smallCopy(page, { selector: '.capture-view img' }, 120));
-    await page.click('#close-btn');
+    await page.click('#capture-close-btn');
     await expect(page.locator('#capture-sheet')).toBeHidden();
     await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
     const shown = skinAcross(await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120));
@@ -20718,7 +20718,7 @@ test.describe('hands', () => {
     // A photo, shown to share or save.
     await page.click('#photo-btn');
     await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
-    await page.click('#close-btn');
+    await page.click('#capture-close-btn');
     await expect(page.locator('#capture-sheet')).toBeHidden();
 
     // Back to the back camera, and found there again; ended, the start screen.
@@ -23145,6 +23145,203 @@ test('in the made-up room at a desk: the room drawn behind the page, surfaces fo
   await page.evaluate(() => window.quarDemo.session.end());
   await expect(page.locator('#start')).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+// Drawn here without a graphics chip, where the demos would take the painted
+// room: asked for by the address, and small.
+test.describe('the furnished made-up room', () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 420, height: 320 }, deviceScaleFactor: 1 });
+  const FILE = /\/models\/made_up_room-1\.bin$/;
+  /** Who draws the room, and how what it draws looks: how much its colours differ, and how bright it is, 0 to 255. */
+  const room = (page) => page.evaluate(() => {
+    const { painter } = window.quarDemo.session.backendInUse;
+    const copy = document.createElement('canvas');
+    copy.width = 60;
+    copy.height = 45;
+    const pen = copy.getContext('2d', { willReadFrequently: true });
+    return new Promise((done) => {
+      const { draw } = painter;
+      painter.draw = function (...at) {
+        draw.apply(this, at);
+        painter.draw = draw;
+        pen.drawImage(painter.canvas, 0, 0, 60, 45);
+        const { data } = pen.getImageData(0, 0, 60, 45);
+        const light = Array.from({ length: 2700 }, (_, i) => (data[4 * i] + data[4 * i + 1] + data[4 * i + 2]) / 3);
+        const mean = light.reduce((sum, one) => sum + one, 0) / 2700;
+        done({ furnished: typeof painter.pace === 'function', mean, spread: Math.sqrt(light.reduce((sum, one) => sum + (one - mean) ** 2, 0) / 2700) });
+      };
+    });
+  });
+
+  test('on a computer: there when the start button opens, things stand on its floor, and it comes back after the graphics were lost', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/hit-testing.html?tracking=preview&room=furnished');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 90_000 });
+    expect(requests.filter((url) => FILE.test(url))).toHaveLength(1);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const begun = await room(page);
+    expect(begun.furnished).toBe(true);
+    expect(begun.mean).toBeGreaterThan(40);
+    expect(begun.spread).toBeGreaterThan(20);
+    await page.screenshot({ path: testInfo.outputPath('furnished.png') });
+    // The floor is where the painted room has it.
+    await dragTheRoom(page, 0, -170);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.floor?.centre[1] ?? null), { timeout: 20_000 }).toBeCloseTo(-1.5, 2);
+    await page.click('#place-btn');
+    await expect(page.locator('#placed')).toHaveText('1');
+    const before = await room(page);
+    await page.evaluate(() => {
+      const { canvas } = window.quarDemo.session.backendInUse.painter;
+      const lose = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+      lose.loseContext();
+      setTimeout(() => lose.restoreContext(), 300);
+    });
+    await page.waitForTimeout(600);
+    await expect.poll(async () => Math.abs((await room(page)).mean - before.mean), { timeout: 60_000 }).toBeLessThan(3);
+    expect((await room(page)).spread).toBeGreaterThan(before.spread - 3);
+    expect(problems.filter((problem) => !/context lost|CONTEXT_LOST/i.test(problem))).toEqual([]);
+  });
+
+  test('where its file does not come the painted room is there, and the demo starts', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.route(FILE, (route) => route.fulfill({ status: 404, body: '' }));
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html?tracking=preview&room=furnished');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const drawn = await room(page);
+    expect(drawn.furnished).toBe(false);
+    expect(drawn.spread).toBeGreaterThan(5);
+    expect(problems.filter((problem) => !/404/.test(problem))).toEqual([]);
+  });
+
+  test('in VR it is drawn for both eyes, and a marker stands on its floor by a pinch', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html?room=furnished');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 30_000 });
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 90_000 });
+    // How often it is drawn, and for whom.
+    await page.evaluate(() => {
+      const { session, renderer } = window.quarDemo;
+      window.eyesDrawn = new Set();
+      session.onFrame(() => {
+        const { painter } = session.backendInUse;
+        if (window.furnished !== undefined) return;
+        window.furnished = typeof painter.pace === 'function';
+        const { drawView } = painter;
+        painter.drawView = function (projection, view, viewport) {
+          drawView.call(this, projection, view, viewport);
+          window.eyesDrawn.add(viewport.join());
+          window.glSays = renderer.getContext().getError();
+        };
+      });
+    });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => window.eyesDrawn.size), { timeout: 60_000 }).toBe(2);
+    expect(await page.evaluate(() => [window.furnished, window.glSays])).toEqual([true, 0]);
+    await seeTheFloorInVR(page);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.position[1] ?? null), { timeout: 30_000 }).toBeCloseTo(-1.5, 1);
+    await pinchInVR(page);
+    await expect(page.locator('#placed')).toHaveText('1', { timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('furnished-in-vr.png') });
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the gauge of real sizes', () => {
+  test.use({ deviceScaleFactor: 1 });
+  /** With each picture drawn: the gauge in the hint and what it says, whether a marker can be put down, and whether sizes are known. */
+  const follow = (page) => page.evaluate(() => {
+    window.seen = [];
+    const look = () => {
+      const gauge = document.querySelector('#hint .size-gauge');
+      const now = {
+        gauge: Boolean(gauge && gauge.getBoundingClientRect().width && !document.getElementById('hint').hidden),
+        says: document.getElementById('hint').hidden ? '' : document.getElementById('hint').textContent.trim(),
+        place: !document.getElementById('place-btn').disabled,
+        metres: window.quarDemo.session.units === 'metres',
+        waits: window.quarDemo.session.details?.metresWaitingFor ?? null,
+      };
+      const last = window.seen.at(-1);
+      if (!last || Object.keys(now).some((key) => now[key] !== last[key])) window.seen.push({ ...now, at: performance.now() });
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+
+  test('hit testing: shown while the phone is slid, the first marker waits for it, then it is full, goes, and is not shown again', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35, { sway: 0.2 });
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await follow(page);
+    await expect(page.locator('#hint .size-gauge')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('#hint')).toContainText('Slide the phone from shoulder to shoulder and back');
+    await expect(page.locator('#hint .size-gauge')).toHaveAttribute('role', 'progressbar');
+    await page.screenshot({ path: testInfo.outputPath('gauge.png') });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.units), { timeout: 60_000 }).toBe('metres');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
+    await expect(page.locator('#hint .size-gauge')).toBeHidden({ timeout: 20_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#placed')).toHaveText('1');
+    await page.waitForTimeout(3000);
+    const seen = await page.evaluate(() => window.seen);
+    console.log(`the gauge in hit testing: ${seen.map((one) => `${one.gauge ? 'gauge' : '-'}/${one.place ? 'place' : 'wait'}/${one.metres ? 'm' : '?'}`).join(' ')}`);
+    // Nothing could be put down at a guessed size (but for the moment before the first picture was tracked).
+    const first = seen.findIndex((one) => one.gauge);
+    expect(seen.slice(first).filter((one) => one.place && !one.metres)).toEqual([]);
+    expect(seen.some((one) => one.gauge && /^Measured/.test(one.says))).toBe(true);
+    const gone = seen.findLastIndex((one) => one.gauge);
+    expect(seen.slice(gone + 1).length).toBeGreaterThan(0);
+    expect(problems).toEqual([]);
+  });
+
+  test('hit testing: a phone that hardly moves waits 15 seconds and no longer', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35, { sway: 0.004 });
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await follow(page);
+    await expect(page.locator('#hint .size-gauge')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 90_000 });
+    const seen = await page.evaluate(() => window.seen);
+    const first = seen.findIndex((one) => one.gauge);
+    const opened = seen.findIndex((one, i) => i > first && one.place);
+    console.log(`the gauge, held almost still: the button opens ${((seen[opened].at - seen[first].at) / 1000).toFixed(1)} s after it came, ${seen[opened].metres ? 'in metres' : 'at a guess'}`);
+    if (!seen[opened].metres) expect(seen[opened].at - seen[first].at).toBeGreaterThan(13_000);
+    await page.click('#place-btn');
+    await expect(page.locator('#placed')).toHaveText('1');
+    expect(problems).toEqual([]);
+  });
+
+  test('nothing of it where the phone gives no motion readings, nor in the made-up room', async ({ browser }) => {
+    test.setTimeout(180_000);
+    await Promise.all(['', '?tracking=preview&room=painted'].map(async (asks) => {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      if (!asks) await cameraInRoom(page, 35);
+      const { problems } = watch(page);
+      await page.goto(`/hit-testing.html${asks}`);
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      await follow(page);
+      await page.waitForTimeout(8000);
+      expect((await page.evaluate(() => window.seen)).filter((one) => one.gauge), asks).toEqual([]);
+      if (!asks) await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
+      expect(problems).toEqual([]);
+      await context.close();
+    }));
+  });
 });
 
 test.describe('on a desktop', () => {
@@ -25657,7 +25854,7 @@ test.describe('Gaussian splats', () => {
       }
       expect(photo.pot.r - photo.pot.b).toBeGreaterThan(40);
       await page.screenshot({ path: testInfo.outputPath('splat-demo-plant-photo.png') });
-      await page.click('#close-btn');
+      await page.click('#capture-close-btn');
       // Taken up.
       await page.click('#move-btn');
       expect((await splatNow(page)).placed).toBe(false);
@@ -26176,7 +26373,7 @@ test.describe('Gaussian splats', () => {
     console.log(`a splat on the engine, in the photo: ${JSON.stringify(photo)}`);
     expect(redBelow(photo.low)).toBe(true);
     expect(blueAbove(photo.high)).toBe(true);
-    await page.click('#close-btn');
+    await page.click('#capture-close-btn');
     await page.click('#move-btn');
     expect((await splatNow(page)).placed).toBe(false);
     await page.click('.readout-more');
@@ -26271,7 +26468,7 @@ test.describe('Gaussian splats', () => {
     fs.writeFileSync(testInfo.outputPath('splat-demo-webxr-photo.jpg'), Buffer.from(taken.data, 'base64'));
     expect(redBelow(photo.low)).toBe(true);
     expect(blueAbove(photo.high)).toBe(true);
-    await press(page, 'close-btn');
+    await press(page, 'capture-close-btn');
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await splatNow(page)).placed).toBe(false);

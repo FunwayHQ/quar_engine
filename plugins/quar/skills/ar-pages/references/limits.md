@@ -76,7 +76,7 @@ write a page that pretends otherwise. The QUAR repository's
 
 - **Sizes are approximate at first.** One camera cannot measure distance.
   The world's units are taken to be about metres until the person has slid
-  the phone side to side, a hand's width each way, for a few seconds with
+  the phone from shoulder to shoulder and back for a few seconds with
   something near in view; then the engine puts the world in metres, and
   holds it there. Where the size slips on the way it is put right in view,
   and rarely the whole part of the map the camera is on (`onRescale` is

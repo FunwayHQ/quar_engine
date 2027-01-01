@@ -483,8 +483,11 @@ three: yes
 
       coaching = new Coaching(session, {
         metres: true,
+        // The sizes are the page's business: its tape waits for them itself.
+        holdOn: false,
         // The tape's words: turned as it slides, a phone moves its
-        // accelerometer more or less than its camera.
+        // accelerometer more or less than its camera. (Only so far that the
+        // code stays in view.)
         words: { metres: 'Slide the phone side to side, a hand’s width each way, to measure distances.' },
       });
       session.onFrame(onFrame);

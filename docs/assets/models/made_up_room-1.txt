@@ -1,0 +1,65 @@
+made_up_room-1.bin
+
+The furnished made-up room of the demos: what they show in VR on a headset
+with no AR, and on a computer. A flat 6 by 6 by 2.6 m in late afternoon
+light, 98,408 triangles in 59 pieces, 28 pictures (WebP) and the light that
+falls on all of it, worked out beforehand. Read by ../quar-made-up-room.js;
+a format of its own, written by tools/made-up-room/thin.mjs in this
+project's repository, which says how.
+
+Made here: the room, its window, panelling, table, sofa, rug, shelves,
+lamps, books and the picture on the wall (tools/made-up-room/room.js), and
+its light (tools/made-up-room/bake.mjs).
+
+From Poly Haven (https://polyhaven.com), all CC0, fetched 2026-12-30:
+
+Textures, at 2K
+  Herringbone Parquet, Jenelle van Heerden and Sergej Majboroda
+    https://polyhaven.com/a/herringbone_parquet
+  Plastered Wall 04, Rob Tuytel
+    https://polyhaven.com/a/plastered_wall_04
+  Natural Walnut Veneer, Jenelle van Heerden
+    https://polyhaven.com/a/natural_walnut_veneer
+  Oak Veneer 01, Jenelle van Heerden
+    https://polyhaven.com/a/oak_veneer_01
+  Curly Teddy Natural, colormass and Rico Cilliers
+    https://polyhaven.com/a/curly_teddy_natural
+  Rough Linen, colormass and Rico Cilliers
+    https://polyhaven.com/a/rough_linen
+Models, with 1K textures
+  Pachira Aquatica 01, Rob Tuytel and Rico Cilliers
+    https://polyhaven.com/a/pachira_aquatica_01
+  Ceramic Vase 01, 02 and 04, James Ray Cock
+    https://polyhaven.com/a/ceramic_vase_01
+    https://polyhaven.com/a/ceramic_vase_02
+    https://polyhaven.com/a/ceramic_vase_04
+  Modern Ceiling Lamp 01, James Ray Cock
+    https://polyhaven.com/a/modern_ceiling_lamp_01
+  Potted Plant 04, James Ray Cock
+    https://polyhaven.com/a/potted_plant_04
+  and from the copies beside this file, each with its own text:
+  Modern Wooden Cabinet, Patrik Pangerl
+  Mid Century Lounge Chair, Kuutti Siitonen
+  Wooden Display Shelves 01, James Ray Cock
+  Potted Plant 02, Rico Cilliers
+Panorama, for the view from the window
+  Alps Field, Andreas Mischok
+    https://polyhaven.com/a/alps_field
+
+Changed here (tools/made-up-room/pack.mjs, thin.mjs and view.mjs):
+- Thinned: 348,020 corners to 90,786, by 1.2 mm at most (plants' leaves 3.6
+  mm, the soil in the pots 1 cm), with meshoptimizer
+  (https://github.com/zeux/meshoptimizer, MIT; none of it is in the file).
+- The pictures made smaller, with the relief and the steel of each material
+  painted into them, and written anew as WebP.
+- The light of the room at each corner, or in a light map for what is flat.
+- Of the panorama, the part that the window shows.
+
+Size:     4,419,276 bytes as hosted (3.35 MB gzipped)
+SHA-256:  de4732fcb873db7de8ef2545e7ffe35942447f32ef42795633a17d671a8ced69 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due. What was made here is under this
+project's licence (MIT).

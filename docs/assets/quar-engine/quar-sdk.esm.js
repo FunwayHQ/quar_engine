@@ -7725,6 +7725,33 @@ function isWebGL2(gl) {
 }
 
 /**
+ * What draws the made-up room, on a computer (`PreviewBackend`) and in VR
+ * (`VRBackend`): the painted room of this folder (`RoomPainter`), or another
+ * that the page brings (`furnishMadeUpRoom`). Only what is seen is the
+ * page's: the floor, the walls and the table top are found, and hit tests
+ * land, where `room.ts` has them, so another room has to have them there too.
+ */
+let source = null;
+/** Have every session of this page draw its made-up room with another painter; null for the painted one again. */
+function furnishMadeUpRoom(from) {
+    source = from;
+}
+/** The painter for a session that is starting. */
+function roomPainter(context) {
+    if (source) {
+        try {
+            const brought = source(context);
+            if (brought)
+                return brought;
+        }
+        catch (err) {
+            console.warn('[QUAR] The page\'s own made-up room could not be drawn; the painted one is instead.', err);
+        }
+    }
+    return new RoomPainter(context);
+}
+
+/**
  * The made-up room all round in a headset's VR view: for a headset whose
  * browser has VR (`immersive-vr`) and no AR, as Apple Vision Pro's Safari
  * has. The desktop preview's room (`preview/room.ts`) is drawn into each eye
@@ -7922,7 +7949,7 @@ class VRBackend {
                 this.floorKnown = true;
             }
             this.space = space;
-            this.painter = new RoomPainter(renderer.getContext());
+            this.painter = roomPainter(renderer.getContext());
             renderer.resetState();
         }
         catch (err) {
@@ -8483,7 +8510,7 @@ class PreviewBackend {
         if (this.options.cameraPicture === 'needed') {
             throw new ARSessionError('The made-up room has no camera picture to hand over, and this page needs one. Try it on a phone.');
         }
-        const painter = new RoomPainter();
+        const painter = roomPainter();
         const { canvas } = painter;
         canvas.className = 'stage-layer backdrop';
         Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', pointerEvents: 'none' });
@@ -8838,6 +8865,10 @@ class ARSession {
     /** Which back end runs the session: 'engine', 'webxr', 'preview' or 'vr'. */
     get backend() {
         return this.backendInUse.name;
+    }
+    /** The renderer the session draws with (`renderer` in the options). */
+    get renderer() {
+        return this.options.renderer;
     }
     /** The element the AR view fills (`stage` in the options). */
     get stage() {
@@ -12392,7 +12423,7 @@ const COACHING_WORDS = {
     depth: 'Move the phone a little to one side, keeping the same things in view.',
     surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
     room: 'This headset has no room set up: set it up, and its floor, tables and walls are known.',
-    metres: 'Move the phone side to side, a hand\'s width each way, to measure distances.',
+    metres: 'Slide the phone from shoulder to shoulder and back, to measure real sizes.',
 };
 /**
  * The usual words on a headset (`CoachingState.worldSpace`), where nothing
@@ -12664,6 +12695,191 @@ class Coaching extends SettledAdvice {
             return null;
         }
         return this.settle(adviceFor(coachingState(this.session), this.options), now);
+    }
+}
+
+/**
+ * How well sizes are known by now, for the person to see: a ruler whose
+ * marks light up one after the other, and over it a phone that slides to one
+ * side and back, which is the motion the measure is read from.
+ *
+ * On the engine a world has no size until the accelerometer has measured it,
+ * and a phone held still measures nothing, however long it is held. What is
+ * put down before then is of a guessed size, and grows or shrinks once the
+ * size is known. A page shows the gauge until then, and best lets things be
+ * put down only after (`holdOn`, which gives up after a while).
+ */
+const MARKS = 25;
+const WIDE = 224;
+const TALL = 56;
+/** It fills within about this long (s); what is lost again goes more slowly. */
+const FILLS_IN = 0.35;
+const EMPTIES_IN = 5;
+/** So far, and no further, until the size is measured. */
+const NEARLY = 0.94;
+/** Once the size is measured the gauge is seen full for this long (ms). */
+const SIZE_GAUGE_FULL_MS = 1100;
+/** Said words and this gauge come after a moment (ms): a phone in motion anyway has the size by then. */
+const SIZE_GAUGE_AFTER_MS = 600;
+/**
+ * Without motion readings, or the frames' times, nothing can be measured.
+ * They come a moment after the session starts: after so long (ms) they are
+ * taken not to come at all.
+ */
+const COME_WITHIN_MS = 1500;
+/** Once they have come, they stop now and then while a page is busy (a second at a time was seen): gone only after so long (ms). */
+const BACK_WITHIN_MS = 3000;
+/**
+ * How exact sizes are, of how exact they have to be to count as measured, 0
+ * to 1. The engine's progress (`metresProgress`) goes by the logarithm of
+ * what may be wrong, from 120 times that at first (`metres.rs`); this grows
+ * about as evenly as the phone is moved.
+ */
+function sizeExactness(progress) {
+    return progress > 0 ? Math.min(120 ** (progress - 1), 1) : 0;
+}
+const SVG = 'http://www.w3.org/2000/svg';
+function piece(name, attributes) {
+    const made = document.createElementNS(SVG, name);
+    for (const [key, value] of Object.entries(attributes))
+        made.setAttribute(key, String(value));
+    return made;
+}
+class SizeGauge {
+    constructor({ label = 'Measuring real sizes', patience = 15000 } = {}) {
+        this.marks = [];
+        this.phone = piece('g', {});
+        this.arrows = [];
+        this.slide = null;
+        this.filled = 0;
+        this.shown = false;
+        this.lit = -1;
+        this.at = null;
+        /** Since when it has been measuring, and since when measured with the gauge in view (ms). */
+        this.since = null;
+        this.fullSince = null;
+        /** Since when there has been nothing to measure with (ms), and whether there ever was. */
+        this.lackingSince = null;
+        this.came = false;
+        this.now = null;
+        this.patience = patience;
+        this.element = piece('svg', {
+            viewBox: `0 0 ${WIDE} ${TALL}`, width: WIDE, height: TALL, class: 'size-gauge',
+            role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0,
+        });
+        this.element.style.cssText = 'display:none;max-width:100%;overflow:visible;';
+        const line = { stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' };
+        const step = (WIDE - 8) / (MARKS - 1);
+        for (let k = 0; k < MARKS; k += 1) {
+            const x = 4 + k * step;
+            const mark = piece('line', { ...line, x1: x, x2: x, y1: TALL - 2, y2: TALL - 2 - (k % 6 === 0 ? 16 : 9), opacity: 0.3 });
+            this.marks.push(mark);
+            this.element.append(mark);
+        }
+        this.phone.append(piece('rect', { ...line, x: -8, y: 1, width: 16, height: 29, rx: 3.5, fill: 'none' }), piece('line', { ...line, 'stroke-width': 1.5, x1: -2.5, x2: 2.5, y1: 25.5, y2: 25.5 }));
+        this.phone.style.transform = `translateX(${WIDE / 2}px)`;
+        this.element.append(this.phone);
+    }
+    /** What `update` gave last. */
+    get state() {
+        return this.now;
+    }
+    /**
+     * Whether a page had better wait with putting things down: sizes are being
+     * measured, and have been for less than `patience`. Somebody who does not
+     * move the phone, or whose phone finds no size, is held up no longer.
+     */
+    get holdOn() {
+        return this.now === 'measuring' && this.since !== null && (this.at ?? 0) - this.since < this.patience;
+    }
+    /** Once a frame: shows how far the measure has come, hides the gauge where there is none, and gives which. */
+    update(session, now = performance.now()) {
+        const { details, units } = session;
+        const measured = units === 'metres';
+        const lacking = details === null || details.metresWaitingFor === 'readings' || details.metresWaitingFor === 'times';
+        if (lacking) {
+            this.lackingSince ?? (this.lackingSince = now);
+        }
+        else {
+            this.lackingSince = null;
+            this.came = true;
+        }
+        const wanted = session.running && session.backend === 'engine' && !measured;
+        if (wanted && (!lacking || now - this.lackingSince < (this.came ? BACK_WITHIN_MS : COME_WITHIN_MS))) {
+            this.since ?? (this.since = now);
+            this.fullSince = null;
+            this.now = 'measuring';
+        }
+        else if (measured && session.running && this.since !== null) {
+            // Known so soon that the gauge was hardly seen: no word of it.
+            if (this.fullSince === null && now - this.since < SIZE_GAUGE_AFTER_MS)
+                this.fullSince = -Infinity;
+            this.fullSince ?? (this.fullSince = now);
+            this.now = now - this.fullSince < SIZE_GAUGE_FULL_MS ? 'measured' : null;
+            if (!this.now)
+                this.since = null;
+        }
+        else if (wanted) {
+            // Nothing to measure with. Should it come back, the page's patience is not begun anew.
+            this.now = null;
+        }
+        else {
+            this.reset();
+        }
+        const late = now - (this.since ?? now) >= SIZE_GAUGE_AFTER_MS;
+        const shown = this.now === 'measured' || (this.now === 'measuring' && (this.shown || (late && !lacking)));
+        this.shown = shown;
+        this.element.style.display = shown ? 'block' : 'none';
+        this.goes(shown && this.now === 'measuring');
+        this.fill(details ? sizeExactness(details.metresProgress) : 0, this.now === 'measured', now);
+        return this.now;
+    }
+    /** A new world, or the page's own start anew: nothing is known of it. */
+    reset() {
+        this.now = null;
+        this.shown = false;
+        this.since = null;
+        this.fullSince = null;
+        this.lackingSince = null;
+        this.came = false;
+        this.filled = 0;
+    }
+    /** The phone slides to and fro; for who wants less motion it stands in the middle, between two arrowheads. */
+    goes(on) {
+        if (on === (this.slide !== null))
+            return;
+        for (const arrow of this.arrows)
+            arrow.setAttribute('opacity', on ? '1' : '0');
+        if (!on) {
+            this.slide?.cancel();
+            this.slide = null;
+            return;
+        }
+        const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (calm && !this.arrows.length) {
+            for (const way of [-1, 1]) {
+                this.arrows.push(piece('path', {
+                    d: `M${WIDE / 2 + way * 24} 9l${way * 7} 7l${way * -7} 7`, fill: 'none', stroke: 'currentColor',
+                    'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+                }));
+            }
+            this.element.append(...this.arrows);
+        }
+        const [from, to] = calm ? [WIDE / 2, WIDE / 2] : [28, WIDE - 28];
+        this.slide = this.phone.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration: 1500, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
+    }
+    fill(known, measured, now) {
+        // After the page was out of sight it goes on from where it stood; drawn a few times a second, it is still seen full.
+        const seconds = Math.min(Math.max((now - (this.at ?? now)) / 1000, 0), measured ? 1 : 0.25);
+        this.at = now;
+        const to = measured ? 1 : known * NEARLY;
+        this.filled += (to - this.filled) * (1 - Math.exp(-seconds / (to > this.filled ? FILLS_IN : EMPTIES_IN)));
+        const lit = measured && this.filled > 0.97 ? MARKS : Math.floor(this.filled * MARKS);
+        if (lit === this.lit)
+            return;
+        this.lit = lit;
+        this.marks.forEach((mark, k) => mark.setAttribute('opacity', k < lit ? '1' : '0.3'));
+        this.element.setAttribute('aria-valuenow', String(Math.round((100 * lit) / MARKS)));
     }
 }
 
@@ -14896,4 +15112,4 @@ function checkCompatibility() {
     };
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lensMayBeOff, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, HEADSET_COACHING_WORDS, KEPT_KEY_PREFIX, Levelling, LightingEstimator, LightingManager, MOST_KEPT, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, ROOM_EMPTY_AFTER_MS, ROOM_OCCLUDER_ORDER, RoomOccluder, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SizeGauge, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, furnishMadeUpRoom, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lensMayBeOff, lineOfSight, loadGyroReading, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rgbToHex, rotationReading, sameTarget, saveGyroReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizeExactness, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, vrInsteadOfAR, vrSupported, wallAxes, watchCamera, watchMotion, watchOrientation, webKitAgent, webxrSupported, whereLinesMeet, wordsOf, wrap };
