@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/speleorex.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Speleorex AR, the animals of a sealed cave | QUAR Engine</title>
+  <meta name="description" content="Sixteen animals of Romania&#x27;s sealed Movile Cave and its bacteria in AR, on your table: see each at its true size, tap its parts for facts, see who eats whom, turn the lights down. In the browser.">
+  <link rel="canonical" href="https://engine.quar.pro/speleorex.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Speleorex AR, the animals of a sealed cave | QUAR Engine">
+  <meta property="og:description" content="Sixteen animals of Romania&#x27;s sealed Movile Cave and its bacteria in AR, on your table: see each at its true size, tap its parts for facts, see who eats whom, turn the lights down. In the browser.">
+  <meta property="og:url" content="https://engine.quar.pro/speleorex.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Speleorex AR, the animals of a sealed cave", "description": "Sixteen animals of Romania's sealed Movile Cave and its bacteria in AR, on your table: see each at its true size, tap its parts for facts, see who eats whom, turn the lights down. In the browser.", "url": "https://engine.quar.pro/speleorex.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=3fdef6a6c2">
+  <link rel="stylesheet" href="assets/quar-controls.css?v=78f588e59d">
+  <style>
+    /* The two organs (site/demos/heart-demo.html, lungs-demo.html): the panel with
+       the story, its fold, and how it stands with the photo and record buttons. */
+    /* The story: where it is, in words, and the years on a slider, above
+       the buttons once the heart is placed. It and the photo and record
+       buttons share the view without meeting. Held upright, they stand in
+       one column (the dock, below): the buttons on the story's top right
+       corner, rising and falling with it as it folds. On its side, the dock
+       is no box at all, the buttons keep to the right edge as on every
+       demo, and the story is kept narrow enough to stay off them. */
+    .story {
+      position: absolute;
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 74px);
+      max-width: min(34rem, calc(100% - 2 * (var(--safe-right) + 96px)));
+      margin: 0 auto;
+      padding: 10px 14px 8px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.82);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+    }
+
+    .story-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .story h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.0625rem;
+      line-height: 1.25;
+    }
+
+    .story-play {
+      min-height: 40px;
+      min-width: 6.5rem;
+      padding: 0 1rem;
+    }
+
+    /* The fold: the panel down to its first line, the stage of the story
+       and Play, so that it leaves the heart in view; and open again. Open,
+       its chevron points down, the way the panel folds; folded, up. */
+    .story-fold {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      margin: -2px -4px -2px -4px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--frame);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .story-fold:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .story-fold svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.25;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s;
+    }
+
+    .story-fold[aria-expanded="false"] svg {
+      transform: rotate(180deg);
+    }
+
+    .story.folded {
+      padding-bottom: 10px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .story-fold svg {
+        transition: none;
+      }
+    }
+
+    /* Three lines' room, so the panel does not jump as the words change. */
+    .story p {
+      min-height: calc(3 * 1.4em);
+      margin: 6px 0 4px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
+
+    .story input[type="range"] {
+      display: block;
+      width: 100%;
+      margin: 8px 0 2px;
+      accent-color: var(--violet);
+    }
+
+    .story-phases span {
+      padding-top: 5px;
+      border-top: 3px solid var(--amber);
+      text-align: center;
+    }
+
+    /* How the heart is shown: three choices in a row, one chosen. Each
+       is a radio button laid over its own words, so that it is pressed
+       wherever the words are. */
+    .views {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      min-width: 0;
+      margin: 10px 0 2px;
+      padding: 3px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .views span {
+      min-height: 40px;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        left: calc(var(--safe-left) + 10px);
+        bottom: calc(var(--safe-bottom) + 74px);
+      }
+
+      .dock > .story {
+        position: static;
+        align-self: center;
+        width: 100%;
+        max-width: 34rem;
+      }
+
+      .dock > .capture-rail {
+        margin-right: 12px;
+      }
+    }
+
+    /* Upright but short (a small phone, the browser's bars shown): the
+       buttons side by side, so that they and the story fit under the
+       readout. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    /* A short screen (a phone on its side): the words give way to the heart. */
+    @media (max-height: 520px) {
+      .story p {
+        display: none;
+      }
+    }
+
+    /* The start screen: one of them, met in the dark by the phone's lamp. */
+    .start-rex {
+      display: block;
+      width: min(100%, 25rem);
+      height: auto;
+      aspect-ratio: 2 / 1;
+    }
+
+    .start-making {
+      margin: 0;
+      min-height: 1.5em;
+      color: var(--muted);
+      font-size: 0.9375rem;
+    }
+
+    /* The passport of the one shown. */
+    .story h2 small {
+      display: block;
+      color: var(--lilac);
+      font-size: 0.8125rem;
+      font-style: italic;
+      font-weight: 500;
+    }
+
+    .story .all-btn {
+      min-height: 44px;
+      padding: 0 0.875rem;
+      font-size: 0.875rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .story #words {
+      min-height: calc(4 * 1.4em);
+    }
+
+    /* Its parts, in one line to be pushed along: the same as the rings on it. */
+    .parts {
+      display: flex;
+      gap: 6px;
+      margin: 0 -14px;
+      padding: 4px 14px;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+
+    .parts::-webkit-scrollbar {
+      display: none;
+    }
+
+    .parts button {
+      flex: none;
+    }
+
+    .parts button,
+    .looks button {
+      min-height: 44px;
+      padding: 0 12px;
+      border: 1px solid rgba(238, 240, 255, 0.24);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--frame);
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.15;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .parts button {
+      border-radius: 999px;
+    }
+
+    .parts button[aria-pressed="true"] {
+      border-color: var(--amber);
+      background: var(--amber);
+      color: #130c22;
+    }
+
+    /* The three ways to look at it, each switched on and off. */
+    .looks {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin: 6px 0 2px;
+    }
+
+    .looks button {
+      padding: 0 6px;
+    }
+
+    .looks button[aria-pressed="true"] {
+      border-color: var(--frame);
+      background: var(--frame);
+      color: #130c22;
+    }
+
+    .parts button:focus-visible,
+    .looks button:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    /* All seventeen, to go straight to one. */
+    .all {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+      gap: 2px 6px;
+      max-height: 38vh;
+      min-width: 0;
+      margin: 8px 0 2px;
+      padding: 0;
+      overflow-y: auto;
+      border: 0;
+    }
+
+    .all[hidden] {
+      display: none;
+    }
+
+    .all span {
+      justify-content: flex-start;
+      padding: 0 10px;
+      text-align: left;
+    }
+
+    /* The lights down: the page's own light with them. */
+    .stage[data-lights="down"] .story {
+      background: rgba(6, 4, 10, 0.88);
+    }
+
+    .stage[data-lights="down"] .story p {
+      color: var(--text);
+    }
+
+    .sources {
+      padding-left: 1.1rem;
+    }
+
+    /* A phone on its side: the panel keeps to the left, the animal to its
+       right, and the buttons under that. What is said is what the page is for,
+       so it stays, and is pushed along where it is longer than its place. */
+    @media (orientation: landscape) and (max-height: 520px) {
+      .stage {
+        --panel: min(20rem, 44vw);
+      }
+
+      .story {
+        right: auto;
+        bottom: calc(var(--safe-bottom) + 14px);
+        display: flex;
+        flex-direction: column;
+        width: var(--panel);
+        max-width: none;
+        max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 86px);
+        margin: 0;
+      }
+
+      .story[hidden] {
+        display: none;
+      }
+
+      .story h2 {
+        font-size: 1rem;
+      }
+
+      #story-body {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      #story-body[hidden] {
+        display: none;
+      }
+
+      .story #words {
+        display: block;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+
+      .all {
+        max-height: none;
+        min-height: 0;
+      }
+
+      .stage[data-story="open"] .actions {
+        left: calc(var(--safe-left) + var(--panel) + 20px);
+      }
+
+      .stage[data-story="open"] .hint {
+        left: calc((100% + var(--safe-left) + var(--panel)) / 2);
+        max-width: calc(100% - var(--panel) - 40px);
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Animal</dt><dd id="animal">Not placed</dd></div>
+        <div><dt>Enlarged</dt><dd id="times">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Drawing</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">Full detail</button> <span id="detail">Full</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>Movile Cave lies near the Black Sea in Romania. A shaft dug for a survey met it in June 1986, 18 m below the ground. Its upper passage is 21 °C all year; in the air bells of the flooded one there is as little as 7% oxygen. 52 species without a backbone had been found in it by 2021, and 37 of them live nowhere else. The lights are always down there: turn them down here, and your phone is the only lamp.</p>
+      <p>The bodies and the way they move are the ones of a game, <a href="https://speleorex.funwayinteractive.com">Speleorex</a>, played in the browser. They are drawn to show what each animal is like, not measured point by point from one of them. Their colours in particular are a drawing's.</p>
+      <p>Large, each is some 40 cm long, so the numbers differ: the bacteria are thousands of times life size, the leech seven times. True size shows each as long as it really is, beside a ruler of 6 cm. For nine of the seventeen no published length was found, and its size here is a guess: the sign beside it then says “drawn”.</p>
+      <p>Who eats whom is what has been written down about this cave. Where nobody has, it says so.</p>
+      <p>What is said of each animal was read here:</p>
+      <ul class="sources" id="sources"></ul>
+      <p data-backend="engine">True size is true once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds). Until then it is guessed from how far away the table looks, and grows or shrinks into its real size later.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table or the floor.</p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock">
+      <section class="story" id="story" data-xr-panel aria-labelledby="name" hidden>
+        <div class="story-head">
+          <h2 id="name"><span id="name-words">Speleorex</span> <small id="latin"></small></h2>
+          <button class="btn all-btn" type="button" id="all-btn" aria-expanded="false" aria-controls="all" data-xr-panel="skip">17 of 17</button>
+          <button class="story-fold" type="button" id="fold-btn" aria-expanded="true" aria-controls="story-body" aria-label="What is known of it" data-xr-panel="skip"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg></button>
+        </div>
+        <fieldset class="all choices" id="all" data-xr-panel="skip" hidden><legend>Sixteen animals and the bacteria</legend></fieldset>
+        <div id="story-body">
+          <p id="words" aria-live="polite"></p>
+          <div class="parts" id="parts" role="group" aria-label="Its parts"></div>
+          <div class="looks" role="group" aria-label="Ways to look at it">
+            <button type="button" id="true-btn" aria-pressed="false">True size</button>
+            <button type="button" id="web-btn" aria-pressed="false">Who eats whom</button>
+            <button type="button" id="lights-btn" aria-pressed="false">Lights down</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Put it here</button>
+      <button class="btn" type="button" id="back-btn" hidden>Previous</button>
+      <button class="btn btn-primary" type="button" id="next-btn" hidden>Next animal</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Speleorex AR</h1>
+      <p class="start-lede">Sixteen animals from Movile Cave in Romania, shut off from the world for five and a half million years, and the bacteria they all live on. Bring them onto your table one by one, and turn the lights down.</p>
+      <canvas class="start-rex" id="start-rex" width="800" height="400" role="img" aria-label="The speleorex, a yellow centipede without eyes, seen in the dark by a lamp."></canvas>
+      <p class="start-making" id="start-making" role="status">Waking the animals</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">The animals come from <a href="https://speleorex.funwayinteractive.com">the game Speleorex</a>. Not yet tried on a phone or a headset. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6812821b5d" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, say, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      GuessedFloor, Growth, keepOnDevice, chosenDetail, mayJudge, SlowFrames, drawPixels, forHeadset, aimedByLooking,
+    } from './assets/quar-demo.js?v=82111c0472';
+    import { GroundAim, sizeByEye, towardsThePhone, turnedTo, wireTaps } from './assets/quar-place.js?v=7119c1fcbb';
+    import { makeReady, prepareRenderer } from './assets/quar-room.js?v=1cf5b644ae';
+    import { PHONE_HEIGHT } from './assets/quar-size.js?v=492dd56aa6';
+    import { Menagerie, REACH } from './assets/quar-speleorex.js?v=715df137be';
+    import { ANIMALS, SOURCES, animalOf } from './assets/quar-speleorex-facts.js?v=8e374f816f';
+
+    /** On the engine, before it has measured distances: how far away a table being looked at is taken to be, in metres. */
+    const TABLE_DISTANCE = 0.85;
+    /** Where a phone that draws slowly is remembered. */
+    const DETAIL_KEY = 'quar-speleorex-detail';
+    /** How long after it was put down the hint says what can be done. */
+    const TOLD_MS = 9000;
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a table or some furniture in view.',
+      lookBack: 'Point the camera back at the animal.',
+    };
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+    let THREE, session, camera, renderer, scene, display, reticle, aimer, coaching, guesses, growth;
+    let hit = null;       // what the middle of the view lands on, where it is level
+    let assumed = false;  // and whether that is only a floor taken to be there
+    let placed = false;
+    let made = false;     // all seventeen are ready to be drawn
+    let judging = null;
+    let toldAt = 0;
+    let part = null;      // the part asked about, by its number
+    let roomLight = 0.5;  // the soft room's light, with the lights up
+    let detail = chosenDetail(DETAIL_KEY);
+    let drawn = 0;
+    let since = performance.now();
+    /** Which one: the one the cave's king is, unless the address asks for another (?animal=spider). From it, Next begins again at the bacteria. */
+    let id = animalOf(new URLSearchParams(location.search).get('animal'))?.id ?? 'speleorex';
+
+    // --------------------------------------------------------- the one shown
+
+    const facts = () => animalOf(id);
+
+    /** How many times life size, in two figures: it is not known better. */
+    function timesWords() {
+      const { times } = display;
+      if (!times) return '';
+      if (times < 1.05) return 'No';
+      const step = 10 ** Math.max(0, Math.floor(Math.log10(times)) - 1);
+      return `${(Math.round(times / step) * step).toLocaleString('en')}×`;
+    }
+
+    /** On a headset nothing is held to a table, and nothing tapped. */
+    const headset = () => session.can.worldSpace;
+    const saidHere = (words) => (headset() ? forHeadset(words, { gaze: aimedByLooking(session) }) : words);
+
+    /** What the panel says: of a part, of its size, of its table, or its story. */
+    function wordsNow() {
+      const one = facts();
+      if (part !== null) return one.parts[part].text;
+      if (display?.trueSize) {
+        const known = one.measured ? `This is how large it is: ${one.length}.` : 'No published length was found for it, so its size here is a guess.';
+        const find = one.mm < 0.1 ? 'It is in the amber ring, too small to see.' : one.mm < 12 ? `It is in the amber ring: ${headset() ? 'bend down to it' : 'bring the phone close'}.` : '';
+        const sure = session.scaleFrom === 'scene' ? 'Distances are not measured yet: move the phone side to side, and the size comes right.' : '';
+        return [known, find, sure].filter(Boolean).join(' ');
+      }
+      if (display?.web) {
+        const others = display.pads.filter((pad) => pad.words);
+        const list = (side) => others.filter((pad) => pad.side === side).map((pad) => pad.words.toLowerCase()).join(', ');
+        const eats = one.eats.includes('not recorded') ? 'What it eats here has not been written down.' : `It eats, with amber dots: ${list('eats')}.`;
+        const eaten = list('eaten') ? `Eaten by, with red dots: ${list('eaten')}.` : 'Nothing here is known to eat it.';
+        return `${eats} ${eaten} ${saidHere(headset() ? 'Point a controller at one and pull the trigger to meet it.' : 'Tap one to meet it.')}`;
+      }
+      return one.tale;
+    }
+
+    function showOne() {
+      const one = facts();
+      const number = ANIMALS.indexOf(one);
+      setText('name-words', one.name);
+      setText('latin', one.latin);
+      setText('all-btn', `${number + 1} of ${ANIMALS.length}`);
+      setText('words', wordsNow());
+      setText('animal', placed ? one.name : 'Not placed');
+      for (const input of document.querySelectorAll('input[name="animal"]')) input.checked = input.value === id;
+      const parts = $('parts');
+      if (parts.dataset.of !== id) {
+        parts.dataset.of = id;
+        parts.replaceChildren(...one.parts.map(({ title }, i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = title;
+          button.addEventListener('click', () => askAbout(part === i ? null : i));
+          return button;
+        }));
+        parts.scrollLeft = 0;
+      }
+      [...parts.children].forEach((button, i) => button.setAttribute('aria-pressed', String(part === i)));
+      if (!display) return;
+      $('true-btn').setAttribute('aria-pressed', String(display.trueSize));
+      $('web-btn').setAttribute('aria-pressed', String(display.web));
+      $('lights-btn').setAttribute('aria-pressed', String(display.lightsDown));
+      if (display.lightsDown) $('stage').dataset.lights = 'down';
+      else delete $('stage').dataset.lights;
+    }
+
+    /** Another one, in place of the one shown. */
+    function meet(next) {
+      if (!made || !animalOf(next)) return;
+      part = null;
+      if (next !== id) {
+        id = next;
+        display.show(id);
+      }
+      showOne();
+    }
+
+    const onward = (by) => meet(ANIMALS[(ANIMALS.indexOf(facts()) + by + ANIMALS.length) % ANIMALS.length].id);
+
+    /** One of its parts, by its number, or none. Asked about, it is shown large and alone. */
+    function askAbout(number) {
+      part = number;
+      if (part !== null) {
+        display.setTrueSize(false);
+        display.setWeb(false);
+        $('parts').children[part]?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm.matches ? 'auto' : 'smooth' });
+      }
+      display.choose(part);
+      showOne();
+    }
+
+    function setTrueSize(on) {
+      part = null;
+      display.choose(null);
+      display.setTrueSize(on);
+      showOne();
+    }
+
+    function setWeb(on) {
+      part = null;
+      display.choose(null);
+      display.setWeb(on);
+      showOne();
+    }
+
+    function setLightsDown(on) {
+      display.setLightsDown(on);
+      say(on ? 'The lights are down. The only lamp is where you are.' : 'The lights are up.');
+      showOne();
+    }
+
+    /** A tap along a line of sight: on a part, on one of those round it, or on the animal itself. */
+    function tapAlong(sight) {
+      if (!placed || !sight) return;
+      const met = display.meets(sight.origin, sight.direction);
+      if (!met) {
+        if (part !== null) askAbout(null);
+      } else if (met.part !== undefined) {
+        askAbout(met.part === part ? null : met.part);
+      } else if (met.animal !== undefined) {
+        if (met.animal) meet(met.animal);
+      } else {
+        if (part !== null) askAbout(null);
+        display.current.startle();
+        say(facts().touch ?? (display.current.act ? 'It moves off.' : ''));
+      }
+    }
+
+    // ------------------------------------------------------------ its place
+
+    function canPlace() {
+      return made && Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    const sizeFor = (distance) => sizeByEye(session, distance, TABLE_DISTANCE);
+
+    function putDown() {
+      if (placed || !canPlace()) return;
+      const { root } = display;
+      const up = new THREE.Vector3().fromArray(session.up);
+      root.position.copy(hit.position);
+      root.quaternion.copy(turnedTo(THREE, up, towardsThePhone(THREE, camera, hit.position, up)));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.updateMatrixWorld(true);
+      root.visible = true;
+      display.show(id, { now: true });
+      session.hold(root);
+      placed = true;
+      if (assumed) guesses.watch(root, { set: setOnGround });
+      reticle.visible = false;
+      judging = mayJudge(DETAIL_KEY) && detail === 'full' ? new SlowFrames({ from: 1, to: 4, fewest: 8 }) : null;
+      toldAt = performance.now();
+      showControls();
+    }
+
+    function setOnGround(ground) {
+      growth.stop(display.root);
+      display.root.position.copy(ground.position);
+      display.root.scale.setScalar(sizeFor(ground.distance));
+      showSize();
+    }
+
+    function takeUp() {
+      placed = false;
+      judging = null;
+      part = null;
+      guesses?.clear();
+      if (display) {
+        growth.stop(display.root);
+        session.release(display.root);
+        display.root.visible = false;
+        display.veil.visible = false;
+        display.choose(null);
+      }
+      if (scene) scene.environmentIntensity = roomLight;
+      showControls();
+    }
+
+    /** A new world has begun, or the session has ended. */
+    function forget() {
+      aimer?.forget();
+      hit = null;
+      if (display) {
+        display.setTrueSize(false);
+        display.setWeb(false);
+        display.setLightsDown(false);
+      }
+      showAll(false);
+      takeUp();
+    }
+
+    function showControls() {
+      $('place-btn').hidden = placed;
+      for (const name of ['back-btn', 'next-btn', 'move-btn']) $(name).hidden = !placed;
+      $('story').hidden = !placed;
+      $('stage').dataset.story = placed ? 'open' : '';
+      showOne();
+      showSize();
+    }
+
+    function showSize() {
+      setText('times', placed ? timesWords() : 'Not placed');
+      if (!placed) setText('size', 'Not placed');
+      else if (session.scaleFrom === 'scene') setText('size', 'Guessed from the distance');
+      else setText('size', session.units === 'metres' ? 'In metres' : 'If the phone is held 1.4 m above the floor');
+    }
+
+    // --------------------------------------------------------- lighter drawing
+
+    function setDetail(next, keep) {
+      detail = next;
+      display?.setDetail(detail);
+      drawPixels(renderer, detail === 'lite', Math.min(window.devicePixelRatio || 1, 2));
+      if (keep) keepOnDevice(DETAIL_KEY, detail);
+      setText('detail', detail === 'lite' ? 'Lighter' : 'Full');
+      $('detail-btn').setAttribute('aria-checked', String(detail === 'full'));
+    }
+
+    // ------------------------------------------------------------- each frame
+
+    function theHint(now) {
+      if (!made) return { aim: 'The animals are being made ready.' };
+      if (!placed) return { aim: hit ? '' : 'Point the camera at a table or the floor.', otherwise: 'Put the ring where the animals should stand.' };
+      const ground = guesses.hint('animal', 'animals', now);
+      if (ground) return { aim: ground };
+      // On a headset it stays: were it to go by itself, the buttons under it on the panel would move as one aims at them.
+      if (part === null && (headset() || now - toldAt < TOLD_MS)) return { otherwise: headset() ? 'Point a controller at a ring and pull the trigger to ask about a part, or at the animal to touch it.' : 'Tap a ring to ask about a part, or touch the animal.' };
+      return {};
+    }
+
+    function onFrame({ delta, tracked }) {
+      const now = performance.now();
+      drawn += 1;
+      if (tracked) {
+        showTracking(session);
+        if (placed) guesses.update();
+        else {
+          ({ hit, assumed } = aimer.look());
+          $('place-btn').disabled = !canPlace();
+        }
+        coaching.options = placed ? { depth: false, words: COACHING_WORDS } : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), theHint(now));
+      }
+      if (placed) {
+        if (judging?.slow(now)) setDetail('lite', true);
+        const { clientWidth: width, clientHeight: height } = session.stage;
+        display.calm = calm.matches;
+        display.update(delta, camera, { width, height });
+        scene.environmentIntensity = roomLight * display.roomLight;
+      }
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showSize();
+      if (placed) setText('words', wordsNow());
+      drawn = 0;
+      since = now;
+    }
+
+    // -------------------------------------------- made ready on the start screen
+
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then(async (prepared) => {
+      ({ THREE, session, camera, renderer, scene } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      const light = prepareRenderer(THREE, renderer, scene);
+
+      reticle = new THREE.Group();
+      const outline = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide, toneMapped: false });
+      reticle.add(
+        new THREE.Mesh(new THREE.RingGeometry(REACH * 0.965, REACH, 72).rotateX(-Math.PI / 2), outline),
+        new THREE.Mesh(new THREE.CircleGeometry(REACH * 0.04, 24).rotateX(-Math.PI / 2), outline),
+      );
+      reticle.visible = false;
+      scene.add(reticle);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+      aimer = new GroundAim(THREE, { session, camera, ring: reticle, sizeFor, flat: true });
+
+      display = new Menagerie(THREE);
+      scene.add(display.root, display.world);
+      // One at a time, the page given a moment between two: a few hundredths of a second each.
+      const all = [];
+      for (const [i, one] of ANIMALS.entries()) {
+        setText('start-making', `Waking the animals: ${i + 1} of ${ANIMALS.length}`);
+        await new Promise((go) => { setTimeout(go, 0); });
+        all.push(display.make(one.id).group);
+      }
+      setDetail(detail, false);
+      setText('start-making', 'Lighting the cave');
+      await makeReady(prepared, [display.root, display.world, reticle, ...all], { light, waits: () => !placed, ways: [() => display.readyAll()] });
+      roomLight = scene.environmentIntensity;
+      const portrait = () => {
+        try {
+          display.portrait($('start-rex'), prepared, 'speleorex');
+        } catch (error) {
+          console.warn('The speleorex could not be drawn on the start screen:', error);
+        }
+      };
+      portrait();
+      // The page's graphics can be taken and given back: its pictures come by themselves, the one on the start screen is drawn again.
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (!session.running) requestAnimationFrame(portrait);
+      });
+      made = true;
+      setText('start-making', '');
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      session.onRescale(() => {
+        if (placed && !guesses.waits(display.root) && session.scaleFrom !== 'scene') growth.to(display.root, 1);
+      });
+      // Where the page is not shown over the view, a select puts it down, then asks about what it meets.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) putDown();
+        else tapAlong(session.pointer() || session.lineOfSight(0.5, 0.5));
+      });
+      wireTaps(session, { placed: () => placed, place: putDown, tap: tapAlong });
+
+      Object.assign(window.quarDemo, {
+        display, guesses, putDown, meet, askAbout, tapAlong,
+        caveNow: () => ({
+          id, part, placed, ready: canPlace(), made, detail, assumed,
+          trueSize: display.trueSize, web: display.web, lightsDown: display.lightsDown, darkness: display.darkness, times: display.times,
+          shown: display.current?.kind ?? null, visible: display.root.visible, scale: display.root.scale.x,
+          root: display.root.position.toArray(), holds: placed && session.holds(display.root),
+          around: display.pads.filter((pad) => pad.words).map(({ side, words }) => ({ side, words })),
+          marks: display.marks.filter((mark) => mark.visible).map((mark) => mark.getWorldPosition(new THREE.Vector3()).toArray()),
+          light: scene.environmentIntensity, programs: renderer.info.programs.length,
+        }),
+      });
+      showControls();
+      return prepared;
+    });
+    ready.catch(() => setText('start-making', ''));
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    // -------------------------------------------------------------- the page
+
+    $('sources').append(...Object.values(SOURCES).map(({ title, url }) => {
+      const item = document.createElement('li');
+      if (url) item.append(Object.assign(document.createElement('a'), { href: url, textContent: title }));
+      else item.textContent = title;
+      return item;
+    }));
+    $('all').append(...ANIMALS.map((one) => {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'animal', value: one.id });
+      input.addEventListener('change', () => meet(one.id));
+      label.append(input, Object.assign(document.createElement('span'), { textContent: one.name }));
+      return label;
+    }));
+
+    /** The list of all of them, in place of what is said of the one shown. */
+    function showAll(on) {
+      $('all').hidden = !on;
+      $('all-btn').setAttribute('aria-expanded', String(on));
+      $('story-body').hidden = on || $('story').classList.contains('folded');
+    }
+
+    function setFolded(on) {
+      $('story').classList.toggle('folded', on);
+      $('fold-btn').setAttribute('aria-expanded', String(!on));
+      showAll(false);
+    }
+
+    $('place-btn').addEventListener('click', putDown);
+    $('move-btn').addEventListener('click', takeUp);
+    $('next-btn').addEventListener('click', () => onward(1));
+    $('back-btn').addEventListener('click', () => onward(-1));
+    $('all-btn').addEventListener('click', () => showAll($('all').hidden));
+    // Chosen with a finger or the mouse, the list shuts; with the arrow keys it stays.
+    $('all').addEventListener('click', (event) => {
+      if (event.target.name === 'animal' && event.detail !== 0) showAll(false);
+    });
+    $('all').addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' && event.key !== 'Enter') return;
+      showAll(false);
+      $('all-btn').focus();
+    });
+    $('fold-btn').addEventListener('click', () => setFolded($('fold-btn').getAttribute('aria-expanded') === 'true'));
+    $('true-btn').addEventListener('click', () => setTrueSize(!display.trueSize));
+    $('web-btn').addEventListener('click', () => setWeb(!display.web));
+    $('lights-btn').addEventListener('click', () => setLightsDown(!display.lightsDown));
+    $('detail-btn').addEventListener('click', () => setDetail(detail === 'full' ? 'lite' : 'full', true));
+  </script>
+</body>
+</html>

@@ -30,7 +30,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'roundkeep.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'bangerdome.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'gyrolane.html', 'testorace.html', 'testorace-garage.html', 'bangerdome.html', 'car-demo.html', 'icewell.html', 'golf-demo.html', 'domino-demo.html', 'duskjar.html', 'solar-system.html', 'bee-hive.html', 'stillmere.html', 'slowpour.html', 'waxglow.html', 'quickgleam.html', 'brookboard.html', 'hoverlea.html', 'mogsworth.html', 'quaylight.html', 'highglass.html', 'signposts.html', 'notes-here.html', 'treasure-hunt.html', 'moara-rosie.html', 'speleorex.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'lacelight.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -14201,6 +14201,419 @@ test.describe('Quickgleam, liquid metal', () => {
 
 });
 
+test.describe('Speleorex AR, a cave\'s animals', () => {
+  test.use({ deviceScaleFactor: 1 });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const caveNow = async (page) => {
+    await page.waitForFunction(() => window.quarDemo?.caveNow?.().made, null, { timeout: 60_000 });
+    return page.evaluate(() => window.quarDemo.caveNow());
+  };
+  const AT_THE_TABLE = [[0, -0.15, -0.75], [0, -0.75, -1.5]];
+  const started = async (page, address) => {
+    await page.goto(address);
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  };
+
+  test('the seventeen by themselves: each made in pieces a phone can draw, every mark on its body, every fact with its source, every meal among them; walking on, none leaves its ring; touched, each does something and comes back to rest', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/index.html');
+    const cave = await page.evaluate(async () => {
+      const THREE = await import('./assets/vendor/three.module.min.js');
+      const { Menagerie, REACH } = await import('./assets/quar-speleorex.js');
+      const { ANIMALS, SOURCES, eatenBy } = await import('./assets/quar-speleorex-facts.js');
+      const all = new Menagerie(THREE);
+      all.root.visible = true;
+      const ids = ANIMALS.map(({ id }) => id);
+      const each = ANIMALS.map((facts) => {
+        const animal = all.make(facts.id);
+        const points = [];
+        animal.group.traverse((part) => { if (part.geometry) points.push(part.geometry.attributes.position.count); });
+        all.show(facts.id, { now: true });
+        // A minute of its life, in steps of a thirtieth of a second.
+        let far = 0;
+        let bad = 0;
+        const { creature, shown } = animal;
+        const at = new THREE.Vector3();
+        const from = [creature.pos.x, creature.pos.z];
+        let went = 0;
+        for (let i = 0; i < 1800; i += 1) {
+          all.update(1 / 30);
+          // Its head, and its middle as it is dragged after it.
+          creature.trail.at(shown.middle, at);
+          far = Math.max(far, Math.hypot(creature.pos.x, creature.pos.z) * shown.unit, Math.hypot(at.x, at.z) * shown.unit);
+          went = Math.max(went, Math.hypot(creature.pos.x - from[0], creature.pos.z - from[1]) * shown.unit);
+          if (!creature.rig.joints.every(Number.isFinite)) bad += 1;
+        }
+        const marks = facts.parts.map((part) => {
+          animal.point(part.joint, part.at, at);
+          return [at.x, at.y, at.z].every(Number.isFinite) && facts.parts.length <= all.marks.length;
+        });
+        animal.act = null;
+        animal.startle();
+        const acts = Boolean(animal.act);
+        for (let i = 0; i < 300 && animal.act; i += 1) animal.update(1 / 30);
+        return {
+          id: facts.id, most: Math.max(...points), far, went, bad, marks, acts, rests: animal.act === null,
+          sourced: [facts, ...facts.parts].every((one) => Boolean(SOURCES[one.source]?.title)),
+          words: [facts.tale, ...facts.parts.map((one) => one.text)].every((one) => one.length > 20 && one.length < 260),
+          eats: facts.eats.filter((what) => !ids.includes(what)),
+          eaten: eatenBy(facts.id).length,
+          swims: shown.up !== undefined, stays: shown.pace === 0, measured: facts.measured, length: facts.length,
+        };
+      });
+      return { each, reach: REACH, links: Object.values(SOURCES).map(({ url }) => url).filter(Boolean) };
+    });
+    expect(cave.each).toHaveLength(17);
+    for (const one of cave.each) {
+      expect(one.most, one.id).toBeLessThanOrEqual(16_384);
+      expect(one.far, one.id).toBeLessThan(cave.reach);
+      expect([one.bad, one.rests, one.sourced, one.words], one.id).toEqual([0, true, true, true]);
+      expect(one.marks.every(Boolean), one.id).toBe(true);
+      if (one.stays) expect(one.went, one.id).toBeLessThan(0.01);
+      else expect(one.went, one.id).toBeGreaterThan(0.005);
+      // Only one of the seventeen is not known to do anything: it is a bacterium.
+      expect(one.acts, one.id).toBe(one.id !== 'bacterium');
+      // What it eats is among them, or said in words; one that was measured never says "drawn".
+      for (const what of one.eats) expect(['hydrogen sulfide', 'not recorded', 'earthworms']).toContain(what);
+      expect(/^drawn /.test(one.length), one.id).toBe(!one.measured);
+    }
+    expect(cave.each.filter((one) => !one.measured)).toHaveLength(9);
+    for (const link of cave.links) expect(link).toMatch(/^https:\/\//);
+  });
+
+  test('in the made-up room: put down on the table, asked about by its marks and its buttons, touched; its true size beside a ruler; who eats whom, and on to one of them; the lights down; all seventeen from the list; nothing compiled after the start', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await started(page, '/speleorex.html?tracking=preview&detail=full');
+    const programs = (await caveNow(page)).programs;
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator('#hint')).toHaveText('Put the ring where the animals should stand.');
+    await expect(page.locator('#story')).toBeHidden();
+    await page.click('#place-btn');
+    await expect(page.locator('#name-words')).toHaveText('Speleorex');
+    await expect(page.locator('#words')).toHaveText(/^Its name means king of the cave\./);
+    await expect.poll(async () => (await caveNow(page)).marks.length).toBe(4);
+    const down = await caveNow(page);
+    expect([down.placed, down.holds, down.scale, down.shown]).toEqual([true, true, 1, 'speleorex']);
+    expect(Math.abs(down.root[1] + 0.75)).toBeLessThan(0.01);
+    await expect(page.locator('#times')).toHaveText('8×');
+
+    const { root } = down;
+    await setPreviewView(page, [root[0], root[1] + 0.4, root[2] + 0.55], [root[0], root[1], root[2]]);
+    const onPage = (at) => page.evaluate((at) => {
+      const { camera, session, THREE } = window.quarDemo;
+      const seen = new THREE.Vector3(...at).project(camera);
+      const rect = session.stage.getBoundingClientRect();
+      return [rect.left + ((seen.x + 1) / 2) * rect.width, rect.top + ((1 - seen.y) / 2) * rect.height];
+    }, at);
+    // A tap on a ring asks about that part; the same ring again, or beside everything, and it is let be.
+    await page.click('#parts button:nth-child(1)');
+    expect((await caveNow(page)).part).toBe(0);
+    await expect(page.locator('#words')).toHaveText(/venom/);
+    await page.waitForTimeout(600);
+    // The one nearest the middle of the view, clear of the panel below. It stands still while it is asked about.
+    const marks = await Promise.all((await caveNow(page)).marks.map(onPage));
+    await page.mouse.click(...marks[2]);
+    await expect.poll(async () => (await caveNow(page)).part).toBe(2);
+    await expect(page.locator('#parts button').nth(2)).toHaveAttribute('aria-pressed', 'true');
+    await page.screenshot({ path: testInfo.outputPath('speleorex-part.png') });
+    await page.mouse.click(195, 160);
+    await expect.poll(async () => (await caveNow(page)).part).toBeNull();
+    await page.evaluate(() => {
+      const { display, session } = window.quarDemo;
+      const eye = [...session.lineOfSight(0.5, 0.5).origin];
+      // Along its body, away from every mark.
+      const met = { found: null };
+      for (let i = 0; i < 400 && !met.found; i += 1) {
+        const line = session.lineOfSight((i % 20) / 20, 0.3 + Math.floor(i / 20) / 50);
+        if (display.meets(eye, line.direction)?.touched) met.found = line;
+      }
+      window.quarDemo.tapAlong(met.found);
+    });
+    await expect(page.locator('#said')).not.toHaveText('');
+    expect(await page.evaluate(() => Boolean(window.quarDemo.display.current.act))).toBe(true);
+
+    await page.click('#true-btn');
+    await expect.poll(async () => (await caveNow(page)).times, { timeout: 10_000 }).toBeCloseTo(1, 5);
+    await expect(page.locator('#words')).toHaveText('This is how large it is: 46 to 52 mm long.');
+    // As long as it really is, and the ruler's six centimetres beside it.
+    const real = await page.evaluate(() => {
+      const { display, THREE } = window.quarDemo;
+      const box = new THREE.Box3().setFromObject(display.ruler);
+      return [display.current.group.getWorldScale(new THREE.Vector3()).x * display.current.shown.long * 1000, box.max.x - box.min.x];
+    });
+    expect(real[0]).toBeGreaterThanOrEqual(46);
+    expect(real[0]).toBeLessThanOrEqual(52.01);
+    expect(real[1]).toBeGreaterThan(0.06);
+    expect((await caveNow(page)).marks).toHaveLength(0);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-true-size.png') });
+
+    // A step back, for all of the table to be in view above the panel.
+    await setPreviewView(page, [root[0], root[1] + 0.75, root[2] + 1.1], [root[0], root[1] - 0.25, root[2]]);
+    await page.click('#web-btn');
+    await expect(page.locator('#true-btn')).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(async () => (await caveNow(page)).around.map(({ side, words }) => `${side} ${words}`)).toEqual(['eats Woodlouse', 'eats Rove beetle', 'eats Dipluran', 'eats Spider']);
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-web.png') });
+    const beetle = await page.evaluate(() => {
+      const { display, THREE } = window.quarDemo;
+      return display.pads.find((pad) => pad.words === 'Rove beetle').pad.getWorldPosition(new THREE.Vector3()).toArray();
+    });
+    await page.mouse.click(...await onPage([beetle[0], beetle[1] + 0.02, beetle[2]]));
+    await expect(page.locator('#name-words')).toHaveText('Rove beetle');
+    await expect.poll(async () => (await caveNow(page)).around.map(({ side, words }) => `${side} ${words}`)).toContain('eaten Speleorex');
+    await page.click('#web-btn');
+
+    // The lights down: the room's light nearly gone, the camera's picture darkened.
+    await page.click('#lights-btn');
+    await expect.poll(async () => (await caveNow(page)).darkness, { timeout: 10_000 }).toBe(1);
+    expect((await caveNow(page)).light).toBeLessThan(0.05);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-dark.png') });
+    await page.click('#lights-btn');
+    await expect.poll(async () => (await caveNow(page)).darkness, { timeout: 10_000 }).toBe(0);
+
+    // From the list, then one by one with Next: round to the first again.
+    await page.click('#all-btn');
+    await expect(page.locator('#all input')).toHaveCount(17);
+    await page.locator('#all label', { hasText: 'Leech' }).click();
+    await expect(page.locator('#all')).toBeHidden();
+    await expect(page.locator('#name-words')).toHaveText('Leech');
+    await page.click('#next-btn');
+    await page.click('#next-btn');
+    await expect(page.locator('#name-words')).toHaveText('Bacterium');
+    await expect(page.locator('#all-btn')).toHaveText('1 of 17');
+    await expect.poll(async () => (await caveNow(page)).shown).toBe('bacterium');
+    // Never measured: it says so, and that it cannot be seen.
+    await page.click('#true-btn');
+    await expect(page.locator('#words')).toHaveText('No published length was found for it, so its size here is a guess. It is in the amber ring, too small to see.');
+    await page.click('#back-btn');
+    await expect(page.locator('#name-words')).toHaveText('Speleorex');
+
+    await setPreviewView(page, [root[0] - 0.8, -0.1, root[2] + 0.7], root);
+    await page.waitForTimeout(500);
+    expect(apart((await caveNow(page)).root, root)).toBeLessThan(1e-6);
+    await page.click('.readout-more');
+    await expect(page.locator('#sources a').first()).toHaveAttribute('href', /^https:/);
+    await page.click('#detail-btn');
+    await expect(page.locator('#detail')).toHaveText('Lighter');
+    await page.click('.readout-more');
+    await page.waitForTimeout(300);
+    expect((await caveNow(page)).programs).toBe(programs);
+    await page.click('#move-btn');
+    expect((await caveNow(page)).placed).toBe(false);
+    await expect(page.locator('#story')).toBeHidden();
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the panel and the buttons reachable, a fingertip each and clear of the photo and record buttons at seven phone sizes, open, with the list and folded', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems } = watch(page);
+    await started(page, '/speleorex.html?tracking=preview&detail=lite&animal=copepod');
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#name-words')).toHaveText('Copepod');
+    const clashes = (width, height) => page.evaluate(([width, height]) => {
+      const box = (element) => { const r = element.getBoundingClientRect(); return r.width && r.height ? r : null; };
+      const meet = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const said = [];
+      const story = box(document.getElementById('story'));
+      const rail = ['photo-btn', 'record-btn'].map((id) => box(document.getElementById(id)));
+      if (rail.some((one) => !one)) said.push('photo and record not shown');
+      for (const one of rail) if (one && meet(one, story)) said.push('the panel on the photo and record buttons');
+      if (meet(story, box(document.getElementById('readout')))) said.push('the panel on the readout');
+      const hint = box(document.getElementById('hint'));
+      if (hint && meet(story, hint)) said.push('the panel on the hint');
+      // What is known of it is there to be read, whole or by pushing it along, however the phone is held.
+      const words = box(document.getElementById('words'));
+      if (!document.getElementById('story-body').hidden && document.getElementById('all').hidden && !(words?.height >= 36)) said.push('nothing said of it');
+      if (story.top < 0 || story.bottom > height || story.left < 0 || story.right > width) said.push('the panel off the screen');
+      for (const button of document.querySelectorAll('#actions button, #story .story-head button, .looks button')) {
+        const at = box(button);
+        if (!at) continue;
+        const name = button.id;
+        if (at.right - at.left < 44 || at.bottom - at.top < 43.5) said.push(`${name} smaller than a fingertip`);
+        if (at.left < 0 || at.right > width || at.bottom > height) said.push(`${name} off the screen`);
+        const pressed = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        if (pressed?.closest('button') !== button) said.push(`${name} not what a press on it reaches`);
+      }
+      return said;
+    }, [width, height]);
+    const SIZES = [[390, 746], [390, 844], [412, 780], [375, 600], [844, 390], [740, 360], [667, 375]];
+    const checkAll = async (what) => {
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => clashes(width, height), { message: `${what}, at ${width} by ${height}` }).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`speleorex-${what}-${width}x${height}.png`) });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const found = await new AxeBuilder({ page }).include('#dock').include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+      expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`), what).toEqual([]);
+    };
+    await checkAll('open');
+    await page.click('#all-btn');
+    await checkAll('list');
+    await page.click('#fold-btn');
+    await expect(page.locator('#story-body')).toBeHidden();
+    await expect(page.locator('#all')).toBeHidden();
+    await checkAll('folded');
+    expect(problems).toEqual([]);
+  });
+
+  test('graphics taken away and given back: the animal, its signs and the start screen\'s picture are there again', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/speleorex.html?tracking=preview&detail=lite');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    const takenAway = () => page.evaluate(async () => {
+      const gl = window.quarDemo.renderer.getContext();
+      const lose = gl.getExtension('WEBGL_lose_context');
+      const back = new Promise((resolve) => { gl.canvas.addEventListener('webglcontextrestored', () => setTimeout(resolve, 500), { once: true }); });
+      lose.loseContext();
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      lose.restoreContext();
+      await back;
+    });
+    /** How bright the start screen's picture is where its light falls. */
+    const lit = () => page.evaluate(() => {
+      const canvas = document.getElementById('start-rex');
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
+      return sum / data.length;
+    });
+    const before = await lit();
+    expect(before).toBeGreaterThan(3);
+    // As the graphics process takes a 2D canvas with it.
+    await page.evaluate(() => { const canvas = document.getElementById('start-rex'); canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height); });
+    expect(await lit()).toBe(0);
+    await takenAway();
+    await expect.poll(async () => Math.abs((await lit()) / before - 1), { timeout: 20_000 }).toBeLessThan(0.15);
+
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, ...AT_THE_TABLE);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 15_000 });
+    await page.click('#place-btn');
+    await page.click('#true-btn');
+    await expect.poll(async () => (await caveNow(page)).times, { timeout: 10_000 }).toBeCloseTo(1, 5);
+    const { root } = await caveNow(page);
+    await setPreviewView(page, [root[0], root[1] + 0.12, root[2] + 0.2], [root[0], root[1] + 0.02, root[2]]);
+    /** The amber of its size's sign and the brown of its body, by how many dots of the page. */
+    const seen = async () => {
+      const shot = `data:image/png;base64,${(await page.screenshot({ clip: { x: 0, y: 150, width: 300, height: 330 } })).toString('base64')}`;
+      return page.evaluate(async (shot) => {
+        const picture = new Image();
+        picture.src = shot;
+        await picture.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: picture.width, height: picture.height });
+        const context = canvas.getContext('2d');
+        context.drawImage(picture, 0, 0);
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        let amber = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 225 && data[i + 1] > 150 && data[i + 1] < 215 && data[i + 2] < 150) amber += 1;
+        return amber;
+      }, shot);
+    };
+    await page.waitForTimeout(300);
+    const amber = await seen();
+    expect(amber).toBeGreaterThan(60);
+    await takenAway();
+    await expect.poll(async () => Math.abs((await seen()) / amber - 1), { timeout: 20_000 }).toBeLessThan(0.3);
+    expect(problems.filter((problem) => !/context lost|Context Lost/i.test(problem))).toEqual([]);
+  });
+
+  test('on the engine: stood on level ground the engine has found, the camera\'s picture darkened under it, at its true size by the phone\'s height', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await started(page, '/speleorex.html?detail=lite');
+    await expect.poll(() => caveNow(page).then((state) => state.ready && !state.assumed), { timeout: 90_000 }).toBe(true);
+    await page.click('#place-btn');
+    await expect.poll(() => caveNow(page).then((state) => state.scale), { timeout: 60_000 }).toBeCloseTo(1, 5);
+    const above = await page.evaluate(() => window.quarDemo.session.aboveFloor(window.quarDemo.display.root.position.toArray()));
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.click('#lights-btn');
+    await expect.poll(async () => (await caveNow(page)).darkness, { timeout: 15_000 }).toBe(1);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-engine-dark.png') });
+    await page.click('#true-btn');
+    await expect(page.locator('#words')).toHaveText(/46 to 52 mm long/);
+    await page.click('#move-btn');
+    expect((await caveNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: stood at its size, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await started(page, '/speleorex.html?detail=lite');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const down = await caveNow(page);
+    expect([down.placed, down.holds, down.scale]).toEqual([true, true, 1]);
+    expect(Math.abs(down.root[1] + 1.55)).toBeLessThan(0.02);
+    await press(page, 'web-btn');
+    await holdPhone(page, { x: 1.0, z: 0.9, down: 60 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-webxr.png') });
+    expect(apart((await caveNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    const gone = await caveNow(page);
+    expect([gone.placed, gone.web, gone.visible]).toEqual([false, false, false]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: put down with the trigger, a part asked about with it, the lights and the next one from the panel; nothing said of a phone', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await startOnTheHeadset(page, '/speleorex.html?detail=lite');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(() => caveNow(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const down = await caveNow(page);
+    expect([down.holds, down.scale]).toEqual([true, 1]);
+    await expect(page.locator('#hint')).toHaveText('Point a controller at a ring and pull the trigger to ask about a part, or at the animal to touch it.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    await expect.poll(async () => (await caveNow(page)).marks.length, { timeout: 10_000 }).toBe(4);
+    await page.evaluate(() => window.quarDemo.askAbout(2));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.quarDemo.askAbout(null));
+    // Straight down onto the ring in the middle of its back.
+    const back = (await caveNow(page)).marks[2];
+    await pointController(page, 'right', { x: back[0], z: back[2] });
+    await page.waitForTimeout(150);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await caveNow(page)).part, { timeout: 10_000 }).not.toBeNull();
+    await pressOnPanel(page, 'Lights down');
+    await expect.poll(async () => (await caveNow(page)).lightsDown, { timeout: 10_000 }).toBe(true);
+    await pressOnPanel(page, 'Who eats whom');
+    await expect.poll(async () => (await caveNow(page)).web, { timeout: 10_000 }).toBe(true);
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Next animal');
+    await expect.poll(async () => (await caveNow(page)).id, { timeout: 10_000 }).toBe('bacterium');
+    await walkTheHeadset(page, { x: -0.4, z: -0.6, degrees: 20 });
+    expect(apart((await caveNow(page)).root, down.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await caveNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('Brookboard, a water puzzle', () => {
   test.use({ deviceScaleFactor: 1 });
   const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -22435,6 +22848,37 @@ test.describe('in VR, aimed by looking and pinching', () => {
     await expect.poll(async () => (await now()).city.taxi.at[0], { timeout: 30_000 }).toBeGreaterThan(0.1);
     await holdPinch(page, false);
     await expect.poll(async () => Math.hypot(...(await now()).city.taxi.move), { timeout: 20_000 }).toBeLessThan(0.02);
+    expect(problems).toEqual([]);
+  });
+
+  test('Speleorex AR: an animal put down by a pinch, touched by a pinch on it, its size and the dark in the made-up room', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    await visionWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/speleorex.html?detail=lite');
+    await expect(page.locator('#start-btn')).toHaveText('Start in VR', { timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const now = () => page.evaluate(() => window.quarDemo.caveNow());
+    await seeTheFloorInVR(page, -60);
+    await page.waitForTimeout(500);
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).placed, { timeout: 20_000 }).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('Look at a ring and pinch to ask about a part, or at the animal to touch it.', { timeout: 15_000 });
+    await page.waitForTimeout(800);
+    // Folded away for the test to look at the animal itself; it stands still while a part is asked about.
+    await page.evaluate(() => window.quarDemo.askAbout(1));
+    await page.waitForTimeout(600);
+    const [, , back] = (await now()).marks;
+    await lookAtInVR(page, back);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-vr.png') });
+    await pinchInVR(page);
+    await expect.poll(async () => (await now()).part, { timeout: 10_000 }).toBe(2);
+    await page.evaluate(() => document.getElementById('lights-btn').click());
+    await expect.poll(async () => (await now()).darkness, { timeout: 15_000 }).toBe(1);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('speleorex-vr-dark.png') });
     expect(problems).toEqual([]);
   });
 

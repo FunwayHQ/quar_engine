@@ -4,6 +4,18 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Speleorex AR** (2027-01-01), a new demo: sixteen animals of Movile Cave in Romania and its
+  bacteria, from the game Speleorex, on a table or the floor. One at a time, about 40 cm across, walking or
+  swimming in its own ring; rings on its body, and buttons, tell what a part is for; **True
+  size** shrinks it to what it is, beside a ruler (some are then too small to see); **Who eats
+  whom** stands what it eats and what eats it round it, a tap away; **Lights down** leaves the
+  phone the only lamp. Every length and fact is from a paper or an article named on the page;
+  for nine of the seventeen no published length was found, and the page says so. Tested in a
+  made-up room, on the engine, in an emulated phone's own AR and on an emulated headset; not
+  yet tried on a phone or a headset.
+
 ## [0.7.7] - 2026-12-31
 
 ### Fixed

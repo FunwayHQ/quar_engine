@@ -2149,3 +2149,25 @@ stays"). Which of the ways below it was turned was not said, so all are still wo
 - Once more, turned within the first second after Start.
 - Turned as quickly as you can, and once with a finger held on the screen meanwhile. Does the
   thing stand upright afterwards, on its mark?
+
+### 80. Speleorex AR, a cave's animals (the iPhone, then an Android phone)
+
+Not yet tried on a phone or a headset.
+
+<https://engine.quar.pro/speleorex.html>
+
+- How long until **Start camera** can be pressed? Is the centipede on the start screen
+  drawn whole?
+- **Put it here** on a table: is it about as large as your forearm, in its place, with its
+  shadow under it? Walk round it. Does it stay in its ring?
+- Tap a few of the small rings on it, then the buttons with the parts' names. Are the
+  rings easy to hit? Can the sign over a part be read? Tap the animal itself: what does
+  it do?
+- **True size**: is the ruler's 6 cm as long as 6 cm of a real one laid beside it? Which
+  animals can you still see?
+- **Who eats whom**: can the names be read from where you stand? Tap one of them.
+- **Lights down**: is the room dark enough to be a cave, and can you still see the
+  animal? In a bright room, and with your own lamp switched off.
+- All seventeen with **Next animal**: is any slow to come, or drawn oddly (dark seams,
+  parts missing)? The frames a second under **More**; does the phone get warm?
+- Turn the phone on its side: is everything still to be reached?
