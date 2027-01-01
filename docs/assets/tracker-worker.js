@@ -20,7 +20,7 @@
 import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=8d38335e1e';
 
 let tracker = null;
-const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=ab380a0d85', import.meta.url) });
+const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=39899678c5', import.meta.url) });
 
 self.onmessage = async (event) => {
   const message = event.data;

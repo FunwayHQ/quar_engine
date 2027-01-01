@@ -408,7 +408,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | typically 5.5 ms per frame in Node on a laptop at 480x360 (13 to 14 ms until 2026-12-23, when the following of points was made faster); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, before that) |
-| WASM binary | <300 KB gzipped | 677.4 KB / 297.6 KB gzipped |
+| WASM binary | <300 KB gzipped | 678.6 KB / 298.1 KB gzipped |
 | JS bindings | - | 59 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |

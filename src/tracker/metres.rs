@@ -473,6 +473,11 @@ impl Metres {
         (self.sign != 0.0).then_some(felt)
     }
 
+    /// Which way the readings are taken to be counted (`sign`).
+    pub fn counted(&self) -> f64 {
+        self.sign
+    }
+
     /// What was felt at a moment, between the readings before and after it.
     fn felt_at(&self, t_ms: f64) -> Option<Vec3> {
         let after = self.readings.partition_point(|r| r.0 < t_ms);

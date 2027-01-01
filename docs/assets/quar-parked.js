@@ -5,7 +5,7 @@
  * never round them; held there; its doors opened by a tap, or by a headset's
  * trigger; and kept for the next visit where a headset keeps things.
  */
-import { landingOn } from './quar-demo.js?v=c5060c1b9c';
+import { landingOn } from './quar-demo.js?v=b1d26508a9';
 import { isTap, isThePages } from './quar-sdk.js?v=42bb890cbe';
 
 /** It stands turned this far from facing the phone, so that its front and its side are seen together. */

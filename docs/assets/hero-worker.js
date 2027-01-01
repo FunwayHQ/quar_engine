@@ -12,7 +12,7 @@ import { createSimulation } from './quar-sim.js?v=2bd2b410c6';
 const describe = (err) => String((err && err.message) || err);
 
 let simulation = null;
-const ready = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=ab380a0d85', import.meta.url) }).then(() => {
+const ready = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=39899678c5', import.meta.url) }).then(() => {
   simulation = createSimulation(Tracker6DoFHandle);
 });
 

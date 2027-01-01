@@ -55,6 +55,8 @@ pub(crate) struct Track {
     /// followed point took it up: the point's number, the frame it had last
     /// been seen in before that, and the frame it was taken up in.
     pub returned: Option<(u32, u32, u32)>,
+    /// It hardly stands out from what is about it (`take_fainter`).
+    pub faint: bool,
 }
 
 impl Track {
@@ -72,6 +74,7 @@ impl Track {
             placed_at: 0.0,
             looked: None,
             returned: None,
+            faint: false,
         }
     }
 

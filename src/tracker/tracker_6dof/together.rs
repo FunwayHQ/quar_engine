@@ -65,6 +65,14 @@ const LEAST_APART: f64 = 0.03;
 /// right began again twelve times.
 const STAYS: f64 = 0.3;
 const OF_LATE: f64 = 10.0;
+/// But where the nine alone come to this much for so long (s) it is no phone
+/// at all, and on a walk too the solver is not heard, and begins again with
+/// the lens it was told. (Two of 50 starts in the middle of a walk were still
+/// at 74 and 98 after eight seconds, with the camera 17 cm ahead of the
+/// accelerometer and a lens 9% long; one went 45% too far ever after. The
+/// others were under 30 within three seconds, and under 5 within eight.)
+const NO_PHONE: f64 = 50.0;
+const NO_PHONE_FOR: f64 = 1.5;
 /// The world has come away from metres where it is out by this much at the
 /// least (a logarithm), and by twice what may be wrong; and no sooner than the
 /// solver would be heard on them at all. (Begun anew on what moved with a hand
@@ -98,6 +106,8 @@ type Lie = (Mat3, Vec3);
 
 pub(super) struct Together {
     pub solver: Solver,
+    /// Which way it was told that the accelerometer counts (`Metres::counted`).
+    counted: f64,
     /// While the solver leads.
     laid: Option<Lie>,
     /// Where it has the camera at this picture, if it leads.
@@ -116,6 +126,8 @@ pub(super) struct Together {
     ran_ms: f64,
     /// How long it has looked as if it had begun wrong (s).
     odd_s: f64,
+    /// And how long as if there were no such phone (s).
+    no_phone_s: f64,
     /// How fast the phone has gone of late (m/s, `OF_LATE`).
     pace: f64,
     /// What it has said a unit is (a logarithm), and since when (ms).
@@ -136,6 +148,7 @@ impl Together {
     pub fn new(lens_within: Option<f64>) -> Self {
         Self {
             solver: Solver::new(1.0, lens_within.unwrap_or(LENS_HELD)),
+            counted: 0.0,
             laid: None,
             led: None,
             arrears: Arrears::default(),
@@ -145,6 +158,7 @@ impl Together {
             off_by: Vec::new(),
             ran_ms: f64::NEG_INFINITY,
             odd_s: 0.0,
+            no_phone_s: 0.0,
             pace: 0.0,
             said: (f64::INFINITY, 0.0),
             asked: false,
@@ -200,23 +214,50 @@ impl Together {
         as_before && now - self.said.1 >= 1000.0 * STEADY_FOR && self.solver.oddness() < ODD
     }
 
-    /// Whether the solver has looked for a while as if it had begun wrong; if
-    /// so, it begins again. `sizes` is how far its size is from the filter's
-    /// (`apart`), and `seconds` how long since the picture before.
-    fn begins_again(&mut self, sizes: f64, seconds: f64) -> bool {
+    /// Whether the solver is not to be heard, as it looks to have begun wrong;
+    /// after a while of that it begins again. `sizes` is how far its size is
+    /// from the filter's (`apart`), and `seconds` how long since the picture
+    /// before.
+    fn is_not_heard(&mut self, sizes: f64, seconds: f64) -> bool {
         self.pace = (self.pace * (-seconds / OF_LATE).exp()).max(self.solver.speed());
-        self.odd_s = if began_wrong(self.solver.oddness(), sizes, self.pace) {
-            self.odd_s + seconds
-        } else {
-            0.0
-        };
-        let again = self.odd_s > TOO_ODD_FOR;
-        if again {
+        let oddness = self.solver.oddness();
+        let looks = self.looks(oddness, sizes, seconds);
+        if matches!(looks, Looks::Wrong | Looks::LikeNoPhone) {
             self.odd_s = 0.0;
+            self.no_phone_s = 0.0;
             self.solver.begin_again();
         }
-        again
+        if looks == Looks::LikeNoPhone {
+            self.solver.forget_the_lens();
+        }
+        looks != Looks::Well
     }
+
+    /// What is to be made of a solver this odd, for so long by now.
+    fn looks(&mut self, oddness: f64, sizes: f64, seconds: f64) -> Looks {
+        let counted = |on: bool, so_far: f64| if on { so_far + seconds } else { 0.0 };
+        self.odd_s = counted(began_wrong(oddness, sizes, self.pace), self.odd_s);
+        self.no_phone_s = counted(oddness > NO_PHONE, self.no_phone_s);
+        if self.no_phone_s > NO_PHONE_FOR {
+            Looks::LikeNoPhone
+        } else if self.odd_s > TOO_ODD_FOR {
+            Looks::Wrong
+        } else if oddness > NO_PHONE {
+            Looks::Doubtful
+        } else {
+            Looks::Well
+        }
+    }
+}
+
+/// How a solver looks that has begun: well, or not to be heard for now; as if
+/// it had begun wrong; or that, with a phone there cannot be.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Looks {
+    Well,
+    Doubtful,
+    Wrong,
+    LikeNoPhone,
 }
 
 /// Whether the solver looks to have begun wrong, by how odd a phone it takes
@@ -270,14 +311,19 @@ impl Tracker6DoF {
         let Some(at_ms) = self.previous_frame_time_ms else {
             return;
         };
-        let read = self.gyro.read_since(ours.solver.gyro_to_ms);
-        if read.is_none() && ours.solver.runs() {
+        // (Told of half its readings upside down, it had the walk before
+        // metres up to 10 m from where that went.)
+        let counted = self.metres.counted();
+        let upside_down = ours.counted * counted < 0.0;
+        ours.counted = counted;
+        let mut read = self.gyro.read_since(ours.solver.gyro_to_ms);
+        if upside_down || read.is_none() && ours.solver.runs() {
             // Without the gyroscope there is no telling a turn from a step.
-            let (lens, within) = ours.solver.lens();
-            ours.solver = Solver::new(lens, within);
+            ours.solver = ours.solver.anew();
             if ours.laid.take().is_some() {
                 self.metres.is_left_in_metres();
             }
+            read = self.gyro.read_since(ours.solver.gyro_to_ms);
         }
         let lens = ours.lens;
         let seen = tracks
@@ -292,6 +338,7 @@ impl Tracker6DoF {
                     name: track.map_point.filter(|_| read.is_some()).unwrap_or(0),
                     // (The solver goes on by the lens that was told.)
                     at: [at.x * lens, at.y * lens],
+                    faint: track.faint,
                 }
             })
             .collect();
@@ -308,7 +355,8 @@ impl Tracker6DoF {
             }
             return;
         };
-        ours.solver.told(delay_ms, &gyro, &felt);
+        ours.solver
+            .told(delay_ms, &gyro, &felt, ours.laid.is_some());
         for picture in ours.arrears.next(picture) {
             ours.solver.frame(picture.at_ms, picture.seen);
             if self.metres.wanted() {
@@ -475,7 +523,7 @@ impl Tracker6DoF {
             }
             let sizes = told.map_or(0.0, |told| apart(told, (by_filter, doubt)));
             let seconds = self.since_the_last_s;
-            if self.together.begins_again(sizes, seconds) {
+            if self.together.is_not_heard(sizes, seconds) {
                 told = None;
             }
             let alone = now - self.together.ran_ms > SILENT && self.metres.moves();
@@ -528,7 +576,7 @@ impl Tracker6DoF {
 
 #[cfg(test)]
 mod tests {
-    use super::{apart, began_wrong, first_metre, Together};
+    use super::{apart, began_wrong, first_metre, Looks, Together};
 
     /// What the two said in recorded sessions as metres came, or could have.
     #[test]
@@ -586,6 +634,26 @@ mod tests {
         // It knows nothing yet; and the two are sure, and all but the same.
         assert_eq!(apart((0.239, 0.05), (1.0, f64::INFINITY)), 0.0);
         assert!(apart((0.239, 0.004), (0.245, 0.005)).abs() < 1.0);
+    }
+
+    /// The first four seconds of three starts in the middle of a walk, at a
+    /// walker's pace: how odd the solver was each half second.
+    #[test]
+    fn on_a_walk_it_is_not_heard_as_long_as_it_takes_the_phone_for_none_there_is() {
+        let looks = |odd: [f64; 8]| {
+            let mut ours = Together::new(None);
+            ours.pace = 1.0;
+            odd.map(|odd| (0..15).fold(Looks::Well, |_, _| ours.looks(odd, 0.0, 1.0 / 30.0)))
+        };
+        // It came to its senses, as most do; at the worst of 48 so.
+        assert_eq!(looks([30.0; 8]), [Looks::Well; 8]);
+        let soon = looks([60.0, 44.0, 20.0, 9.0, 2.0, 1.0, 1.0, 0.0]);
+        assert_eq!(soon[0], Looks::Doubtful);
+        assert_eq!(soon[1..], [Looks::Well; 7]);
+        // It never did: 45% too far, for the whole walk.
+        let never = looks([77.0; 8]);
+        assert_eq!(never[..2], [Looks::Doubtful; 2]);
+        assert!(never[2..4].contains(&Looks::LikeNoPhone));
     }
 
     /// Three minutes on, a place may be 5 m further off than that and more;

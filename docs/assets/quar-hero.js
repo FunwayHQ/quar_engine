@@ -206,7 +206,7 @@ function record(now, phase, result) {
 /** The simulation in a worker: `{ step(phase, restart) -> Promise<result> }`. */
 function startInWorker() {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./hero-worker.js?v=d5d5f8c907', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./hero-worker.js?v=b94fc62ca1', import.meta.url), { type: 'module' });
     let pending = null;
     const fail = (err) => {
       worker.terminate();
@@ -237,7 +237,7 @@ function startInWorker() {
 /** The same simulation on the page's own thread, for browsers without module workers. */
 async function startOnPage() {
   const engine = await import('../pkg/quar_engine.js?v=8d38335e1e');
-  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=ab380a0d85', import.meta.url) });
+  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=39899678c5', import.meta.url) });
   const simulation = createSimulation(engine.Tracker6DoFHandle);
   return { step: async (phase, restart) => simulation.step(phase, restart) };
 }

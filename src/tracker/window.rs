@@ -105,6 +105,8 @@ pub struct Seen {
     pub track: u32,
     pub name: u32,
     pub at: [f64; 2],
+    /// It hardly stands out: its place is less exact than others'.
+    pub faint: bool,
 }
 
 /// Where a track is among those of a picture (in the order of the tracks).
@@ -191,6 +193,8 @@ pub struct Solver {
     /// the solver last lost its way.
     lens_held: f64,
     lens_within: f64,
+    /// The same as it was told at first.
+    lens_told: (f64, f64),
     lost_for: u32,
     /// How the solver's axes lie in the tracker's; and the tracker's
     /// keyframe, in the solver's world.
@@ -221,6 +225,7 @@ impl Solver {
             through: ([0.0; 2], lens),
             lens_held: lens,
             lens_within: within,
+            lens_told: (lens, within),
             lost_for: 0,
             into: Mat3::identity(),
             keyframe: None,
@@ -232,13 +237,22 @@ impl Solver {
     }
 
     /// The readings that came since (ms, by their own clocks), in the
-    /// camera's axes; the pictures' clock is `delay_ms` later.
-    pub fn told(&mut self, delay_ms: f64, gyro: &[(f64, Vec3)], felt: &[(f64, Vec3)]) {
+    /// camera's axes; the pictures' clock is `delay_ms` later. (`leads`: the
+    /// camera stands where the solver has it.)
+    pub fn told(&mut self, delay_ms: f64, gyro: &[(f64, Vec3)], felt: &[(f64, Vec3)], leads: bool) {
         let known = *self.delay_ms.get_or_insert(delay_ms);
         self.delay_now_ms = delay_ms;
-        if (delay_ms - known).abs() >= CLOCK_MOVED {
-            let (lens, within) = self.lens();
-            *self = Self::new(lens, within);
+        // (It finds for itself how far the clocks are apart, and knew it each
+        // time that it began anew here while it led: in 9 of 50 walks. The way
+        // of the two to six seconds until it led again was gone, 4 m once.
+        // Before it leads it does better to begin anew: what it made of its
+        // first moments by a wrong clock stays with it. And what it finds in a
+        // quick turn may be out by as much, for a moment.)
+        let found = self.window.as_ref().filter(|_| leads);
+        let found = known - found.map_or(0.0, Window::clocks_apart);
+        let moved = |from: f64| (delay_ms - from).abs() >= CLOCK_MOVED;
+        if moved(known) && moved(found) {
+            *self = self.anew();
             return;
         }
         let ours = |told: &(f64, Vec3)| ((told.0 + known) / 1000.0, told.1);
@@ -340,6 +354,7 @@ impl Solver {
             delay_now_ms: self.delay_now_ms,
             through: (self.through.0, lens),
             last_s: at_s,
+            lens_told: self.lens_told,
             ..Self::new(lens, doubt.max(self.lens_within.min(LENS_LEAST)))
         };
     }
@@ -430,11 +445,27 @@ impl Solver {
         now.map_or(0.0, |(_, stand)| stand.speed.norm())
     }
 
+    /// One that knows nothing but what was told and seen of the lens.
+    pub fn anew(&self) -> Self {
+        let (lens, within) = self.lens();
+        Self {
+            lens_told: self.lens_told,
+            ..Self::new(lens, within)
+        }
+    }
+
     /// It began wrong: again from here on, from where it stands.
     pub fn begin_again(&mut self) {
         let stood = self.window.as_ref().map(|window| window.now().1);
         self.begin_anew(self.last_s, self.last_s - AGAIN_ON);
         self.stood = stood;
+    }
+
+    /// What it has made of the lens goes with the beginning it came from.
+    pub fn forget_the_lens(&mut self) {
+        let lens = self.lens_told;
+        self.through.1 = lens.0;
+        (self.lens_held, self.lens_within) = lens;
     }
 
     /// What share of its own lengths may be wrong.

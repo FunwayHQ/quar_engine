@@ -2194,3 +2194,17 @@ Not yet tried on a phone.
   ruler show while the ring lies on the table, and is **Put the ring here** grey until it says
   "Measured"? Are the ring's width and height right then, by a tape measure, and does the ring
   keep its size on the walk round?
+
+### 82. A long walk, and plain walls (the iPhone, then an Android phone)
+
+Since 0.7.8 the engine follows fainter corners where little stands out, and three ways are
+mended in which the camera and the sensors could stay at odds for a whole walk. By public
+recordings and simulation only: not tried on a phone yet.
+
+- [Distance check](https://engine.quar.pro/distance-check.html), the phone 30 cm over the
+  printed code with its true width put in, slid from shoulder to shoulder until it says a
+  width. Then walk as long a way as there is, along plain walls and through doors, a minute at
+  least, and back. What width does it say then, and is the mark on the code? Three times.
+- [Hit testing](https://engine.quar.pro/hit-testing.html), opened while walking along a corridor:
+  a marker at a door, on to the end and back. Is it at the door?
+- In the evening with little light, and close to a bare wall: does anything stray that used to stay?

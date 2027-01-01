@@ -43,6 +43,13 @@ const SEEN_AGAIN_AFTER: f64 = 1.0;
 const SEEN_AGAIN_EVERY: f64 = 2.0;
 const SEEN_AGAIN_WITHIN: f64 = 0.05;
 const SEEN_AGAIN_PX: f64 = 4.0;
+
+/// How much what is seen of a faint point counts against what is seen of one
+/// that stands out: its place is less exact. (How far off a sighting may be
+/// before it is taken for wrong is the same for both. Let be three times
+/// further off, faint points that had slipped were believed, and in one room
+/// the camera went a fifth further astray in its worse seconds.)
+const FAINT_COUNTS: f64 = 1.0 / 9.0;
 const SEEN_AGAIN_DEPTH: f64 = 0.2;
 /// So many of the points placed before are remembered.
 const MOST_KNOWN: usize = 3000;
@@ -130,6 +137,8 @@ struct Point {
     wrong_for: u32,
     /// Its first sighting is from the place that is being let go.
     goes: bool,
+    /// How much what is seen of it counts (1; less for a faint one).
+    counts: f64,
 }
 
 impl Point {
@@ -240,6 +249,12 @@ impl Window {
         each.chain([(shared.delay - apart, CLOCKS_APART)])
             .map(|(is, within)| (is / within).powi(2))
             .sum()
+    }
+
+    /// By how much less than was told the pictures come later than the
+    /// readings (ms).
+    pub fn clocks_apart(&self) -> f64 {
+        1000.0 * self.shared.delay
     }
 
     /// Begun at the moment `at_s`, held as `turn` (which may lean `lean`
@@ -569,6 +584,7 @@ impl Window {
                     held_since: f64::NEG_INFINITY,
                     wrong_for: 0,
                     goes: false,
+                    counts: if seen.faint { FAINT_COUNTS } else { 1.0 },
                 },
             );
             which
@@ -803,7 +819,7 @@ impl Window {
         }
 
         let all = self.count() - ALL;
-        let scatter = 1.0 / (PX * PX);
+        let (scatter, counts) = (1.0 / (PX * PX), point.counts);
         let mut by_place: Vec<(usize, [[f64; 6]; 3])> = Vec::with_capacity(point.seen.len());
         let mut by_all = [[0.0; OF_SIGHTS]; 3];
         for (id, at) in &point.seen {
@@ -822,11 +838,11 @@ impl Window {
             let lens = self.shared.lens;
             let off = [at[0] - lens * shown[0], at[1] - lens * shown[1]];
             let far = scatter * (off[0] * off[0] + off[1] * off[1]) / OUTLYING;
-            cost += OUTLYING * (1.0 + far).ln();
+            cost += counts * OUTLYING * (1.0 + far).ln();
             let Some(sums) = sums.as_deref_mut() else {
                 continue;
             };
-            let weight = scatter / (1.0 + far);
+            let weight = counts * scatter / (1.0 + far);
 
             // How each of the two slopes changes with the place's turn and
             // way, with what holds for all, and with the point.
@@ -1127,8 +1143,13 @@ impl Window {
                 wrong += usize::from(off > WRONG * PX);
                 off <= 2.0 * WRONG * PX || *id == newest
             });
-            self.fitting += count - wrong;
-            self.wrong += wrong;
+            // Faint points slip often, and that says nothing of the camera.
+            // (Lost over them, as it thought, the solver stopped, and what
+            // led in its place went by the same points, six metres off.)
+            if point.counts == 1.0 {
+                self.fitting += count - wrong;
+                self.wrong += wrong;
+            }
             if wrong * 2 > count && count >= 3 {
                 point.wrong_for += 1;
             } else {
@@ -1366,6 +1387,7 @@ mod tests {
                         track,
                         name: track,
                         at: [0.2 * a - 0.5 - step * near, 0.2 * b - 0.4 + 0.01 * step],
+                        faint: false,
                     }
                 })
                 .collect()
@@ -1466,6 +1488,7 @@ mod tests {
                             track,
                             name: track,
                             at: [across + shaken(0), down + shaken(1)],
+                            faint: false,
                         }
                     })
                     .collect();

@@ -4,6 +4,8 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.8] - 2027-01-01
+
 ### Added
 
 - **Speleorex AR** (2027-01-01), a new demo: sixteen animals of Movile Cave in Romania and its
@@ -37,6 +39,31 @@ All notable changes to QUAR Engine are documented in this file.
   back", no longer "a hand's width each way". In a made-up room, a slide of 10 cm from end to
   end took from 1.2 to 3 times as long to give a size as one of 30 cm, longest when moved
   slowly, and one of 5 cm moved slowly gave none.
+- **Along plain walls the engine follows fainter corners too** (2027-01-01). A corner had to stand
+  out by 25 grey levels of 256. On two public corridor walks (TUM-VI, corridors 1 and 4, on which
+  this was developed), cut to what an upright phone sees, a few did for seconds at a time, and
+  in a quarter to a third of the pictures the engine had to begin anew with what it followed. Now,
+  below 30 followed points, corners of 10 grey levels are taken as well, once the world is in
+  metres, each counting a ninth of a clear one. There each second's way came out 16% less astray and
+  its turn 5%. On walks kept apart for judging it is no proven gain: typical error 1% less over 48
+  starts on longer walks and 2% less over 96 in rooms, both within chance. A picture took 17% more
+  of the processor's time on one walk in a room and no more on a longer one. Not tried on a
+  phone yet.
+
+### Fixed
+
+- **Where the engine begins in the middle of a walk, the world has its right size more
+  often** (2026-12-31). Three things could leave the camera and the sensors at odds for the
+  rest of a walk. The engine finds out by itself which way round an accelerometer counts,
+  and had taken in the readings before that upside down. It threw away what it knew when its
+  idea of how late the pictures come moved, though it had found that already. And it could
+  take the phone for one that cannot be, its camera 17 cm ahead of its sensors, and stay with
+  it. Of 50 starts on two public walks (TUM-VI, rooms 1 and 3, on which this was developed),
+  without the phone's word on how it is held, four had a world 1.7 to 2.6 times too large;
+  those four are within 13% now. Three starts came out further off than before, 39 are the
+  same. On walks kept apart for judging it is no proven gain: of 96 starts in other rooms 74
+  are the same, 8 better and 3 worse; of 18 on longer walks 17 are the same and one is worse.
+  Not tried on a phone yet.
 
 ## [0.7.7] - 2026-12-31
 

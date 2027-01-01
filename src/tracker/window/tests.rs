@@ -102,6 +102,9 @@ struct World {
     read_across: f64,
     /// The camera's lens is this many times as long as it is taken to be.
     lens: f64,
+    /// The points from this one on are faint: their places in the picture
+    /// are so many times less exact, and the solver is told, or not.
+    faint: (usize, f64, bool),
 }
 
 impl World {
@@ -120,6 +123,7 @@ impl World {
             read_to: 0.0,
             read_across: 0.0,
             lens: 1.0,
+            faint: (usize::MAX, 1.0, false),
         }
     }
 
@@ -149,11 +153,15 @@ impl World {
             let sight = shown(t + self.read_across * sight.x / sight.z);
             let at = [sight.x / sight.z, sight.y / sight.z];
             if sight.z > 0.2 && at[0].abs() < 0.7 && at[1].abs() < 0.5 {
-                let mut off = || self.dice.scattered(0.4 * PX);
+                let (from, less_exact, told) = self.faint;
+                let faint = k >= from;
+                let scatter = if faint { 0.4 * less_exact } else { 0.4 };
+                let mut off = || self.dice.scattered(scatter * PX);
                 seen.push(Seen {
                     track: k as u32 + 1,
                     name: 0,
                     at: at.map(|at| self.lens * at + off()),
+                    faint: faint && told,
                 });
             }
         }
@@ -163,10 +171,16 @@ impl World {
     /// The solver told of the walk from one moment to another, thirty
     /// pictures a second.
     fn follow(&mut self, solver: &mut Solver, from: f64, to: f64) {
+        self.follow_told((20.0, true), solver, from, to);
+    }
+
+    /// The same, told that the pictures come so much later (ms), and whether
+    /// it leads.
+    fn follow_told(&mut self, (late, leads): (f64, bool), solver: &mut Solver, from: f64, to: f64) {
         for k in (from * 30.0).ceil() as usize..(to * 30.0) as usize {
             let t = k as f64 / 30.0;
             let [gyro, felt] = self.read(t + 0.03);
-            solver.told(20.0, &gyro, &felt);
+            solver.told(late, &gyro, &felt, leads);
             let seen = self.see(t);
             solver.frame(1000.0 * t, seen);
         }
@@ -336,7 +350,7 @@ fn corners_that_travel_with_the_picture_do_not_keep_it_from_beginning() {
     for k in 0..60 {
         let t = f64::from(k) / 30.0;
         let [gyro, felt] = world.read(t + 0.03);
-        solver.told(20.0, &gyro, &felt);
+        solver.told(20.0, &gyro, &felt, true);
         let mut seen = world.see(t);
         // A third as many again, which hardly leave their places.
         for (i, extra) in (0..seen.len() / 3).enumerate() {
@@ -346,6 +360,7 @@ fn corners_that_travel_with_the_picture_do_not_keep_it_from_beginning() {
                 track: 1000 + extra as u32,
                 name: 0,
                 at: [at[0] + creeps, at[1]],
+                faint: false,
             });
         }
         solver.frame(1000.0 * t, seen);
@@ -393,6 +408,33 @@ fn a_hole_in_the_readings_begins_it_anew() {
     assert!(solver.runs(), "it has not begun again");
 }
 
+/// As the gyroscope is trusted, how late the pictures come is known to some
+/// 20 ms, and to a few by and by.
+#[test]
+fn told_of_the_clocks_what_it_has_found_it_goes_on_while_it_leads() {
+    for (word, leads, goes_on) in [
+        // What it has found for itself; and near what it was told, though far
+        // from what it has found.
+        (24.0, true, true),
+        (48.0, true, true),
+        // Nobody goes by it yet; and near neither.
+        (24.0, false, false),
+        (60.0, true, false),
+    ] {
+        let mut world = World::new(Walk {
+            quick: 3.0,
+            ..SWAYED
+        });
+        let mut solver = Solver::new(1.0, 0.05);
+        world.follow_told((42.0, false), &mut solver, 0.0, 4.0);
+        let window = solver.window.as_ref().expect("it runs");
+        let found = window.clocks_apart();
+        assert!((found - 22.0).abs() < 10.0, "{found:.1} ms");
+        solver.told(word, &[], &[], leads);
+        assert_eq!(solver.runs(), goes_on, "told {word} ms, leading: {leads}");
+    }
+}
+
 #[test]
 fn told_that_it_began_wrong_it_begins_again_from_where_it_stood() {
     let mut world = World::new(SWAYED);
@@ -423,7 +465,7 @@ fn it_does_not_go_on_where_the_readings_stop_and_the_pictures_do_not() {
     assert!(solver.runs());
     for k in 90..144 {
         let t = k as f64 / 30.0;
-        solver.told(20.0, &[], &[]);
+        solver.told(20.0, &[], &[], true);
         let seen = world.see(t);
         solver.frame(1000.0 * t, seen);
         assert!(!solver.runs() || t < 3.15, "by what does it go at {t}?");
@@ -431,6 +473,40 @@ fn it_does_not_go_on_where_the_readings_stop_and_the_pictures_do_not() {
     world.read(4.8);
     world.follow(&mut solver, 4.8, 6.8);
     assert!(solver.runs(), "it has not begun again");
+}
+
+#[test]
+fn told_which_points_are_faint_it_goes_less_astray() {
+    // A walk onward past few clear points and many whose places in the
+    // picture are five times less exact, several times over: how far off it
+    // is on the way, all moments together.
+    let astray = |told: bool| {
+        let mut sum = 0.0;
+        for which in 0..5 {
+            let mut world = World::new(Walk {
+                onward: 0.25,
+                ..SWAYED
+            });
+            world.dice = Dice(100 + which);
+            world.faint = (20, 5.0, told);
+            let mut solver = Solver::new(1.0, 0.05);
+            world.follow(&mut solver, 0.0, 4.0);
+            let begun = solver.pose().expect("it runs");
+            for k in 0..30 {
+                let from = 4.0 + 0.1 * f64::from(k);
+                world.follow(&mut solver, from, from + 0.1);
+                let now = 4.0 + 0.1 * f64::from(k + 1) - 1.0 / 30.0;
+                sum += way_off(&world, &solver, &begun, 4.0 - 1.0 / 30.0, now).0;
+            }
+        }
+        100.0 * sum / 150.0
+    };
+    let (told, not_told) = (astray(true), astray(false));
+    println!("{told:.2} cm off, not told {not_told:.2}");
+    assert!(
+        told < 0.8 * not_told,
+        "{told:.2} cm, not told {not_told:.2}"
+    );
 }
 
 #[test]
@@ -498,6 +574,9 @@ fn beginning_again_and_again_does_not_carry_the_lens_away() {
         assert_eq!(solver.through.1, lens);
         assert!((solver.lens().1 - doubt).abs() < 1e-9);
     }
+    // Unless that was no phone at all.
+    solver.forget_the_lens();
+    assert_eq!((solver.through.1, solver.lens()), (1.0, (1.0, 0.05)));
 
     solver.hold_the_lens(1.03);
     solver.begin_anew(9.0, 0.0);
@@ -513,7 +592,7 @@ fn it_says_how_long_the_trackers_units_are() {
     for k in 0..180 {
         let t = f64::from(k) / 30.0;
         let [gyro, felt] = world.read(t + 0.03);
-        solver.told(20.0, &gyro, &felt);
+        solver.told(20.0, &gyro, &felt, true);
         let mut seen = world.see(t);
         for seen in &mut seen {
             seen.name = seen.track;

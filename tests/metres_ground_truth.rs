@@ -47,6 +47,9 @@ enum Hand {
     /// way, a little up and down and to and fro, turning a few degrees as a
     /// hand does.
     Swaying,
+    /// The same, but at a quarter of the pace: what is felt hardly tells
+    /// anything apart for the first seconds.
+    Slowly,
     /// Held as still as a hand holds it.
     Still,
     /// Turned to and fro on the spot (by the wrist: the camera moves a
@@ -69,6 +72,9 @@ const WALK_AT: f64 = 6.0;
 const PACE: f64 = 0.7;
 /// How long that walk lasts (seconds).
 const WALKED: f64 = 24.0;
+
+/// How much of the contrast is left where the light is low.
+const LOW_LIGHT: f64 = 0.12;
 
 /// When a phone held `TurnedRound` begins to turn, in seconds.
 const TURN_AT: f64 = 8.0;
@@ -104,6 +110,12 @@ fn held(hand: Hand, t: f64) -> (Mat3, Vec3) {
         0.04 * (TAU * 0.35 * t + 2.0).sin(),
     );
     let (yaw, centre) = match hand {
+        Hand::Slowly => {
+            let (slow, side) = (t / 4.0, 0.25 * (TAU * 0.11 * t).sin());
+            let rise = 0.03 * (TAU * 0.9 * slow + 0.5).sin();
+            let ahead = 0.04 * (TAU * 0.35 * slow + 2.0).sin();
+            (4.0 * (TAU * 0.3 * slow).sin(), Vec3::new(side, rise, ahead))
+        }
         Hand::Swaying => (4.0 * (TAU * 0.3 * t).sin(), sway),
         Hand::TurnedRound { .. } => {
             let round = turned_round(hand, t);
@@ -246,6 +258,11 @@ struct Take {
     anchor_at: Option<f64>,
     /// While the lens is covered, if it is (seconds from, to).
     covered: Option<(f64, f64)>,
+    /// While the light is low, if it is (seconds from, to): all is drawn
+    /// there, but next to nothing stands out as the tracker asks of a corner.
+    dim: Option<(f64, f64)>,
+    /// Which throw of the camera's noise it is.
+    throw: u64,
     /// While the page stands still, if it does (seconds from, to), as one
     /// that loads a model on a tap: no frame comes and no sensor's reading,
     /// and the phone moves on.
@@ -270,6 +287,13 @@ struct Take {
     /// told as it was at first, as by a page that does not follow it.
     tipped: &'static [(f64, f64)],
     angle_late: Option<f64>,
+    /// Held with its top down all the while, the page not turning with it (as
+    /// Safari on an iPhone does not), and no word of its orientation.
+    top_down: bool,
+    /// The pictures come so many milliseconds after the readings; and the
+    /// phone is one the page knows, or it has to be found out.
+    pictures_late: f64,
+    known: bool,
 }
 
 /// How long it takes to turn the phone on its side (seconds).
@@ -311,6 +335,8 @@ impl Take {
             every_ms: 1000.0 / 60.0,
             anchor_at: Some(1.5),
             covered: None,
+            dim: None,
+            throw: 0,
             asleep: None,
             missed: Missed::Nothing,
             every: 1,
@@ -320,6 +346,9 @@ impl Take {
             lens_told: None,
             tipped: &[],
             angle_late: Some(0.0),
+            top_down: false,
+            pictures_late: 30.0,
+            known: true,
         }
     }
 
@@ -409,7 +438,12 @@ impl Session {
 }
 
 fn run(take: &Take) -> Session {
-    let (r0, c0) = held(take.hand, 0.0);
+    let held = |t: f64| {
+        let (upright, centre) = held(take.hand, t);
+        let over = if take.top_down { TAU / 2.0 } else { 0.0 };
+        (upright.mul(&rot_z(over)), centre)
+    };
+    let (r0, c0) = held(0.0);
     let to_world = |room: &Vec3| r0.transpose().mul_vec(&room.sub(&c0));
     let places = if take.hand == Hand::Walking {
         wall_places()
@@ -438,7 +472,7 @@ fn run(take: &Take) -> Session {
         Scene::of_things(31, &things).lying_flat(&lying)
     };
     let pose = |t_ms: f64| {
-        let (upright, centre) = held(take.hand, t_ms / 1000.0);
+        let (upright, centre) = held(t_ms / 1000.0);
         let tipped = rot_z(-take.tipping(t_ms / 1000.0).0.to_radians());
         let orientation = upright.mul(&tipped);
         (r0.transpose().mul(&orientation), to_world(&centre))
@@ -446,7 +480,7 @@ fn run(take: &Take) -> Session {
     let up = r0.transpose().mul_vec(&Vec3::new(0.0, -1.0, 0.0));
     let ahead = r0.transpose().mul_vec(&Vec3::new(0.0, 0.0, 1.0));
 
-    let mut noise = Rng::new(4321);
+    let mut noise = Rng::new(4321 + take.throw);
     let mut sensor_noise = Rng::new(77);
     let mut accel_noise = Rng::new(91);
     let mut lateness = Rng::new(17);
@@ -455,9 +489,14 @@ fn run(take: &Take) -> Session {
         assert!(tracker.set_field_of_view(degrees));
         tracker.set_finding_the_lens(within);
     }
-    // The phone has been here before: how its gyroscope reads is known.
-    let gyro = GyroModel::iphone();
-    assert!(tracker.believe_gyro_reading(AxisOrder::WebKit, gyro.frame_delay_ms));
+    let gyro = GyroModel {
+        frame_delay_ms: take.pictures_late,
+        ..GyroModel::iphone()
+    };
+    if take.known {
+        // It has been here before: how its gyroscope reads is known.
+        assert!(tracker.believe_gyro_reading(AxisOrder::WebKit, gyro.frame_delay_ms));
+    }
 
     let orientation = |t_ms: f64| pose(t_ms).0;
     let mut next_rate_ms = -200.0;
@@ -494,6 +533,9 @@ fn run(take: &Take) -> Session {
             Some(late) => take.tipping(t_ms / 1000.0 - late).1.rem_euclid(360.0),
             None => 0.0,
         };
+        let dim = take
+            .dim
+            .is_some_and(|(from, to)| shown_ms / 1000.0 >= from && shown_ms / 1000.0 < to);
         let frame = render(
             &scene,
             &intrinsics,
@@ -502,9 +544,20 @@ fn run(take: &Take) -> Session {
             &r_wc,
             &centre,
             9.0,
-            1.5,
+            if dim { 0.0 } else { 1.5 },
             &mut noise,
         );
+        let frame = if dim {
+            // The light goes down, and the sensor's noise does not.
+            let mut low = frame;
+            for pixel in low.chunks_mut(4) {
+                let value = 100.0 + LOW_LIGHT * (f64::from(pixel[0]) - 100.0);
+                pixel[..3].fill((value + noise.symmetric(1.5)).round() as u8);
+            }
+            low
+        } else {
+            frame
+        };
         let covered = take
             .covered
             .is_some_and(|(from, to)| shown_ms / 1000.0 >= from && shown_ms / 1000.0 < to);
@@ -600,7 +653,8 @@ fn run(take: &Take) -> Session {
                     &mut sensor_noise,
                 )
             };
-            let at = heard(next_tilt_ms, 1000.0 / 60.0).filter(|_| !silent(next_tilt_ms));
+            let at = heard(next_tilt_ms, 1000.0 / 60.0)
+                .filter(|_| !silent(next_tilt_ms) && !take.top_down);
             if let Some(at) = at {
                 tracker.push_orientation(at, alpha, beta, gamma, told(at));
             }
@@ -902,6 +956,33 @@ fn carried_along_a_wall_the_world_keeps_its_size() {
 }
 
 #[test]
+fn carried_along_a_wall_through_low_light_it_goes_on_following() {
+    // Ten of the twenty-four seconds in a light so low that hardly anything
+    // stands out by as much as a corner has to. (With the second throw of
+    // the noise most of the faint points slipped; the solver took itself for
+    // lost over them, and the camera ended six metres off.)
+    let (from, to) = (WALK_AT + 5.0, WALK_AT + 15.0);
+    for throw in [0, 4] {
+        let session = run(&Take {
+            hand: Hand::Walking,
+            seconds: WALK_AT + WALKED,
+            dim: Some((from, to)),
+            throw,
+            ..Take::swaying()
+        });
+        let last = session.truth.len() - 1;
+        let off = |i: usize| 100.0 * session.estimates[i].sub(&session.truth[i]).norm();
+        let (before, after) = (off(Session::frame_at(from)), off(Session::frame_at(to)));
+        println!(
+            "{before:.1} cm off as the light goes down, {after:.1} as it comes back, {:.1} at the end of {:.1} m",
+            off(last),
+            session.truth[last].norm()
+        );
+        assert!(after - before < 15.0, "{before:.0} cm off, then {after:.0}");
+    }
+}
+
+#[test]
 fn a_part_mapped_after_the_picture_was_lost_is_in_metres_too() {
     let session = turned_round_and_back();
     let (first_at, _) = session.measured.expect("put in metres before the turn");
@@ -1189,6 +1270,28 @@ fn either_sign_and_either_reading_will_do() {
     assert!((after - 1.0).abs() < 0.07, "{after:.3} units per metre");
 }
 
+/// Which way its accelerometer counts is guessed wrong then, and found out
+/// some moments later (2.2 s here, the solver running by then). Until 0.7.7
+/// the solver kept what it had been told upside down: 80 cm off here.
+#[test]
+fn held_with_its_top_down_it_knows_where_it_began() {
+    let session = run(&Take {
+        top_down: true,
+        hand: Hand::Slowly,
+        seconds: 20.0,
+        ..Take::swaying()
+    });
+    let from = session.measured_from().expect("in metres");
+    let off = |i: usize| session.estimates[i].sub(&session.truth[i]).norm();
+    let worst = (from..session.truth.len()).map(off).fold(0.0, f64::max);
+    println!(
+        "in metres after {from} pictures, then up to {:.1} cm off",
+        100.0 * worst
+    );
+    assert_eq!(session.tracker.acceleration_reversed(), Some(true));
+    assert!(worst < 0.03, "{:.1} cm", 100.0 * worst);
+}
+
 /// The solver that led until then has another world: until 27 December 2026
 /// the camera went on in that one, and the new one never came into metres.
 #[test]
@@ -1288,4 +1391,25 @@ fn a_phone_held_still_or_turned_on_the_spot_is_not_measured() {
             "{hand:?}"
         );
     }
+}
+
+/// Pictures are taken to come some 40 ms after the readings until it is found
+/// out how late they do. (Here the last of it is found out nine seconds in;
+/// `window/tests.rs` holds that the solver does not begin anew for it.)
+#[test]
+fn a_phone_whose_pictures_are_not_late_at_all_is_followed_as_well() {
+    let session = run(&Take {
+        pictures_late: 0.0,
+        known: false,
+        seconds: 14.0,
+        ..Take::swaying()
+    });
+    let from = session.measured_from().expect("in metres");
+    let off = |i: usize| session.estimates[i].sub(&session.truth[i]).norm();
+    let worst = (from..session.truth.len()).map(off).fold(0.0, f64::max);
+    println!(
+        "in metres after {from} pictures, then up to {:.1} cm off",
+        100.0 * worst
+    );
+    assert!(worst < 0.03, "{:.1} cm", 100.0 * worst);
 }

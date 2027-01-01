@@ -133,6 +133,17 @@ impl Default for Tracker6DoFConfig {
 /// While short of features, new ones are detected at most this often (frames).
 const FEATURE_TOP_UP_INTERVAL: u32 = 5;
 
+/// With fewer points followed than this, fainter corners are taken too
+/// (`take_fainter`). Walked along two corridors with the picture of an upright
+/// phone, the usual step left some 6 corners in a picture for seconds at a
+/// time, and in a quarter to a third of all pictures what was followed began
+/// anew.
+const JUST_ENOUGH: usize = 30;
+
+/// By how many grey levels of 256 a faint corner stands out from what is
+/// about it (others: `fast_threshold`).
+const FAINT_CORNER: u8 = 10;
+
 /// A track that disagrees with the camera's motion this many frames running
 /// is dropped: it sits on something that moves, or it has slid off its point.
 const MAX_TRACK_MISSES: u8 = 3;
@@ -2376,6 +2387,7 @@ impl Tracker6DoF {
             .take(self.config.base.max_features)
             .map(|kp| Track::new(Point2::new(kp.x as f32, kp.y as f32)))
             .collect();
+        self.take_fainter(gray);
     }
 
     /// Refresh features - add new ones in areas without coverage.
@@ -2387,23 +2399,40 @@ impl Tracker6DoF {
             // corners tend to sit together on whatever is most sharply
             // patterned, where points are being followed already, and the
             // room for new ones is among the weaker corners elsewhere.
-            for kp in filtered.iter() {
-                if self.tracks.len() >= self.config.base.max_features {
-                    break;
-                }
-                let new_point = Point2::new(kp.x as f32, kp.y as f32);
+            self.follow_where_none_is(&filtered, self.config.base.max_features, false);
+            self.take_fainter(gray);
+        }
+    }
 
-                let is_far = self.tracks.iter().all(|track| {
-                    let dx = track.point.x - new_point.x;
-                    let dy = track.point.y - new_point.y;
-                    dx * dx + dy * dy > 400.0
-                });
+    /// Where next to nothing stands out in the picture (a corridor's even
+    /// walls, a dim room), fainter corners are followed too, until there are
+    /// just enough to go by. Their places are less exact, and the solver
+    /// counts them for less (`FAINT_COUNTS`). Not before the world is in
+    /// metres: they once threw the camera a hundred metres off then.
+    fn take_fainter(&mut self, gray: &GrayImage) {
+        if self.units() == Units::Metres && self.tracks.len() < JUST_ENOUGH {
+            let found = FastDetector::new(FAINT_CORNER).detect(&gray.data, gray.width, gray.height);
+            self.follow_where_none_is(&non_maximum_suppression(&found, 8), JUST_ENOUGH, true);
+        }
+    }
 
-                if is_far && self.tracks.len() < self.config.base.max_features {
-                    // Not part of the current keyframe, and not yet seen
-                    // from anywhere else.
-                    self.tracks.push(Track::new(new_point));
-                }
+    /// Follow these corners from here on, but where a point is followed
+    /// already close by, until `most` are followed. (They are no part of the
+    /// keyframe, and not yet seen from anywhere else.)
+    fn follow_where_none_is(&mut self, corners: &[KeyPoint], most: usize, faint: bool) {
+        for corner in corners {
+            if self.tracks.len() >= most {
+                break;
+            }
+            let point = Point2::new(corner.x as f32, corner.y as f32);
+            let is_far = self.tracks.iter().all(|track| {
+                let dx = track.point.x - point.x;
+                let dy = track.point.y - point.y;
+                dx * dx + dy * dy > 400.0
+            });
+            if is_far {
+                let track = Track::new(point);
+                self.tracks.push(Track { faint, ..track });
             }
         }
     }
