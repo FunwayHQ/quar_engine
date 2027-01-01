@@ -2198,8 +2198,11 @@ Not yet tried on a phone.
 ### 82. A long walk, and plain walls (the iPhone, then an Android phone)
 
 Since 0.7.8 the engine follows fainter corners where little stands out, and three ways are
-mended in which the camera and the sensors could stay at odds for a whole walk. By public
-recordings and simulation only: not tried on a phone yet.
+mended in which the camera and the sensors could stay at odds for a whole walk. Judged on
+public recordings and in simulation. Tried by the user on 2027-01-01, the evening it came out,
+by eye: asked to put something down, look at a plain wall for a while and come back to it with
+their iPhone, they said "Check 82: ok". The longer walks and the widths below are still worth a
+try, and an Android phone.
 
 - [Distance check](https://engine.quar.pro/distance-check.html), the phone 30 cm over the
   printed code with its true width put in, slid from shoulder to shoulder until it says a

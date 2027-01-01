@@ -47,8 +47,8 @@ All notable changes to QUAR Engine are documented in this file.
   metres, each counting a ninth of a clear one. There each second's way came out 16% less astray and
   its turn 5%. On walks kept apart for judging it is no proven gain: typical error 1% less over 48
   starts on longer walks and 2% less over 96 in rooms, both within chance. A picture took 17% more
-  of the processor's time on one walk in a room and no more on a longer one. Not tried on a
-  phone yet.
+  of the processor's time on one walk in a room and no more on a longer one. Tried on a
+  phone once, on the day it came out: a thing put down, a plain wall, and back ("ok").
 
 ### Fixed
 
@@ -63,7 +63,7 @@ All notable changes to QUAR Engine are documented in this file.
   those four are within 13% now. Three starts came out further off than before, 39 are the
   same. On walks kept apart for judging it is no proven gain: of 96 starts in other rooms 74
   are the same, 8 better and 3 worse; of 18 on longer walks 17 are the same and one is worse.
-  Not tried on a phone yet.
+  Not looked for by itself on a phone yet.
 
 ## [0.7.7] - 2026-12-31
 
