@@ -212,6 +212,7 @@ export class SensorLog {
         num(event.alpha), num(event.beta), num(event.gamma),
         event.absolute === true, num(event.webkitCompassHeading),
         this.orientationSeq, fed && reading ? reading.t : null, reading ? reading.angle : SensorLog.screenAngle(),
+        this.seq,
       ]);
     };
     this.onScreen = () => this.push(this.screen, [performance.now(), SensorLog.screenAngle()]);
@@ -268,9 +269,11 @@ export class SensorLog {
         'seq', 'fedTime', 'screenAngle'],
       motion: cut(this.motion, 1),
       // `seq`, `fedTime` and `screenAngle` as for the motion events: what
-      // the engine was given to learn which way is up.
+      // the engine was given to learn which way is up. `motionSeq` is the
+      // last motion event before it: the order in which the engine was told
+      // both changes its poses, and their times can be the same.
       orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading',
-        'seq', 'fedTime', 'screenAngle'],
+        'seq', 'fedTime', 'screenAngle', 'motionSeq'],
       orientation: cut(this.orientation, 1),
       screenFields: ['at', 'angle'],
       screen: [...screenBefore, ...cut(this.screen, 0)],

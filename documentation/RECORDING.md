@@ -187,6 +187,11 @@ the phone. Older recordings have the readings but not that account, so
 their surfaces are close to what the phone would have found, not certain to
 be the same.
 
+A recording made from 2027-01-01 on also says in which order the readings of
+the two sensors were given. One made before may replay a little away from the
+poses the phone showed, where the page was busy and missed readings and
+pictures: the report then says that it DIFFERS, though the engine is the same.
+
 To find the camera's field of view from a "turning in place" recording:
 
 ```bash

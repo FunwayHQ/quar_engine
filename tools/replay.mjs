@@ -212,7 +212,7 @@ function motionPlan(session) {
       .map((name) => (name in f ? number(sample[f[name]]) : Number.NaN));
     if (exact) {
       if (sample[f.fedTime] === null) continue;
-      readings.push({ seq: sample[f.seq], t: sample[f.fedTime], rates, alpha, beta, gamma, acceleration, angle: sample[f.screenAngle] });
+      readings.push({ seq: sample[f.seq], arrived: sample[f.receivedAt], t: sample[f.fedTime], rates, alpha, beta, gamma, acceleration, angle: sample[f.screenAngle] });
     } else {
       // The event's own time where it is on the page's clock, as the demos decide it.
       const t = Math.abs(sample[f.eventTime] - sample[f.receivedAt]) < 1000 ? sample[f.eventTime] : sample[f.receivedAt];
@@ -265,6 +265,7 @@ function orientationPlan(session) {
     .map((row) => ({
       seq: exact ? row[f.seq] : 0,
       arrived: row[f.receivedAt],
+      after: 'motionSeq' in f ? row[f.motionSeq] : null,
       t: exact ? row[f.fedTime] : row[f.receivedAt],
       alpha: number(row[f.alpha]),
       beta: number(row[f.beta]),
@@ -299,9 +300,9 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
   if (metres && typeof tracker.push_acceleration !== 'function') {
     throw new Error('This engine build does not take accelerometer readings. Use --metres off, or a newer build (--pkg).');
   }
-  // Which way is up never changes a pose, so the orientation sensor's
-  // readings are handed over whenever the recording has them and the engine
-  // takes them.
+  // The orientation sensor's readings are handed over whenever the recording
+  // has them and the engine takes them, among the motion sensor's in the
+  // order they came: where the recording does not say it, by their times.
   const tilt = typeof tracker.push_orientation === 'function' ? orientationPlan(session) : null;
   if (plan && gyro && typeof tracker.push_rotation_rate !== 'function') {
     throw new Error('This engine build does not take gyroscope readings. Use --gyro off, or a newer build (--pkg).');
@@ -342,16 +343,17 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     }
     const index = results.length;
     const began = performance.now();
+    const turns = tilt ? [...tilt.before[index]] : [];
+    const turned = (r) => tracker.push_orientation(r.t, r.alpha, r.beta, r.gamma, r.angle);
     if (plan) {
       for (const r of plan.before[index]) {
+        while (turns.length && (turns[0].after !== null && r.seq ? turns[0].after < r.seq : turns[0].arrived < r.arrived)) turned(turns.shift());
         if (gyro && r.rates) tracker.push_rotation_rate(r.t, r.alpha, r.beta, r.gamma, r.angle);
         // As the pages do: an event with nothing of the accelerometer in it is not handed over.
         if (metres && r.acceleration.some((v) => !Number.isNaN(v))) tracker.push_acceleration(r.t, ...r.acceleration, r.angle);
       }
     }
-    if (tilt) {
-      for (const r of tilt.before[index]) tracker.push_orientation(r.t, r.alpha, r.beta, r.gamma, r.angle);
-    }
+    turns.forEach(turned);
     const pose = plan && plan.times[index] !== null
       ? tracker.process_frame_at(rgba, width, height, plan.times[index])
       : tracker.process_frame(rgba, width, height);
@@ -1725,8 +1727,8 @@ export async function replay(options, log = console.log) {
     else if (worst === 0 && missing === 0) log('  Matches the poses recorded on the device exactly.');
     else log(`  DIFFERS from the poses recorded on the device (largest difference ${worst.toExponential(2)}, ${missing} frames with a pose on one side only). The engine build is probably not the one that made the recording.`);
   }
-  // Which way is up never changes a pose, so it is compared by itself: it
-  // shows whether the orientation sensor's readings were followed exactly.
+  // Which way is up is compared by itself: it shows whether the orientation
+  // sensor's readings were followed exactly.
   const up = asRecorded ? upDifference(shown.results, frames) : null;
   if (up) {
     if (up.worst === 0 && up.surfaces === 0) log('  Which way is up, and the number of surfaces found, match the device\'s exactly.');

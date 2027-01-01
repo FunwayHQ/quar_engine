@@ -4,6 +4,18 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A recording from the record page replays as it was** (2027-01-01). The file did not say in
+  which order the engine had been told the readings of the motion sensor and of the orientation
+  sensor, and `tools/replay.mjs` gave all those of the motion sensor first. Where a busy page
+  hears of few readings and misses pictures, that order changes the poses: two recordings of a
+  simulated walk replayed up to 0.005 and 0.23 away from what the page had shown, and the report
+  took them for another engine's. Each orientation reading now says which motion reading came before it
+  (`motionSeq`), and the replay keeps to that; recordings made before go by the readings' times,
+  which are often the same for both. Tracking itself is unchanged. Found and tested with a made-up
+  camera; not yet tried with a new recording from a phone.
+
 ## [0.7.8] - 2027-01-01
 
 ### Added

@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -962,6 +962,12 @@ function orientationOf(R) {
   return [(beta * 180) / Math.PI, (gamma * 180) / Math.PI];
 }
 
+/** The angle the two above leave out, `alpha`: how far it is turned about up. */
+function alphaOf(R) {
+  const over = R[5] < 0 ? -1 : 1;
+  return (Math.atan2(over * R[1], -over * R[7]) * 180) / Math.PI;
+}
+
 async function syntheticRecording(file, { frames, latency, fed, remembered = null }) {
   const k = intrinsics();
   const renderer = new sim.FrameRenderer(sim.makeRoom(), k);
@@ -1342,10 +1348,12 @@ function drawSheet(rgba, k, R, C, sheet, random) {
  * on them, from a few centimetres beside the camera; both 60 times a
  * second, together, as one `devicemotion` event. Frames are stamped 40 ms
  * after the motion they show. With `sheet`, the sheet to print is held up
- * in the room (`heldSheet`). Gives what the tracker said along the way,
- * and the true poses.
+ * in the room (`heldSheet`). With `mixed`, readings of the two sensors taken
+ * together are noted at the same moment, and which of them the tracker is
+ * told first is a toss. Gives what the tracker said along the way, the true
+ * poses, and in `told` the two sensors' readings in the order it was told.
  */
-async function swayedRecording(file, { seconds, sheet = null }) {
+async function swayedRecording(file, { seconds, sheet = null, mixed = false }) {
   const k = intrinsics();
   const renderer = new sim.FrameRenderer(metreRoom, k);
   const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
@@ -1383,8 +1391,10 @@ async function swayedRecording(file, { seconds, sheet = null }) {
   const orientation = [];
   for (let t = 400; t < 1000 + seconds * 1000 + 300; t += 1000 / 60) {
     const [beta, gamma] = orientationOf(poseAt(t).R);
-    orientation.push([t, t + 3, null, beta, gamma, false, null, orientation.length + 1, null, 0]);
+    orientation.push([t, t + (mixed ? 2 : 3), mixed ? alphaOf(poseAt(t).R) : null, beta, gamma, false, null, orientation.length + 1, null, 0]);
   }
+  const toss = sim.mulberry32(3);
+  const told = [];
 
   const grey = [];
   const log = [];
@@ -1400,19 +1410,29 @@ async function swayedRecording(file, { seconds, sheet = null }) {
     const { R, C } = poseAt(captured);
     const rgba = renderer.render(R, C);
     if (sheet) drawSheet(rgba, k, R, C, sheet, paper);
+    const turnedBy = (is) => {
+      while (tilted < orientation.length && is(orientation[tilted])) {
+        const reading = orientation[tilted];
+        tracker.push_orientation(reading[0], reading[2] ?? Number.NaN, reading[3], reading[4], 0);
+        reading[8] = reading[0];
+        if (mixed) reading[10] = given; // `motionSeq`
+        told.push(`held ${reading[0]}`);
+        tilted += 1;
+      }
+    };
     while (given < motion.length && motion[given][1] <= at) {
       const sample = motion[given];
+      if (mixed) {
+        const first = toss() < 0.5;
+        turnedBy(([t]) => t < sample[0] || (first && t === sample[0]));
+      }
+      told.push(`turned ${sample[0]}`);
       tracker.push_rotation_rate(sample[0], sample[2], sample[3], sample[4], 0);
       tracker.push_acceleration(sample[0], sample[5], sample[6], sample[7], sample[8], sample[9], sample[10], 0);
       sample[13] = sample[0];
       given += 1;
     }
-    while (tilted < orientation.length && orientation[tilted][1] <= at) {
-      const reading = orientation[tilted];
-      tracker.push_orientation(reading[0], Number.NaN, reading[3], reading[4], 0);
-      reading[8] = reading[0];
-      tilted += 1;
-    }
+    turnedBy((reading) => reading[1] <= at);
     const pose = tracker.process_frame_at(rgba, SIM.width, SIM.height, at);
     grey.push(recording.greyFromRgba(rgba));
     log.push({
@@ -1442,7 +1462,8 @@ async function swayedRecording(file, { seconds, sheet = null }) {
       motionFields: ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma', 'accelX', 'accelY', 'accelZ',
         'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval', 'seq', 'fedTime', 'screenAngle'],
       motion,
-      orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading', 'seq', 'fedTime', 'screenAngle'],
+      orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading', 'seq', 'fedTime', 'screenAngle',
+        ...(mixed ? ['motionSeq'] : [])],
       orientation,
       screenFields: ['at', 'angle'],
       screen: [[0, 0]],
@@ -1450,7 +1471,7 @@ async function swayedRecording(file, { seconds, sheet = null }) {
   };
   const blob = await recording.packRecording(session, grey);
   writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
-  return { gyro, log, truth, said };
+  return { gyro, log, truth, said, told };
 }
 
 /**
@@ -1513,6 +1534,36 @@ test('a phone swayed side to side puts the world in metres, and a recording of i
     assert.equal(off.shown.metresUse, null);
     assert.ok(off.shown.results.every((r) => r.units === 'assumed'));
   } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a recording says in which order the two sensors were told, and its replay keeps to it', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'quar-recording-'));
+  const file = path.join(folder, 'synthetic-order.zip');
+  try {
+    const { told } = await swayedRecording(file, { seconds: 2, mixed: true });
+    // Of those taken together, now the one came first and now the other.
+    const firsts = told.filter((one, i) => one.split(' ')[1] === told[i + 1]?.split(' ')[1]).map((one) => one.split(' ')[0]);
+    assert.ok(firsts.includes('held') && firsts.includes('turned'), firsts.join(' '));
+
+    // The engine's package once more, noting what it is told.
+    const again = [];
+    globalThis.toldInTheReplay = again;
+    copyFileSync(path.join(pkg, 'quar_engine_bg.wasm'), path.join(folder, 'quar_engine_bg.wasm'));
+    writeFileSync(path.join(folder, 'package.json'), '{ "type": "module" }');
+    writeFileSync(path.join(folder, 'quar_engine.js'), `${readFileSync(path.join(pkg, 'quar_engine.js'), 'utf8')}
+for (const [name, word] of [['push_rotation_rate', 'turned'], ['push_orientation', 'held']]) {
+  const as = Tracker6DoFHandle.prototype[name];
+  Tracker6DoFHandle.prototype[name] = function (at, ...rest) { globalThis.toldInTheReplay.push(word + ' ' + at); return as.call(this, at, ...rest); };
+}`);
+    const lines = [];
+    await replay({ ...replayOptions(file), pkg: folder }, (line) => lines.push(line));
+    assert.match(lines.join('\n'), /Matches the poses recorded on the device exactly/);
+    // (The replay may run the recording more than once: the first is the one compared.)
+    assert.deepEqual(again.slice(0, told.length), told);
+  } finally {
+    delete globalThis.toldInTheReplay;
     rmSync(folder, { recursive: true, force: true });
   }
 });

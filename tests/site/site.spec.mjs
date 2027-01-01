@@ -4043,7 +4043,7 @@ test('record a session: the file replays to exactly the poses that were shown', 
   // and are given again in the replay.
   expect(result.session.settings.acceleration).toBe(true);
   const tilt = result.session.sensors.orientationFields;
-  expect(tilt.slice(-3)).toEqual(['seq', 'fedTime', 'screenAngle']);
+  expect(tilt.slice(-4)).toEqual(['seq', 'fedTime', 'screenAngle', 'motionSeq']);
   expect(result.session.sensors.orientation.filter((reading) => reading[tilt.indexOf('fedTime')] !== null).length).toBeGreaterThan(10);
   expect(result.session.frames.every((frame) => typeof frame.orientationSeq === 'number' && Array.isArray(frame.up) && typeof frame.surfaces === 'number')).toBe(true);
   const up = result.session.frames.at(-1).up;
