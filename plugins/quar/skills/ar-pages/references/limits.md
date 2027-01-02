@@ -11,11 +11,12 @@ write a page that pretends otherwise. The QUAR repository's
   phone, a Galaxy A51 in Chrome, by eye: the same on the browser's AR, and
   on it a photo and a video. QUAR's two A-Frame demos (shapes on surfaces,
   and a toy ship in a tank of water) work on both phones, by their user's
-  word (the browsers not said). Everything else has been tried in simulated
+  word (the browsers not said), and so do printed pictures in the image
+  target demo. Everything else has been tried in simulated
   rooms, in replays of those recordings, and in a desktop browser with an
   emulated phone (IWER) or a camera showing a simulated room.
 - **Not yet on a phone**: photos and video on the engine
-  (so not on an iPhone); following a picture or a label round a bottle; the
+  (so not on an iPhone); a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
   for; distances measured with the accelerometer as they are worked out
   since version 0.7.0 (three checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the

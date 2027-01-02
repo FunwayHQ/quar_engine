@@ -71,7 +71,7 @@ As large a camera picture as the registered picture is all the finder needs:
 
 The made-up room has no camera picture, so this page needs a phone. Show `picture.jpg` on a computer's screen, or print it, and measure its width. Open the page with it, `?width=20` for 20 cm, and point the phone at it. To try a label, print the picture, wrap it round a bottle, and give the bottle's width across as well: `?width=20&round=8`.
 
-What has been measured: made-up pictures and made-up labels round a bottle and a cup, drawn as a camera would see them, are found and followed in the engine's tests. The site's own photograph is found less well than those: in drawings of it 130 to 330 px wide, tilted and swung up to 50 degrees, it was found in 87 of 144, rarely at the smallest once swung 30 degrees. Following a picture has not yet been tried on a phone, nor has a label.
+What has been measured: made-up pictures and made-up labels round a bottle and a cup, drawn as a camera would see them, are found and followed in the engine's tests. The site's own photograph is found less well than those: in drawings of it 130 to 330 px wide, tilted and swung up to 50 degrees, it was found in 87 of 144, rarely at the smallest once swung 30 degrees. On a phone, printed pictures work in the site's image target demo, on an iPhone and on a Galaxy A51, seen by eye; nothing has been measured there, this page itself has not been tried on one, and nor has a label.
 
 <!-- page: picture.html -->
 

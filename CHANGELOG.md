@@ -16,6 +16,12 @@ All notable changes to QUAR Engine are documented in this file.
   which are often the same for both. Tracking itself is unchanged. Found and tested with a made-up
   camera; not yet tried with a new recording from a phone.
 
+### Documentation
+
+- **Printed pictures work on a phone** (2027-01-02): the limits, the README, the landing page, the picture
+  tutorial, `llms.txt` and the skill said that image targets had never been tried on one. The image
+  target demo works on an iPhone and on a Galaxy A51, by their user's word; nothing was measured.
+
 ## [0.7.8] - 2027-01-01
 
 ### Added
